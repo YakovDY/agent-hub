@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hookForm } from "../src/install/hook-form.ts";
+import { hookForm } from "./hook-form.ts";
 
 describe("hookForm (FB-82 X2)", () => {
   const nodePath = "C:\\node\\node.exe";

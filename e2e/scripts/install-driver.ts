@@ -29,7 +29,7 @@ const ctx = {
     PATH: "/usr/bin:/bin",
   },
   coreMain: need("E04_CORE_MAIN"),
-  mcpShareMain: need("E04_MCP_MAIN"),
+  setupInputs: { claude: { mcpShareMain: need("E04_MCP_MAIN") } },
   launchctl: need("E04_LAUNCHCTL"),
   lsof: need("E04_LSOF"),
   tailscaleAppPath: need("E04_NO_TAILSCALE"),

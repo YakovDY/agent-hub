@@ -1,4 +1,4 @@
-import { AdminStatus } from "@agent-hub/contract";
+import { AdminProviders, AdminStatus } from "@agent-hub/contract";
 import { adminRequest, CoreUnreachableError } from "../admin-client.ts";
 import { Exit, type Io } from "../io.ts";
 
@@ -18,6 +18,7 @@ export async function statusCommand(io: Io, socketPath?: string): Promise<Exit> 
     return Exit.error;
   }
   const { counts, ports } = status;
+  const providers = await providersLine(socketPath);
   const health = Object.entries(status.health)
     .map(([key, value]) => `${key} ${healthValue(value)}`)
     .join(", ");
@@ -29,10 +30,39 @@ export async function statusCommand(io: Io, socketPath?: string): Promise<Exit> 
       `ports    api ${ports.api}, hook ${ports.hook}`,
       `counts   devices ${counts.devices}, projects ${counts.projects}, sessions ${counts.sessions}, sockets ${counts.sockets}`,
       `health   ${health}`,
+      ...(providers === null ? [] : [`providers ${providers}`]),
       "",
     ].join("\n"),
   );
   return Exit.ok;
+}
+
+/**
+ * FB-49 P10: the connected providers from `GET /admin/v1/providers`, as `claude 0.1.0 (api 2, on)`
+ * (an off one: `(api 2, off: crash_loop)`). Null when the core has no such route (404) or the
+ * answer is unusable: the line is left out and `status` still exits 0.
+ */
+async function providersLine(socketPath?: string): Promise<string | null> {
+  try {
+    return formatProviders(
+      AdminProviders.parse(
+        await adminRequest("GET", "/admin/v1/providers", socketPath ? { socketPath } : {}),
+      ),
+    );
+  } catch {
+    return null;
+  }
+}
+
+/** The entries as `claude 0.1.0 (api 2, on)`, joined by `; `; null when there are none. */
+export function formatProviders(answer: AdminProviders): string | null {
+  if (answer.providers.length === 0) return null;
+  return answer.providers
+    .map((entry) => {
+      const state = entry.state === "off" ? `off: ${entry.offReason ?? "unknown"}` : entry.state;
+      return `${entry.id ?? `#${entry.index}`} ${entry.version ?? "?"} (api ${entry.api ?? "?"}, ${state})`;
+    })
+    .join("; ");
 }
 
 /** A health entry is a word (`store ok`) or a flat object such as `push`: `enabled true, subscriptions 2`. */

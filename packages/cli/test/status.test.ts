@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -12,6 +13,7 @@ import {
   waitForMeta,
 } from "../../core/test/support/core-process.ts";
 import { agentHubHome } from "../src/admin-client.ts";
+import { formatProviders, statusCommand } from "../src/commands/status.ts";
 import { run } from "../src/main.ts";
 import { runCli } from "./support.ts";
 
@@ -52,6 +54,14 @@ describe("agent-hub status", { timeout: 60_000 }, () => {
     expect(result.stdout).not.toContain("[object Object]");
   });
 
+  it("FB-49 P10: names the connected providers", async () => {
+    core = startCore(home, offset);
+    await waitForMeta(BASE_API + offset, core);
+    const result = await runCli(["status"], { home, tty: false });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toMatch(/^providers claude \S+ \(api 2, (starting|on)\)$/m);
+  });
+
   it("exits 1 when the core is not running: no socket, or a stale one", async () => {
     const none = await runCli(["status"], { home, tty: false });
     expect(none.status).toBe(1);
@@ -63,6 +73,72 @@ describe("agent-hub status", { timeout: 60_000 }, () => {
     const stale = await runCli(["status"], { home, tty: false });
     expect(stale.status).toBe(1);
     expect(stale.stderr).toContain("not running");
+  });
+});
+
+const STATUS = {
+  coreVersion: "0.1.0",
+  apiVersion: 1,
+  epoch: "ep_01J9Z3K5V7X8Y9Z0A1B2C3D4E5",
+  pid: 1,
+  startedAt: "2026-12-17T10:00:00.000Z",
+  ports: { api: 1, hook: 2 },
+  counts: { devices: 0, projects: 0, sessions: 0, sockets: 0 },
+  health: { store: "ok" },
+};
+
+describe("status providers line (FB-49 P10)", () => {
+  const entry = {
+    index: 0,
+    id: "claude",
+    name: "Claude",
+    version: "0.1.0",
+    api: 2,
+    agent: "claude",
+    state: "on" as const,
+    offReason: null,
+  };
+  it("names each provider; an off one gives its reason; none gives no line", () => {
+    expect(formatProviders({ providers: [entry] })).toBe("claude 0.1.0 (api 2, on)");
+    expect(
+      formatProviders({
+        providers: [
+          entry,
+          {
+            ...entry,
+            index: 1,
+            id: null,
+            version: null,
+            api: null,
+            state: "off",
+            offReason: "crash_loop",
+          },
+        ],
+      }),
+    ).toBe("claude 0.1.0 (api 2, on); #1 ? (api ?, off: crash_loop)");
+    expect(formatProviders({ providers: [] })).toBeNull();
+  });
+  it("a core without the route (404) leaves the line out and status exits 0", async () => {
+    const root2 = mkdtempSync(join(tmpdir(), "ah-"));
+    try {
+      const sock = join(root2, "admin.sock");
+      const server = createServer((req, res) => {
+        const ok = req.url === "/admin/v1/status";
+        res.writeHead(ok ? 200 : 404, { "content-type": "application/json" });
+        res.end(ok ? JSON.stringify(STATUS) : "{}");
+      });
+      await new Promise<void>((r) => server.listen(sock, r));
+      const lines: string[] = [];
+      const code = await statusCommand(
+        { out: (t) => lines.push(t), err: () => {}, isTty: false, ask: async () => "" },
+        sock,
+      );
+      await new Promise<void>((r) => server.close(() => r()));
+      expect(code).toBe(0);
+      expect(lines.join("")).not.toContain("providers");
+    } finally {
+      rmSync(root2, { recursive: true, force: true });
+    }
   });
 });
 

@@ -20,6 +20,7 @@ import {
 } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { dirname, join } from "node:path";
+import { isAgentHubGroup, readEvents } from "@agent-hub/provider-claude/setup/settings-block";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   BASE_API,
@@ -28,20 +29,22 @@ import {
   stopCore,
   waitForMeta,
 } from "../../core/test/support/core-process.ts";
-import { defaultInstallContext, type InstallContext, REPO_ROOT } from "../src/install/context.ts";
-import { isAgentHubGroup, readEvents } from "../src/install/settings-block.ts";
+import type { InstallContext } from "../src/install/context.ts";
 import { run } from "../src/main.ts";
 import {
   createTempHome,
+  EVENTS_PATH,
   FOREIGN_SETTINGS,
   fakeIo,
   freeInstallOffset,
   modeOf,
   readCalls,
   readClaudeCalls,
+  SHIM_SOURCE,
   type TempHome,
   testContext,
   tree,
+  withClaudeInputs,
   writeConfig,
 } from "./install-support.ts";
 
@@ -62,7 +65,7 @@ describe("agent-hub install and uninstall", { timeout: 120_000 }, () => {
     offset = await freeInstallOffset();
     writeConfig(t);
     ctx = testContext(t, offset);
-    events = readEvents(ctx.eventsPath).map((e) => e.event);
+    events = readEvents(EVENTS_PATH).map((e) => e.event);
     shim = join(t.stateDir, "bin", "agent-hub-hook");
   });
   afterEach(async () => {
@@ -263,7 +266,7 @@ describe("agent-hub install and uninstall", { timeout: 120_000 }, () => {
     expect(
       JSON.parse(readFileSync(join(t.stateDir, "backup", String(backedUp[0])), "utf8")),
     ).toEqual({ claudeBin: t.claude });
-    expect(readFileSync(shim).equals(readFileSync(ctx.shimSource))).toBe(true);
+    expect(readFileSync(shim).equals(readFileSync(SHIM_SOURCE))).toBe(true);
     expect(modeOf(shim)).toBe(0o755);
     expect(lstatSync(t.link).isSymbolicLink()).toBe(true);
     expect(readlinkSync(t.link)).toBe(ctx.cliBin);
@@ -576,10 +579,95 @@ describe("agent-hub install and uninstall", { timeout: 120_000 }, () => {
     const before = tree(t.root);
     const missing = join(t.root, "missing-mcp-share.js");
     const io = fakeIo();
-    const code = await run(["install", "--yes"], io.io, { ...ctx, mcpShareMain: missing });
+    const code = await run(
+      ["install", "--yes"],
+      io.io,
+      withClaudeInputs(ctx, { mcpShareMain: missing }),
+    );
     expect(code).toBe(1);
     expect(io.text()).toContain('preflight check "mcpShare" failed');
     expect(tree(t.root)).toEqual(before);
+  });
+
+  it("FB-49 P10: a connected package whose setup cannot load fails preflight; doctor cannot run", async () => {
+    writeConfig(t, {
+      configVersion: 2,
+      providers: ["@agent-hub/provider-claude", "@agent-hub/no-such-provider"],
+    });
+    const before = tree(t.root);
+    const install = fakeIo();
+    expect(await run(["install", "--yes"], install.io, ctx)).toBe(1);
+    expect(install.text()).toContain('preflight check "providers" failed');
+    expect(install.text()).toContain("@agent-hub/no-such-provider/setup cannot be loaded");
+    expect(install.text()).toContain("nothing changed");
+    expect(tree(t.root)).toEqual(before);
+    expect(readCalls(t)).toEqual([]);
+    const doctor = fakeIo();
+    expect(await run(["doctor", "--json"], doctor.io, ctx)).toBe(2);
+    expect(doctor.text()).toContain("agent-hub doctor: cannot run:");
+    expect(doctor.text()).toContain("@agent-hub/no-such-provider/setup cannot be loaded");
+  });
+
+  it("FB-49 P10: uninstall undoes the setups the manifest names, even when the config dropped Claude", async () => {
+    writeSettings(FOREIGN_SETTINGS);
+    await installWithCore();
+    await stopHubCore();
+    expect(manifest().setups).toEqual(["@agent-hub/provider-claude"]);
+    writeFileSync(
+      join(t.stateDir, "config.json"),
+      `${JSON.stringify({ configVersion: 2, providers: [] })}\n`,
+    );
+    const { code, text } = await cli(["uninstall", "--yes"]);
+    expect(code, text).toBe(0);
+    expect(text).toContain("restored exactly");
+    expect(readFileSync(t.settings, "utf8")).toBe(FOREIGN_SETTINGS);
+  });
+
+  it("FB-49 P10: a pre-P10 manifest (no setups key) still uninstalls through Claude", async () => {
+    writeSettings(FOREIGN_SETTINGS);
+    await installWithCore();
+    await stopHubCore();
+    const path = join(t.stateDir, "install-manifest.json");
+    const { setups: _setups, ...legacy } = manifest();
+    writeFileSync(path, `${JSON.stringify(legacy, null, 2)}\n`);
+    const { code, text } = await cli(["uninstall", "--yes"]);
+    expect(code, text).toBe(0);
+    expect(text).toContain("restored exactly");
+    expect(readFileSync(t.settings, "utf8")).toBe(FOREIGN_SETTINGS);
+  });
+
+  it("FB-49 P10: a recorded setup that cannot load keeps the manifest and the state dir", async () => {
+    writeSettings("{}");
+    await installWithCore();
+    await stopHubCore();
+    const path = join(t.stateDir, "install-manifest.json");
+    writeFileSync(
+      path,
+      `${JSON.stringify({ ...manifest(), setups: ["@agent-hub/no-such-provider"] }, null, 2)}\n`,
+    );
+    const { code, text } = await cli(["uninstall", "--yes"]);
+    expect(code, text).toBe(0);
+    expect(text).toContain("@agent-hub/no-such-provider/setup cannot be loaded");
+    expect(text).toContain("the manifest and the state dir stay");
+    expect(readFileSync(path, "utf8")).toContain("no-such-provider");
+  });
+
+  it("FB-49 P10: a re-install with Claude disconnected keeps Claude's manifest keys", async () => {
+    writeSettings("{}");
+    await installWithCore();
+    await stopHubCore();
+    const before = manifest();
+    writeFileSync(
+      join(t.stateDir, "config.json"),
+      `${JSON.stringify({ configVersion: 2, providers: [] })}\n`,
+    );
+    const again = await cli(["install", "--yes"]);
+    expect(again.code, again.text).toBe(1); // no core to answer /api/meta
+    expect(manifest()).toMatchObject({
+      setups: ["@agent-hub/provider-claude"],
+      postSha256: before.postSha256,
+      events: before.events,
+    });
   });
 
   it("criterion 8: a failing mcp add exits 1 naming the step", async () => {
@@ -619,12 +707,6 @@ describe("agent-hub install and uninstall", { timeout: 120_000 }, () => {
     expect(again.code, again.text).toBe(0);
     expect(again.text).toContain("MCP server: not added by install: leave");
     expect(readClaudeCalls(t)).toHaveLength(calls);
-  });
-
-  it("registers this checkout's built share server", () => {
-    expect(defaultInstallContext().mcpShareMain).toBe(
-      join(REPO_ROOT, "packages", "mcp-share", "dist", "main.js"),
-    );
   });
 
   it("criterion 7: --keep-data keeps hub.db and backup/, the rest of the state dir goes", async () => {
