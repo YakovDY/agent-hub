@@ -1,3 +1,4 @@
+import { chmodSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { five, HOUR, MIN, makeRig, START, week } from "./support/rig.mjs";
 
@@ -20,6 +21,7 @@ describe("waking at every reset", () => {
     const R1 = START + 60 * MIN;
     const R2 = R1 + 120 * MIN;
     const rig = await rigOf({
+      cfg: { stallMinutes: 600 },
       sessions: [{ id: "s1", state: "asleep" }],
       usage: { five_hour: five(1, R1, "rejected"), seven_day: week(0.1) },
     });
@@ -42,6 +44,9 @@ describe("waking at every reset", () => {
     expect(calls[1].at).toBeGreaterThanOrEqual(R2 + MIN);
     expect(calls[1].at).toBeLessThan(R2 + MIN + 40_000);
     expect(calls[0].body.takeOver).toBeUndefined();
+    // Both wakes are limit resets, not stall wakes that happened to be pending.
+    for (const c of calls) expect(c.body.text).toContain("usage window has reset");
+    expect(rig.log().match(/reason=limit_reset/g)).toHaveLength(2);
     expect(calls[0].body.text).toContain("automatic wake-up");
     expect(calls[0].body.text).toContain("docs/pause-status.md");
     expect(calls[0].body.text).toContain("done --session s1");
@@ -207,27 +212,26 @@ describe("stop conditions", () => {
     expect(wrapUps(rig)).toHaveLength(1);
   });
 
-  it("a stop condition that turns true between the reset and the wake: nothing is woken", async () => {
+  it("a stop condition that turns true during the pre-wake probe stops inside wake(), not at the tick", async () => {
     const R = START + 20 * MIN;
     const rig = await rigOf({
-      cfg: { stopWhen: ["x"] },
+      cfg: { stopWhen: ["x"], stallMinutes: 600 },
+      // The tick's own stop-when check is throttled away: only the check inside wake() can see it.
+      timing: { stopWhenIntervalMs: 1e12 },
       sessions: [{ id: "a", state: "asleep" }],
       usage: { five_hour: five(1, R, "rejected"), seven_day: week(0.1) },
     });
-    // The tick's own check finds nothing; only the check right before the wake finds it.
     let armed = false;
     rig.at(R, () => rig.setUsage({ five_hour: five(0.01, R + 5 * HOUR) }));
-    rig.stopWhenHit = () => {
-      if (!armed && rig.clock.now() >= R) {
-        armed = true;
-        return null;
-      }
-      return armed ? { index: 0, command: "x" } : null;
+    rig.onProbe = () => {
+      if (rig.clock.now() >= R) armed = true;
     };
+    rig.stopWhenHit = () => (armed ? { index: 0, command: "x" } : null);
     const result = await rig.run();
     expect(result.code).toBe("stop_when");
     expect(rig.server.wakes()).toEqual([]);
     expect(commands(rig, "sessions.continue")).toEqual([]);
+    expect(rig.stopWhenCalls).toBe(2);
   });
 
   it("the deadline passing during the reset probe stops before the wake", async () => {
@@ -288,8 +292,9 @@ describe("stall wakes", () => {
     expect(times[1] - times[0]).toBeLessThan(31);
     expect(times[2] - times[1]).toBeGreaterThanOrEqual(60);
     expect(times[2] - times[1]).toBeLessThan(61);
-    expect(rig.notes.some((n) => n.includes("stopped waking it"))).toBe(true);
-    expect(result.code).toBe("all_done");
+    expect(rig.notes.filter((n) => n.includes("no more stall wakes"))).toHaveLength(1);
+    // Giving up never ends the run: the deadline does.
+    expect(result.code).toBe("deadline");
   });
 
   it("keep the base cadence while the session reacts, and never give up", async () => {
@@ -352,13 +357,14 @@ describe("failures", () => {
       usage: { five_hour: five(1, R, "rejected"), seven_day: week(0.1) },
     });
     let refusals = 0;
-    rig.server.refuse = () => (refusals++ < 3 ? { status: 409, code: "channel_busy" } : undefined);
+    rig.server.refuse = () =>
+      refusals++ < 3 ? { status: 502, code: "channel_failed" } : undefined;
     rig.at(R, () => rig.setUsage({ five_hour: five(0.01, R + 5 * HOUR) }));
     rig.at(R + 15 * MIN, () => rig.home.addMarker("done", "a"));
     await rig.run();
     const calls = commands(rig, "sessions.continue");
     expect(calls).toHaveLength(4);
-    expect(rig.log().match(/wake_failed .*code=channel_busy/g)).toHaveLength(3);
+    expect(rig.log().match(/wake_failed .*code=channel_failed/g)).toHaveLength(3);
     expect(rig.notes.filter((n) => n.includes("could not wake"))).toHaveLength(1);
     expect(calls[2].at - calls[1].at).toBeGreaterThan(calls[1].at - calls[0].at);
     expect(rig.log()).not.toContain("automatic wake-up");
@@ -460,3 +466,267 @@ describe("logs", () => {
     expect(log).not.toMatch(/tok_|privateKey/);
   });
 });
+
+describe("review fixes", () => {
+  const idleWith = (fields) => ({ id: "a", state: "idle", ...fields });
+  const wakeReasons = (rig) => rig.log().match(/reason=\w+/g) ?? [];
+
+  describe("H1: background work is not a stall", () => {
+    const variants = {
+      "waiting_background activity": {
+        activity: { kind: "waiting_background", since: new Date(START).toISOString(), tool: null },
+      },
+      "background tasks": {
+        backgroundTasks: [
+          {
+            id: "b",
+            kind: "shell",
+            description: "tests",
+            since: new Date(START).toISOString(),
+            wakeAt: null,
+          },
+        ],
+      },
+      "running subagents": { subagentCounts: { running: 1, silent: 0, flagged: 0 } },
+    };
+    for (const [name, fields] of Object.entries(variants)) {
+      it(`no stall wake for ${name}, but a limit reset still wakes`, async () => {
+        const R = START + 2 * HOUR;
+        const rig = await rigOf({
+          cfg: { until: START + 4 * HOUR },
+          sessions: [idleWith(fields)],
+          usage: { five_hour: five(0.1, START + 5 * HOUR), seven_day: week(0.1) },
+        });
+        rig.at(R - 20 * MIN, () => rig.setUsage({ five_hour: five(1, R, "rejected") }));
+        rig.at(R, () => rig.setUsage({ five_hour: five(0.01, R + 5 * HOUR) }));
+        await rig.run();
+        expect(wakeReasons(rig)).toEqual(["reason=limit_reset"]);
+        expect(rig.server.wakes()[0].at).toBeGreaterThanOrEqual(R + MIN);
+      });
+    }
+  });
+
+  it("H1: a turn end after the wake counts as a reaction, so the session is never given up", async () => {
+    const rig = await rigOf({ cfg: { until: START + 3 * HOUR }, sessions: [idleWith({})] });
+    const old = new Date(START - HOUR).toISOString();
+    rig.server.setSession("a", { lastActivityAt: old });
+    rig.server.onAccepted = (_n, body) => {
+      rig.at(rig.clock.now() + 90_000, () =>
+        rig.server.setSession(body.sessionId, {
+          state: "idle",
+          lastActivityAt: old,
+          unseenTurnEndAt: new Date(rig.clock.now()).toISOString(),
+        }),
+      );
+    };
+    const result = await rig.run();
+    expect(result.code).toBe("deadline");
+    expect(rig.server.wakes().length).toBeGreaterThanOrEqual(8);
+    expect(rig.log()).not.toContain("session_given_up");
+  });
+
+  it("H1: give-up silences stall wakes only; the next reset re-arms the session and the guard keeps running", async () => {
+    const R = START + 4 * HOUR;
+    const rig = await rigOf({ cfg: { until: START + 8 * HOUR }, sessions: [idleWith({})] });
+    rig.at(R - 20 * MIN, () => rig.setUsage({ five_hour: five(1, R, "rejected") }));
+    rig.at(R, () => rig.setUsage({ five_hour: five(0.01, R + 5 * HOUR) }));
+    const result = await rig.run();
+    expect(result.code).toBe("deadline");
+    const reasons = wakeReasons(rig);
+    expect(reasons.slice(0, 4)).toEqual([
+      "reason=stalled",
+      "reason=stalled",
+      "reason=stalled",
+      "reason=limit_reset",
+    ]);
+    // Re-armed: the reset wake counts as the first unanswered one, two stall wakes follow, then it
+    // is given up again (one note each).
+    expect(reasons.slice(4)).toEqual(["reason=stalled", "reason=stalled"]);
+    expect(rig.notes.filter((n) => n.includes("no more stall wakes"))).toHaveLength(2);
+  });
+
+  describe("H2: an iteration never ends the guard", () => {
+    it("a cut-off 200 answer is a hub outage, then the guard recovers and wakes", async () => {
+      const R = START + 10 * MIN;
+      const rig = await rigOf({
+        cfg: { stallMinutes: 600 },
+        sessions: [{ id: "a", state: "asleep" }],
+        usage: { five_hour: five(1, R, "rejected"), seven_day: week(0.1) },
+      });
+      rig.at(R, () => {
+        rig.setUsage({ five_hour: five(0.01, R + 5 * HOUR) });
+        rig.server.badBody = true;
+      });
+      rig.at(R + 5 * MIN, () => {
+        rig.server.badBody = false;
+      });
+      rig.at(R + 15 * MIN, () => rig.home.addMarker("done", "a"));
+      const result = await rig.run();
+      expect(result.code).toBe("all_done");
+      expect(rig.log()).toContain("hub_unavailable");
+      expect(rig.log()).not.toContain("iteration_failed");
+      expect(commands(rig, "sessions.continue")).toHaveLength(1);
+      expect(commands(rig, "sessions.continue")[0].at).toBeGreaterThanOrEqual(R + 5 * MIN);
+    });
+
+    it("an exception in the loop body is logged and the next tick goes on", async () => {
+      const R = START + 10 * MIN;
+      const rig = await rigOf({
+        cfg: { stallMinutes: 600 },
+        sessions: [{ id: "a", state: "asleep" }],
+        usage: { five_hour: five(1, R, "rejected"), seven_day: week(0.1) },
+      });
+      rig.at(R, () => rig.setUsage({ five_hour: five(0.01, R + 5 * HOUR) }));
+      let thrown = 0;
+      const original = rig.hub.snapshot.bind(rig.hub);
+      rig.hub.snapshot = async () => {
+        if (clockIsNearReset(rig, R) && thrown++ < 2) throw new TypeError("boom");
+        return original();
+      };
+      rig.at(R + 15 * MIN, () => rig.home.addMarker("done", "a"));
+      const result = await rig.run();
+      expect(result.code).toBe("all_done");
+      expect(rig.log().match(/iteration_failed/g)).toHaveLength(2);
+      expect(commands(rig, "sessions.continue")).toHaveLength(1);
+    });
+
+    it("unwritable state files do not stop the wake", async () => {
+      const R = START + 10 * MIN;
+      const rig = await rigOf({
+        cfg: { stallMinutes: 600, until: START + 40 * MIN },
+        sessions: [{ id: "a", state: "asleep" }],
+        usage: { five_hour: five(1, R, "rejected"), seven_day: week(0.1) },
+      });
+      rig.at(R, () => rig.setUsage({ five_hour: five(0.01, R + 5 * HOUR) }));
+      rig.at(MIN + START, () => chmodSync(rig.dir, 0o500)); // a full disk, as far as writes go
+      const result = await rig.run();
+      chmodSync(rig.dir, 0o700);
+      expect(result.code).toBe("deadline");
+      expect(commands(rig, "sessions.continue")).toHaveLength(1);
+    });
+  });
+
+  describe("H4: usage that cannot be read", () => {
+    it("notifies once after 30 minutes unknown and once when it works again", async () => {
+      const rig = await rigOf({
+        cfg: { until: START + 3 * HOUR, stallMinutes: 600 },
+        sessions: [idleWith({})],
+      });
+      rig.at(START + MIN, () => {
+        rig.probeFails = true;
+      });
+      rig.at(START + 100 * MIN, () => {
+        rig.probeFails = false;
+      });
+      await rig.run();
+      expect(rig.notes.filter((n) => n.includes("cannot read usage"))).toHaveLength(1);
+      expect(rig.notes.filter((n) => n.includes("can read usage again"))).toHaveLength(1);
+    });
+  });
+
+  describe("M1: --max-wakes blocks wake N+1 only", () => {
+    it("the run goes on after the last allowed wake", async () => {
+      const R = START + 20 * MIN;
+      const rig = await rigOf({
+        cfg: { maxWakes: 1, stallMinutes: 600, until: START + 2 * HOUR },
+        sessions: [{ id: "a", state: "asleep" }],
+        usage: { five_hour: five(1, R, "rejected"), seven_day: week(0.1) },
+      });
+      rig.at(R, () => rig.setUsage({ five_hour: five(0.01, R + 5 * HOUR) }));
+      rig.server.onAccepted = (_n, body) =>
+        rig.server.setSession(body.sessionId, { state: "working" });
+      const result = await rig.run();
+      expect(result.code).toBe("deadline");
+      expect(wrapUps(rig).length).toBeLessThanOrEqual(1);
+      expect(rig.server.wakes()).toHaveLength(1);
+      // Nothing told the woken session to stop before the deadline.
+      expect(wrapUps(rig).every((c) => c.at >= START + 2 * HOUR)).toBe(true);
+    });
+  });
+
+  it("M2: a manual stop skips the --stop-when commands", async () => {
+    const rig = await rigOf({
+      cfg: { stopWhen: ["x"], stallMinutes: 600 },
+      sessions: [idleWith({})],
+    });
+    rig.at(START + 5 * MIN, () => {
+      rig.stopWhenHit = () => {
+        throw new Error("stop-when must not run for a manual stop");
+      };
+      rig.home.addMarker("stop");
+    });
+    const result = await rig.run();
+    expect(result.code).toBe("manual");
+    expect(rig.log()).not.toContain("iteration_failed");
+  });
+
+  describe("failures: refusals", () => {
+    it("422 unsupported is logged with its code and retried", async () => {
+      const R = START + 10 * MIN;
+      const rig = await rigOf({
+        cfg: { stallMinutes: 600 },
+        sessions: [{ id: "a", state: "idle" }],
+        usage: { five_hour: five(1, R, "rejected"), seven_day: week(0.1) },
+      });
+      let n = 0;
+      rig.server.refuse = () => (n++ < 1 ? { status: 422, code: "unsupported" } : undefined);
+      rig.at(R, () => rig.setUsage({ five_hour: five(0.01, R + 5 * HOUR) }));
+      rig.at(R + 10 * MIN, () => rig.home.addMarker("done", "a"));
+      await rig.run();
+      expect(rig.log()).toMatch(/wake_failed .*code=unsupported/);
+      expect(commands(rig, "sessions.sendMessage")).toHaveLength(2);
+    });
+
+    it("busy is fine: no failure, no retry, no notification", async () => {
+      const R = START + 10 * MIN;
+      const rig = await rigOf({
+        cfg: { stallMinutes: 600 },
+        sessions: [{ id: "a", state: "idle" }],
+        usage: { five_hour: five(1, R, "rejected"), seven_day: week(0.1) },
+      });
+      rig.server.refuse = () => ({ status: 409, code: "channel_busy" });
+      rig.at(R, () => rig.setUsage({ five_hour: five(0.01, R + 5 * HOUR) }));
+      rig.at(R + 30 * MIN, () => rig.home.addMarker("done", "a"));
+      await rig.run();
+      expect(commands(rig, "sessions.sendMessage")).toHaveLength(1);
+      expect(rig.log()).toContain("wake_not_needed");
+      expect(rig.log()).not.toContain("wake_failed");
+      expect(rig.notes.filter((n) => n.includes("could not wake"))).toEqual([]);
+    });
+  });
+
+  it("L2: a session waiting for the user over 15 minutes is reported once per wait", async () => {
+    const rig = await rigOf({
+      cfg: { until: START + 2 * HOUR },
+      sessions: [{ id: "a", state: "waiting" }],
+    });
+    rig.at(START + 40 * MIN, () => rig.server.setSession("a", { state: "working" }));
+    rig.at(START + 50 * MIN, () => rig.server.setSession("a", { state: "waiting" }));
+    rig.at(START + 100 * MIN, () => rig.server.setSession("a", { state: "working" }));
+    await rig.run();
+    expect(rig.notes.filter((n) => n.includes("waiting for you"))).toHaveLength(2);
+    expect(rig.server.wakes()).toEqual([]);
+  });
+
+  it("L3: an exhausted weekly limit that resets before the deadline pauses the run, then wakes", async () => {
+    const W = START + 3 * HOUR;
+    const rig = await rigOf({
+      cfg: { until: START + 10 * HOUR, stallMinutes: 600 },
+      sessions: [{ id: "a", state: "asleep" }],
+      usage: { five_hour: five(0.1, START + 4 * HOUR), seven_day: week(1, W, "rejected") },
+    });
+    rig.at(W, () => rig.setUsage({ seven_day: week(0.01, W + 7 * 24 * HOUR) }));
+    rig.at(W + 10 * MIN, () => rig.home.addMarker("done", "a"));
+    const result = await rig.run();
+    expect(result.code).toBe("all_done");
+    const calls = commands(rig, "sessions.continue");
+    expect(calls).toHaveLength(1);
+    expect(calls[0].at).toBeGreaterThanOrEqual(W + MIN);
+    expect(rig.probes.filter((t) => t > START && t < W + MIN)).toEqual([]);
+  });
+});
+
+function clockIsNearReset(rig, reset) {
+  const t = rig.clock.now();
+  return t >= reset && t <= reset + 5 * MIN;
+}

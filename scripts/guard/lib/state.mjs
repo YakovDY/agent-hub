@@ -22,7 +22,9 @@ export function defaultHome(env = process.env) {
 /** The start time string `ps` reports for a pid, or null when the process does not exist. */
 export function processStart(pid) {
   try {
+    // The C locale and UTC: `lstart` must read the same from a uk_UA terminal and an agent shell.
     const out = execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], {
+      env: { ...process.env, LC_ALL: "C", TZ: "UTC" },
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
     }).trim();
@@ -53,11 +55,18 @@ export class GuardHome {
     }
   }
 
-  writeJson(name, data) {
-    const file = this.path(name);
-    const tmp = `${file}.${process.pid}.tmp`;
-    writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 });
-    renameSync(tmp, file);
+  /** Best-effort by default (a full disk must not stop the guard); `strict` throws. */
+  writeJson(name, data, { strict = false } = {}) {
+    try {
+      const file = this.path(name);
+      const tmp = `${file}.${process.pid}.tmp`;
+      writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 });
+      renameSync(tmp, file);
+      return true;
+    } catch (error) {
+      if (strict) throw error;
+      return false;
+    }
   }
 
   exists(name) {
@@ -122,15 +131,21 @@ export class GuardHome {
     return out;
   }
 
-  /** Lock holder if its process is alive and is the same process (pid and start time). */
-  lockHolder(alive = defaultAlive) {
+  /**
+   * Lock holder if its process is alive and is the same process (pid and start time). A lock
+   * file that exists but cannot be read is not "free": a guard process found by its command line
+   * counts as the holder (`unreadable: true`).
+   */
+  lockHolder(alive = defaultAlive, scan = scanGuardProcesses) {
     const lock = this.readJson("lock");
-    if (!lock || typeof lock.pid !== "number") return null;
-    return alive(lock) ? lock : null;
+    if (lock && typeof lock.pid === "number") return alive(lock) ? lock : null;
+    if (!this.exists("lock")) return null;
+    const pid = scan().find((p) => p !== process.pid);
+    return pid === undefined ? null : { pid, unreadable: true };
   }
 
   /** Takes the lock; returns null when another live instance holds it. */
-  acquireLock({ pid = process.pid, alive = defaultAlive } = {}) {
+  acquireLock({ pid = process.pid, alive = defaultAlive, scan = scanGuardProcesses } = {}) {
     const mine = { pid, start: processStart(pid), at: this.now() };
     const file = this.path("lock");
     for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -139,7 +154,7 @@ export class GuardHome {
         return mine;
       } catch (error) {
         if (error.code !== "EEXIST") throw error;
-        if (this.lockHolder(alive)) return null;
+        if (this.lockHolder(alive, scan)) return null;
         rmSync(file, { force: true });
       }
     }
@@ -156,4 +171,21 @@ export class GuardHome {
 export function defaultAlive(lock) {
   const start = processStart(lock.pid);
   return start !== null && (lock.start == null || lock.start === start);
+}
+
+/** Pids of processes whose command line is a detached guard (`guard.mjs _run`). */
+export function scanGuardProcesses() {
+  try {
+    const out = execFileSync("ps", ["-axo", "pid=,command="], {
+      env: { ...process.env, LC_ALL: "C" },
+      encoding: "utf8",
+    });
+    return out
+      .split("\n")
+      .filter((line) => /guard\.mjs _run(\s|$)/.test(line))
+      .map((line) => Number(line.trim().split(/\s+/)[0]))
+      .filter((pid) => Number.isInteger(pid));
+  } catch {
+    return [];
+  }
 }

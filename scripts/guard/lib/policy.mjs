@@ -3,26 +3,40 @@ import { formatLocal, formatPercent, MINUTE } from "./util.mjs";
 
 export const UNKNOWN_USAGE_MAX_MS = 30 * MINUTE;
 
+/** A weekly limit that resets before the deadline is a pause, unless a weekly cap was asked for. */
+function weekStops(week, cfg, nowMs) {
+  if (!week.exhausted) return false;
+  const pauses =
+    cfg.weeklyCap == null &&
+    cfg.until != null &&
+    week.resetsAtMs !== null &&
+    week.resetsAtMs > nowMs &&
+    week.resetsAtMs < cfg.until;
+  return !pauses;
+}
+
+export function maxWakesReached(cfg, wakes) {
+  return cfg.maxWakes != null && wakes >= cfg.maxWakes;
+}
+
 /** The first stop condition that holds, or null. `stopWhenHit` is `{index, command}` or null. */
-export function evaluateStops({ nowMs, cfg, sample, wakes, manual = false, stopWhenHit = null }) {
+export function evaluateStops({ nowMs, cfg, sample, manual = false, stopWhenHit = null }) {
   if (manual) return { code: "manual", reason: "stop requested by the user" };
   if (cfg.until != null && nowMs >= cfg.until) {
     return { code: "deadline", reason: `deadline ${formatLocal(cfg.until)} reached` };
   }
-  if (cfg.maxWakes != null && wakes >= cfg.maxWakes) {
-    return { code: "max_wakes", reason: `${wakes} wakes done (limit ${cfg.maxWakes})` };
-  }
+  // `--max-wakes` is not here: it blocks wake N+1 (see `maxWakesReached`), it does not end the run.
   const { five, week } = sample ?? {};
   const current = (w) => w && (w.resetsAtMs === null || w.resetsAtMs > nowMs);
-  if (week && (week.exhausted || (cfg.weeklyCap != null && week.utilization >= cfg.weeklyCap))) {
-    // A weekly sample whose reset has passed is stale; the loop probes again before deciding.
-    if (current(week)) {
-      return week.exhausted
-        ? { code: "weekly_exhausted", reason: "weekly limit exhausted" }
-        : {
-            code: "weekly_cap",
-            reason: `weekly usage ${formatPercent(week.utilization)} reached the cap ${formatPercent(cfg.weeklyCap)}`,
-          };
+  // A weekly sample whose reset has passed is stale; the loop probes again before deciding.
+  if (week && current(week)) {
+    if (weekStops(week, cfg, nowMs))
+      return { code: "weekly_exhausted", reason: "weekly limit exhausted" };
+    if (cfg.weeklyCap != null && week.utilization >= cfg.weeklyCap) {
+      return {
+        code: "weekly_cap",
+        reason: `weekly usage ${formatPercent(week.utilization)} reached the cap ${formatPercent(cfg.weeklyCap)}`,
+      };
     }
   }
   if (five && current(five) && cfg.until != null && five.resetsAtMs !== null) {
@@ -57,25 +71,41 @@ export function usageAllowsWake({ sample, nowMs, cfg }) {
     return { ok: false, why: "usage_unknown_30m" };
   if (!sample.five) return { ok: false, why: "usage_incomplete" };
   if (cfg.weeklyCap != null && !sample.week) return { ok: false, why: "usage_incomplete" };
-  if (
-    sample.five.exhausted &&
-    (sample.five.resetsAtMs === null || sample.five.resetsAtMs > nowMs)
-  ) {
-    return { ok: false, why: "limit_exhausted" };
+  for (const w of [sample.five, sample.week]) {
+    if (w?.exhausted && (w.resetsAtMs === null || w.resetsAtMs > nowMs)) {
+      return { ok: false, why: "limit_exhausted" };
+    }
   }
   return { ok: true, why: "ok" };
 }
 
 /** CONTINUE / PAUSE / STOP for the `check` command and the state file. */
-export function verdictOf({ nowMs, cfg, sample, wakes, manual, stopWhenHit }) {
-  const stop = evaluateStops({ nowMs, cfg, sample, wakes, manual, stopWhenHit });
+export function verdictOf({ nowMs, cfg, sample, manual, stopWhenHit }) {
+  const stop = evaluateStops({ nowMs, cfg, sample, manual, stopWhenHit });
   if (stop) return { verdict: "STOP", ...stop };
   const five = sample?.five;
-  if (five?.exhausted && five.resetsAtMs !== null && five.resetsAtMs > nowMs) {
+  for (const [name, w] of [
+    ["five-hour", five],
+    ["weekly", sample?.week],
+  ]) {
+    if (w?.exhausted && w.resetsAtMs !== null && w.resetsAtMs > nowMs) {
+      return {
+        verdict: "PAUSE",
+        code: "limit_exhausted",
+        reason: `${name} limit exhausted until ${formatLocal(w.resetsAtMs)}`,
+      };
+    }
+  }
+  // With a weekly cap or a floor, an old or missing sample cannot show that the run is within them.
+  if (
+    (cfg.weeklyCap != null || cfg.sessionFloor != null) &&
+    (!sample || nowMs - sample.sampledAt > UNKNOWN_USAGE_MAX_MS)
+  ) {
     return {
       verdict: "PAUSE",
-      code: "limit_exhausted",
-      reason: `five-hour limit exhausted until ${formatLocal(five.resetsAtMs)}`,
+      code: "usage_unknown",
+      reason:
+        "usage has been unknown for over 30 minutes and cannot be refreshed; the weekly cap or floor cannot be checked",
     };
   }
   if (!sample)

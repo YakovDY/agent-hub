@@ -2,6 +2,7 @@
 // real signature checks, scriptable failures and a record of every command it received.
 import { webcrypto } from "node:crypto";
 import { createServer } from "node:http";
+import { sessionRow } from "./rows.mjs";
 
 const { subtle } = webcrypto;
 
@@ -11,6 +12,7 @@ export async function startFakeHub({ now = () => Date.now(), code = "K7QM2XRT" }
   const tokens = new Map(); // token -> {deviceId, expiresAt, expired}
   const hub = {
     sessions: new Map(),
+    raw: new Map(),
     calls: [],
     signIns: 0,
     tokenTtlMs: 12 * 3_600_000,
@@ -19,14 +21,16 @@ export async function startFakeHub({ now = () => Date.now(), code = "K7QM2XRT" }
     refuse: null,
     /** `(name, body) => void` after an accepted command. */
     onAccepted: null,
+    /** Sets fields on a session; the row is rebuilt as a full contract `Session`. */
     setSession(sessionId, fields) {
-      const prev = hub.sessions.get(sessionId) ?? {
-        sessionId,
-        state: "idle",
-        live: true,
-        lastActivityAt: new Date(now()).toISOString(),
-      };
-      hub.sessions.set(sessionId, { ...prev, ...fields });
+      const raw = { ...(hub.raw.get(sessionId) ?? {}), ...fields };
+      // A new state drops the fields derived from the old one unless the caller sets them.
+      if (fields.state !== undefined || fields.live !== undefined) {
+        for (const key of ["steer", "holder", "pid", "waitingFor", "activity"])
+          if (!(key in fields)) delete raw[key];
+      }
+      hub.raw.set(sessionId, raw);
+      hub.sessions.set(sessionId, sessionRow(sessionId, raw, now()));
     },
     expireTokens() {
       for (const t of tokens.values()) t.expired = true;
@@ -51,6 +55,11 @@ export async function startFakeHub({ now = () => Date.now(), code = "K7QM2XRT" }
 
   const server = createServer(async (req, res) => {
     if (hub.down) return req.socket.destroy();
+    if (hub.badBody) {
+      // 200 with a body that stops in the middle: a connection cut off.
+      res.writeHead(200, { "content-type": "application/json" });
+      return res.end('{"sessions": [');
+    }
     let raw = "";
     for await (const chunk of req) raw += chunk;
     const body = raw ? JSON.parse(raw) : {};

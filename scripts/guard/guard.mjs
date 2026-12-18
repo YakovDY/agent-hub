@@ -119,6 +119,34 @@ function stopWhenRunner(cfg, home) {
   };
 }
 
+/** Problems with guarding these ids, from the hub's snapshot (unknown id, no message channel). */
+function sessionProblems(snap, ids) {
+  if (!snap.ok)
+    return [
+      `cannot read the hub's sessions (${snap.code}); is the hub running and the guard paired?`,
+    ];
+  const rows = new Map(snap.body.sessions.map((r) => [r.sessionId, r]));
+  const out = [];
+  for (const id of ids) {
+    const row = rows.get(id);
+    if (!row) {
+      out.push(
+        `unknown session ${id}: the hub does not list it (check the id; a long-asleep session may be outside the roster window)`,
+      );
+    } else if (
+      row.live &&
+      row.state !== "asleep" &&
+      row.state !== "ended" &&
+      row.steer?.message === false
+    ) {
+      out.push(
+        `session ${id} is live but the hub has no message channel for it (${row.steer.reason ?? "unknown reason"}); the guard could not wake it`,
+      );
+    }
+  }
+  return out;
+}
+
 function runningLock(home) {
   return home.lockHolder();
 }
@@ -147,7 +175,7 @@ async function cmdPair(home, argv) {
   } catch (error) {
     fail(error.message);
   }
-  home.writeJson("device.json", device);
+  home.writeJson("device.json", device, { strict: true });
   chmodSync(home.path("device.json"), 0o600);
   home.log("paired", { device: device.deviceId });
   console.log(`paired as ${device.deviceId}; the key is in ${home.path("device.json")}`);
@@ -175,6 +203,7 @@ async function cmdStart(home, argv) {
       "prompt-file": { type: "string" },
       "permission-mode": { type: "string" },
       port: { type: "string" },
+      "allow-unknown-usage": { type: "boolean" },
     },
   });
   const device = loadDevice(home);
@@ -242,6 +271,11 @@ async function cmdStart(home, argv) {
     }
   }
   const holder = runningLock(home);
+  if (holder?.unreadable) {
+    fail(
+      `a guard process (pid ${holder.pid}) is alive but its lock file ${home.path("lock")} is unreadable; stop that process (kill ${holder.pid}) or remove the lock file, then start again`,
+    );
+  }
   if (holder)
     fail(
       `the guard is already running (pid ${holder.pid}); use \`add-session\`, or \`stop\` it first`,
@@ -258,9 +292,32 @@ async function cmdStart(home, argv) {
     );
   }
 
+  const problems = sessionProblems(await hub.snapshot(), cfg.sessions);
+  if (problems.length > 0) fail(problems.join("\n"));
+
+  // One fresh probe now: a probe that never works would mean no wake and nobody told.
+  let firstSample = null;
+  try {
+    firstSample = await probeFor(home)();
+  } catch (error) {
+    if (!values["allow-unknown-usage"]) {
+      fail(
+        `cannot read usage (${String(error?.message ?? error).slice(0, 120)}); the guard would never wake anything. ` +
+          "Fix `claude -p` (login, network), or pass --allow-unknown-usage to start anyway.",
+      );
+    }
+    console.log("warning: usage is unknown; the guard will not wake sessions until a probe works");
+  }
+  if (firstSample) home.writeJson("usage.json", rawOf(normalizeSample(firstSample, Date.now())));
+  if (!cfg.permissionMode) {
+    console.log(
+      "note: without --permission-mode a continued session uses your default permission mode and may wait at a permission card (the guard will notify after 15 minutes).",
+    );
+  }
+
   for (const name of ["STOP", "state.json"]) home.remove(name);
   home.takeMarkers();
-  home.writeJson("run.json", { cfg, port, extraPrompt, startedAt: Date.now() });
+  home.writeJson("run.json", { cfg, port, extraPrompt, startedAt: Date.now() }, { strict: true });
   const logFd = openSync(home.path("guard.log"), "a", 0o600);
   const child = spawn(process.execPath, [GUARD_PATH, "_run"], {
     detached: true,
@@ -297,6 +354,13 @@ async function cmdRun(home) {
   for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) {
     process.on(signal, () => {
       home.log("terminated", { signal });
+      if (!home.exists("STOP")) {
+        home.writeJson("STOP", {
+          at: Date.now(),
+          code: "terminated",
+          reason: `the guard was terminated (${signal})`,
+        });
+      }
       release();
       process.exit(0);
     });
@@ -427,10 +491,17 @@ function cmdStatus(home) {
   console.log(`STOP: ${stop ? `${formatLocal(stop.at)} ${stop.reason}` : "none"}`);
 }
 
-function cmdAddSession(home, argv) {
+async function cmdAddSession(home, argv) {
   const id = argv[0];
   if (!id) fail("usage: guard.mjs add-session <session id>");
   if (!runningLock(home)) fail("the guard is not running; use `start --session <id>`");
+  const run = home.readJson("run.json");
+  const device = loadDevice(home);
+  if (run && device) {
+    const hub = new HubClient({ baseUrl: `http://127.0.0.1:${run.port}`, device });
+    const problems = sessionProblems(await hub.snapshot(), [id]);
+    if (problems.length > 0) fail(problems.join("\n"));
+  }
   home.addMarker("add", id);
   console.log(`session ${id} will be guarded`);
 }
@@ -453,6 +524,8 @@ async function cmdStop(home) {
     console.log("the guard is not running");
     return;
   }
+  // STOP first, so agents see it even if the guard is killed before its own wrap-up.
+  home.writeJson("STOP", { at: Date.now(), code: "manual", reason: "stop requested by the user" });
   home.addMarker("stop");
   for (let i = 0; i < 300; i += 1) {
     if (!runningLock(home)) {

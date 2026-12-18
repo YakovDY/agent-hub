@@ -13,8 +13,14 @@ beforeEach(() => {
 });
 afterEach(async () => {
   // Never leave a detached guard behind.
-  const holder = new GuardHome(home).lockHolder();
-  if (holder) process.kill(holder.pid, "SIGTERM");
+  const holder = new GuardHome(home).lockHolder(undefined, () => []); // never scan: it could find another test's guard
+  if (holder) {
+    process.kill(holder.pid, "SIGTERM");
+    await until("guard exit", () => new GuardHome(home).lockHolder() === null, 5000).catch(
+      () => {},
+    );
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
   await hub?.close();
   hub = undefined;
   rmSync(home, { recursive: true, force: true });
@@ -190,10 +196,13 @@ describe("full lifecycle against a fake hub", { timeout: 40_000 }, () => {
     expect(status.stdout).toContain("running");
     expect(status.stdout).toContain("sess-1");
 
+    hub.setSession("sess-2", { state: "idle", live: true });
     expect((await runCli(["add-session", "sess-2"], { home, env })).status).toBe(0);
     expect((await runCli(["done", "--session", "sess-1"], { home, env })).status).toBe(0);
     const stopped = await runCli(["stop"], { home, env });
     expect(stopped.stdout).toContain("guard stopped");
+    // `stop` writes STOP itself, before the guard's own wrap-up.
+    expect(new GuardHome(home).readJson("STOP").code).toBe("manual");
     expect(new GuardHome(home).lockHolder()).toBeNull();
     expect((await runCli(["check"], { home, env })).status).toBe(3);
     expect((await runCli(["logs", "-n", "5"], { home, env })).stdout).toContain("stop");
@@ -237,5 +246,123 @@ describe("full lifecycle against a fake hub", { timeout: 40_000 }, () => {
       5000,
     );
     await until("exit", () => new GuardHome(home).lockHolder() === null, 5000);
+  });
+});
+
+describe("start checks and the stop paths", { timeout: 40_000 }, () => {
+  const baseEnv = (h) => ({
+    AGENT_HUB_GUARD_PORT: String(h.port),
+    AGENT_HUB_GUARD_USAGE_FILE: join(home, "u.json"),
+    AGENT_HUB_GUARD_TIMING: FAST_TIMING,
+  });
+  const okUsage = () =>
+    writeFileSync(
+      join(home, "u.json"),
+      JSON.stringify({
+        five_hour: {
+          utilization: 0.1,
+          resets_at: Math.floor(Date.now() / 1000) + 9000,
+          status: "allowed",
+        },
+        seven_day: { utilization: 0.1, resets_at: 4e9, status: "allowed" },
+      }),
+    );
+
+  it("refuses an unknown session and a live one with no message channel; add-session likewise", async () => {
+    hub = await startFakeHub();
+    hub.setSession("known", { state: "idle", live: true });
+    hub.setSession("mute", {
+      state: "idle",
+      live: true,
+      steer: {
+        message: false,
+        interrupt: false,
+        continue: false,
+        stop: false,
+        reason: "plugin_route_missing",
+      },
+    });
+    okUsage();
+    const env = baseEnv(hub);
+    expect((await runCli(["pair", hub.code], { home, env })).status).toBe(0);
+    const unknown = await runCli(["start", "--session", "nope", "--max-wakes", "3"], { home, env });
+    expect(unknown.status).toBe(1);
+    expect(unknown.stderr).toContain("unknown session nope");
+    const mute = await runCli(["start", "--session", "mute", "--max-wakes", "3"], { home, env });
+    expect(mute.stderr).toContain("no message channel");
+    expect(mute.stderr).toContain("plugin_route_missing");
+    const ok = await runCli(["start", "--session", "known", "--max-wakes", "3"], { home, env });
+    expect(ok.status, ok.stderr).toBe(0);
+    // L2: the note about the permission mode.
+    expect(ok.stdout).toContain("permission card");
+    expect((await runCli(["add-session", "nope"], { home, env })).stderr).toContain(
+      "unknown session",
+    );
+    expect((await runCli(["add-session", "mute"], { home, env })).stderr).toContain(
+      "no message channel",
+    );
+  });
+
+  it("refuses to start when usage cannot be read, unless told otherwise", async () => {
+    hub = await startFakeHub();
+    hub.setSession("known", { state: "idle", live: true });
+    const env = { ...baseEnv(hub), AGENT_HUB_GUARD_USAGE_FILE: join(home, "missing.json") };
+    expect((await runCli(["pair", hub.code], { home, env })).status).toBe(0);
+    const refused = await runCli(["start", "--session", "known", "--max-wakes", "3"], {
+      home,
+      env,
+    });
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toContain("cannot read usage");
+    expect(refused.stderr).toContain("--allow-unknown-usage");
+    const forced = await runCli(
+      ["start", "--session", "known", "--max-wakes", "3", "--allow-unknown-usage"],
+      { home, env },
+    );
+    expect(forced.status, forced.stderr).toBe(0);
+    expect(forced.stdout).toContain("usage is unknown");
+  });
+
+  it("a SIGTERM leaves a STOP file", async () => {
+    hub = await startFakeHub();
+    hub.setSession("known", { state: "idle", live: true });
+    okUsage();
+    const env = baseEnv(hub);
+    await runCli(["pair", hub.code], { home, env });
+    expect(
+      (await runCli(["start", "--session", "known", "--max-wakes", "3"], { home, env })).status,
+    ).toBe(0);
+    const gh = new GuardHome(home);
+    process.kill(gh.lockHolder().pid, "SIGTERM");
+    await until("STOP file", () => gh.readJson("STOP"), 10_000);
+    expect(gh.readJson("STOP").code).toBe("terminated");
+  });
+
+  it("start refuses while the lock file is unreadable and a guard process is alive", async () => {
+    hub = await startFakeHub();
+    hub.setSession("known", { state: "idle", live: true });
+    okUsage();
+    const env = baseEnv(hub);
+    await runCli(["pair", hub.code], { home, env });
+    expect(
+      (await runCli(["start", "--session", "known", "--max-wakes", "3"], { home, env })).status,
+    ).toBe(0);
+    const gh = new GuardHome(home);
+    const pid = gh.lockHolder().pid;
+    try {
+      writeFileSync(join(home, "lock"), "{ not json");
+      const second = await runCli(["start", "--session", "known", "--max-wakes", "3"], {
+        home,
+        env,
+      });
+      expect(second.status).toBe(1);
+      expect(second.stderr).toContain("unreadable");
+      expect(second.stderr).toMatch(/kill \d+/);
+    } finally {
+      process.kill(pid, "SIGTERM");
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      // The cleanup must not scan for (and signal) another test's guard.
+      rmSync(join(home, "lock"), { force: true });
+    }
   });
 });

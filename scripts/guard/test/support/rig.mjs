@@ -1,5 +1,5 @@
 // A scenario rig: fake clock, fake hub, fake usage source, a temp state dir, and `run()`.
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HubClient, pairDevice } from "../../lib/hub.mjs";
@@ -45,8 +45,13 @@ export async function makeRig({ cfg = {}, sessions = [], usage, timing = {}, pro
     name: "guard-test",
   });
   const hub = new HubClient({ baseUrl: server.baseUrl, device, now: clock.now });
-  for (const s of sessions)
-    server.setSession(s.id, { state: s.state ?? "idle", live: s.live ?? s.state !== "asleep" });
+  for (const { id, ...fields } of sessions) {
+    server.setSession(id, {
+      ...fields,
+      state: fields.state ?? "idle",
+      live: fields.live ?? fields.state !== "asleep",
+    });
+  }
   const rig = {
     dir,
     clock,
@@ -86,6 +91,7 @@ export async function makeRig({ cfg = {}, sessions = [], usage, timing = {}, pro
         extraPrompt: "",
         usageProbe: async () => {
           rig.probes.push(clock.now());
+          rig.onProbe?.();
           clock.t += probeCost;
           if (rig.probeFails) throw new Error("probe failed");
           return structuredClone(rig.usage);
@@ -106,6 +112,7 @@ export async function makeRig({ cfg = {}, sessions = [], usage, timing = {}, pro
     },
     async dispose() {
       await server.close();
+      chmodSync(dir, 0o700);
       rmSync(dir, { recursive: true, force: true });
     },
   };

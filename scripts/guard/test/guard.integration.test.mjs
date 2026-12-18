@@ -94,6 +94,12 @@ describe.skipIf(!ENABLED)("session guard against a dev core", { timeout: 180_000
   it("pairs with a user-made code, wakes an asleep session at the reset, and stops at its deadline", async () => {
     // The user's step: create a pairing code (the guard itself never mints one).
     const { code } = (await adminRequest(core.adminSock, "POST", "/admin/v1/pairing-codes")).body;
+    await until(
+      "provider on",
+      async () =>
+        (await client.snapshot()).providers?.find((p) => p.id === "reference")?.state === "on",
+      20_000,
+    );
     const project = (await client.snapshot()).projects[0];
     const launched = await client.command("sessions.launch", {
       projectId: project.projectId,

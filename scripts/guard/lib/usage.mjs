@@ -15,13 +15,24 @@ export function parseProbeOutput(stdout) {
       continue;
     }
     if (event?.type !== "rate_limit_event") continue;
-    const windows = event.rate_limit_info?.unifiedWindows ?? {};
+    const info = event.rate_limit_info ?? {};
+    const windows = info.unifiedWindows ?? {};
     const sample = {};
     for (const name of ["five_hour", "seven_day"]) {
       const w = windows[name];
       if (w) {
         sample[name] = { utilization: w.utilization, resets_at: w.resetsAt, status: w.status };
       }
+    }
+    // A rejected event without `unifiedWindows` still says which window is exhausted and when it resets.
+    const type = info.rateLimitType;
+    if (
+      info.status === "rejected" &&
+      typeof info.resetsAt === "number" &&
+      (type === "five_hour" || type === "seven_day") &&
+      !sample[type]
+    ) {
+      sample[type] = { utilization: 1, resets_at: info.resetsAt, status: "rejected" };
     }
     if (sample.five_hour || sample.seven_day) return sample;
   }

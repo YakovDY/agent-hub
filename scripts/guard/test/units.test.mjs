@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { HubClient, pairDevice } from "../lib/hub.mjs";
 import { wakeText, wrapUpText } from "../lib/messages.mjs";
-import { evaluateStops, usageAllowsWake, verdictOf } from "../lib/policy.mjs";
+import { evaluateStops, maxWakesReached, usageAllowsWake, verdictOf } from "../lib/policy.mjs";
 import { defaultAlive, GuardHome, processStart } from "../lib/state.mjs";
 import { normalizeSample, parseProbeOutput } from "../lib/usage.mjs";
 import { commandId, parseFraction, parseLocalTime } from "../lib/util.mjs";
@@ -105,7 +105,6 @@ describe("policy", () => {
       })?.code;
     expect(code({ cfg: {}, rest: { manual: true } })).toBe("manual");
     expect(code({ cfg: { until: now } })).toBe("deadline");
-    expect(code({ cfg: {}, wakes: 3 })).toBe("max_wakes");
     expect(code({ cfg: {}, sample: sample(ok5, { ...ok7, utilization: 0.4 }) })).toBe("weekly_cap");
     expect(code({ cfg: {}, sample: sample(ok5, { ...ok7, status: "rejected" }) })).toBe(
       "weekly_exhausted",
@@ -125,7 +124,9 @@ describe("policy", () => {
     expect(verdictOf({ nowMs: now, cfg, sample: sample(rejected, ok7), wakes: 0 }).verdict).toBe(
       "PAUSE",
     );
-    expect(verdictOf({ nowMs: now, cfg, sample: null, wakes: 0 }).verdict).toBe("CONTINUE");
+    expect(verdictOf({ nowMs: now, cfg: { until: cfg.until }, sample: null }).verdict).toBe(
+      "CONTINUE",
+    );
   });
 });
 
@@ -203,6 +204,129 @@ describe("hub client", () => {
       expect(await client.snapshot()).toMatchObject({ ok: false, code: "hub_unreachable" });
     } finally {
       hub.down = false;
+      await hub.close();
+    }
+  });
+});
+
+describe("review fixes (units)", () => {
+  it("H3: the process start time reads the same in any locale and time zone", () => {
+    const read = (env) => {
+      const saved = { LC_ALL: process.env.LC_ALL, TZ: process.env.TZ };
+      Object.assign(process.env, env);
+      try {
+        return processStart(process.pid);
+      } finally {
+        for (const [k, v] of Object.entries(saved)) {
+          if (v === undefined) delete process.env[k];
+          else process.env[k] = v;
+        }
+      }
+    };
+    const a = read({ LC_ALL: "uk_UA.UTF-8", TZ: "Asia/Tokyo" });
+    const b = read({ LC_ALL: "C.UTF-8", TZ: "America/New_York" });
+    expect(a).not.toBeNull();
+    expect(a).toBe(b);
+  });
+
+  it("L4: an unreadable lock is not free while a guard process is alive", () => {
+    const home = new GuardHome(tmp());
+    writeFileSync(home.path("lock"), "{ not json");
+    expect(home.lockHolder(defaultAlive, () => [])).toBeNull();
+    expect(home.lockHolder(defaultAlive, () => [process.pid])).toBeNull(); // only ourselves
+    expect(home.lockHolder(defaultAlive, () => [4242])).toEqual({ pid: 4242, unreadable: true });
+    expect(home.acquireLock({ scan: () => [4242] })).toBeNull();
+    expect(home.acquireLock({ scan: () => [] })).not.toBeNull();
+  });
+
+  it("a rejected event without unifiedWindows is read as an exhausted window", () => {
+    const five = parseProbeOutput(
+      JSON.stringify({
+        type: "rate_limit_event",
+        rate_limit_info: { status: "rejected", rateLimitType: "five_hour", resetsAt: 1234 },
+      }),
+    );
+    expect(five.five_hour).toEqual({ utilization: 1, resets_at: 1234, status: "rejected" });
+    expect(normalizeSample(five, 0).five).toMatchObject({ exhausted: true, resetsAtMs: 1_234_000 });
+    const week = parseProbeOutput(
+      JSON.stringify({
+        type: "rate_limit_event",
+        rate_limit_info: { status: "rejected", rateLimitType: "seven_day", resetsAt: 99 },
+      }),
+    );
+    expect(week.seven_day.status).toBe("rejected");
+    // An allowed event without windows says nothing: still no sample.
+    expect(
+      parseProbeOutput(
+        JSON.stringify({
+          type: "rate_limit_event",
+          rate_limit_info: { status: "allowed", rateLimitType: "five_hour", resetsAt: 5 },
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  it("M1: max wakes does not stop the run by itself", () => {
+    expect(
+      evaluateStops({ nowMs: 1, cfg: { maxWakes: 2, until: 10 }, sample: null, wakes: 2 }),
+    ).toBeNull();
+    expect(maxWakesReached({ maxWakes: 2 }, 2)).toBe(true);
+    expect(maxWakesReached({ maxWakes: 2 }, 1)).toBe(false);
+    expect(maxWakesReached({}, 99)).toBe(false);
+  });
+
+  it("H4: with a weekly cap or floor, an old sample pauses the run", () => {
+    const now = 1_000_000_000_000;
+    const old = normalizeSample(
+      {
+        five_hour: { utilization: 0.1, resets_at: (now + 3_600_000) / 1000, status: "allowed" },
+        seven_day: { utilization: 0.1, resets_at: (now + 9e8) / 1000, status: "allowed" },
+      },
+      now - 31 * 60_000,
+    );
+    expect(verdictOf({ nowMs: now, cfg: { weeklyCap: 0.4 }, sample: old })).toMatchObject({
+      verdict: "PAUSE",
+      code: "usage_unknown",
+    });
+    expect(verdictOf({ nowMs: now, cfg: { weeklyCap: 0.4 }, sample: null }).verdict).toBe("PAUSE");
+    expect(verdictOf({ nowMs: now, cfg: { until: now + 1e9 }, sample: old }).verdict).toBe(
+      "CONTINUE",
+    );
+  });
+
+  it("L3: a weekly limit that resets before the deadline pauses, unless a cap was asked for", () => {
+    const now = 1_000_000_000_000;
+    const week = normalizeSample(
+      {
+        five_hour: { utilization: 0.1, resets_at: (now + 3_600_000) / 1000, status: "allowed" },
+        seven_day: { utilization: 1, resets_at: (now + 7_200_000) / 1000, status: "rejected" },
+      },
+      now,
+    );
+    const until = now + 10 * 3_600_000;
+    expect(evaluateStops({ nowMs: now, cfg: { until }, sample: week })).toBeNull();
+    expect(verdictOf({ nowMs: now, cfg: { until }, sample: week }).verdict).toBe("PAUSE");
+    expect(usageAllowsWake({ sample: week, nowMs: now, cfg: { until } }).ok).toBe(false);
+    expect(evaluateStops({ nowMs: now, cfg: { until, weeklyCap: 0.5 }, sample: week }).code).toBe(
+      "weekly_exhausted",
+    );
+    expect(evaluateStops({ nowMs: now, cfg: { until: now + 3_600_000 }, sample: week }).code).toBe(
+      "weekly_exhausted",
+    );
+    expect(evaluateStops({ nowMs: now, cfg: { maxWakes: 3 }, sample: week }).code).toBe(
+      "weekly_exhausted",
+    );
+  });
+
+  it("hub client: a 200 with a cut-off body counts as unreachable", async () => {
+    const hub = await startFakeHub();
+    try {
+      const device = await pairDevice({ baseUrl: hub.baseUrl, code: hub.code, name: "g" });
+      const client = new HubClient({ baseUrl: hub.baseUrl, device });
+      hub.badBody = true;
+      expect(await client.snapshot()).toMatchObject({ ok: false, code: "hub_unreachable" });
+      expect(await client.signIn()).toMatchObject({ ok: false, code: "hub_unreachable" });
+    } finally {
       await hub.close();
     }
   });

@@ -33,6 +33,10 @@ async function request(fetchFn, baseUrl, method, path, { token, body, timeoutMs 
     } catch {
       // empty or non-JSON body
     }
+    // A 200 whose body was cut off or is not an object is a broken connection, not an answer.
+    if (res.status === 200 && (json === null || typeof json !== "object")) {
+      return { status: 0, body: null, networkError: "bad_body" };
+    }
     return { status: res.status, body: json };
   } catch (error) {
     return { status: 0, body: null, networkError: error?.name ?? "error" };
@@ -87,6 +91,7 @@ export class HubClient {
     if (challenge.status !== 200)
       return { ok: false, ...errorOf(challenge.status, challenge.body) };
     const { nonce } = challenge.body;
+    if (typeof nonce !== "string") return { ok: false, code: "hub_unreachable" };
     const signature = await subtle.sign(
       { name: "ECDSA", hash: "SHA-256" },
       await this.#key(),
@@ -101,6 +106,9 @@ export class HubClient {
     });
     if (token.status === 0) return { ok: false, code: "hub_unreachable" };
     if (token.status !== 200) return { ok: false, ...errorOf(token.status, token.body) };
+    if (typeof token.body.token !== "string" || Number.isNaN(Date.parse(token.body.expiresAt))) {
+      return { ok: false, code: "hub_unreachable" };
+    }
     this.token = token.body.token;
     this.tokenExpiresAt = Date.parse(token.body.expiresAt);
     return { ok: true };
@@ -134,7 +142,10 @@ export class HubClient {
   }
 
   async snapshot() {
-    return this.#call("GET", "/api/v1/snapshot", undefined, 30_000);
+    const res = await this.#call("GET", "/api/v1/snapshot", undefined, 30_000);
+    if (res.ok && !Array.isArray(res.body?.sessions))
+      return { ok: false, status: 0, code: "hub_unreachable" };
+    return res;
   }
 
   /** `{ok, status, code?, body}`; a rejected command carries the API's `code`. */
