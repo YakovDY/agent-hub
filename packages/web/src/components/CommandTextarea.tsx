@@ -26,7 +26,7 @@ export function isCommandsChanged(event: EventEnvelope, sessionId: string): bool
 
 /**
  * The session's command list, fetched once when first `wanted` (the first `/` typed) and again
- * on `session.commands.changed`; memory only. A failed read leaves the list empty and is
+ * on `session.commands.changed`; memory only. A failed read, or a `none` answer, leaves the list empty and is
  * tried again the next time the menu is wanted.
  */
 export function useSessionCommands(
@@ -56,7 +56,8 @@ export function useSessionCommands(
     active.load().then(
       (answer) => {
         if (mine !== inFlight.current) return;
-        loaded.current = true;
+        // FB-84: a `none` answer is a failed listing; it is not kept, the next `/` asks again.
+        loaded.current = answer.source !== "none";
         setCommands(answer.commands);
         setLoading(false);
       },

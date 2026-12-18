@@ -9,7 +9,7 @@ import { getProjectLaunch } from "../api/projects.ts";
 import { launchSession } from "../api/sessions.ts";
 import { OptionField } from "../components/OptionField.tsx";
 import { t } from "../i18n/uk.ts";
-import { effectiveProviders, type LEGACY_PROVIDER } from "../providers/capabilities.ts";
+import { effectiveProviders, LEGACY_PROVIDER } from "../providers/capabilities.ts";
 import { BARE_INFO, FULL_INFO } from "../testing/provider-fixtures.ts";
 import {
   defaultChoice,
@@ -17,6 +17,8 @@ import {
   type LaunchChoice,
   LaunchForm,
   launchRequest,
+  ModelPickers,
+  showsModelField,
 } from "./LaunchPage.tsx";
 
 const [alpha, bare] = effectiveProviders([FULL_INFO, BARE_INFO]) as [
@@ -134,6 +136,51 @@ describe("elements of the form per provider", () => {
   it("keeps the free-text model fallback for a form without models only in legacy mode", () => {
     expect(form()).toContain(t("launch.model.fallbackHint"));
     expect(form({ choices: [choice(alpha)] })).not.toContain(t("launch.model.fallbackHint"));
+  });
+});
+
+describe("a failed model list (FB-84)", () => {
+  const values = { model: "", effort: "" as const };
+
+  it("keeps the field with the unavailable text and a retry for a provider with models", () => {
+    const html = renderToStaticMarkup(
+      <ModelPickers
+        state="failed"
+        values={values}
+        onChange={() => {}}
+        unavailable={{ onRetry: () => {} }}
+      />,
+    );
+    expect(html).toContain(t("launch.model"));
+    expect(html).toContain("Список моделей недоступний");
+    expect(html).toContain("Спробувати ще");
+    expect(html).not.toContain("<input");
+  });
+
+  it("shows the field for a provider with the models capability even when the list failed", () => {
+    expect(showsModelField(alpha, true, "failed")).toBe(true);
+    expect(showsModelField(alpha, true, null)).toBe(true);
+  });
+
+  it("hides it for a provider without the capability, whatever the list state", () => {
+    expect(showsModelField(bare, true, "failed")).toBe(false);
+    expect(showsModelField(bare, true, null)).toBe(false);
+  });
+
+  it("hides it without a loader (nothing to retry) but keeps legacy's free text", () => {
+    expect(showsModelField(alpha, false, "failed")).toBe(false);
+    expect(showsModelField(LEGACY_PROVIDER, false, "failed")).toBe(true);
+  });
+
+  it("launches without a chosen model: no model in the request (the project default)", () => {
+    const request = launchRequest(
+      "prj",
+      { prompt: "go", title: "", options: {}, model: "", effort: "" },
+      [],
+      alpha,
+    );
+    expect(request).not.toHaveProperty("model");
+    expect(request).not.toHaveProperty("effort");
   });
 });
 

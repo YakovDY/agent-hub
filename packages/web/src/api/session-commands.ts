@@ -6,8 +6,8 @@ function providerQuery(provider: string | undefined): string {
   return provider === undefined ? "" : `?provider=${encodeURIComponent(provider)}`;
 }
 
-/** The core's listing run is cut at 5 s; the read gets a little more. */
-export const COMMANDS_TIMEOUT_MS = 8_000;
+/** FB-84: a core listing run is two attempts (5 s + 15 s) within the gateway's 25 s; the read gets a little more. */
+export const COMMANDS_TIMEOUT_MS = 30_000;
 
 /**
  * `GET /api/v1/projects/{projectId}/commands` (FB-45): the commands and skills at a project's

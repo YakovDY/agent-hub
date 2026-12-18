@@ -148,6 +148,21 @@ export function modelsStateOf(result: ProjectModels): ModelsState {
 }
 
 /**
+ * FB-84: whether the form shows the model field. A legacy form always does (free text when the
+ * list failed); a provider does when it has the `models` capability and a loader, also while
+ * the list is failed (the field then offers a retry); one without the capability never does
+ * (AD-100): the capability tells the two cases apart, not the empty list.
+ */
+export function showsModelField(
+  provider: WebProvider,
+  hasLoader: boolean,
+  state: ModelsState,
+): boolean {
+  if (provider.legacy) return true;
+  return can(provider, "models") && (state !== "failed" || hasLoader);
+}
+
+/**
  * The request for the core from the form: empty optional fields are left out. A core without
  * providers (the legacy provider) gets `permissionMode` and no `provider`/`options`; a real
  * provider gets `provider` and `options`.
@@ -182,13 +197,38 @@ export function ModelPickers({
   values,
   onChange,
   sheet,
+  unavailable,
 }: {
   state: ModelsState;
+  /**
+   * FB-84: a provider that offers models whose list could not be read: the field stays, says so
+   * and offers a retry; launching without a model uses the project default.
+   */
+  unavailable?: { onRetry: () => void };
   /** FB-81: force the bottom sheet (the phone shell); default follows the screen width. */
   sheet?: boolean;
   values: Pick<LaunchFormValues, "model" | "effort">;
   onChange: (patch: Partial<Pick<LaunchFormValues, "model" | "effort">>) => void;
 }) {
+  if (state === "failed" && unavailable) {
+    return (
+      <div className="picker">
+        <div className="option-field ro">
+          <span className="option-label">{t("launch.model")}</span>
+          <span className="option-value muted" role="status">
+            {t("launch.model.unavailable")}
+          </span>
+          <button
+            type="button"
+            className="btn-ghost option-field-retry"
+            onClick={unavailable.onRetry}
+          >
+            {t("launch.model.retry")}
+          </button>
+        </div>
+      </div>
+    );
+  }
   if (state === "failed") {
     return (
       <label>
@@ -296,6 +336,8 @@ export function LaunchForm({
   const [modelsState, setModelsState] = useState<ModelsState>(
     models && wantsModels ? null : "failed",
   );
+  const [modelsTry, setModelsTry] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `modelsTry` re-runs the load (FB-84)
   useEffect(() => {
     if (!models || !wantsModels) {
       setModelsState("failed");
@@ -310,7 +352,7 @@ export function LaunchForm({
     return () => {
       live = false;
     };
-  }, [models, provider, wantsModels]);
+  }, [models, provider, wantsModels, modelsTry]);
   const commandsSource = useMemo(
     () =>
       !can(provider, "commands")
@@ -457,11 +499,14 @@ export function LaunchForm({
           />
         </label>
         <div className="option-row">
-          {(provider.legacy || (wantsModels && modelsState !== "failed")) && (
+          {showsModelField(provider, models !== undefined, modelsState) && (
             <ModelPickers
               state={modelsState}
               values={values}
               onChange={set}
+              {...(provider.legacy
+                ? {}
+                : { unavailable: { onRetry: () => setModelsTry((n) => n + 1) } })}
               sheet={phone ? true : undefined}
             />
           )}

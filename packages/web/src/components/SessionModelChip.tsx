@@ -33,22 +33,38 @@ import {
 } from "./composer-chip-model.ts";
 import { ModelEffortPicker } from "./ModelEffortPicker.tsx";
 import { effortWord, type PickerValue } from "./model-effort-picker-model.ts";
-import { forgetProjectModels, loadProjectModels } from "./project-models.ts";
+import { armAutoRetry, forgetProjectModels, loadProjectModels } from "./project-models.ts";
 
 type Listing =
   | { status: "loading" }
   | { status: "failed" }
   | { status: "ready"; models: ProjectModels };
 
-/** Loads the project's model list once per project; `retry` reads it again. */
+/**
+ * Loads the project's model list once per project; `retry` reads it again. A failed list is
+ * also retried by itself (FB-84) after the core's back-off, only while the page is visible and
+ * at most `AUTO_RETRY_MAX` times; opening the picker retries it too (`onOpen`).
+ */
 function useModelList(
   projectId: string,
   enabled: boolean,
   load: (projectId: string, provider?: string) => Promise<ProjectModels>,
   provider: string | undefined,
-): { listing: Listing; retry: () => void } {
+): { listing: Listing; retry: () => void; retryQuietly: () => void } {
   const [listing, setListing] = useState<Listing>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
+  const [autoTries, setAutoTries] = useState(0);
+  const failed = listing.status === "failed";
+  useEffect(() => {
+    if (!enabled || !failed) return;
+    return (
+      armAutoRetry(autoTries, () => {
+        setAutoTries((n) => n + 1);
+        forgetProjectModels(projectId, provider);
+        setAttempt((n) => n + 1);
+      }) ?? undefined
+    );
+  }, [enabled, failed, autoTries, projectId, provider]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` re-runs the load
   useEffect(() => {
     if (!enabled) return;
@@ -64,7 +80,16 @@ function useModelList(
       live = false;
     };
   }, [projectId, enabled, load, provider, attempt]);
-  return { listing, retry: () => setAttempt((n) => n + 1) };
+  return {
+    listing,
+    retry: () => setAttempt((n) => n + 1),
+    // Opening the picker on a failed list asks again (not counted as an automatic try).
+    retryQuietly: () => {
+      if (!failed) return;
+      forgetProjectModels(projectId, provider);
+      setAttempt((n) => n + 1);
+    },
+  };
 }
 
 type ChipSession = Pick<
@@ -116,7 +141,7 @@ export function SessionModelChip({
     ? chipMode(session.steer, canContinue, session.model != null)
     : "hidden";
   const resting = !session.steer.message;
-  const { listing, retry } = useModelList(
+  const { listing, retry, retryQuietly } = useModelList(
     session.projectId,
     mode === "full" || mode === "model",
     loadModels,
@@ -202,6 +227,7 @@ export function SessionModelChip({
             }
           : {})}
         listState={listing.status === "ready" ? "ready" : listing.status}
+        onOpen={retryQuietly}
         onRetry={() => {
           forgetProjectModels(session.projectId, requestProviderId(provider));
           retry();

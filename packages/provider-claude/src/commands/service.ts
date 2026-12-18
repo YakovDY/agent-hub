@@ -3,9 +3,14 @@
  *
  * Sources, best first: the session's own host (a hub-hosted session reports its list after
  * init and replaces it on `commands_changed`); a listing process at the session's recorded
- * cwd (`listing.ts`; one run per cwd at a time, 5 s timeout, result cached per cwd for about
- * 10 minutes, fetched lazily on the first request); when listing fails, the last list a
- * hosted session with the same cwd reported; else an empty list.
+ * cwd (`listing.ts`; one run per cwd at a time, result cached per cwd for about 10 minutes,
+ * fetched lazily on the first request); when listing fails, the newest of the stale listing
+ * and the last list a hosted session with the same cwd reported; else an empty list.
+ *
+ * FB-84: a run tries twice (5 s, then 15 s, each attempt with its own process and abort) before
+ * it counts as failed, so one slow start under load no longer hides the lists; callers that
+ * joined the run share the outcome and the 30 s back-off starts only after the retry failed.
+ * The whole run (at most 20 s) must fit the gateway's `commands.list`/`models.list` limit.
  *
  * Memory only: the lists hold private skill names and descriptions (AD-18), so nothing here
  * stores, logs or counts anything but sizes and sources.
@@ -21,6 +26,8 @@ import { deriveCommands } from "./derive.ts";
 import type { ListCommands, ListingSessions } from "./listing.ts";
 
 export const COMMANDS_LISTING_TIMEOUT_MS = 5_000;
+/** FB-84: the second attempt of a failed run; the worst case of a run is the sum of both. */
+export const COMMANDS_LISTING_RETRY_TIMEOUT_MS = 15_000;
 export const COMMANDS_CACHE_TTL_MS = 10 * 60_000;
 /** After a failed listing the same cwd is not tried again for this long. */
 export const COMMANDS_FAILURE_BACKOFF_MS = 30_000;
@@ -43,7 +50,10 @@ export interface CommandsServiceOptions {
   log: Logger;
   /** A hosted session's list was replaced (`session.commands.changed`). */
   onChanged: (sessionId: string, fetchedAt: number) => void;
+  /** FB-84: the project id of a root, for the failure log (never the path); null when unknown. */
+  projectIdOf?: (cwd: string) => string | null;
   timeoutMs?: number;
+  retryTimeoutMs?: number;
   ttlMs?: number;
   now?: () => number;
 }
@@ -131,8 +141,13 @@ export class SessionCommandsService {
     }
     const fresh = await this.listNow(cwd);
     if (fresh.held !== null) return this.answer(fresh.ran ? "listing" : "cache", fresh.held);
+    // A stale but good list beats none (FB-84); the newer of it and a hosted session's list.
     const fallback = this.lastHostedByCwd.get(cwd);
-    if (fallback !== undefined) return this.answer("cache", fallback);
+    const best =
+      fallback !== undefined && (!cached || fallback.fetchedAt > cached.fetchedAt)
+        ? fallback
+        : cached;
+    if (best !== undefined) return this.answer("cache", best);
     return { source: "none", fetchedAt: null, commands: [] };
   }
 
@@ -162,17 +177,30 @@ export class SessionCommandsService {
     }
   }
 
+  /** A run: one attempt, and one retry with a longer limit when it timed out or errored. */
   private async run(cwd: string): Promise<Held | null> {
+    const { options } = this;
+    const limits = [
+      options.timeoutMs ?? COMMANDS_LISTING_TIMEOUT_MS,
+      options.retryTimeoutMs ?? COMMANDS_LISTING_RETRY_TIMEOUT_MS,
+    ];
+    for (const [index, limit] of limits.entries()) {
+      const held = await this.attempt(cwd, limit, index + 1);
+      if (held !== null) return held;
+    }
+    this.failedUntil.set(cwd, this.now() + COMMANDS_FAILURE_BACKOFF_MS);
+    capped(this.failedUntil);
+    return null;
+  }
+
+  private async attempt(cwd: string, limitMs: number, attempt: number): Promise<Held | null> {
     const { options } = this;
     const id = options.listing.register();
     const controller = new AbortController();
     const started = this.now();
     let timer: NodeJS.Timeout | undefined;
     const timeout = new Promise<"timeout">((resolve) => {
-      timer = setTimeout(
-        () => resolve("timeout"),
-        options.timeoutMs ?? COMMANDS_LISTING_TIMEOUT_MS,
-      );
+      timer = setTimeout(() => resolve("timeout"), limitMs);
     });
     try {
       const outcome = await Promise.race([
@@ -184,9 +212,11 @@ export class SessionCommandsService {
       ]);
       if (outcome === "timeout" || outcome === "error") {
         controller.abort();
-        this.failedUntil.set(cwd, this.now() + COMMANDS_FAILURE_BACKOFF_MS);
-        capped(this.failedUntil);
-        options.log.warn("commands_listing_failed", { reason: outcome });
+        options.log.warn("commands_listing_failed", {
+          reason: outcome,
+          attempt,
+          projectId: options.projectIdOf?.(cwd) ?? null,
+        });
         return null;
       }
       const held: Held = {
@@ -201,6 +231,7 @@ export class SessionCommandsService {
         source: "listing",
         count: held.items.length,
         ms: this.now() - started,
+        attempt,
       });
       return held;
     } finally {

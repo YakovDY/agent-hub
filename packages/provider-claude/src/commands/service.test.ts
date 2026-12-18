@@ -32,6 +32,8 @@ function setup(
     list?: (cwd: string, id: string, signal: AbortSignal) => Promise<unknown[]>;
     alive?: Set<string>;
     timeoutMs?: number;
+    retryTimeoutMs?: number;
+    projectIdOf?: (cwd: string) => string | null;
   } = {},
 ) {
   const clock = { now: 1_000_000 };
@@ -57,6 +59,8 @@ function setup(
     onChanged: (sessionId, fetchedAt) => changed.push({ sessionId, fetchedAt }),
     now: () => clock.now,
     ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
+    ...(options.retryTimeoutMs === undefined ? {} : { retryTimeoutMs: options.retryTimeoutMs }),
+    ...(options.projectIdOf === undefined ? {} : { projectIdOf: options.projectIdOf }),
   });
   return { service, clock, lines, calls, changed, listing, alive };
 }
@@ -128,19 +132,89 @@ describe("SessionCommandsService", () => {
   });
 
   it("times out after the limit, aborts the run and answers none; no retry within the back-off", async () => {
-    const t = setup({ list: () => new Promise<unknown[]>(() => {}), timeoutMs: 20 });
+    const t = setup({
+      list: () => new Promise<unknown[]>(() => {}),
+      timeoutMs: 20,
+      retryTimeoutMs: 20,
+      projectIdOf: () => "proj-1",
+    });
     const answer = await t.service.get("s1");
     expect(answer).toEqual({ source: "none", fetchedAt: null, commands: [] });
-    expect(t.calls[0]?.signal.aborted).toBe(true);
-    expect(t.lines.join("")).toContain("commands_listing_failed");
+    // FB-84: two attempts, each aborted, each with its own id; the log has the project id, not the path.
+    expect(t.calls).toHaveLength(2);
+    expect(t.calls.every((c) => c.signal.aborted)).toBe(true);
+    expect(t.calls[0]?.id).not.toBe(t.calls[1]?.id);
+    const log = t.lines.join("");
+    expect(log).toContain("commands_listing_failed");
+    expect(log).toContain('"attempt":1');
+    expect(log).toContain('"attempt":2');
+    expect(log).toContain("proj-1");
+    expect(log).not.toContain("/w/a");
     // The id stays registered a while after the run, so late hooks are still dropped.
     expect(t.listing.has(t.calls[0]?.id)).toBe(true);
+    expect(t.listing.has(t.calls[1]?.id)).toBe(true);
 
     expect((await t.service.get("s1"))?.source).toBe("none");
-    expect(t.calls).toHaveLength(1);
+    expect(t.calls).toHaveLength(2);
     t.clock.now += COMMANDS_FAILURE_BACKOFF_MS + 1;
     await t.service.get("s1");
+    expect(t.calls).toHaveLength(4);
+  });
+
+  it("FB-84: a timed-out first attempt is retried once with the longer limit and succeeds", async () => {
+    let n = 0;
+    const t = setup({
+      list: () => (++n === 1 ? new Promise<unknown[]>(() => {}) : Promise.resolve(SYNTH)),
+      timeoutMs: 20,
+      retryTimeoutMs: 1000,
+    });
+    const answer = await t.service.get("s1");
+    expect(answer?.source).toBe("listing");
+    expect(answer?.commands).toHaveLength(2);
     expect(t.calls).toHaveLength(2);
+    expect(t.calls[0]?.signal.aborted).toBe(true);
+    expect(t.calls[1]?.signal.aborted).toBe(false);
+    // No back-off after a retry that worked: the cache serves, and a later expiry lists again.
+    expect((await t.service.get("s1"))?.source).toBe("cache");
+  });
+
+  it("FB-84: an error on the first attempt is retried too", async () => {
+    let n = 0;
+    const t = setup({
+      list: () => (++n === 1 ? Promise.reject(new Error("boom")) : Promise.resolve(SYNTH)),
+    });
+    expect((await t.service.get("s1"))?.source).toBe("listing");
+    expect(t.calls).toHaveLength(2);
+  });
+
+  it("FB-84: callers that join a run with a retry share its result", async () => {
+    let n = 0;
+    const t = setup({
+      list: () => (++n === 1 ? new Promise<unknown[]>(() => {}) : Promise.resolve(SYNTH)),
+      timeoutMs: 20,
+      retryTimeoutMs: 1000,
+    });
+    const [a, b] = await Promise.all([t.service.get("s1"), t.service.get("s2")]);
+    expect(a?.commands).toHaveLength(2);
+    expect(b?.commands).toHaveLength(2);
+    expect(t.calls).toHaveLength(2);
+  });
+
+  it("FB-84: a stale listing is answered instead of none when the refresh fails", async () => {
+    let fail = false;
+    const t = setup({
+      list: () => (fail ? Promise.reject(new Error("boom")) : Promise.resolve(SYNTH)),
+      timeoutMs: 20,
+      retryTimeoutMs: 20,
+    });
+    expect((await t.service.get("s1"))?.source).toBe("listing");
+    fail = true;
+    t.clock.now += COMMANDS_CACHE_TTL_MS + 1;
+    const answer = await t.service.get("s1");
+    expect(answer?.source).toBe("cache");
+    expect(answer?.commands).toHaveLength(2);
+    // During the back-off the stale list is still what answers.
+    expect((await t.service.get("s1"))?.source).toBe("cache");
   });
 
   it("falls back to the last list a hosted session with the same cwd reported", async () => {

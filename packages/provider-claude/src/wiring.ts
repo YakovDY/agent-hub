@@ -467,6 +467,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
         }),
         listing: listingSessions,
         log,
+        projectIdOf: (cwd) => listProjects(db).find((row) => row.rootPath === cwd)?.id ?? null,
         onChanged: (sessionId, fetchedAt) =>
           bus.publish(EventTypes.sessionCommandsChanged, {
             sessionId,

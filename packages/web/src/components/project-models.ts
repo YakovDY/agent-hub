@@ -9,13 +9,18 @@ import { session as auth } from "../auth/session.ts";
 import { PLAIN_NAMES, type SettingNames, settingNamesOf } from "./composer-chip-model.ts";
 
 const KEEP_MS = 60_000;
+/** FB-84: the core skips a failed project for 30 s; the automatic retry waits a little longer. */
+export const AUTO_RETRY_MS = 31_000;
+/** FB-84: automatic retries of a failed list per view. */
+export const AUTO_RETRY_MAX = 3;
 const cache = new Map<string, { at: number; promise: Promise<ProjectModels> }>();
 
 const cacheKey = (projectId: string, provider: string | undefined) =>
   `${projectId}|${provider ?? ""}`;
 
 /**
- * The list of a project, from memory for a minute; a failed read is not kept. `provider` (FB-49)
+ * The list of a project, from memory for a minute; a failed read and a `source: "none"` answer
+ * (the core's failed listing, FB-84) are not kept. `provider` (FB-49)
  * picks the agent; absent for a core without providers (the request is then unchanged).
  */
 export function loadProjectModels(projectId: string, provider?: string): Promise<ProjectModels> {
@@ -24,10 +29,30 @@ export function loadProjectModels(projectId: string, provider?: string): Promise
   if (held && Date.now() - held.at < KEEP_MS) return held.promise;
   const promise = auth.authed((token) => getProjectModels(token, projectId, undefined, provider));
   cache.set(key, { at: Date.now(), promise });
-  promise.catch(() => {
+  const drop = () => {
     if (cache.get(key)?.promise === promise) cache.delete(key);
-  });
+  };
+  promise.then((list) => {
+    if (list.source === "none") drop();
+  }, drop);
   return promise;
+}
+
+/**
+ * FB-84: arms one automatic retry of a failed list, `AUTO_RETRY_MS` from now, unless `tries`
+ * reached `AUTO_RETRY_MAX`. A timer that fires while the page is hidden retries nothing. Returns
+ * the cancel function, or null when no retry is armed.
+ */
+export function armAutoRetry(
+  tries: number,
+  retry: () => void,
+  isVisible: () => boolean = () => document.visibilityState !== "hidden",
+): (() => void) | null {
+  if (tries >= AUTO_RETRY_MAX) return null;
+  const timer = setTimeout(() => {
+    if (isVisible()) retry();
+  }, AUTO_RETRY_MS);
+  return () => clearTimeout(timer);
 }
 
 /** Drops the kept list (the chip's "Спробувати ще"). */

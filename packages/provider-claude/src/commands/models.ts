@@ -136,6 +136,11 @@ export class ProjectModelsService {
       await this.warm(cwd).catch(() => undefined);
       held = fresh();
       source = "listing";
+      // FB-84: a failed listing run answers the stale list (good, only old) instead of none.
+      if (held === null) {
+        held = this.cache.get(cwd) ?? null;
+        source = "cache";
+      }
     }
     if (held === null || held.models.length === 0) {
       return { source: "none", fetchedAt: null, models: [], defaultEffort: null };

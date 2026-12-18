@@ -97,6 +97,27 @@ describe("createSdkListing", () => {
     await expect(list("/w", "id", controller.signal)).rejects.toThrow("aborted");
   });
 
+  it("FB-84: aborting a run that hangs closes its query (no child process is left)", async () => {
+    const { sdk, seen } = fakeSdk([]);
+    sdk.query = (params) => {
+      const entry: Seen = { ...params, closed: 0, promptPending: null };
+      seen.push(entry);
+      return {
+        initializationResult: () => new Promise(() => {}),
+        close: () => {
+          entry.closed += 1;
+        },
+      };
+    };
+    const list = createSdkListing({ claudeBin: "claude", loadSdk: () => Promise.resolve(sdk) });
+    const controller = new AbortController();
+    void list("/w", "id", controller.signal).catch(() => {});
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(seen[0]?.closed).toBe(0);
+    controller.abort();
+    expect(seen[0]?.closed).toBe(1);
+  });
+
   it("returns an empty list when the SDK reports no list", async () => {
     const { sdk } = fakeSdk(undefined);
     const list = createSdkListing({ claudeBin: "claude", loadSdk: () => Promise.resolve(sdk) });
