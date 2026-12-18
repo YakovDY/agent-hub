@@ -3,7 +3,7 @@ title: 'FB-49 P8 — usage limits in the chat'
 type: feature
 ticket: ''
 created: '2026-12-17'
-status: in-review
+status: built
 baseline_revision: 'fb133a7803c92a0f74b0ca713423582a84947726'
 route: full
 route_source: pinned
@@ -164,3 +164,13 @@ clients(count) · providerOn(id) · stop()
 - `npm run contract:check` -- expected: exit 0, `schema/v1.json` unchanged or additive only
 - `npm test` -- expected: all pass (incl. new usage tests, boundary and select-map tests)
 - `npm run e2e:changed` -- run by the orchestrator under the machine-wide e2e lock, not by the implementer; expected: all selected groups pass
+
+## Auto Run Result
+
+Status: built (2026-12-18). Branch `worktree-agent-a79ed4c29b3b1dd96`, master merged twice (incl. FB-82 X5); only `docs/decisions.md` conflicted (both entries kept).
+
+- `npm run build`: ok. `npm run typecheck`: ok. `npx biome check .`: no errors (1 info in a test file from master, not touched here). `npm run contract:check`: schema unchanged.
+- `npm test` (under the machine-wide lock, after the final merge): 342 files passed, 25 skipped; 3496 tests passed, 99 skipped, 6 todo.
+- `npm run e2e:changed -- --since master` (under the lock): 54 passed, 0 failed, 607 s.
+- First e2e:changed run (before the second master merge, no `--since`) failed once: E01 step 5 "State walk", timed out waiting for A's permission prompt (a live-model step, run while other agents loaded the machine); 48 steps not run. Not reproduced: the full rerun above passed all 54 steps. Cause not diagnosed; treat as a possible intermittent in E01 step 5 until it recurs or is explained.
+- Screenshots: `/Users/someone/Library/Logs/agent-hub-overnight/p8-shots/` (desktop-dark, desktop-light, phone-dark, phone-light).
