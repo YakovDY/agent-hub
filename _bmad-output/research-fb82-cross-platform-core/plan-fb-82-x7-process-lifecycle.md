@@ -3,14 +3,14 @@ title: 'FB-82 X7: ProcessLifecycle'
 type: feature
 ticket: ''
 created: '2026-12-18'
-status: ready-for-dev
-baseline_revision: '579b2ed'
+status: in-review
+baseline_revision: '579b2ed0ff4621c634768e24460bc11effc19e15'
 route: full
 route_source: pinned
 risk: high
 review: quick
 review_source: pinned
-lenses_ran: []
+lenses_ran: [quick]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:

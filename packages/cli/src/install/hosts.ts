@@ -252,18 +252,15 @@ export async function stopHost(
   if (identity === "gone" || identity === "other") return "stopped";
   // `unknown`: cannot tell whose process this is, so none is signalled.
   if (identity === "unknown") return "still_running";
-  // win32 has no SIGTERM: the whole tree goes at once.
-  const signalled =
-    platform === "win32"
-      ? await lifecycle.killTree(pid, "SIGKILL")
-      : (() => {
-          try {
-            process.kill(pid, "SIGTERM");
-            return true;
-          } catch {
-            return false;
-          }
-        })();
-  if (!signalled) return "stopped";
+  if (platform === "win32") {
+    // No SIGTERM there: the whole tree goes at once; whether it went is checked below.
+    await lifecycle.killTree(pid, "SIGKILL");
+  } else {
+    try {
+      process.kill(pid, "SIGTERM");
+    } catch {
+      return "stopped";
+    }
+  }
   return (await waitGone(pid, TERM_WAIT_MS, alive)) ? "terminated" : "still_running";
 }

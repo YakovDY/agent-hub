@@ -507,7 +507,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
         cwdOf: (sessionId) => claude.entry(sessionId)?.record.cwd ?? null,
         hostAlive: (sessionId) => links.get(sessionId) !== undefined,
         list: createSdkListing({
-          claudeBin: config.claudeBin,
+          claudeBin: claudeExe(config.claudeBin),
           onProject: (cwd, raw) => projectModelsRef?.record(cwd, raw),
         }),
         listing: listingSessions,

@@ -149,9 +149,9 @@ export async function requestShutdown(
   try {
     await adminRequest("POST", "/admin/v1/shutdown", { socketPath });
   } catch (error) {
-    if (error instanceof CoreUnreachableError) return "not_running";
     if (error instanceof AdminResponseError && error.status === 404) return "unsupported";
-    throw error;
+    // It answered a moment ago, so it is stopping already: wait for it like after a 202.
+    if (!(error instanceof CoreUnreachableError)) throw error;
   }
   const deadline = now() + (options.timeoutMs ?? 15_000);
   for (;;) {

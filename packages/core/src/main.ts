@@ -206,6 +206,8 @@ async function boot(): Promise<Running> {
     log.stderrOnly("warn", "another_core_running", { pid: lockState.lock.pid });
     throw new BootExit(ExitCode.anotherCore);
   }
+  // Own start time for the lock, read while the boot goes on; null when it cannot be read.
+  const ownStartTimeRead = startTimeOf(process.pid);
   log.info("core_starting", {
     pid: process.pid,
     coreVersion: info.coreVersion,
@@ -554,8 +556,7 @@ async function boot(): Promise<Running> {
   // agent that can launch or steer (AD-117: connecting is the only switch).
   const claude: ClaudeWiring = claudeWiring ?? absentClaudeWiring();
   const hookPort = claude.hookPort;
-  // Own start time, read right after the lock check; omitted when it cannot be read.
-  const ownStartTime = await startTimeOf(process.pid);
+  const ownStartTime = await ownStartTimeRead;
   const lock: LockInfo = {
     pid: process.pid,
     epoch,
