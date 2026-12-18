@@ -735,13 +735,19 @@ describe("uploads", () => {
     it("runs at start and then on its interval", async () => {
       await start();
       const out = Upload.parse((await upload(PNG)).json());
-      api.clock.now += 13 * HOUR;
+      const t0 = api.clock.now;
+      api.clock.now = t0 + 13 * HOUR;
       api.uploads.start(20);
       try {
         await vi.waitFor(() => expect(row(out.uploadId).deleted_at).not.toBeNull());
         expect(files()).toEqual([]);
+        // The sweep ages files by the injected clock against their real mtimes. With the clock 13 h
+        // ahead, a sweep that runs every 20 ms deletes the second upload's `.part-` file while it
+        // is being written (older than an hour by that clock). Upload with the clock back at the
+        // real time, then move it ahead again.
+        api.clock.now = t0;
         const second = Upload.parse((await upload(PNG, "b.png")).json());
-        api.clock.now += 13 * HOUR;
+        api.clock.now = t0 + 13 * HOUR;
         await vi.waitFor(() => expect(row(second.uploadId).deleted_at).not.toBeNull());
       } finally {
         api.uploads.stop();
