@@ -189,12 +189,20 @@ export interface ClaudeEntry extends RosterEntry {
    * `lastActivityAt` (so the 24 h window and the list order) or `stateSince` (the sleep sweep):
    * `settleNoWork` writes them back when it ends. Dropped on the first work (the session turns
    * working or waiting, or a hook other than `SessionStart` or `SessionEnd` arrives) and on a
-   * host link. After the end it stays with `ended: true` so late hooks of that process (H4) do
-   * not move the time either. Lost on a core restart: a process that started before it and
+   * host link. After the end it stays with `ended: true` so a late `SessionEnd` of that process
+   * (H4) does not move the time either. `firstSight`: the hub first saw the session through this
+   * start (`source=resume`), so there are no times to restore: it leaves the roster like a
+   * prompt-less ghost. Lost on a core restart: a process that started before it and
    * ends after leaves the stored (start) time, so the session may stay visible for up to the
    * window. That is the safe side: a session that worked is never hidden.
    */
-  rest: { lastActivityAt: number; stateSince: number; state: SessionState; ended: boolean } | null;
+  rest: {
+    lastActivityAt: number;
+    stateSince: number;
+    state: SessionState;
+    firstSight: boolean;
+    ended: boolean;
+  } | null;
 }
 
 /** FB-54: one pending background item of a session. */
@@ -1586,12 +1594,17 @@ export class ClaudeSessions {
       }
       // FB-34: a resumed or compacted session has a transcript, so it is not a prompt-less ghost.
       if (meta.source === "resume" || meta.source === "compact") record.prompted = true;
+      if (created && meta.source === "resume" && !this.hubOwned(record)) {
+        this.markRest(entry, true);
+      }
     } else {
       if (!created && !record.live) {
         const tombstoned = entry.tombstone !== null && at.mono < entry.tombstone.untilMono;
         if (event === "SessionEnd" || tombstoned || !this.pidAlive(signal.pid)) {
-          // H4: a late hook of a process that is gone only marks activity (not of one that did
-          // no work: its times were put back, `settleNoWork`).
+          // H4: a late hook of a process that is gone only marks activity. Its `SessionEnd`
+          // after a start with no work does not (`settleNoWork` put the times back); any other
+          // hook shows that the process did work.
+          if (event !== "SessionEnd") entry.rest = null;
           if (entry.rest?.ended !== true) record.lastActivityAt = now;
           record.lastHookAt = now;
           return false;
@@ -1616,7 +1629,7 @@ export class ClaudeSessions {
     if (title !== null) entry.titles.hook = title;
     record.lastActivityAt = now;
     record.lastHookAt = now;
-    if (event === "SessionEnd") this.settleNoWork(entry);
+    if (event === "SessionEnd") this.settleNoWork(entry, now);
     if (record.state !== stateBefore || record.waitingFor !== waitingForBefore) {
       entry.lastStateHookMono = at.mono;
     }
@@ -1845,7 +1858,7 @@ export class ClaudeSessions {
     entry.openTools.clear();
     entry.background.clear();
     this.setState(entry, ENDED_REASONS.has(reason) ? "ended" : "asleep", null, now);
-    this.settleNoWork(entry);
+    this.settleNoWork(entry, now);
     entry.tombstone = {
       pid,
       untilMono: signal.at.mono + (this.options.endTombstoneMs ?? END_TOMBSTONE_MS),
@@ -1861,13 +1874,14 @@ export class ClaudeSessions {
   }
 
   /** FB-88 follow-up: a process starts on a resting session; remember the times to restore. */
-  private markRest(entry: ClaudeEntry): void {
+  private markRest(entry: ClaudeEntry, firstSight = false): void {
     const { record } = entry;
-    if (record.live) return;
+    if (record.live && !firstSight) return;
     entry.rest = {
       lastActivityAt: record.lastActivityAt,
       stateSince: record.stateSince,
       state: record.state,
+      firstSight,
       ended: false,
     };
   }
@@ -1875,12 +1889,17 @@ export class ClaudeSessions {
   /**
    * FB-88 follow-up: the process ended with no work since its start: `lastActivityAt` (and
    * `stateSince`, when the resting state is the same) go back to what they were, so `finish`
-   * announces the session's leaving the roster when it is outside the window again.
+   * announces the session's leaving the roster when it is outside the window again. A session
+   * first seen through that start is flagged removed instead, like a ghost (`dropGhost`).
    */
-  private settleNoWork(entry: ClaudeEntry): void {
+  private settleNoWork(entry: ClaudeEntry, now: number): void {
     const rest = entry.rest;
     if (!rest) return;
     const { record } = entry;
+    if (rest.firstSight) {
+      if (!record.live) record.removedAt ??= now;
+      return;
+    }
     record.lastActivityAt = rest.lastActivityAt;
     if (record.state === rest.state) record.stateSince = rest.stateSince;
     rest.ended = true;
@@ -2186,9 +2205,10 @@ export class ClaudeSessions {
     entry.background.clear();
     const ended = record.endReason !== null && ENDED_REASONS.has(record.endReason);
     this.setState(entry, ended ? "ended" : "asleep", null, now);
-    this.settleNoWork(entry);
     // FB-88: a process that still lives (misses only) must not leave a sticky ghost removal.
-    if (record.pid === null || !this.options.isAlive(record.pid)) {
+    const processGone = record.pid === null || !this.options.isAlive(record.pid);
+    if (processGone || entry.rest?.firstSight !== true) this.settleNoWork(entry, now);
+    if (processGone) {
       this.dropGhost(record, hubOwned, now);
     }
   }

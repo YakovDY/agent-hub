@@ -20,7 +20,7 @@ const OLD_PID = 500;
 const NEW_PID = 777;
 const WINDOW = 24 * H;
 
-function setup(overrides: Partial<SessionRecord> = {}) {
+function setup(overrides: Partial<SessionRecord> = {}, known = true) {
   const dead = new Set<number>();
   const roster = claudeRoster({
     roots: () => [{ projectId: "prj_A", rootPath: "/w/a" }],
@@ -71,7 +71,7 @@ function setup(overrides: Partial<SessionRecord> = {}) {
     updatedAt: NOW - 40 * H,
     ...overrides,
   };
-  roster.load([stored], NOW, []);
+  roster.load(known ? [stored] : [], NOW, []);
   const row = (pid: number, extra: Partial<AgentRow> = {}): AgentRow =>
     ({
       cwd: "/w/a",
@@ -167,7 +167,7 @@ describe("a removed session: a start with no work leaves it removed", () => {
     check(h);
   });
 
-  it("a late hook of the ended process does not move the time either (H4)", () => {
+  it("a late SessionEnd of the ended process does not move the time either (H4)", () => {
     const h = setup();
     h.hook("SessionStart", NEW_PID, { source: "resume" } as never);
     h.hook("SessionEnd", NEW_PID, { reason: "other" } as never);
@@ -274,5 +274,49 @@ describe("an unremoved session: a start with no work does not renew its window",
     h.hook("PostToolUse", NEW_PID, { tool_use_id: "t1", tool_name: "Bash" } as never);
     h.hook("SessionEnd", NEW_PID, { reason: "other" } as never);
     expect(h.record().lastActivityAt).toBeGreaterThan(NOW);
+  });
+});
+
+describe("late hooks and first sight", () => {
+  it("a late work hook after the end (H4) moves the time: the process did work", () => {
+    const h = setup({ removedAt: null, lastActivityAt: NOW - 72 * H });
+    h.hook("SessionStart", NEW_PID, { source: "resume" } as never);
+    h.hook("SessionEnd", NEW_PID, { reason: "other" } as never);
+    expect(h.inRoster()).toBe(false);
+    expect(count(h.hook("Stop", NEW_PID), "added")).toBe(1);
+    expect(h.record().lastActivityAt).toBeGreaterThan(NOW);
+    expect(h.inRoster()).toBe(true);
+  });
+
+  it("a session first seen through a resume that did no work leaves with its process", () => {
+    const h = setup({}, false);
+    expect(count(h.hook("SessionStart", NEW_PID, { source: "resume" } as never), "added")).toBe(1);
+    h.poll([h.row(NEW_PID)]);
+    const end = h.hook("SessionEnd", NEW_PID, { reason: "other" } as never);
+    expect(removedEvents(end)).toBe(1);
+    expect(h.inRoster()).toBe(false);
+  });
+
+  it("the same without a SessionEnd: gone by the poll, but not while its pid lives", () => {
+    const h = setup({}, false);
+    h.hook("SessionStart", NEW_PID, { source: "resume" } as never);
+    for (let i = 0; i < 5; i++) h.poll([]);
+    expect(h.record().removedAt).toBeNull();
+    const g = setup({}, false);
+    g.hook("SessionStart", NEW_PID, { source: "resume" } as never);
+    g.dead.add(NEW_PID);
+    for (let i = 0; i < 5; i++) g.poll([]);
+    expect(g.record().live).toBe(false);
+    expect(g.record().removedAt).not.toBeNull();
+  });
+
+  it("a session first seen through a resume that got a prompt stays", () => {
+    const h = setup({}, false);
+    h.hook("SessionStart", NEW_PID, { source: "resume" } as never);
+    h.hook("UserPromptSubmit", NEW_PID);
+    h.hook("Stop", NEW_PID);
+    h.hook("SessionEnd", NEW_PID, { reason: "other" } as never);
+    expect(h.record().removedAt).toBeNull();
+    expect(h.inRoster()).toBe(true);
   });
 });
