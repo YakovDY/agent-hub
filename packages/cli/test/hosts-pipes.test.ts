@@ -98,7 +98,11 @@ it("lists the hosts of the records through the handshake and ignores a dead pipe
   });
   servers.push(server);
   await ipc.listen(server, live);
-  const hosts = await listHosts(join(dir, "hosts"), join(dir, "host.token"), 0, { ipc, hubDb });
+  const hosts = await listHosts(join(dir, "hosts"), join(dir, "host.token"), 0, {
+    ipc,
+    hubDb,
+    isAlive: () => true,
+  });
   expect(hosts).toEqual([
     { sessionId: A, address: live, pid: 4321, projectRoot: "/w/p", unreachable: null },
   ]);
@@ -112,8 +116,29 @@ it("a host that does not hold our token is unreachable (unauthenticated)", async
   const server = ipc.createServer({ address: live, token: TOKEN, onConnection() {} });
   servers.push(server);
   await ipc.listen(server, live);
-  const hosts = await listHosts(join(dir, "hosts"), join(dir, "host.token"), 0, { ipc, hubDb });
+  const hosts = await listHosts(join(dir, "hosts"), join(dir, "host.token"), 0, {
+    ipc,
+    hubDb,
+    isAlive: () => true,
+  });
   expect(hosts).toEqual([
     { sessionId: A, address: live, pid: null, projectRoot: null, unreachable: "unauthenticated" },
   ]);
+});
+
+it("a record whose host pid is dead is not a host, with or without the token", async () => {
+  const ipc = pipeIpc(dir);
+  const live = ipc.newPipeName("host");
+  const hubDb = seed([
+    [`host/${A}`, { hostPid: 111, socketPath: live }],
+    [`host/${B}`, { hostPid: 222, socketPath: ipc.newPipeName("host") }],
+  ]);
+  const isAlive = (pid: number) => pid === 111;
+  // No host.token at all: every left-over record would otherwise count as a running host.
+  const hosts = await listHosts(join(dir, "hosts"), join(dir, "host.token"), 0, {
+    ipc,
+    hubDb,
+    isAlive,
+  });
+  expect(hosts.map((host) => host.sessionId)).toEqual([A]);
 });

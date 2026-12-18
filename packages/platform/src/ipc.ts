@@ -106,10 +106,23 @@ export interface IpcDeps {
   randomBytes?: (size: number) => Buffer;
   handshakeMs?: number;
   maxUnauthenticated?: number;
+  /** Test seam for the POSIX chmod 0600 after listen. */
+  chmodSync?: (path: string, mode: number) => void;
 }
 
 function coded(code: string, message = code): Error {
   return Object.assign(new Error(message), { code });
+}
+
+/** Strips the pipe name from a raw net error, in place: only the `code` stays (message = code). */
+function scrubbed<T extends Error>(error: T): T {
+  const code = (error as NodeJS.ErrnoException).code ?? "error";
+  const loose = error as unknown as Record<string, unknown>;
+  loose.message = code;
+  loose.stack = `${error.name}: ${code}`;
+  delete loose.address;
+  delete loose.path;
+  return error;
 }
 
 function b64url(bytes: Buffer): string {
@@ -146,7 +159,10 @@ export function createIpc(deps: IpcDeps = {}): Ipc {
   const random = deps.randomBytes ?? nodeRandomBytes;
   const handshakeMs = deps.handshakeMs ?? IPC_HANDSHAKE_MS;
   const maxUnauthenticated = deps.maxUnauthenticated ?? IPC_MAX_UNAUTHENTICATED;
-  const guard = createFileGuard({ platform: deps.platform });
+  const guard = createFileGuard({
+    platform: deps.platform,
+    ...(deps.chmodSync ? { chmodSync: deps.chmodSync } : {}),
+  });
   const endpointPath = (sock: string): string => join(dirname(sock), ADMIN_ENDPOINT_FILE);
 
   const newPipeName = (label: PipeLabel): string =>
@@ -250,13 +266,25 @@ export function createIpc(deps: IpcDeps = {}): Ipc {
 
   const listen = async (server: Server, address: string): Promise<void> => {
     await new Promise<void>((resolve, reject) => {
-      server.once("error", reject);
+      const onError = (error: Error): void => reject(pipes ? scrubbed(error) : error);
+      server.once("error", onError);
       server.listen({ path: dial(address) }, () => {
-        server.off("error", reject);
+        server.off("error", onError);
         resolve();
       });
     });
-    if (!pipes) guard.secureFileSync(address);
+    if (pipes) return;
+    try {
+      guard.secureFileSync(address);
+    } catch (error) {
+      // Before X8 the host's exit handler removed the file; the caller no longer owns it yet.
+      try {
+        if (lstatSync(address).isSocket()) rmSync(address);
+      } catch {
+        // gone already
+      }
+      throw error;
+    }
   };
 
   const connect = (
@@ -276,6 +304,8 @@ export function createIpc(deps: IpcDeps = {}): Ipc {
       return socket;
     }
     const socket = netConnect({ path: dial(address) });
+    // First in line: the caller's listeners (and the CLI's message) see only the code.
+    socket.prependListener("error", scrubbed);
     let buffer: Buffer = Buffer.alloc(0);
     let stage: "server" | "ok" | "done" = "server";
     let cn = "";

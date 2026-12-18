@@ -78,6 +78,8 @@ export interface HostSource {
   ipc?: Ipc;
   /** win32: the core's `hub.db`, whose `host/*` rows of `provider_state` hold the addresses. */
   hubDb?: string;
+  /** win32: whether a recorded host pid is alive; a record of a dead one is not a host (default: the OS). */
+  isAlive?: (pid: number) => boolean;
 }
 
 /**
@@ -86,7 +88,7 @@ export interface HostSource {
  */
 export function recordedHostAddresses(
   hubDb: string,
-): Array<{ sessionId: string; address: string }> {
+): Array<{ sessionId: string; address: string; hostPid: number | null }> {
   if (!existsSync(hubDb)) return [];
   let db: DatabaseSync;
   try {
@@ -100,17 +102,26 @@ export function recordedHostAddresses(
         "SELECT key, value_json FROM provider_state WHERE provider = 'claude' AND key LIKE 'host/%'",
       )
       .all() as Array<{ key: string; value_json: string }>;
-    const found: Array<{ sessionId: string; address: string }> = [];
+    const found: Array<{ sessionId: string; address: string; hostPid: number | null }> = [];
     for (const row of rows) {
       const sessionId = row.key.slice("host/".length);
       if (!HostSessionId.safeParse(sessionId).success) continue;
       let address: unknown;
+      let hostPid: unknown;
       try {
-        address = (JSON.parse(row.value_json) as { socketPath?: unknown }).socketPath;
+        const value = JSON.parse(row.value_json) as { socketPath?: unknown; hostPid?: unknown };
+        address = value.socketPath;
+        hostPid = value.hostPid;
       } catch {
         continue;
       }
-      if (typeof address === "string" && address.length > 0) found.push({ sessionId, address });
+      if (typeof address === "string" && address.length > 0) {
+        found.push({
+          sessionId,
+          address,
+          hostPid: typeof hostPid === "number" && Number.isInteger(hostPid) ? hostPid : null,
+        });
+      }
     }
     return found.sort((a, b) => (a.sessionId < b.sessionId ? -1 : 1));
   } catch (error) {
@@ -126,7 +137,14 @@ export function hostAddresses(
   source: HostSource = {},
 ): Array<{ sessionId: string; address: string }> {
   const ipc = source.ipc ?? defaultIpc;
-  if (ipc.pipes) return source.hubDb === undefined ? [] : recordedHostAddresses(source.hubDb);
+  if (ipc.pipes) {
+    if (source.hubDb === undefined) return [];
+    // A record of a dead host is no host (it would keep every uninstall from clearing the state dir).
+    const alive = source.isAlive ?? ((pid: number) => createProcessLifecycle().isAlive(pid));
+    return recordedHostAddresses(source.hubDb)
+      .filter((record) => record.hostPid === null || alive(record.hostPid))
+      .map(({ sessionId, address }) => ({ sessionId, address }));
+  }
   return hostSocketIds(hostsDir).map((sessionId) => ({
     sessionId,
     address: join(hostsDir, hostSocketName(sessionId)),

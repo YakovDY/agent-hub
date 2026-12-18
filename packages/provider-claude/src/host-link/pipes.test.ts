@@ -283,6 +283,29 @@ describe("Launcher over pipes", () => {
     },
   );
 
+  it.each([
+    ["other", "stale"],
+    ["gone", "stale"],
+    ["same", "live"],
+    ["unknown", "live"],
+  ])(
+    "a live pid whose pipe does not exist yet (host still starting): identity %s is %s",
+    async (identity, result) => {
+      const { l, hosts } = launcher({
+        lifecycle: { isAlive: () => true, identify: async () => identity },
+      });
+      hosts.put(S1, {
+        hostPid: 4242,
+        claudePid: null,
+        socketPath: ipc.newPipeName("host"),
+        origin: "launch",
+        startedAt: 1,
+        startTime: null,
+      });
+      expect(await probeOf(l, S1)).toBe(result);
+    },
+  );
+
   it("puts the record before the spec reaches the host's stdin, and a failed launch deletes it", async () => {
     const stdin = new PassThrough();
     const child = Object.assign(new EventEmitter(), {
@@ -294,6 +317,7 @@ describe("Launcher over pipes", () => {
     });
     const recordAtSpec: unknown[] = [];
     const specs: HostSpec[] = [];
+    const startAtExit: Array<string | null> = [];
     const { l, hosts } = launcher({
       lifecycle: {
         startTimeOf: async () => "T9",
@@ -310,6 +334,7 @@ describe("Launcher over pipes", () => {
       specs.push(JSON.parse(String(chunk)) as HostSpec);
       // The host dies before it ever listens.
       setTimeout(() => {
+        startAtExit.push(hosts.get(S1)?.startTime ?? null);
         child.exitCode = 1;
         child.emit("exit", 1);
       }, 20);
@@ -328,6 +353,8 @@ describe("Launcher over pipes", () => {
     const spec = specs[0] as HostSpec;
     expect(spec.endpoint).toMatch(/^\\\\\.\\pipe\\agent-hub-host-[0-9a-f]{64}$/);
     expect(recordAtSpec[0]).toMatchObject({ hostPid: 31337, socketPath: spec.endpoint });
+    // The early record got its start time before any `ready`.
+    expect(startAtExit).toEqual(["T9"]);
     expect(hosts.get(S1)).toBeNull();
     // No raw socket file is made or looked for.
     expect(pipeDial(dir)(spec.endpoint as string)).toContain(dir);

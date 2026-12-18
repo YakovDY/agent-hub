@@ -149,7 +149,13 @@ function planText(
             ? `remove all but ${[
                 ...(keepData ? ["hub.db*", "backup/"] : []),
                 ...(keepHosts
-                  ? ["hosts/", "host.token", "logs/", ...(pipes(ctx) ? ["hub.db*"] : [])]
+                  ? [
+                      "hosts/",
+                      "host.token",
+                      "logs/",
+                      // win32: the records in hub.db, unless --keep-data already lists it.
+                      ...(pipes(ctx) && !keepData ? ["hub.db*"] : []),
+                    ]
                   : []),
               ].join(", ")}`
             : "remove"
@@ -300,7 +306,7 @@ export async function uninstallCommand(
         removeStateDir(paths, flags.keepData, running > 0, pipes(ctx));
         if (running > 0) {
           io.out(
-            `Kept hosts/, host.token and logs/ in ${paths.stateDir}: ${running} hub agent(s) still run.\n`,
+            `Kept ${pipes(ctx) ? "hosts/, host.token, logs/ and hub.db*" : "hosts/, host.token and logs/"} in ${paths.stateDir}: ${running} hub agent(s) still run.\n`,
           );
         }
       }

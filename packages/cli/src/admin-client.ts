@@ -36,6 +36,14 @@ export class AdminResponseError extends Error {
   }
 }
 
+/** What `status` and `pair` print for an unreachable core; `EPEERAUTH` is not "not running". */
+export function unreachableText(command: string, error: CoreUnreachableError): string {
+  if (error.code === "EPEERAUTH") {
+    return `agent-hub ${command}: the core's pipe could not be verified (wrong or unreadable endpoint, or something else holds it).\n`;
+  }
+  return `agent-hub ${command}: the core is not running.\n`;
+}
+
 function errorCodeOf(body: unknown): string | undefined {
   const code = (body as { error?: { code?: unknown } } | null)?.error?.code;
   return typeof code === "string" ? code : undefined;

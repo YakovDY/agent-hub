@@ -516,9 +516,10 @@ export class Launcher {
   /**
    * Is a hub host holding the session? POSIX: its socket file accepts connections. Pipes have no
    * file: the session's record says where the host listens, a record whose pid is dead is stale
-   * without connecting, and a peer that proved the host token is live. A pipe that exists but
-   * did not answer in time may be a busy host: unless the pid is known to be another process, it
-   * still holds the session (two hosts must never run one session).
+   * without connecting, and a peer that proved the host token is live. Any other answer (no pipe
+   * yet because the host is still starting, or one that did not answer in time) may be a host
+   * that holds the session: unless the pid is known to be gone or another process, it is live
+   * (two hosts must never run one session).
    */
   private async probeSession(sessionId: string): Promise<SocketProbe> {
     const { paths, hosts, links } = this.options;
@@ -529,7 +530,7 @@ export class Launcher {
     if (record === null) return "absent";
     if (!this.lifecycle.isAlive(record.hostPid)) return "stale";
     const probe = await this.ipc.probe(record.socketPath, links.options.token, PROBE_TIMEOUT_MS);
-    if (probe !== "stale") return probe;
+    if (probe === "live") return probe;
     const { hostPid: pid, startTime } = record;
     const identity = await this.lifecycle.identify({ pid, startTime });
     return identity === "gone" || identity === "other" ? "stale" : "live";
@@ -800,6 +801,19 @@ export class Launcher {
             startTime = value;
             return value;
           });
+
+    // Pipes: the record exists since spawn with no start time; complete it as soon as it is read.
+    if (pipes && child.pid !== undefined) {
+      const hostPid = child.pid;
+      void startTimeRead.then((value) => {
+        if (value === null) return;
+        try {
+          this.options.hosts.backfillStartTime(sessionId, hostPid, value);
+        } catch {
+          // the record may have ended
+        }
+      });
+    }
 
     let link: HostLink | null = null;
     let unsubscribe: (() => void) | null = null;

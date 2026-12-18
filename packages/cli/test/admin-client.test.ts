@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { pipeIpc } from "../../../test-support/pipe-ipc.ts";
 import { adminRequest, requestShutdown } from "../src/admin-client.ts";
+import { pairCommand } from "../src/commands/pair.ts";
+import { statusCommand } from "../src/commands/status.ts";
 
 describe("requestShutdown", () => {
   let dir: string;
@@ -155,5 +157,29 @@ describe("admin requests over a pipe (win32)", () => {
     await expect(requestShutdown(opts(ipc, ["gone"]))).rejects.toMatchObject({
       code: "EPEERAUTH",
     });
+  });
+
+  it("status and pair say the pipe could not be verified, not that the core is not running", async () => {
+    const ipc = pipeIpc(dir);
+    const capture = () => {
+      const err: string[] = [];
+      return { err, io: { out() {}, err: (t: string) => err.push(t), isTty: true } as never };
+    };
+    writeFileSync(join(dir, "admin.endpoint"), "{ nope");
+    const a = capture();
+    expect(await statusCommand(a.io, sock, ipc)).toBe(1);
+    expect(a.err.join("")).toContain("pipe could not be verified");
+    expect(a.err.join("")).not.toContain("not running");
+    const b = capture();
+    await pairCommand(b.io, [], sock, ipc);
+    expect(b.err.join("")).toContain("pipe could not be verified");
+    // Every other code keeps today's text.
+    rmSync(join(dir, "admin.endpoint"));
+    const c = capture();
+    await statusCommand(c.io, sock, ipc);
+    expect(c.err).toEqual(["agent-hub status: the core is not running.\n"]);
+    const d = capture();
+    await pairCommand(d.io, [], sock, ipc);
+    expect(d.err).toEqual(["agent-hub pair: the core is not running.\n"]);
   });
 });

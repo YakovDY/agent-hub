@@ -2,7 +2,8 @@
  * The session hosts the hub started, as the Claude plugin keeps them in its own storage
  * (FB-49 P4b-3, AD-104/105): one key `host/<sessionId>` per host that has not ended, holding
  * `{hostPid, claudePid, socketPath, origin, startedAt, startTime}`. A key is put when the launcher's host
- * says `ready`, deleted when the host ends, and read at boot (relink) and by the host watcher.
+ * says `ready` (on win32 pipes: right after spawn, before the spec is written, with `claudePid`
+ * and `startTime` null, completed later), deleted when the host ends, and read at boot (relink) and by the host watcher.
  * Metadata only (AD-18).
  */
 import type { PluginStorage } from "./storage.ts";

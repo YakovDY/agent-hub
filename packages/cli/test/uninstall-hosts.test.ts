@@ -18,7 +18,10 @@ import {
 } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import type { Ipc } from "@agent-hub/platform/ipc";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { pipeIpc } from "../../../test-support/pipe-ipc.ts";
 import { macOnly } from "../../../test-support/platform.ts";
 import type { InstallContext } from "../src/install/context.ts";
 import { stopHost } from "../src/install/hosts.ts";
@@ -55,6 +58,8 @@ class FakeHost {
     readonly path: string,
     readonly sessionId: string,
     readonly behaviour: "obey" | "ignore-stop" | "busy",
+    /** FB-82 X8: a win32 `Ipc`; then `path` is the pipe name and the token handshake comes first. */
+    private readonly ipc?: Ipc,
   ) {
     this.proc = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
       stdio: "ignore",
@@ -66,6 +71,15 @@ class FakeHost {
   }
 
   listen(): Promise<void> {
+    if (this.ipc) {
+      const server = this.ipc.createServer({
+        address: this.path,
+        token: TOKEN,
+        onConnection: (socket) => this.accept(socket),
+      });
+      this.server = server;
+      return this.ipc.listen(server, this.path);
+    }
     const server = createServer((socket) => this.accept(socket));
     this.server = server;
     return new Promise((resolve) => server.listen(this.path, () => resolve()));
@@ -278,6 +292,80 @@ gated.describe("agent-hub uninstall and live hub agents", { timeout: 30_000 }, (
     const { code, text } = await cli(["uninstall", "--yes"]);
     expect(code, text).toBe(0);
     expect(text).toContain("Hub agents: none running");
+    expect(existsSync(stateDir)).toBe(false);
+  });
+});
+
+gated.describe("uninstall with hosts on pipes (win32)", { timeout: 30_000 }, () => {
+  let t: TempHome;
+  let stateDir: string;
+  let sockDir: string;
+  let ctx: InstallContext;
+  let host: FakeHost | null;
+
+  beforeEach(async () => {
+    t = createTempHome();
+    stateDir = realpathSync(mkdtempSync("/tmp/ahup-"));
+    sockDir = realpathSync(mkdtempSync("/tmp/ahus-"));
+    mkdirSync(join(stateDir, "hosts"), { mode: 0o700 });
+    mkdirSync(join(stateDir, "logs"));
+    writeFileSync(join(stateDir, "hook.token"), "hook\n");
+    writeFileSync(join(stateDir, "host.token"), `${TOKEN}\n`, { mode: 0o600 });
+    const ipc = pipeIpc(sockDir);
+    ctx = {
+      ...testContext(t, 0, {
+        env: { HOME: t.home, AGENT_HUB_HOME: stateDir, PATH: "/usr/bin:/bin" },
+        hostStopGraceMs: 500,
+      }),
+      ipc,
+    };
+    host = new FakeHost(ipc.newPipeName("host"), A, "obey", ipc);
+    await host.listen();
+    const db = new DatabaseSync(join(stateDir, "hub.db"));
+    db.exec(
+      "CREATE TABLE provider_state (provider TEXT NOT NULL, key TEXT NOT NULL, value_json TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (provider, key))",
+    );
+    db.prepare("INSERT INTO provider_state VALUES ('claude', ?, ?, 1)").run(
+      `host/${A}`,
+      JSON.stringify({ hostPid: host.pid, socketPath: host.path }),
+    );
+    db.close();
+  });
+  afterEach(async () => {
+    await host?.close();
+    rmSync(stateDir, { recursive: true, force: true });
+    rmSync(sockDir, { recursive: true, force: true });
+    t.cleanup();
+  });
+
+  async function cli(args: string[]) {
+    const io = fakeIo();
+    const code = await run(args, io.io, ctx);
+    return { code, text: io.text() };
+  }
+
+  it("without --stop-hosts: hub.db*, hosts/, host.token and logs/ stay and the texts name them", async () => {
+    const { code, text } = await cli(["uninstall", "--yes"]);
+    expect(code, text).toBe(0);
+    expect(text).toContain(`${A} pid ${host?.pid} ${ROOT}`);
+    expect(text).toContain("remove all but hosts/, host.token, logs/, hub.db*)");
+    expect(text).toContain(`Kept hosts/, host.token, logs/ and hub.db* in ${stateDir}`);
+    expect(readdirSync(stateDir).sort()).toEqual(["hosts", "hub.db", "host.token", "logs"].sort());
+    expect(host?.frames.filter((f) => f.t === "stop")).toEqual([]);
+  });
+
+  it("--keep-data with running hosts lists hub.db* once", async () => {
+    const { text } = await cli(["uninstall", "--yes", "--keep-data"]);
+    expect(text).toContain("remove all but hub.db*, backup/, hosts/, host.token, logs/)");
+  });
+
+  it("with --stop-hosts the host gets stop and the state dir goes", async () => {
+    const { code, text } = await cli(["uninstall", "--yes", "--stop-hosts"]);
+    expect(code, text).toBe(0);
+    expect(host?.frames.filter((f) => f.t === "stop")).toEqual([
+      expect.objectContaining({ t: "stop", interrupt: true }),
+    ]);
+    expect(text).toContain(`${A} pid ${host?.pid} ${ROOT}: stopped`);
     expect(existsSync(stateDir)).toBe(false);
   });
 });

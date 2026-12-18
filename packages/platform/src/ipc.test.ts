@@ -395,7 +395,42 @@ describe("pipes: listen, probe, files", () => {
   });
 });
 
+describe("pipes: errors carry only a code", () => {
+  it("an ENOENT connect error and an EADDRINUSE listen error hold no pipe name", async () => {
+    const ipc = pipes();
+    const missing = ipc.newPipeName("host");
+    const failed = await ready(ipc, missing, TOKEN);
+    expect(failed.error?.code).toBe("ENOENT");
+    const served = await serve(ipc);
+    const second = ipc.createServer({ address: served.address, token: TOKEN, onConnection() {} });
+    servers.push(second);
+    const taken = (await ipc.listen(second, served.address).catch((e: unknown) => e)) as Error;
+    for (const error of [failed.error as Error, taken]) {
+      const text = `${error.message}\n${error.stack}\n${JSON.stringify(error)}`;
+      expect(text).not.toContain(missing);
+      expect(text).not.toContain(served.address);
+      expect(text).not.toContain(dir);
+      expect(text).not.toContain("agent-hub-host-");
+      expect(error.message).toBe((error as NodeJS.ErrnoException).code);
+    }
+  });
+});
+
 describe("posix", () => {
+  it("a chmod failure after listen removes the socket file and rethrows", async () => {
+    const ipc = createIpc({
+      platform: "linux",
+      chmodSync: () => {
+        throw new Error("chmod failed");
+      },
+    });
+    const path = join(dir, "c.sock");
+    const server = ipc.createServer({ address: path, token: "", onConnection() {} });
+    servers.push(server);
+    await expect(ipc.listen(server, path)).rejects.toThrow("chmod failed");
+    expect(existsSync(path)).toBe(false);
+  });
+
   function posix(): Ipc {
     return createIpc({ platform: "linux" });
   }
