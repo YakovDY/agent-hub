@@ -1,13 +1,14 @@
 /**
  * The hook field census (AD-35, C15): the union of top-level field names seen per event, for
  * doctor (story 1.11). Names only, never values. It counts admitted hooks only (a hook dropped
- * as outside leaves no trace) and is persisted in `meta.hook_field_census` whenever it grows.
+ * as outside leaves no trace) and is persisted in the plugin's storage under `hookFieldCensus`
+ * (FB-49 P4b-3; it lived in `meta.hook_field_census`) whenever it grows.
  */
 import type { Logger } from "@agent-hub/core/internal/log";
-import { type Db, getMeta, setMeta } from "@agent-hub/core/internal/store/db";
+import type { PluginStorage } from "../storage.ts";
 import { CENSUS_FIELDS_MAX, CENSUS_NAME_MAX, isHookEvent } from "./meta.ts";
 
-export const CENSUS_META_KEY = "hook_field_census";
+export const CENSUS_STORAGE_KEY = "hookFieldCensus";
 
 /**
  * A stored last-seen time is rewritten at most this often (one write per field per hour), so a
@@ -27,12 +28,12 @@ interface FieldState {
  * `{<event>: [<field>, ...]}` still loads, with unknown (null) times and no staleness verdict.
  */
 export class HookCensus {
-  private readonly db: Db;
+  private readonly storage: PluginStorage;
   private readonly log: Logger | undefined;
   private readonly fields = new Map<string, Map<string, FieldState>>();
 
-  constructor(db: Db, log?: Logger) {
-    this.db = db;
+  constructor(storage: PluginStorage, log?: Logger) {
+    this.storage = storage;
     this.log = log;
     this.load();
   }
@@ -89,20 +90,9 @@ export class HookCensus {
   }
 
   private load(): void {
-    let raw: string | null;
-    try {
-      raw = getMeta(this.db, CENSUS_META_KEY);
-    } catch {
-      return;
-    }
-    if (raw === null) return;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(raw);
-    } catch {
-      this.log?.warn("hook_census_unreadable");
-      return;
-    }
+    // The value is the persisted JSON itself (an object), as the migration copied it.
+    const parsed: unknown = this.storage.get(CENSUS_STORAGE_KEY);
+    if (parsed === undefined) return;
     if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return;
     const record = parsed as Record<string, unknown>;
     const events = record.v === 2 ? record.events : null;
@@ -143,7 +133,7 @@ export class HookCensus {
         }
         events[event] = times;
       }
-      setMeta(this.db, CENSUS_META_KEY, JSON.stringify({ v: 2, events }));
+      this.storage.put(CENSUS_STORAGE_KEY, { v: 2, events });
       for (const fields of this.fields.values()) {
         for (const state of fields.values()) state.persisted = state.seen;
       }

@@ -213,6 +213,12 @@ export class Roster {
   private readonly entries = new Map<string, RosterEntry>();
   private readonly views = new Map<string, ProviderView>();
   /**
+   * P4b-3: sessions whose last batch item failed, with whether clients had them before it. Their
+   * memory may be half changed and nothing of it was stored or published, so the next touch
+   * counts as a change whatever the item says.
+   */
+  private readonly unsent = new Map<string, boolean>();
+  /**
    * Wall time of the previous sweep (or of `load`): a session in the roster then and outside
    * it at the next sweep has aged out.
    */
@@ -465,7 +471,9 @@ export class Roster {
    */
   forgetProject(projectId: string): void {
     for (const [sessionId, entry] of this.entries) {
-      if (entry.record.projectId === projectId) this.entries.delete(sessionId);
+      if (entry.record.projectId !== projectId) continue;
+      this.entries.delete(sessionId);
+      this.unsent.delete(sessionId);
     }
   }
 
@@ -598,6 +606,7 @@ export class Roster {
     for (const [sessionId, { record }] of this.entries) {
       if (!record.live && record.lastActivityAt < cutoff) {
         this.entries.delete(sessionId);
+        this.unsent.delete(sessionId);
         pruned += 1;
       }
     }
@@ -631,18 +640,45 @@ export class Roster {
 
   /**
    * P4b-1: several facts of one signal through the same logic, one shared touched map and one
-   * `finish`, so the sink commits them as one transaction under one origin.
+   * `finish`, so the sink commits them as one transaction under one origin. P4b-3: an item that
+   * throws is isolated: the others still commit, nothing of the failed session goes out, and
+   * `onError` hears its id (the runtime then asks the plugin to send it again, whole).
    */
-  applyBatch(provider: string, items: readonly ProviderBatchItem[], at: Stamp): Change[] {
+  applyBatch(
+    provider: string,
+    items: readonly ProviderBatchItem[],
+    at: Stamp,
+    onError?: (sessionId: string, error: unknown) => void,
+  ): Change[] {
     const touched: TouchedSessions = new Map();
+    const fail = (sessionId: string, error: unknown) => {
+      const record = this.entries.get(sessionId)?.record;
+      if (record) {
+        const had =
+          touched.get(sessionId)?.wasInRoster ??
+          this.unsent.get(sessionId) ??
+          this.inRoster(record, at.wall);
+        this.unsent.set(sessionId, had);
+      }
+      touched.delete(sessionId);
+      this.options.log?.error("roster_batch_item_failed", {
+        provider,
+        name: error instanceof Error ? error.name : "unknown",
+      });
+      onError?.(sessionId, error);
+    };
     for (const item of items) {
-      if (item.kind === "upsert") {
-        this.upsertInto(touched, provider, item.sessionId, item.data, at, item.apply);
-      } else {
-        this.endedInto(touched, provider, item.sessionId, item.data, at, item.apply);
+      try {
+        if (item.kind === "upsert") {
+          this.upsertInto(touched, provider, item.sessionId, item.data, at, item.apply);
+        } else {
+          this.endedInto(touched, provider, item.sessionId, item.data, at, item.apply);
+        }
+      } catch (error) {
+        fail(item.sessionId, error);
       }
     }
-    return this.finish(touched, at.wall);
+    return this.finish(touched, at.wall, fail);
   }
 
   /** P4b-1: copies of a provider's stored records (the `sessions.seed` source). */
@@ -841,6 +877,12 @@ export class Roster {
   private touch(entry: RosterEntry, touched: TouchedSessions, now: number): void {
     const { sessionId } = entry.record;
     if (touched.has(sessionId)) return;
+    const unsent = this.unsent.get(sessionId);
+    if (unsent !== undefined) {
+      this.unsent.delete(sessionId);
+      touched.set(sessionId, { entry, before: "", wireBefore: "", wasInRoster: unsent });
+      return;
+    }
     touched.set(sessionId, {
       entry,
       before: JSON.stringify(entry.record),
@@ -855,44 +897,59 @@ export class Roster {
    * in it with another wire object is `updated`. Removed sessions are written but never
    * evented until R1 clears the flag.
    */
-  private finish(touched: TouchedSessions, now: number): Change[] {
+  private finish(
+    touched: TouchedSessions,
+    now: number,
+    /** Hears a session whose change could not be built; absent: the error is thrown. */
+    onError?: (sessionId: string, error: unknown) => void,
+  ): Change[] {
     const changes: Change[] = [];
-    for (const { entry, before, wireBefore, wasInRoster } of touched.values()) {
-      const { record } = entry;
-      record.warning = this.views.get(record.provider)?.warning(record) ?? null;
-      const session = this.wire(record);
-      // A change of `steer` alone is still a wire change.
-      if (
-        before !== null &&
-        JSON.stringify(record) === before &&
-        JSON.stringify(session) === wireBefore
-      ) {
-        continue;
-      }
-      record.updatedAt = now;
-      const isIn = this.inRoster(record, now);
-      let event: "added" | "updated" | "none" = "none";
-      if (isIn && !wasInRoster) event = "added";
-      else if (isIn && JSON.stringify(session) !== wireBefore) event = "updated";
-      changes.push({ kind: "session", record: { ...record }, session, event });
-      // FB-34: a roster session that a signal flagged removed (a prompt-less ghost whose process
-      // ended) leaves the roster like a swept one.
-      // FB-88 follow-up: so does a session whose process ended with no work and whose
-      // `lastActivityAt` went back outside the window (it was shown only while it ran).
-      if (
-        before !== null &&
-        wasInRoster &&
-        !isIn &&
-        (record.removedAt !== null || !this.isIgnored(record))
-      ) {
-        changes.push({
-          kind: "removed",
-          sessionId: record.sessionId,
-          projectId: record.projectId,
-          reason: "aged_out",
-        });
+    for (const [sessionId, one] of [...touched]) {
+      try {
+        this.finishOne(one, now, changes);
+      } catch (error) {
+        if (!onError) throw error;
+        onError(sessionId, error);
       }
     }
     return changes;
+  }
+
+  private finishOne(touched: Touched, now: number, changes: Change[]): void {
+    const { entry, before, wireBefore, wasInRoster } = touched;
+    const { record } = entry;
+    record.warning = this.views.get(record.provider)?.warning(record) ?? null;
+    const session = this.wire(record);
+    // A change of `steer` alone is still a wire change.
+    if (
+      before !== null &&
+      JSON.stringify(record) === before &&
+      JSON.stringify(session) === wireBefore
+    ) {
+      return;
+    }
+    record.updatedAt = now;
+    const isIn = this.inRoster(record, now);
+    let event: "added" | "updated" | "none" = "none";
+    if (isIn && !wasInRoster) event = "added";
+    else if (isIn && JSON.stringify(session) !== wireBefore) event = "updated";
+    changes.push({ kind: "session", record: { ...record }, session, event });
+    // FB-34: a roster session that a signal flagged removed (a prompt-less ghost whose process
+    // ended) leaves the roster like a swept one.
+    // FB-88 follow-up: so does a session whose process ended with no work and whose
+    // `lastActivityAt` went back outside the window (it was shown only while it ran).
+    if (
+      before !== null &&
+      wasInRoster &&
+      !isIn &&
+      (record.removedAt !== null || !this.isIgnored(record))
+    ) {
+      changes.push({
+        kind: "removed",
+        sessionId: record.sessionId,
+        projectId: record.projectId,
+        reason: "aged_out",
+      });
+    }
   }
 }

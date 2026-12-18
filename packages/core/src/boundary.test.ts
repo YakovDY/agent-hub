@@ -5,10 +5,11 @@
  * 1. no core file imports `@agent-hub/provider-*`, `@anthropic-ai/*` or `@agent-hub/contract/host`;
  * 2. no core file names Claude, Swttch, PhpStorm or Anthropic in code (comments stripped);
  * 3. the core's package.json has no `@anthropic-ai/*` dependency;
- * 4. the Claude package does not import from `packages/core/src` (pending P4b, see below);
+ * 4. the Claude package imports nothing from `packages/core/src` it should not (a ratchet: the
+ *    core modules it still imports are listed, see `KNOWN_CLAUDE_IMPORTS`);
  * 5. the web names no provider outside `providers/`.
  *
- * Checks 1 and 2 are ratchets: `KNOWN_*` lists what still violates them (each entry is work the
+ * Checks 1, 2 and 4 are ratchets: `KNOWN_*` lists what still violates them (each entry is work the
  * epic has not moved yet) and the test fails for a NEW offender and for an entry that is clean
  * again (delete it), so the lists only shrink. On a failure the import chain is shown.
  */
@@ -117,9 +118,52 @@ const KNOWN_NAMES = new Set([
   "providers/claude-seam.ts",
   "providers/gateway-reads.ts",
   "providers/runtime/runtime.ts",
-  "store/hosts.ts",
   "store/sessions.ts",
 ]);
+
+/**
+ * Check 4: the core modules the Claude package's non-test files still import (`@agent-hub/core/
+ * internal/<module>`): the ports, log, clock, metrics and stores of the shared core. P4b-3 took the
+ * roster, its sink and `store/hosts` out; the rest moves with a later story (ports behind the
+ * contract), and the list only shrinks.
+ */
+const KNOWN_CLAUDE_IMPORTS = new Set([
+  "api/census",
+  "api/steer-control",
+  "api/steer-ports",
+  "domain/activity",
+  "domain/artifacts",
+  "domain/attachments",
+  "domain/attention/answers",
+  "domain/attention/gateway-delivery",
+  "domain/attention/requests",
+  "domain/clock",
+  "domain/conversation",
+  "domain/history",
+  "domain/membership",
+  "domain/metrics/answers",
+  "domain/metrics/asks",
+  "domain/metrics/false-alarms",
+  "domain/metrics/index",
+  "domain/metrics/silence",
+  "domain/transcript",
+  "domain/uploads",
+  "domain/watchdog/model",
+  "domain/watchdog/watchdog",
+  "events/bus",
+  "log",
+  "providers/claude-seam",
+  "providers/gateway",
+  "providers/runtime/runtime",
+  "reconcile",
+  "store/attention",
+  "store/db",
+  "store/projects",
+  "store/sessions",
+]);
+
+/** Core modules that must never be imported again by the Claude package, listed or not. */
+const REFUSED_CLAUDE_IMPORTS = new Set(["store/hosts", "domain/roster", "domain/roster-sink"]);
 
 describe("core boundary (AD-115, FB-49 P6)", () => {
   it("1. imports no provider package, Anthropic package or host protocol (ratchet)", () => {
@@ -153,22 +197,31 @@ describe("core boundary (AD-115, FB-49 P6)", () => {
     expect(names).toEqual([]);
   });
 
-  it("4 (P4b-2b part): no non-test file of the Claude package imports the core roster or its sink", () => {
+  it("4. the Claude package imports only the core modules it is known to (ratchet)", () => {
     const claudeSrc = join(PACKAGES, "provider-claude", "src");
-    const offenders = walk(claudeSrc)
-      .filter((path) => /\.ts$/.test(path) && !isTest(path))
-      .filter((path) =>
-        specifiers(path).some((spec) =>
-          /^@agent-hub\/core\/internal\/domain\/roster(?:-sink)?(?:\.ts)?$/.test(spec),
-        ),
-      )
-      .map((path) => relative(claudeSrc, path));
-    expect(offenders).toEqual([]);
+    const imported = new Set<string>();
+    const relativeIntoCore: string[] = [];
+    for (const path of walk(claudeSrc).filter((file) => /\.ts$/.test(file) && !isTest(file))) {
+      for (const spec of specifiers(path)) {
+        if (spec.startsWith("@agent-hub/core/internal/")) {
+          imported.add(spec.slice("@agent-hub/core/internal/".length).replace(/\.ts$/, ""));
+        } else if (spec === "@agent-hub/core" || spec.startsWith("@agent-hub/core/")) {
+          relativeIntoCore.push(`${relative(claudeSrc, path)}: ${spec}`);
+        } else if (spec.startsWith(".") && /(^|\/)core\/src(\/|$)/.test(spec)) {
+          relativeIntoCore.push(`${relative(claudeSrc, path)}: ${spec}`);
+        } else if (spec.startsWith(".")) {
+          const target = resolve(dirname(path), spec);
+          if (target.startsWith(`${SRC}/`) || target.startsWith(`${join(PACKAGES, "core")}/`)) {
+            relativeIntoCore.push(`${relative(claudeSrc, path)}: ${spec}`);
+          }
+        }
+      }
+    }
+    expect(relativeIntoCore).toEqual([]);
+    expect([...imported].filter((name) => REFUSED_CLAUDE_IMPORTS.has(name))).toEqual([]);
+    expect([...imported].filter((name) => !KNOWN_CLAUDE_IMPORTS.has(name)).sort()).toEqual([]);
+    expect([...KNOWN_CLAUDE_IMPORTS].filter((name) => !imported.has(name)).sort()).toEqual([]);
   });
-
-  // The plugin still imports `@agent-hub/core/internal/*` (the stores, the ports): pending P4b-3,
-  // which moves `hosts` and the hook census into the plugin's own storage.
-  it.todo("4. the Claude package imports nothing from packages/core/src (pending P4b)");
 
   it("5. the web names no provider outside providers/ (see web/src/providers/boundary.test.ts)", () => {
     const web = join(PACKAGES, "web", "src");

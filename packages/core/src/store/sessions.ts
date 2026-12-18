@@ -294,9 +294,10 @@ export const LEGACY_GHOST_MAX_LIFETIME_MS = 60_000;
  * FB-34 start-up cleanup: flags as removed the not-live Claude sessions that never got a prompt
  * and were not hub-launched or hosted. A row marked `prompted = 0` qualifies when it has no turn
  * end. A row from before migration 0019 (`prompted` NULL) cannot prove it, so it qualifies only
- * when it has no turn end, no metric event and no `hosts` row, never was working (stored state
+ * when it has no turn end and no metric event, never was working (stored state
  * is not working or waiting and has no alert) and lived under 60 s (`last_activity_at` minus
- * `started_at`, else `first_seen_at`). Returns the number of rows flagged.
+ * `started_at`, else `first_seen_at`). A session that ever had a host row got `prompted = 1`
+ * from migration 0025, so it never qualifies. Returns the number of rows flagged.
  */
 export function removePromptlessGhosts(db: Db, now: number): number {
   const result = db
@@ -305,7 +306,6 @@ export function removePromptlessGhosts(db: Db, now: number): number {
        WHERE provider = 'claude' AND live = 0 AND removed_at IS NULL
          AND origin <> 'hub' AND holder <> 'host'
          AND last_turn_end_at IS NULL
-         AND NOT EXISTS (SELECT 1 FROM hosts h WHERE h.session_id = sessions.session_id)
          AND (
            prompted = 0
            OR (

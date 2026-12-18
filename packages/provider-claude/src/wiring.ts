@@ -31,7 +31,6 @@ import { buildCensus } from "@agent-hub/core/internal/api/census";
 import { stampOf, systemClock } from "@agent-hub/core/internal/domain/clock";
 import type { ClaudeCoreDeps, ClaudeWiring } from "@agent-hub/core/internal/providers/claude-seam";
 import { getMeta, setMeta } from "@agent-hub/core/internal/store/db";
-import { endHost, openHosts } from "@agent-hub/core/internal/store/hosts";
 import { getProject, listProjects } from "@agent-hub/core/internal/store/projects";
 import type { FastifyInstance } from "fastify";
 import { AgentsPoller, runAgentsJson } from "./agents-poller/poller.ts";
@@ -55,6 +54,7 @@ import { ensureHookToken } from "./hook-ingress/token.ts";
 import { HostLinks } from "./host-link/link.ts";
 import { ensureHostToken } from "./host-link/token.ts";
 import { HostWatcher } from "./host-link/watch.ts";
+import { HostStore } from "./host-store.ts";
 import { claudeProvider } from "./index.ts";
 import { isAlive, ProcessProbe } from "./process-probe.ts";
 import type { ReadSide } from "./read-ops.ts";
@@ -69,6 +69,7 @@ import {
   sessionsCommitted,
   settled,
 } from "./sink.ts";
+import type { PluginStorage } from "./storage.ts";
 import { type HolderPin, SwttchRegistry } from "./swttch/registry.ts";
 import {
   createSdkConversationReader,
@@ -100,6 +101,8 @@ export interface ClaudePhases {
   prepare(): Promise<void>;
   /** The registered projects changed: the sessions of a project that is gone leave the store. */
   projectsSet(registered: readonly string[]): void;
+  /** `sessions.resend` (P4b-3): sends these sessions whole again; a no-op before `prepare`. */
+  resend(sessionIds: readonly string[]): void;
   reconcile(
     trigger: "start" | "wake",
     budgetMs: number,
@@ -142,6 +145,8 @@ function errorCode(error: unknown): string {
 export interface ClaudePluginEvents {
   /** The batch of one signal goes to the core as a `session.batch` event (P4b-2b). */
   sessionBatch(batch: EventData<"session.batch">): void;
+  /** The plugin's own storage (`welcome.storage`, `storage.put`/`storage.delete`): hosts and the census. */
+  storage: PluginStorage;
   /** The plugin's own stored sessions: every `sessions.seed` chunk received so far (P4b-2b). */
   seed(): readonly StoredOwnSession[];
   /** A hook or host activity of a session: nudges a watched conversation. */
@@ -230,10 +235,15 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
       // The attention domain is created below (AD-55 row P5′).
       hasOpenQuestion: (sessionId) => attentionRef?.hasOpenQuestion(sessionId) ?? false,
     });
-    // The plugin's own stored sessions arrive as `sessions.seed`; the open `hosts` rows keep
-    // their sessions held by a (not yet linked) host (E02 story 3). The corrections go out as
-    // `load` batches.
-    claude.load(events.seed(), Date.now(), openHosts(db));
+    // The plugin's own stored sessions arrive as `sessions.seed`; the open host records (plugin
+    // storage) keep their sessions held by a (not yet linked) host (E02 story 3). The corrections
+    // go out as `load` batches. A record whose session the core does not hold is dropped first
+    // (the stand-in for the old foreign-key cascade), and so is a malformed one.
+    const seed = events.seed();
+    const hostStore = new HostStore(events.storage);
+    const droppedHosts = hostStore.keepOnly(seed.map((row) => row.sessionId));
+    if (droppedHosts > 0) log.info("host_records_dropped", { count: droppedHosts });
+    claude.load(seed, Date.now(), hostStore.open());
 
     let hookToken: string;
     try {
@@ -290,7 +300,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
     } catch (error) {
       log.error("watchdog_boot_failed", { code: errorCode(error) });
     }
-    const hookCensus = new HookCensus(db, log);
+    const hookCensus = new HookCensus(events.storage, log);
     const wantTitles = (signal: Signal, changes: readonly Change[]): void => {
       if (!titlesRef) return;
       if (signal.kind === "hook") {
@@ -452,11 +462,13 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
         log.error("host_token_failed", { code: errorCode(error) });
         throw new ClaudePrepareError("prepare_failed");
       }
-      const endHostRow = (sessionId: string, reason: string, at: number) => {
+      // Deletes the host's record; the reason (`vanished`, `link_lost`, the host's exit reason,
+      // ...) used to be a column and is now only logged.
+      const endHostRecord = (sessionId: string, reason: string) => {
         try {
-          endHost(db, sessionId, at, reason);
+          if (hostStore.end(sessionId)) log.info("host_record_ended", { sessionId, reason });
         } catch (error) {
-          log.error("host_row_failed", { sessionId, code: errorCode(error) });
+          log.error("host_record_failed", { sessionId, code: errorCode(error) });
         }
       };
       let commandsRef: SessionCommandsService | null = null;
@@ -481,11 +493,11 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
             model: applied.model,
             effort: applied.effort ?? null,
           }),
-        onEnded: (sessionId, reason, at) => {
+        onEnded: (sessionId, reason) => {
           commandsRef?.forget(sessionId);
           events.contextHostEnded(sessionId);
           sessionSettings.hostEnded(sessionId);
-          endHostRow(sessionId, reason, at);
+          endHostRecord(sessionId, reason);
         },
       });
       pairedHostLinks = links;
@@ -552,6 +564,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
       const launcher = new Launcher({
         settings: sessionSettings,
         db,
+        hosts: hostStore,
         roster: claude,
         links,
         log,
@@ -580,8 +593,8 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
         hostsDir: paths.hosts,
         links,
         onSignal: hostSignal,
-        endHost: endHostRow,
-        openHosts: () => openHosts(db),
+        endHost: (sessionId, reason) => endHostRecord(sessionId, reason),
+        openHosts: () => hostStore.open(),
         isLaunching: (sessionId) => launcher.isLaunching(sessionId),
         known: (sessionId) => claude.entry(sessionId) !== undefined,
         log,
@@ -825,6 +838,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
     listing: listingSessions,
     prepare,
     projectsSet: (registered) => built?.claude.forgetProject(registered),
+    resend: (sessionIds) => built?.claude.resend(sessionIds, Date.now()),
     reconcile,
     start,
     stop,

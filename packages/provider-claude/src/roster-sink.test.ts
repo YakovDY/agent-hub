@@ -7,13 +7,14 @@ import { Metrics } from "@agent-hub/core/internal/domain/metrics/index";
 import { commitChanges } from "@agent-hub/core/internal/domain/roster-sink";
 import { EventBus, type FreshnessSampleEvent } from "@agent-hub/core/internal/events/bus";
 import { createLogger } from "@agent-hub/core/internal/log";
-import { type Db, getMeta, openStore } from "@agent-hub/core/internal/store/db";
+import { type Db, openStore } from "@agent-hub/core/internal/store/db";
 import { insertProject } from "@agent-hub/core/internal/store/projects";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { claudeRoster } from "../../core/test/support/claude-roster.ts";
-import { CENSUS_META_KEY, HookCensus } from "./hook-ingress/census.ts";
+import { CENSUS_STORAGE_KEY, HookCensus } from "./hook-ingress/census.ts";
 import type { HookEventName } from "./hook-ingress/meta.ts";
 import { applyAndCommit, HOOK_HEALTH_EVERY_MS, type RosterSink } from "./sink.ts";
+import { memoryStorage } from "./storage.ts";
 
 const T0 = Date.parse("2026-12-01T10:00:00.000Z");
 const S1 = "11111111-1111-4111-8111-111111111111";
@@ -22,6 +23,7 @@ describe("roster sink: hook changes", () => {
   let dir: string;
   let db: Db;
   let sink: RosterSink;
+  let censusStorage: ReturnType<typeof memoryStorage>;
   let events: EventEnvelope[];
   let pollSoon: number;
 
@@ -42,6 +44,7 @@ describe("roster sink: hook changes", () => {
     bus.subscribe((event) => events.push(event));
     const log = createLogger({ dir: null });
     pollSoon = 0;
+    censusStorage = memoryStorage();
     sink = {
       roster: claudeRoster({
         roots: () => [{ projectId: "prj_A", rootPath: "/w/a" }],
@@ -54,7 +57,7 @@ describe("roster sink: hook changes", () => {
       bus,
       log,
       schedule: (run) => run(),
-      census: new HookCensus(db, log),
+      census: new HookCensus(censusStorage, log),
       onPollSoon: () => {
         pollSoon += 1;
       },
@@ -104,7 +107,10 @@ describe("roster sink: hook changes", () => {
       waiting_for: "permission_prompt",
       last_hook_at: T0 + 10,
     });
-    const stored = JSON.parse(getMeta(db, CENSUS_META_KEY) ?? "{}");
+    const stored = (censusStorage.get(CENSUS_STORAGE_KEY) ?? {}) as {
+      v: number;
+      events: Record<string, Record<string, unknown>>;
+    };
     expect(stored.v).toBe(2);
     expect(Object.keys(stored.events.PermissionRequest)).toEqual([
       "cwd",

@@ -10,7 +10,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type EventEnvelope, ProjectsRegisterAccepted, Snapshot } from "@agent-hub/contract";
 import { createLogger } from "@agent-hub/core/internal/log";
-import { getMeta } from "@agent-hub/core/internal/store/db";
 import type { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createTestApi, pairedDevice, type TestApi } from "../../../core/test/support/api.ts";
@@ -18,7 +17,8 @@ import { type DeviceClient, newCommandId } from "../../../core/test/support/devi
 import { createSandbox, type Sandbox } from "../../../core/test/support/sandbox.ts";
 import type { HookSignal } from "../signals.ts";
 import { applyAndCommit, type RosterSink } from "../sink.ts";
-import { CENSUS_META_KEY, HookCensus } from "./census.ts";
+import { memoryStorage } from "../storage.ts";
+import { CENSUS_STORAGE_KEY, HookCensus } from "./census.ts";
 import { buildHookIngress, HOOK_BODY_LIMIT, parsePidHeader } from "./ingress.ts";
 import { REDACTED } from "./meta.ts";
 import { createHookRecorder, RECORD_FILE } from "./record.ts";
@@ -316,6 +316,7 @@ describe("hook ingress through the roster (whitelist end to end)", () => {
   let client: DeviceClient;
   let app: FastifyInstance;
   let census: HookCensus;
+  let censusStorage: ReturnType<typeof memoryStorage>;
   let events: EventEnvelope[];
   let recordDir: string;
   let projectRoot: string;
@@ -332,7 +333,8 @@ describe("hook ingress through the roster (whitelist end to end)", () => {
       path: "~/shop",
     });
     projectRoot = ProjectsRegisterAccepted.parse(registered.body).result.project.rootPath;
-    census = new HookCensus(api.db, api.log);
+    censusStorage = memoryStorage();
+    census = new HookCensus(censusStorage, api.log);
     const sink: RosterSink = {
       roster: api.roster,
       db: api.db,
@@ -527,7 +529,7 @@ describe("hook ingress through the roster (whitelist end to end)", () => {
     expect(api.logLines.slice(logsBefore)).toEqual([]);
     expect(api.roster.entry(OUTSIDE_ID)).toBeUndefined();
     expect(api.roster.health.lastHookAt).toBeNull();
-    expect(getMeta(api.db, CENSUS_META_KEY)).toBeNull();
+    expect(censusStorage.get(CENSUS_STORAGE_KEY)).toBeUndefined();
     expect(storeBytes()).not.toContain(OUTSIDE_ID);
     expect(readdirSync(recordDir)).toEqual([]);
     expect(JSON.stringify(await snapshot())).not.toContain(OUTSIDE_ID);
@@ -553,7 +555,7 @@ describe("hook ingress through the roster (whitelist end to end)", () => {
     expect(events).toEqual([]);
     expect(api.roster.entry(listingId)).toBeUndefined();
     expect(api.roster.health.lastHookAt).toBeNull();
-    expect(getMeta(api.db, CENSUS_META_KEY)).toBeNull();
+    expect(censusStorage.get(CENSUS_STORAGE_KEY)).toBeUndefined();
     expect(storeBytes()).not.toContain(listingId);
     expect(readdirSync(recordDir)).toEqual([]);
     expect(JSON.stringify(await snapshot())).not.toContain(listingId);
@@ -586,7 +588,10 @@ describe("hook ingress through the roster (whitelist end to end)", () => {
       ["n".repeat(65)]: 1,
       last_assistant_message: "secret text",
     });
-    const stored = JSON.parse(getMeta(api.db, CENSUS_META_KEY) ?? "{}");
+    const stored = (censusStorage.get(CENSUS_STORAGE_KEY) ?? {}) as {
+      v: number;
+      events: Record<string, Record<string, unknown>>;
+    };
     const names = (event: string) => Object.keys(stored.events[event]);
     expect(stored.v).toBe(2);
     expect(names("SessionStart")).toEqual([
@@ -603,7 +608,7 @@ describe("hook ingress through the roster (whitelist end to end)", () => {
       "session_id",
     ]);
     expect(Object.values(stored.events.Stop).every((at) => typeof at === "number")).toBe(true);
-    expect(new HookCensus(api.db).toJSON()).toEqual({
+    expect(new HookCensus(censusStorage).toJSON()).toEqual({
       SessionStart: names("SessionStart"),
       Stop: names("Stop"),
     });
