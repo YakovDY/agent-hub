@@ -32,6 +32,7 @@ import {
   Socket,
 } from "node:net";
 import { dirname, join } from "node:path";
+import type { WinAcl } from "./acl.ts";
 import { createFileGuard } from "./fs.ts";
 import { osKind } from "./os.ts";
 
@@ -101,6 +102,8 @@ export interface Ipc {
 
 export interface IpcDeps {
   platform?: string;
+  /** win32: the access-list tool the file guard uses (tests inject a stub). */
+  acl?: WinAcl;
   /** Maps a pipe name to what is dialled and listened on (tests: a short Unix socket path). */
   dial?: (address: string) => string;
   randomBytes?: (size: number) => Buffer;
@@ -162,6 +165,7 @@ export function createIpc(deps: IpcDeps = {}): Ipc {
   const guard = createFileGuard({
     platform: deps.platform,
     ...(deps.chmodSync ? { chmodSync: deps.chmodSync } : {}),
+    ...(deps.acl ? { acl: deps.acl } : {}),
   });
   const endpointPath = (sock: string): string => join(dirname(sock), ADMIN_ENDPOINT_FILE);
 

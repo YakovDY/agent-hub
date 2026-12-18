@@ -3,8 +3,10 @@
  * 0600, which the shim passes to curl as a header file so the token never appears in `argv`.
  * A core with no valid token creates one; the installer (story 1.6) reuses it.
  */
+
 import { randomBytes } from "node:crypto";
-import { chmodSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { fileGuard } from "@agent-hub/platform/fs";
 
 const TOKEN_LINE = /^Authorization: Bearer ([A-Za-z0-9_-]{43})\r?\n?$/;
 
@@ -26,13 +28,15 @@ export function ensureHookToken(path: string): string {
   }
   const existing = text === null ? null : parseHookToken(text);
   if (existing !== null) {
-    chmodSync(path, 0o600);
+    fileGuard.secureFileSync(path);
     return existing;
   }
   const token = randomBytes(32).toString("base64url");
   const tmp = `${path}.${process.pid}.tmp`;
+  // win32: the file gets its own private list before the secret is in it (no-op elsewhere).
+  fileGuard.prepareSecretSync(tmp);
   writeFileSync(tmp, `Authorization: Bearer ${token}\n`, { mode: 0o600 });
-  chmodSync(tmp, 0o600);
+  fileGuard.secureFileSync(tmp);
   renameSync(tmp, path);
   return token;
 }

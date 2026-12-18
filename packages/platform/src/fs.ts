@@ -12,14 +12,17 @@ import {
 } from "node:fs";
 import { type FileHandle, lstat, open } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
+import { type AclApply, type AclKind, winAcl as realWinAcl, type WinAcl } from "./acl.ts";
 import { osKind } from "./os.ts";
 
 /**
  * File defences behind one interface. darwin and linux keep the plain POSIX calls (`O_NOFOLLOW`,
  * `chmod`, one `rename`). win32 has no `O_NOFOLLOW` and no POSIX modes, so it checks with
  * `lstat` plus a device/inode comparison after the open, treats modes as a no-op and retries a
- * rename that a scanner or indexer holds. Windows confidentiality is a best effort that relies
- * on the user-profile ACL until story X10 adds the `icacls` grant and the doctor check.
+ * rename that a scanner or indexer holds. On win32 `secureDir`/`secureFile` set an access list
+ * with `icacls` (user, SYSTEM and Administrators only, by SID; `./acl.ts`, FB-82 X10). A failure
+ * there never throws (a running core must not stop): it goes to `onAclFailure`, once per path,
+ * and `restrictAcl` returns it for the installer, which must be loud.
  */
 
 export interface FileGuardDeps {
@@ -36,6 +39,10 @@ export interface FileGuardDeps {
   closeSync?: (fd: number) => void;
   /** Blocks the thread for `ms` (default `Atomics.wait`). */
   sleepSync?: (ms: number) => void;
+  /** win32: the access-list tool (default: the real one, `./acl.ts`). */
+  acl?: WinAcl;
+  /** win32: told once per path when an access list could not be set (default: a line on stderr). */
+  onAclFailure?: (path: string, reason: string) => void;
 }
 
 export interface FileGuard {
@@ -44,7 +51,18 @@ export interface FileGuard {
   /** Creates (recursively) and restricts a directory to the user: 0700 on POSIX. */
   secureDir(path: string): Promise<void>;
   secureDirSync(path: string): void;
-  /** Restricts an existing file to the user: 0600 on POSIX, a no-op on win32. */
+  /**
+   * win32: sets the access list of `path` to the user, SYSTEM and Administrators (by SID) and
+   * returns the failure instead of throwing. POSIX: nothing to do, `{ok: true}`.
+   */
+  restrictAcl(path: string, kind: AclKind): AclApply;
+  /**
+   * Before a secret is written into `path`: win32 creates it empty and sets its own list first,
+   * and THROWS when it cannot (a secret never lands in a file others can read). POSIX: nothing
+   * (the file is created with its mode, as before).
+   */
+  prepareSecretSync(path: string): void;
+  /** Restricts an existing file to the user: 0600 on POSIX, the access list on win32 (never throws). */
   secureFile(path: string): Promise<void>;
   secureFileSync(path: string): void;
   /** True when group/other bits are set on `mode` (always false on win32). */
@@ -86,6 +104,32 @@ export function createFileGuard(deps: FileGuardDeps = {}): FileGuard {
   const doClose = deps.closeSync ?? closeSync;
   const sleepSync = deps.sleepSync ?? defaultSleepSync;
   const noFollow = constants.O_NOFOLLOW ?? 0;
+  const acl = deps.acl ?? realWinAcl;
+  const warned = new Set<string>();
+  const onAclFailure =
+    deps.onAclFailure ??
+    ((path: string, reason: string) => {
+      process.stderr.write(
+        `agent-hub: could not restrict access to ${path}: ${reason}; run agent-hub doctor\n`,
+      );
+    });
+  const failed = (path: string, reason: string): void => {
+    if (warned.has(path)) return;
+    warned.add(path);
+    try {
+      onAclFailure(path, reason);
+    } catch {
+      // A broken reporter must not stop the caller either.
+    }
+  };
+  const restrictAcl = (path: string, kind: AclKind): AclApply => {
+    if (!win) return { ok: true };
+    try {
+      return acl.apply(path, kind);
+    } catch (error) {
+      return { ok: false, reason: String((error as Error)?.message ?? error) };
+    }
+  };
 
   const openConfined = async (path: string, flags: number, mode?: number): Promise<FileHandle> => {
     if (!win) return doOpen(path, flags | noFollow, mode);
@@ -106,11 +150,34 @@ export function createFileGuard(deps: FileGuardDeps = {}): FileGuard {
 
   const secureDirSync = (path: string): void => {
     doMkdir(path, { recursive: true, mode: 0o700 });
-    if (!win) doChmod(path, 0o700);
+    if (!win) {
+      doChmod(path, 0o700);
+      return;
+    }
+    // Repair only what is open: a list that names nobody else (the profile's default does)
+    // stays; a run of the core must not rewrite the lists of everything under the state dir.
+    let verdict: ReturnType<WinAcl["inspect"]>;
+    try {
+      verdict = acl.inspect(path);
+    } catch (error) {
+      verdict = {
+        ok: false,
+        reason: "unreadable",
+        detail: String((error as Error)?.message ?? error),
+      };
+    }
+    if (verdict.ok) return;
+    const applied = restrictAcl(path, "dir");
+    if (!applied.ok) failed(path, applied.reason);
   };
 
   const secureFileSync = (path: string): void => {
-    if (!win) doChmod(path, 0o600);
+    if (!win) {
+      doChmod(path, 0o600);
+      return;
+    }
+    const applied = restrictAcl(path, "file");
+    if (!applied.ok) failed(path, applied.reason);
   };
 
   const renameReplace = (from: string, to: string): void => {
@@ -145,12 +212,36 @@ export function createFileGuard(deps: FileGuardDeps = {}): FileGuard {
     }
   };
 
+  const prepareSecretSync = (path: string): void => {
+    if (!win) return;
+    const fd = doOpenSync(path, "w", 0o600);
+    doClose(fd);
+    const applied = restrictAcl(path, "file");
+    if (!applied.ok) {
+      doRm(path, { force: true });
+      throw new Error(`could not make ${path} private: ${applied.reason}`);
+    }
+  };
+
   const writeAtomic = (path: string, bytes: Buffer, mode: number): void => {
     const temp = join(
       dirname(path),
       `.${basename(path)}.agent-hub-${process.pid}-${randomBytes(4).toString("hex")}.tmp`,
     );
-    const fd = doOpenSync(temp, "wx", mode);
+    // win32 and a mode with no group or other bits: the secret goes in only after its own list.
+    const privateOnWin = win && (mode & 0o077) === 0;
+    let fd: number;
+    if (privateOnWin) {
+      doClose(doOpenSync(temp, "wx", mode));
+      const applied = restrictAcl(temp, "file");
+      if (!applied.ok) {
+        doRm(temp, { force: true });
+        throw new Error(`could not make ${path} private: ${applied.reason}`);
+      }
+      fd = doOpenSync(temp, "r+", mode);
+    } else {
+      fd = doOpenSync(temp, "wx", mode);
+    }
     try {
       let offset = 0;
       while (offset < bytes.length) offset += doWriteSync(fd, bytes, offset);
@@ -170,6 +261,8 @@ export function createFileGuard(deps: FileGuardDeps = {}): FileGuard {
 
   return {
     openConfined,
+    restrictAcl,
+    prepareSecretSync,
     secureDir: async (path) => secureDirSync(path),
     secureDirSync,
     secureFile: async (path) => secureFileSync(path),

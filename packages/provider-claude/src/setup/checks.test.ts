@@ -236,6 +236,34 @@ describe("doctor checks (pure)", () => {
     expect(historyCheck({ status: "failing", keys: [] }).status).toBe("fail");
   });
 
+  it("install.shim: the node script (Windows) is 'present', not 'executable'; the shell shim keeps its words", () => {
+    const facts = (shimExecutable: boolean, node: boolean) => ({
+      blockProblems: [],
+      holdProblems: [],
+      shimExecutable,
+      ...(node ? { shimIsNodeScript: true } : {}),
+      mcp: {
+        serverExpected: false,
+        allowRuleExpected: false,
+        serverState: null,
+        allowRulePresent: true,
+      },
+    });
+    const sh = installChecks(facts(false, false))[1];
+    expect(sh).toMatchObject({ title: "Hook shim is executable", status: "fail" });
+    expect(sh?.details).toEqual(["the hook shim is missing or not executable"]);
+    const nodeOk = installChecks(facts(true, true))[1];
+    expect(nodeOk).toMatchObject({
+      id: "install.shim",
+      title: "Hook shim is installed",
+      status: "pass",
+    });
+    expect(nodeOk?.details).toEqual(["the hook shim script is present"]);
+    expect(installChecks(facts(false, true))[1]?.details).toEqual([
+      "the hook shim script is missing",
+    ]);
+  });
+
   it("install: facts pass or fail each; no manifest warns each; fixture mode skips each", () => {
     const good = installChecks({
       blockProblems: [],

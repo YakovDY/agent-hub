@@ -12,8 +12,10 @@ import { join } from "node:path";
 import type { SetupFlags, SetupPlan } from "@agent-hub/contract/provider/setup";
 import { explicitProviderConfig } from "@agent-hub/core/internal/config-defaults";
 import type { ServiceManager, ServiceSpec } from "@agent-hub/platform/service";
+import { secureStateAcl } from "../install/acl.ts";
 import { writeAtomic } from "../install/atomic.ts";
 import {
+  hostPlatform,
   type InstallConfig,
   type InstallContext,
   type InstallPaths,
@@ -75,6 +77,11 @@ function planText(
     ...plans.flatMap((plan) => plan.settings),
     "Files:",
     `  ${paths.stateDir}/ (0700) with bin/, logs/, backup/`,
+    ...(hostPlatform(ctx) === "win32"
+      ? [
+          "  access list (icacls, by SID): the state dir and its secret files open only to you, SYSTEM and Administrators",
+        ]
+      : []),
     ...plans.flatMap((plan) => plan.filesEarly),
     `  ${paths.config}: ${existsSync(paths.config) ? "keep" : "create"}`,
     ...plans.flatMap((plan) => plan.filesLate),
@@ -212,6 +219,8 @@ export async function installCommand(
     // 4. State dir, config, link.
     const linkNote = prepareStateDir(ctx, paths);
     if (linkNote !== null) io.out(linkNote);
+    step = "access list";
+    secureStateAcl(ctx, paths);
 
     // 5. Each plugin's setup (Claude: token, shim, settings + backup, MCP server); its manifest
     // fields are written as they are recorded.
@@ -254,6 +263,9 @@ export async function installCommand(
     }
     // A home with no plugin that records anything still gets its manifest.
     writeManifest();
+    // The tokens the setups wrote now exist: Windows lists are set on them too.
+    step = "access list";
+    secureStateAcl(ctx, paths);
 
     // 6. The service (launchd: plist then launchctl; the others: see the manager).
     step = service.kind === "launchd" ? "LaunchAgent" : "service";

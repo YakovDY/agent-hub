@@ -12,6 +12,7 @@ import { osKind } from "./os.ts";
 import { launchdManager } from "./service-launchd.ts";
 
 export { buildPlist, LAUNCHD_LABEL, launchdPath } from "./service-launchd.ts";
+export { definitionNodePath } from "./service-read.ts";
 
 import { systemdManager } from "./service-systemd.ts";
 import { isWsl, taskManager, wslTools } from "./service-task.ts";
