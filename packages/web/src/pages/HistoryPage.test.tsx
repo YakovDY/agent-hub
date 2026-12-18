@@ -1,15 +1,17 @@
 import type { SessionHistoryItem } from "@agent-hub/contract";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ApiError, NetworkError } from "../api/client.ts";
 import { formatDayHeading } from "../i18n/format.ts";
 import { t } from "../i18n/uk.ts";
+import { restoreAndOpen, runRestoreAction } from "./continueFailure.ts";
 import {
   absoluteTime,
   filterHistory,
   groupByDay,
   HistoryList,
   historyFailureText,
+  historyMenu,
   parseHistoryPath,
   rowTime,
 } from "./HistoryPage.tsx";
@@ -155,5 +157,73 @@ describe("history filter and search", () => {
     );
     expect(groups).toHaveLength(1);
     expect(groups[0]?.items).toHaveLength(2);
+  });
+});
+
+describe("history row menu (FB-90)", () => {
+  const actions = { onContinue: () => {}, onRestore: () => {} };
+  const labels = (i: SessionHistoryItem) => historyMenu(i, "/s/x", actions).map((m) => m.label);
+
+  it("offers Open and Continue for a plain session, no restore", () => {
+    expect(labels(item("a"))).toEqual([t("history.open"), t("history.continueMenu")]);
+  });
+
+  it("a removed not-live session also offers the way back", () => {
+    expect(labels(item("a", { removed: true }))).toEqual([
+      t("history.open"),
+      t("history.continueMenu"),
+      t("history.restore"),
+    ]);
+  });
+
+  it("a removed session that still runs has the restore instead of Continue", () => {
+    expect(labels(item("a", { removed: true, live: true }))).toEqual([
+      t("history.open"),
+      t("history.restore"),
+    ]);
+  });
+
+  it("marks a session that still runs discreetly", () => {
+    const html = render([item("a", { removed: true, live: true })]);
+    expect(html).toContain(t("history.stillRuns"));
+    expect(render([item("b", { removed: true })])).not.toContain(t("history.stillRuns"));
+  });
+});
+
+describe("restore wiring (FB-90)", () => {
+  it("opens the session only after the command was accepted", async () => {
+    const calls: string[] = [];
+    await restoreAndOpen(
+      async () => {
+        calls.push("command");
+      },
+      () => calls.push("open"),
+    );
+    expect(calls).toEqual(["command", "open"]);
+  });
+
+  it("a refused command opens nothing and rejects", async () => {
+    const open = vi.fn();
+    await expect(
+      restoreAndOpen(() => Promise.reject(new ApiError(404, "session_not_found", "x")), open),
+    ).rejects.toBeInstanceOf(ApiError);
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("the menu action clears the failure flag, then sets it on a refusal", async () => {
+    const flags: boolean[] = [];
+    runRestoreAction(
+      () => Promise.reject(new Error("no")),
+      (f) => flags.push(f),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(flags).toEqual([false, true]);
+    flags.length = 0;
+    runRestoreAction(
+      () => Promise.resolve(),
+      (f) => flags.push(f),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(flags).toEqual([false]);
   });
 });

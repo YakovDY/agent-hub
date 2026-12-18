@@ -32,7 +32,11 @@ export function runSleepSweep(deps: SleepSweepDeps, now: number): number {
     for (const entry of flagged) upsertSession(db, entry.record);
   } catch (error) {
     for (const entry of flagged) {
-      roster.restoreRemovedAt(entry.record.sessionId, entry.previousRemovedAt);
+      roster.restoreRemovedAt(
+        entry.record.sessionId,
+        entry.previousRemovedAt,
+        entry.previousRestoredAt,
+      );
     }
     throw error;
   }

@@ -61,6 +61,7 @@ export const CommandNames = {
   projectsRemove: "projects.remove",
   sessionsRemove: "sessions.remove",
   sessionsRemoveAsleep: "sessions.removeAsleep",
+  sessionsRestore: "sessions.restore",
   sessionsMarkSeen: "sessions.markSeen",
   sessionsRename: "sessions.rename",
   sessionsLaunch: "sessions.launch",
@@ -191,6 +192,18 @@ export const SessionsRemove = CommandBase.extend({
 export type SessionsRemove = z.infer<typeof SessionsRemove>;
 export const SessionsRemoveAccepted = CommandAccepted(z.object({}));
 export type SessionsRemoveAccepted = z.infer<typeof SessionsRemoveAccepted>;
+
+/**
+ * `sessions.restore` (FB-90): clears the hub's removal flag of a session the core holds, live or
+ * not ("Повернути в список"); it comes back as `session.added`. Idempotent; an unknown session is
+ * 404 `session_not_found`. A not-live session also restarts its window and sleep clocks.
+ */
+export const SessionsRestore = CommandBase.extend({
+  sessionId: z.string(),
+});
+export type SessionsRestore = z.infer<typeof SessionsRestore>;
+export const SessionsRestoreAccepted = CommandAccepted(z.object({}));
+export type SessionsRestoreAccepted = z.infer<typeof SessionsRestoreAccepted>;
 
 /**
  * `sessions.markSeen` (FB-26): a hub client shows the session's conversation while visible, so

@@ -242,8 +242,16 @@ describe("project history", () => {
     h.records.set("aged", record("aged", { lastActivityAt: NOW - 50 * DAY }));
     h.records.set("other-project", record("other-project", { projectId: "prj_B" }));
     const result = await page(h);
-    expect(result.items.map((i) => i.sessionId)).toEqual(["ended", "removed", "aged"]);
-    expect(result.items[0]).toMatchObject({
+    // A removed live session is listed with `live` (FB-90); an unremoved live one is not.
+    expect(result.items.map((i) => i.sessionId)).toEqual([
+      "removed-live",
+      "ended",
+      "removed",
+      "aged",
+    ]);
+    expect(result.items[0]).toMatchObject({ removed: true, live: true });
+    expect(result.items[1]?.live).toBeUndefined();
+    expect(result.items[1]).toMatchObject({
       state: "ended",
       removed: false,
       origin: "cli",
@@ -251,14 +259,14 @@ describe("project history", () => {
       lastActivityAt: new Date(NOW - DAY).toISOString(),
       title: "T ended",
     });
-    expect(result.items[1]).toMatchObject({
+    expect(result.items[2]).toMatchObject({
       state: "asleep",
       removed: true,
       origin: "plugin",
       relativeCwd: "deep/dir",
       lastActivityAt: new Date(NOW - 3 * DAY).toISOString(),
     });
-    expect(result.items[2]?.lastActivityAt).toBe(new Date(NOW - 50 * DAY).toISOString());
+    expect(result.items[3]?.lastActivityAt).toBe(new Date(NOW - 50 * DAY).toISOString());
   });
 
   it("cuts items whose merged lastActivityAt is older than historyDays", async () => {

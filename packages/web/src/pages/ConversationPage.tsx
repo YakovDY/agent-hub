@@ -26,7 +26,13 @@ import { ApiError, NetworkError } from "../api/client.ts";
 import { getSessionContext } from "../api/context.ts";
 import { fetchConversation, fetchOutline, fetchSubagentConversation } from "../api/conversation.ts";
 import { getSessionCommands } from "../api/session-commands.ts";
-import { continueSession, interruptSession, sendMessage, stopSession } from "../api/sessions.ts";
+import {
+  continueSession,
+  interruptSession,
+  restoreSession,
+  sendMessage,
+  stopSession,
+} from "../api/sessions.ts";
 import { getWatchdogLog } from "../api/watchdog.ts";
 import { events, usageStore, useRoster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
@@ -101,8 +107,8 @@ import { loadDraft, removeDraft } from "../state/drafts.ts";
 import { useMarkSeen } from "../state/seen.ts";
 import { useDraftSaver } from "../state/use-draft-saver.ts";
 import { ArtifactsPanel } from "./ArtifactPage.tsx";
-import { useCloseOnRemoval } from "./closeOnRemoval.ts";
-import { continueFailureText } from "./continueFailure.ts";
+import { useCloseOnRemoval, useRefreshStatusOnLeave } from "./closeOnRemoval.ts";
+import { continueFailureText, runRestoreAction } from "./continueFailure.ts";
 
 export { steerFailureText, steerReasonText };
 
@@ -542,6 +548,56 @@ export function ConversationItems({
         )}
       </ol>
     </>
+  );
+}
+
+/**
+ * FB-90: a live session that the roster lacks was removed from the list (the page says it
+ * runs): offers the way back. The session then arrives as `session.added` and its composer.
+ */
+export function restoreNoticeShown(
+  rosterSession: Session | undefined,
+  rosterPhase: string,
+  page: Pick<ConversationState, "phase" | "live" | "removed">,
+): boolean {
+  return (
+    !rosterSession && rosterPhase === "live" && page.phase === "ready" && page.live && page.removed
+  );
+}
+
+export function RestoreNotice({
+  sessionId,
+  onRestored,
+}: {
+  sessionId: string;
+  onRestored?: () => void;
+}) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <p className="muted small restore-notice">
+      {t("conversation.removedLive")}{" "}
+      <button
+        type="button"
+        className="btn-ghost"
+        onClick={() =>
+          runRestoreAction(
+            () =>
+              session
+                .authed((token) => restoreSession(token, sessionId))
+                .then(() => onRestored?.()),
+            setFailed,
+          )
+        }
+      >
+        {t("history.restore")}
+      </button>
+      {failed && (
+        <span className="error" role="alert">
+          {" "}
+          {t("history.restoreFailed")}
+        </span>
+      )}
+    </p>
   );
 }
 
@@ -1199,6 +1255,12 @@ export function ConversationPanel({
   );
   // FB-16: the conversation closes with its session (also from one of its subagent traces).
   useCloseOnRemoval(sessionId, "/");
+  useRefreshStatusOnLeave(
+    sessionId,
+    rosterSession !== undefined,
+    () => void store.refreshStatus(),
+    agentId === null,
+  );
 
   return (
     <section className="conversation-panel" aria-label={t("conversation.panelLabel")}>
@@ -1312,6 +1374,9 @@ export function ConversationPanel({
           <div className="panel-foot">
             {controls.warning !== null && (
               <SessionWarning warning={controls.warning} provider={provider} />
+            )}
+            {agentId === null && restoreNoticeShown(rosterSession, rosterPhase, state) && (
+              <RestoreNotice sessionId={sessionId} onRestored={() => void store.refreshStatus()} />
             )}
             {agentId === null && <PinnedRequests sessionId={sessionId} attention={attention} />}
             {controls.composer !== null && (

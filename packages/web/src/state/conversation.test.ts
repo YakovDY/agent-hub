@@ -417,3 +417,48 @@ describe("conversation store", () => {
     ]);
   });
 });
+
+describe("refreshStatus (FB-90)", () => {
+  it("takes only live and removed from a one-item read; items, cursor and loads stay", async () => {
+    const { store } = setup([
+      page(range(1, 3), { olderCursor: "c1" }),
+      page([item(9)], { live: true, removed: true, olderCursor: "other" }),
+    ]);
+    store.start();
+    await flush();
+    const before = store.getState();
+    expect(before.removed).toBe(false);
+    await store.refreshStatus();
+    const after = store.getState();
+    expect(after.removed).toBe(true);
+    expect(after.items).toEqual(before.items);
+    expect(after.olderCursor).toBe("c1");
+    expect(after.phase).toBe("ready");
+  });
+
+  it("a failed read changes nothing", async () => {
+    const { store } = setup([page(range(1, 2), { removed: true })]);
+    store.start();
+    await flush();
+    await store.refreshStatus();
+    expect(store.getState().removed).toBe(true);
+    expect(store.getState().items).toHaveLength(2);
+  });
+
+  it("asks for one item", async () => {
+    const limits: Array<number | undefined> = [];
+    const store = new ConversationStore({
+      sessionId: SESSION,
+      socket: new FakeStreamSocket(),
+      loadPage: async (_before, limit) => {
+        limits.push(limit);
+        return page(range(1, 1));
+      },
+      describeError: () => "failed",
+    });
+    store.start();
+    await flush();
+    await store.refreshStatus();
+    expect(limits).toEqual([undefined, 1]);
+  });
+});

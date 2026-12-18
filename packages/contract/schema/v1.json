@@ -3251,6 +3251,9 @@
         "live": {
           "type": "boolean"
         },
+        "removed": {
+          "type": "boolean"
+        },
         "truncated": {
           "type": "boolean"
         },
@@ -4578,6 +4581,9 @@
                 ]
               },
               "removed": {
+                "type": "boolean"
+              },
+              "live": {
                 "type": "boolean"
               },
               "lastActivityAt": {
@@ -7968,6 +7974,9 @@
         "removed": {
           "type": "boolean"
         },
+        "live": {
+          "type": "boolean"
+        },
         "lastActivityAt": {
           "type": "string",
           "format": "date-time",
@@ -9870,6 +9879,43 @@
       ]
     },
     "SessionsRenameAccepted": {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "const": "accepted"
+        },
+        "result": {
+          "type": "object",
+          "properties": {}
+        }
+      },
+      "required": [
+        "commandId",
+        "status",
+        "result"
+      ]
+    },
+    "SessionsRestore": {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string",
+          "pattern": "^cmd_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "commandId",
+        "sessionId"
+      ]
+    },
+    "SessionsRestoreAccepted": {
       "type": "object",
       "properties": {
         "commandId": {

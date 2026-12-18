@@ -174,6 +174,8 @@ export const ConversationPage = z.object({
   /** The last item of the conversation at read time (newest page only). */
   headItemId: z.string().nullable(),
   live: z.boolean(),
+  /** FB-90: the main conversation's session is removed from the hub's list (absent: not). */
+  removed: z.boolean().optional(),
   /** Some item on this page was cut to the item limits. */
   truncated: z.boolean(),
   /**

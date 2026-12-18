@@ -6,6 +6,7 @@ import {
   SessionsRemove,
   SessionsRemoveAsleep,
   SessionsRename,
+  SessionsRestore,
 } from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
 import { getProject } from "../store/projects.ts";
@@ -44,7 +45,11 @@ export function registerSessionCommands(app: FastifyInstance, ctx: ApiContext): 
       try {
         upsertSession(db, result.record);
       } catch (error) {
-        roster.restoreRemovedAt(body.sessionId, result.previousRemovedAt);
+        roster.restoreRemovedAt(
+          body.sessionId,
+          result.previousRemovedAt,
+          result.previousRestoredAt,
+        );
         throw error;
       }
       const { sessionId, projectId } = result.record;
@@ -54,6 +59,40 @@ export function registerSessionCommands(app: FastifyInstance, ctx: ApiContext): 
           log.info("session_removed", { sessionId });
           if (result.previousRemovedAt === null) {
             bus.publish(EventTypes.sessionRemoved, { sessionId, projectId, reason: "user" });
+          }
+        },
+      };
+    },
+  });
+
+  // FB-90: clears the removal of any session the core holds (live or not); idempotent.
+  registerCommand(app, ctx, {
+    name: CommandNames.sessionsRestore,
+    schema: SessionsRestore,
+    persist: true,
+    run(body) {
+      const result = roster.restore(body.sessionId, auth.now());
+      if (result === "not_found") {
+        return rejected(body.commandId, 404, ErrorCodes.sessionNotFound, "Unknown session.");
+      }
+      if (result.changed) {
+        try {
+          upsertSession(db, result.record);
+        } catch (error) {
+          roster.undoRestore(body.sessionId, result.previous);
+          throw error;
+        }
+      }
+      return {
+        ...accepted(body.commandId, {}),
+        afterCommit: () => {
+          if (!result.changed) return;
+          log.info("session_restored", { sessionId: body.sessionId });
+          const session = roster.wireIfInRoster(body.sessionId, auth.now());
+          if (session) {
+            bus.publish(EventTypes.sessionAdded, { session });
+            // FB-59: the client dropped the session's subagents when it left.
+            ctx.watchdog.republish(body.sessionId);
           }
         },
       };
@@ -121,7 +160,11 @@ export function registerSessionCommands(app: FastifyInstance, ctx: ApiContext): 
         }
       } catch (error) {
         for (const entry of flagged) {
-          roster.restoreRemovedAt(entry.record.sessionId, entry.previousRemovedAt);
+          roster.restoreRemovedAt(
+            entry.record.sessionId,
+            entry.previousRemovedAt,
+            entry.previousRestoredAt,
+          );
         }
         throw error;
       }

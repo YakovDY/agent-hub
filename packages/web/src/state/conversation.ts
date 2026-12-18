@@ -46,6 +46,8 @@ export interface ConversationState {
   items: readonly ConversationItem[];
   olderCursor: string | null;
   live: boolean;
+  /** FB-90: the hub's list does not hold the session (it was removed). */
+  removed: boolean;
   truncated: boolean;
   phase: ConversationPhase;
   error: string | null;
@@ -61,6 +63,7 @@ function initial(deps: ConversationDeps): ConversationState {
     items: [],
     olderCursor: null,
     live: false,
+    removed: false,
     truncated: false,
     phase: "loading",
     error: null,
@@ -239,6 +242,20 @@ export class ConversationStore {
     }
   }
 
+  /**
+   * FB-90: reads one item of the newest page and takes only `live` and `removed` from it; items,
+   * cursor, scroll and the running loads stay as they are. A failed read changes nothing.
+   */
+  async refreshStatus(): Promise<void> {
+    try {
+      const page = await this.deps.loadPage(null, 1);
+      if (this.stopped) return;
+      this.set({ live: page.live, removed: page.removed === true });
+    } catch {
+      // The page keeps what it showed.
+    }
+  }
+
   /** Reads the newest page again (after a reset, or the user's retry). */
   reload(): Promise<void> {
     return this.loadNewest(false);
@@ -270,6 +287,7 @@ export class ConversationStore {
         items,
         olderCursor: page.olderCursor,
         live: page.live,
+        removed: page.removed === true,
         truncated: page.truncated,
         phase: "ready",
         error: null,

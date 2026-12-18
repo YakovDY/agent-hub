@@ -7,7 +7,8 @@
  * 2. Each dir is read through the transcript adapter; entries are merged by `sessionId`
  *    (the latest `lastModified` wins). The merged list is cached 30 s per project, a read in
  *    flight is shared, and a failure is not cached.
- * 3. Per request the merge is joined with the hub index: live sessions are dropped; `state`,
+ * 3. Per request the merge is joined with the hub index: live sessions are dropped, except a
+ *    removed one (FB-90, `live: true`); `state`,
  *    `removed` and `origin` come from the hub (unknown → `asleep`, `false`, `null`);
  *    `lastActivityAt` is the later of the two; items older than `historyDays` are cut; the
  *    rest is sorted by `lastActivityAt` desc, then `sessionId`, and paged by a keyset cursor
@@ -275,7 +276,8 @@ export class ProjectHistory {
       const record = this.options.session(entry.sessionId);
       // Known to the hub under another project: it belongs to that project's history.
       if (record && record.projectId !== project.projectId) continue;
-      if (record?.live) continue;
+      // FB-90: a live session is listed only when removed (it has no other way back).
+      if (record?.live && record.removedAt === null) continue;
       // A git worktree outside the root (`includeWorktrees`) is another place on disk: it is
       // neither listed nor opened here (AD-20), so the list matches what "Open" can read.
       if (entry.cwd !== null && !isUnder(entry.cwd, project.rootPath)) continue;
@@ -295,6 +297,7 @@ export class ProjectHistory {
           relativeCwd: record ? record.relativeCwd : relativeOf(project.rootPath, entry, dir),
           state: record?.state === "ended" ? "ended" : "asleep",
           removed: record ? record.removedAt !== null : false,
+          ...(record?.live ? { live: true } : {}),
           lastActivityAt: toTime(t),
           createdAt: entry.createdAt === null ? null : toTime(entry.createdAt),
           origin: record ? record.origin : null,
