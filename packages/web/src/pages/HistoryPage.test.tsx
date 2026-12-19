@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import { ApiError, NetworkError } from "../api/client.ts";
 import { formatDayHeading } from "../i18n/format.ts";
 import { t } from "../i18n/uk.ts";
+import { effectiveProviders } from "../providers/capabilities.ts";
+import { BARE_INFO, FULL_INFO } from "../testing/provider-fixtures.ts";
 import { restoreAndOpen, runRestoreAction } from "./continueFailure.ts";
 import {
   absoluteTime,
@@ -12,8 +14,11 @@ import {
   HistoryList,
   historyFailureText,
   historyMenu,
+  incompleteNotice,
   parseHistoryPath,
+  rowAgent,
   rowTime,
+  sourcesChanged,
 } from "./HistoryPage.tsx";
 
 const T = "2026-12-01T10:00:00.000Z";
@@ -225,5 +230,73 @@ describe("restore wiring (FB-90)", () => {
     );
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(flags).toEqual([false]);
+  });
+});
+
+describe("several agents in the history (FB-49 P14)", () => {
+  const claude = { ...FULL_INFO, id: "claude", name: "Claude Code" };
+  const ref = {
+    ...FULL_INFO,
+    id: "ref",
+    name: "Reference",
+    capabilities: { ...FULL_INFO.capabilities, continue: true as const, history: true as const },
+  };
+  const noContinue = {
+    ...BARE_INFO,
+    id: "plain",
+    name: "Plain",
+    capabilities: { sessions: true as const },
+  };
+  const many = effectiveProviders([claude, ref, noContinue]);
+
+  function withProviders(items: SessionHistoryItem[], providers: typeof many | undefined) {
+    return renderToStaticMarkup(
+      <HistoryList
+        items={items}
+        now={NOW}
+        hasMore={false}
+        loading={false}
+        onLoadMore={() => {}}
+        providers={providers}
+      />,
+    );
+  }
+
+  it("tags each row with its agent only while several agents are connected", () => {
+    const rows = [item("ref:s1", { provider: "ref" }), item("s2")];
+    const html = withProviders(rows, many);
+    expect(html).toContain('<span class="tag agent-tag">Reference</span>');
+    // An absent provider is the default one, not the first of the list.
+    expect(html).toContain('<span class="tag agent-tag">Claude Code</span>');
+    expect(withProviders(rows, effectiveProviders([claude]))).not.toContain("agent-tag");
+    expect(withProviders(rows, undefined)).not.toContain("agent-tag");
+  });
+
+  it("offers continue only for an agent that declares it", () => {
+    expect(rowAgent(many, item("plain:s1", { provider: "plain" })).canContinue).toBe(false);
+    expect(rowAgent(many, item("ref:s1", { provider: "ref" })).canContinue).toBe(true);
+    expect(rowAgent(many, item("s2")).name).toBe("Claude Code");
+    expect(rowAgent(undefined, item("s2")).canContinue).toBe(true);
+  });
+
+  it("words the incomplete lines by agent, failed and still being read apart", () => {
+    expect(incompleteNotice(many, ["ref"], [])).toEqual({
+      failed: t("history.incompleteFailed", { names: "Reference" }),
+      reading: null,
+    });
+    expect(incompleteNotice(many, ["ref", "plain"], ["plain"])).toEqual({
+      failed: t("history.incompleteFailed", { names: "Reference" }),
+      reading: t("history.incompleteLoading", { names: "Plain" }),
+    });
+    expect(incompleteNotice(many, [], [])).toEqual({ failed: null, reading: null });
+    expect(t("history.incompleteFailed", { names: "A" })).toBe(
+      "Історія неповна: не вдалося прочитати сесії — A.",
+    );
+  });
+
+  it("a later page read with other sources reloads from page 1", () => {
+    expect(sourcesChanged("c1", '[["ref"],[]]', "[[],[]]")).toBe(true);
+    expect(sourcesChanged("c1", "[[],[]]", "[[],[]]")).toBe(false);
+    expect(sourcesChanged(null, '[["ref"],[]]', "[[],[]]")).toBe(false);
   });
 });

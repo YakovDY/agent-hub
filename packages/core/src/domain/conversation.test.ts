@@ -14,6 +14,7 @@ import {
   SubagentNotFound,
   TranscriptUnavailable,
 } from "./conversation.ts";
+import { HistoryUnavailable } from "./history.ts";
 
 const AT0 = Date.parse("2026-12-16T10:00:00.000Z");
 const at = (n: number) => new Date(AT0 + n * 1000).toISOString();
@@ -117,6 +118,60 @@ describe("ConversationService on the gateway", () => {
     await expect(svc.page("../etc", { before: null, limit: 5 })).rejects.toBeInstanceOf(
       SessionNotFound,
     );
+  });
+
+  it("reads a session only another provider's history lists from that provider (P14)", async () => {
+    const fake = plugin([item("i0", 0)]);
+    const svc = new ConversationService({
+      gateway: fake.gateway as never,
+      session: () => undefined,
+      project: () => ({ projectId: "prj", rootPath: "/p" }),
+      projects: () => [{ projectId: "prj", rootPath: "/p" }],
+      history: {
+        locate: async () => ({ projectId: "prj", dir: "/p/sub" }),
+        providerOfId: (id: string) => (id.startsWith("ref:") ? "ref" : null),
+      } as never,
+      hasConversation: (provider) => provider === "ref",
+    });
+    await expect(svc.locate("ref:h1")).resolves.toMatchObject({ dir: "/p/sub", live: false });
+    await svc.page("ref:h1", { before: null, limit: 5 });
+    expect(fake.calls[0]?.target).toEqual({ provider: "ref", sessionId: "ref:h1" });
+    const without = new ConversationService({
+      gateway: fake.gateway as never,
+      session: () => undefined,
+      project: () => ({ projectId: "prj", rootPath: "/p" }),
+      projects: () => [],
+      history: {
+        locate: async () => ({ projectId: "prj", dir: "/p" }),
+        providerOfId: () => "ref",
+      } as never,
+      hasConversation: () => false,
+    });
+    await expect(without.locate("ref:h1")).rejects.toBeInstanceOf(TranscriptUnavailable);
+  });
+
+  it("locateListed asks the history only, without the conversation capability (P14)", async () => {
+    const fake = plugin([item("i0", 0)]);
+    const make = (locate: () => Promise<unknown>) =>
+      new ConversationService({
+        gateway: fake.gateway as never,
+        session: () => undefined,
+        project: () => ({ projectId: "prj", rootPath: "/p" }),
+        projects: () => [{ projectId: "prj", rootPath: "/p" }],
+        history: { locate } as never,
+        hasConversation: () => false,
+      });
+    await expect(
+      make(async () => ({ projectId: "prj", dir: "/p" })).locateListed("ref:h1"),
+    ).resolves.toMatchObject({ projectId: "prj", live: false });
+    await expect(make(async () => null).locateListed("ref:h1")).rejects.toBeInstanceOf(
+      SessionNotFound,
+    );
+    await expect(
+      make(async () => {
+        throw new HistoryUnavailable();
+      }).locateListed("ref:h1"),
+    ).rejects.toBeInstanceOf(TranscriptUnavailable);
   });
 
   it("maps plugin failures to the domain's errors", async () => {

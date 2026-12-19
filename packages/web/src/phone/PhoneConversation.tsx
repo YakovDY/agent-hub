@@ -26,7 +26,7 @@ import {
   useConversation,
 } from "../pages/ConversationPage.tsx";
 import { useCloseOnRemoval, useRefreshStatusOnLeave } from "../pages/closeOnRemoval.ts";
-import { can, providerOf } from "../providers/capabilities.ts";
+import { can, providerOfSession } from "../providers/capabilities.ts";
 import { useProviders } from "../providers/use-providers.ts";
 import { linkTo, sessionPath } from "../router.ts";
 import { useMarkSeen } from "../state/seen.ts";
@@ -101,13 +101,13 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
   const { live } = useLink();
   const { store, state } = useConversation(sessionId, null);
   const rosterSession = sessions.find((s) => s.sessionId === sessionId);
-  const provider = providerOf(useProviders(), rosterSession);
+  const provider = providerOfSession(useProviders(), rosterSession, sessionId);
   const project = projects.find((p) => p.projectId === rosterSession?.projectId);
   const projectName = project?.name;
   const title = rosterSession
     ? sessionLabel(rosterSession, projectName)
     : fallbackLabel(sessionId, projectName);
-  const controls = panelControls(null, rosterSession, state);
+  const controls = panelControls(null, rosterSession, state, can(provider, "continue"));
   const takeOverOpen = useTakeOverRequest(phoneSessionPath(sessionId));
   const [renaming, setRenaming] = useState(false);
   // FB-26: showing the conversation on a visible page marks its update seen.
@@ -162,7 +162,7 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
           />
         )}
       </header>
-      {can(provider, "conversation") && (
+      {(can(provider, "conversation") || (rosterSession === undefined && provider.id === "")) && (
         <ConversationView
           store={store}
           state={state}

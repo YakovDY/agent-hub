@@ -35,7 +35,15 @@ const GATES: Partial<Record<OpName, (caps: ProviderCapabilities) => boolean>> = 
   diagnose: (caps) => caps.diagnose === true,
 };
 
-export type GatewayTarget = { sessionId: string } | { provider: string };
+/**
+ * A session of the roster, a named provider, or (FB-49 P14) a named provider's session the roster
+ * does not know, e.g. one only its history lists: `sessionId` is then the core's id and must be
+ * that provider's own (404 otherwise).
+ */
+export type GatewayTarget =
+  | { sessionId: string }
+  | { provider: string }
+  | { provider: string; sessionId: string };
 
 /** Codes a plugin may never put on the wire: they drive the client's sign-in state. */
 const REFUSED_DENIED = new Set<string>([
@@ -146,6 +154,22 @@ export class ProviderGateway {
   }
 
   /**
+   * FB-49 P14: the connected provider whose own session id `sessionId` is by its prefix
+   * (`<provider>:<id>`), for a session only that provider's history knows; null otherwise.
+   */
+  providerByPrefix(sessionId: string): string | null {
+    for (const info of this.runtime.info()) {
+      if (
+        sessionId.startsWith(`${info.id}:`) &&
+        this.runtime.ownSessionId(info.id, sessionId) !== null
+      ) {
+        return info.id;
+      }
+    }
+    return null;
+  }
+
+  /**
    * Runs `op` on the provider of a session (`args.sessionId` is the core's id and is replaced by
    * the plugin's own) or on a named provider. Resolves to the value with a returned `sessionId`
    * given the core's prefix; rejects with an `ApiError`.
@@ -154,7 +178,7 @@ export class ProviderGateway {
     let provider: string;
     let sent: Record<string, unknown> = args as Record<string, unknown>;
     if ("sessionId" in target) {
-      const found = this.providerOf(target.sessionId);
+      const found = "provider" in target ? target.provider : this.providerOf(target.sessionId);
       const own = found === null ? null : this.runtime.ownSessionId(found, target.sessionId);
       if (found === null || own === null) {
         throw new ApiError(404, ErrorCodes.sessionNotFound, "Unknown session.");

@@ -76,4 +76,37 @@ describe("gateway-backed listing ports", () => {
     });
     expect(calls).toEqual([]);
   });
+
+  it("reads a named provider's project lists, never Claude's in its place (P14)", async () => {
+    const { gateway, calls } = fake();
+    const options = { gateway, connected: (provider: string) => provider === "ref" };
+    await gatewayCommandsPort(options).getByCwd("/p", { provider: "ref", refresh: true });
+    await gatewayModelsPort(options).get("/p", { provider: "ref" });
+    expect(calls).toEqual([
+      [{ provider: "ref" }, "commands.list", { projectRoot: "/p", refresh: true }],
+      [{ provider: "ref" }, "models.list", { projectRoot: "/p" }],
+    ]);
+  });
+
+  it("answers the empty lists for a named provider that is not connected (P14)", async () => {
+    const { gateway, calls } = fake();
+    const options = { gateway, connected: (provider: string) => provider === "claude" };
+    await expect(
+      gatewayCommandsPort(options).getByCwd("/p", { provider: "ghost" }),
+    ).resolves.toMatchObject({ source: "none", commands: [] });
+    await expect(
+      gatewayModelsPort(options).get("/p", { provider: "ghost" }),
+    ).resolves.toMatchObject({ source: "none", models: [] });
+    expect(calls).toEqual([]);
+  });
+
+  it("lets a named provider without the capability answer 422 unsupported (P14)", async () => {
+    const { gateway } = fake(
+      new ApiError(422, ErrorCodes.unsupported, "x", { reason: "capability_absent" }),
+    );
+    const options = { gateway, connected: () => true };
+    await expect(
+      gatewayCommandsPort(options).getByCwd("/p", { provider: "ref" }),
+    ).rejects.toMatchObject({ statusCode: 422 });
+  });
 });

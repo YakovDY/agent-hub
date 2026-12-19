@@ -2,7 +2,9 @@
  * `GET /api/v1/projects/:projectId/commands` (FB-45): the slash commands and skills at a
  * project's root, for the launch form's autocomplete (no session exists yet). Same service as
  * the session route: one listing run per cwd, cached per cwd, memory only, never logged.
- * 404 `project_not_found` for an unknown project. Same read auth as the other read routes.
+ * `?provider=<id>` (FB-49 P14) reads that agent's list; a malformed id is 400 `bad_request`, a
+ * provider that is not connected the empty `source: "none"` answer, one without the capability the
+ * gateway's 422 `unsupported`. 404 `project_not_found` for an unknown project. Same read auth as the other read routes.
  */
 import {
   ErrorCodes,
@@ -11,19 +13,34 @@ import {
   type SessionCommands,
 } from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
+import { z } from "zod";
 import { getProject } from "../store/projects.ts";
 import { ApiError } from "./errors.ts";
 import { requireToken } from "./request-auth.ts";
 import type { ApiContext } from "./server.ts";
 
+/** FB-49 P14: `?provider=<id>` names whose list is read; absent is Claude's (today's answer). */
+const ProviderQuery = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/);
+
+function providerOf(query: { provider?: string }): string | undefined {
+  if (query.provider === undefined) return undefined;
+  const parsed = ProviderQuery.safeParse(query.provider);
+  if (!parsed.success) throw new ApiError(400, ErrorCodes.badRequest, "Invalid provider.");
+  return parsed.data;
+}
+
 export function registerProjectCommandsRoute(app: FastifyInstance, ctx: ApiContext): void {
-  app.get<{ Params: { projectId: string }; Querystring: { refresh?: string } }>(
+  app.get<{ Params: { projectId: string }; Querystring: { refresh?: string; provider?: string } }>(
     "/api/v1/projects/:projectId/commands",
     { onRequest: requireToken(ctx.auth.tokens) },
     async (request): Promise<SessionCommands> => {
       const project = getProject(ctx.db, request.params.projectId);
       if (project === null) throw new ApiError(404, ErrorCodes.projectNotFound, "Unknown project.");
-      return ctx.commands.getByCwd(project.rootPath, { refresh: request.query.refresh === "1" });
+      const provider = providerOf(request.query);
+      return ctx.commands.getByCwd(project.rootPath, {
+        refresh: request.query.refresh === "1",
+        ...(provider === undefined ? {} : { provider }),
+      });
     },
   );
 }
@@ -35,13 +52,17 @@ export function registerProjectCommandsRoute(app: FastifyInstance, ctx: ApiConte
  * the user's retry) lists again at once, past the failure back-off (both routes).
  */
 export function registerProjectModelsRoute(app: FastifyInstance, ctx: ApiContext): void {
-  app.get<{ Params: { projectId: string }; Querystring: { refresh?: string } }>(
+  app.get<{ Params: { projectId: string }; Querystring: { refresh?: string; provider?: string } }>(
     "/api/v1/projects/:projectId/models",
     { onRequest: requireToken(ctx.auth.tokens) },
     async (request): Promise<ProjectModels> => {
       const project = getProject(ctx.db, request.params.projectId);
       if (project === null) throw new ApiError(404, ErrorCodes.projectNotFound, "Unknown project.");
-      return ctx.models.get(project.rootPath, { refresh: request.query.refresh === "1" });
+      const provider = providerOf(request.query);
+      return ctx.models.get(project.rootPath, {
+        refresh: request.query.refresh === "1",
+        ...(provider === undefined ? {} : { provider }),
+      });
     },
   );
 }

@@ -340,6 +340,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
   };
   const reader = new FakeTranscriptReader();
   const history = new ProjectHistory({
+    defaultProvider: "claude",
     reader,
     project: (projectId) => {
       const row = getProject(db, projectId);

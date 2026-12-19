@@ -12,9 +12,11 @@ import { formatDateTime, formatDayHeading, formatDayMonth, formatTime } from "..
 import { openLabel, t } from "../i18n/uk.ts";
 import {
   BARE_PROVIDER,
+  can,
   historyProviders,
   LEGACY_PROVIDER,
   launchProviders,
+  providerOf,
   providerText,
   type WebProvider,
 } from "../providers/capabilities.ts";
@@ -244,7 +246,10 @@ function HistoryRow({
   onContinue,
   onRestore,
   sessionHref,
+  agentName,
 }: {
+  /** FB-49 P14: the row's agent, shown only while several agents are connected. */
+  agentName?: string | undefined;
   item: SessionHistoryItem;
   sessionHref: (sessionId: string) => string;
   now: number;
@@ -284,6 +289,9 @@ function HistoryRow({
       />
       <span className="session-meta">
         <span className={`state-chip state-${item.state}`}>{openLabel("state", item.state)}</span>
+        {agentName !== undefined && agentName !== "" && (
+          <span className="tag agent-tag">{agentName}</span>
+        )}
         {item.removed && <span className="tag removed">{t("history.removed")}</span>}
         {item.live === true && (
           <span className="tag" title={t("history.stillRunsHint")}>
@@ -327,6 +335,49 @@ function HistoryRow({
 }
 
 /**
+ * FB-49 P14: what a history row shows of its agent: the name (only while several agents are
+ * connected) and whether "continue" is offered (the agent declares `continue`). An absent
+ * `providers` is one agent, as before.
+ */
+export function rowAgent(
+  providers: readonly WebProvider[] | undefined,
+  item: SessionHistoryItem,
+): { name: string | undefined; canContinue: boolean } {
+  if (providers === undefined) return { name: undefined, canContinue: true };
+  const provider = providerOf(providers, item);
+  return {
+    name: providers.filter((p) => p.state === "on").length > 1 ? provider.name : undefined,
+    canContinue: can(provider, "continue"),
+  };
+}
+
+/** Whether a later page was read with other sources than the first one (reload from page 1). */
+export function sourcesChanged(cursor: string | null, key: string, held: string): boolean {
+  return cursor !== null && key !== held;
+}
+
+/** The two lines of an incomplete list: agents that failed and agents still being read. */
+export function incompleteNotice(
+  providers: readonly WebProvider[],
+  incomplete: readonly string[],
+  loading: readonly string[],
+): { failed: string | null; reading: string | null } {
+  const names = (ids: readonly string[]) =>
+    ids
+      .map((id) => {
+        const name = providerOf(providers, { provider: id }).name;
+        return name === "" ? id : name;
+      })
+      .join(", ");
+  const reading = incomplete.filter((id) => loading.includes(id));
+  const failed = incomplete.filter((id) => !loading.includes(id));
+  return {
+    failed: failed.length > 0 ? t("history.incompleteFailed", { names: names(failed) }) : null,
+    reading: reading.length > 0 ? t("history.incompleteLoading", { names: names(reading) }) : null,
+  };
+}
+
+/**
  * The history list as the core sent it, in day groups with sticky headers: each row is the
  * FB-70 session row (title = link to the conversation, "⋯" menu with Open and Continue…, state
  * chip, folder and branch, time). "Continue…" opens an inline composer under the row. The next
@@ -342,8 +393,14 @@ export function HistoryList({
   onContinue,
   onRestore,
   projectName,
+  providers,
   sessionHref = sessionPath,
 }: {
+  /**
+   * FB-49 P14: the connected providers. With more than one, each row names its agent; a row of a
+   * provider without `continue` offers no continue. Absent: one agent, nothing shown, as before.
+   */
+  providers?: readonly WebProvider[];
   /** FB-81: where a row links (the phone's `/m/s/:id`). */
   sessionHref?: (sessionId: string) => string;
   items: readonly SessionHistoryItem[];
@@ -392,9 +449,10 @@ export function HistoryList({
                 projectName={projectName}
                 continuing={continuing === item.sessionId}
                 onToggleContinue={(open) => setContinuing(open ? item.sessionId : null)}
-                onContinue={onContinue}
+                onContinue={rowAgent(providers, item).canContinue ? onContinue : undefined}
                 onRestore={onRestore}
                 sessionHref={sessionHref}
+                agentName={rowAgent(providers, item).name}
               />
             ))}
           </ul>
@@ -412,6 +470,9 @@ export function HistoryList({
 }
 
 interface HistoryState {
+  /** FB-49 P14: agents whose sessions are missing (failed), and those still being read. */
+  incomplete: string[];
+  loadingSources: string[];
   items: SessionHistoryItem[];
   nextCursor: string | null;
   loading: boolean;
@@ -420,12 +481,17 @@ interface HistoryState {
 }
 
 const EMPTY: HistoryState = {
+  incomplete: [],
+  loadingSources: [],
   items: [],
   nextCursor: null,
   loading: true,
   error: null,
   loaded: false,
 };
+
+/** The one automatic re-read of a first page that still lacked a source. */
+export const LOADING_RETRY_MS = 2500;
 
 const FILTERS: readonly HistoryFilter[] = ["all", "asleep", "ended"];
 
@@ -475,19 +541,42 @@ export function HistoryPage({
   const current = useRef(projectId);
   current.current = projectId;
 
+  // FB-49 P14: the sources a page was read with. A later page that was read with other sources
+  // (one finished or failed meanwhile) would silently lack or repeat items: reload from page 1.
+  const sourcesKey = useRef("");
+  const reloads = useRef(0);
+  const loadingRetried = useRef(false);
+  const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const load = useCallback(
-    async (cursor: string | null) => {
+    async (cursor: string | null): Promise<void> => {
       setState((s) => ({ ...s, loading: true, error: null }));
       try {
         const page = await session.authed((token) => fetchHistory(token, projectId, { cursor }));
         if (current.current !== projectId) return;
+        const key = JSON.stringify([page.incomplete ?? [], page.loading ?? []]);
+        if (sourcesChanged(cursor, key, sourcesKey.current) && reloads.current < 3) {
+          reloads.current += 1;
+          await load(null);
+          return;
+        }
+        if (cursor === null) sourcesKey.current = key;
         setState((s) => ({
+          incomplete: cursor === null ? (page.incomplete ?? []) : s.incomplete,
+          loadingSources: cursor === null ? (page.loading ?? []) : s.loadingSources,
           items: cursor === null ? page.items : [...s.items, ...page.items],
           nextCursor: page.nextCursor,
           loading: false,
           error: null,
           loaded: true,
         }));
+        // A source still being read: ask once more a moment later.
+        if (cursor === null && (page.loading?.length ?? 0) > 0 && !loadingRetried.current) {
+          loadingRetried.current = true;
+          retryTimer.current = setTimeout(() => {
+            if (current.current === projectId) void load(null);
+          }, LOADING_RETRY_MS);
+        }
       } catch (failure) {
         if (current.current !== projectId) return;
         setState((s) => ({
@@ -504,7 +593,13 @@ export function HistoryPage({
     setState(EMPTY);
     setFilter("all");
     setQuery("");
+    sourcesKey.current = "";
+    reloads.current = 0;
+    loadingRetried.current = false;
     void load(null);
+    return () => {
+      if (retryTimer.current !== null) clearTimeout(retryTimer.current);
+    };
   }, [load]);
 
   const project = projects.find((p) => p.projectId === projectId);
@@ -519,7 +614,10 @@ export function HistoryPage({
       ? t("history.count", { n: state.items.length })
       : undefined;
   const firstLoad = !state.loaded && state.loading;
-  const empty = state.loaded && state.items.length === 0;
+  const missing = state.incomplete.length > 0;
+  // Never "no past sessions" while a source is missing.
+  const empty = state.loaded && state.items.length === 0 && !missing;
+  const notice = incompleteNotice(providers, state.incomplete, state.loadingSources);
 
   function reset() {
     setFilter("all");
@@ -599,6 +697,12 @@ export function HistoryPage({
             </p>
           </div>
         )}
+        {state.loaded && missing && (
+          <div className="settings-pad history-incomplete small muted" role="status">
+            {notice.failed && <p>{notice.failed}</p>}
+            {notice.reading && <p>{notice.reading}</p>}
+          </div>
+        )}
         {firstLoad && <Skeleton />}
         {empty && (
           <div className="settings-pad history-empty">
@@ -625,6 +729,7 @@ export function HistoryPage({
         <HistoryList
           items={shown}
           projectName={project?.name}
+          providers={providers}
           sessionHref={sessionHref}
           now={now}
           hasMore={hasMore}
