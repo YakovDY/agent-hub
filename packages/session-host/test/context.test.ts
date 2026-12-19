@@ -74,7 +74,7 @@ describe("session host context fill (FB-49 P11)", { timeout: 60_000 }, () => {
 
   it("asks nothing before the first turn, not even after set_model", async () => {
     const { client, callsFile } = await open();
-    await client.waitFor((f) => f.t === "settings");
+    await client.waitFor((f) => f.t === "settings" || f.t === "commands");
     const ack = await client.command({ t: "set_model", id: "m1", model: "haiku" });
     expect(ack.ok).toBe(true);
     await new Promise((resolve) => setTimeout(resolve, 600));
