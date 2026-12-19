@@ -41,6 +41,17 @@ describe("gatewayDelivery", () => {
     });
   });
 
+  it("sends the request's rev only when it has one (FB-49 P13)", async () => {
+    const withRev = gatewayOf({});
+    await gatewayDelivery(() => withRev.gateway)("ref", "k1", input, "r7");
+    expect(withRev.calls[0]?.args).toEqual({ key: "k1", behavior: "allow", rev: "r7" });
+    for (const rev of [null, undefined]) {
+      const without = gatewayOf({});
+      await gatewayDelivery(() => without.gateway)("ref", "k1", input, rev);
+      expect(without.calls[0]?.args).toEqual({ key: "k1", behavior: "allow" });
+    }
+  });
+
   it("maps a plugin refusal to refused and any other gateway error to failed", async () => {
     const refused = gatewayOf(
       new ApiError(422, ErrorCodes.notAnswerable, "no", { answerAt: "terminal" }),

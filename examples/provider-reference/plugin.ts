@@ -312,6 +312,8 @@ interface AgentAsk {
   type?: "permission" | "question";
   tool: string;
   input?: string;
+  /** A revision of the content under this key; the hub echoes it back in the answer (P13). */
+  rev?: string;
   /** "Always allow" offers the agent makes with a permission request. */
   rules?: Array<{ id: string; label: string; scope: string; subject?: string | null }>;
   /** Questions of a `question` request. */
@@ -343,6 +345,9 @@ function openOf(ask: AgentAsk): EventData<"attention.open"> {
     // This agent can be answered from the hub while it holds the request.
     answerable: true,
     answerAtCode: "answer.ide",
+    // The agent changes the content under a reused key and bumps `rev`; the hub then treats it as
+    // another request, and an answer meant for the earlier content is refused below.
+    ...(ask.rev === undefined ? {} : { rev: ask.rev }),
     detail: {
       inputText: String(ask.input ?? ""),
       suggestions: (ask.rules ?? []).map((rule) => ({
@@ -862,7 +867,10 @@ export default defineProvider({
         answers: args.answers,
         suggestionId: args.suggestionId,
         updatedInput: args.updatedInput,
+        rev: args.rev,
       });
+      // The agent holds this key with other content now: refuse; the request stays open.
+      if (reply.stale) throw new ProviderError("bad_request", "stale revision");
       // The agent no longer holds the request (answered at its terminal, or never asked): say
       // so, and the hub closes the card as answered elsewhere instead of calling it a failure.
       if (!reply.known) return { gone: { code: "not_holding", resolvedBy: "elsewhere" as const } };

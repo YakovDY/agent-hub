@@ -113,6 +113,8 @@ export type AttentionDelivery = (
   provider: string,
   key: string,
   input: AnswerInput,
+  /** FB-49 P13: the plugin's `rev` of the request; null or absent: none was sent. */
+  rev?: string | null,
 ) => Promise<DeliveryOutcome>;
 
 /** The plugin side of the store: the rules only a provider knows. */
@@ -124,6 +126,8 @@ export interface AttentionProducer {
    * one it had when the answer was claimed.
    */
   deliveryFailed(key: string, failed: { channel: AttentionChannel; why: string }): void;
+  /** FB-49 P13: the opaque `rev` the plugin opened this request with, echoed in its answer. */
+  revOf?(row: AttentionRow): string | null;
   /** Where the user can still answer a request the hub cannot. */
   answerAt(row: AttentionRow): AnswerAt;
   /** The request left the store's memory: resolved (the hold is released here) or forgotten. */
@@ -577,7 +581,8 @@ export class AttentionRequests implements AttentionService {
       if (this.producerOf(req.provider) === null || this.options.deliver === undefined) {
         throw new Error("no producer");
       }
-      outcome = await this.options.deliver(req.provider, req.key, input);
+      const rev = this.producerOf(req.provider)?.revOf?.(row) ?? null;
+      outcome = await this.options.deliver(req.provider, req.key, input, rev);
     } catch (error) {
       outcome = { kind: "failed", why: error instanceof Error ? error.name : "error" };
     }

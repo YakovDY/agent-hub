@@ -302,6 +302,45 @@ describe("reference plugin", { timeout: 30_000 }, () => {
       value: { gone: { code: "not_holding", resolvedBy: "elsewhere" } },
     });
 
+    // A request with a `rev`: the plugin sends it with the request and refuses an answer meant
+    // for earlier content, which leaves the request held (P13).
+    await script("script.emit", {
+      event: {
+        ev: "ask",
+        key: "k3",
+        id: sessionId,
+        type: "permission",
+        tool: "bash",
+        input: "ls",
+        rev: "r2",
+      },
+    });
+    await until("open k3", () =>
+      events("attention.open").some((d) => (d as { key: string }).key === "k3"),
+    );
+    expect(events("attention.open").find((d) => (d as { key: string }).key === "k3")).toMatchObject(
+      {
+        rev: "r2",
+      },
+    );
+    expect(
+      events("attention.open").find((d) => (d as { key: string }).key === "k1"),
+    ).not.toHaveProperty("rev");
+    for (const stale of [{ rev: "r1" }, {}]) {
+      expect(
+        await call("attention.answer", { key: "k3", behavior: "allow", ...stale }),
+      ).toMatchObject({
+        ok: false,
+        code: "bad_request",
+      });
+    }
+    expect(
+      await call("attention.answer", { key: "k3", behavior: "allow", rev: "r2" }),
+    ).toMatchObject({
+      ok: true,
+      value: {},
+    });
+
     // A worker is a background helper unless it says otherwise.
     await script("script.emit", {
       event: { ev: "worker", id: sessionId, workerId: "w1", status: "running" },

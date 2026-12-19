@@ -197,6 +197,9 @@ export const DiagnoseCheck = z.object({
 });
 export type DiagnoseCheck = z.infer<typeof DiagnoseCheck>;
 
+/** FB-49 P13: an opaque revision of a request's content; echoed back in its `attention.answer`. */
+const PluginRev = z.string().min(1).max(64);
+
 /** `attention.answer` args mirror the API's `AttentionAnswer` (`decision` of the design = `behavior`). */
 const AttentionAnswerArgs = z.object({
   key: z.string().min(1).max(200),
@@ -205,6 +208,8 @@ const AttentionAnswerArgs = z.object({
   answers: z.record(z.string(), z.string()).optional(),
   suggestionId: z.string().optional(),
   updatedInput: z.record(z.string(), z.unknown()).optional(),
+  /** FB-49 P13: the `rev` the request was opened with; absent when it had none. */
+  rev: PluginRev.optional(),
 });
 
 /**
@@ -539,6 +544,13 @@ const AttentionOpen = z.object({
   answerable: z.boolean(),
   /** A code from the plugin's texts naming where it can be answered (AD-114). */
   answerAtCode: TextCode.nullable().optional(),
+  /**
+   * FB-49 P13: an opaque revision (at most 64 characters). The core echoes it as `rev` in the
+   * `attention.answer` of this request, so a plugin can refuse an answer meant for earlier content
+   * under a reused key. Part of what makes a request "the same content": another `rev` under the
+   * same key is another request. Absent: nothing changes and no `rev` is sent.
+   */
+  rev: PluginRev.optional(),
   /** Content-bearing: kept only while open (AD-18 exception). */
   detail: z.object({
     inputText: z.string(),

@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { EventBus } from "../../events/bus.ts";
 import { createLogger } from "../../log.ts";
 import { type Db, openStore } from "../../store/db.ts";
-import { PluginAttention } from "./plugin-producer.ts";
+import { contentHash, PluginAttention } from "./plugin-producer.ts";
 import { AttentionRequests, type DeliveryOutcome } from "./requests.ts";
 
 const T = Date.parse("2026-12-19T10:00:00.000Z");
@@ -22,6 +22,7 @@ interface Call {
   provider: string;
   key: string;
   suggestionId?: string | undefined;
+  rev?: string | null | undefined;
   settle: (outcome: DeliveryOutcome) => void;
 }
 
@@ -106,9 +107,9 @@ beforeEach(async () => {
     deviceName: () => null,
     now: () => T,
     newId: () => `att_${++ids}`,
-    deliver: (provider, key, input) =>
+    deliver: (provider, key, input, rev) =>
       new Promise((settle) =>
-        calls.push({ provider, key, suggestionId: input.suggestionId, settle }),
+        calls.push({ provider, key, suggestionId: input.suggestionId, rev, settle }),
       ),
   });
   addSession("ref:s1", "ref");
@@ -349,5 +350,62 @@ describe("plugin attention producer", () => {
     const detail = requests.get(idOf("k1"))?.detail;
     expect(detail?.cut).toBe(true);
     expect(detail?.inputText).not.toContain("\uFFFD");
+  });
+
+  describe("rev (FB-49 P13)", () => {
+    it("is echoed in the answer of its request; without one nothing is sent", async () => {
+      const p = producer("ref");
+      p.open("ref:s1", open({ rev: "r1" }));
+      const pending = answer(idOf("k1"));
+      expect(calls[0]?.rev).toBe("r1");
+      calls[0]?.settle({ kind: "ok" });
+      await pending;
+      p.open("ref:s1", open({ key: "k2" }));
+      const plain = answer(idOf("k2"));
+      expect(calls[1]?.rev).toBeNull();
+      calls[1]?.settle({ kind: "ok" });
+      await plain;
+    });
+
+    it("another rev under the same key is another request: the old ends gone, the new keeps its rev", async () => {
+      const p = producer("ref");
+      p.open("ref:s1", open({ rev: "r1" }));
+      const first = idOf("k1");
+      p.open("ref:s1", open({ rev: "r1" }));
+      expect(idOf("k1")).toBe(first);
+      p.open("ref:s1", open({ rev: "r2" }));
+      const second = idOf("k1");
+      expect(second).not.toBe(first);
+      expect(stateOf(first)).toBe("gone");
+      const pending = answer(second);
+      expect(calls[0]?.rev).toBe("r2");
+      calls[0]?.settle({ kind: "ok" });
+      await pending;
+      // A rev appearing or vanishing is a change as well.
+      p.open("ref:s1", open({ key: "k3", rev: "x" }));
+      const third = idOf("k3");
+      p.open("ref:s1", open({ key: "k3" }));
+      expect(idOf("k3")).not.toBe(third);
+      expect(stateOf(third)).toBe("gone");
+    });
+
+    it("a request without a rev hashes as before P13", () => {
+      const data = open();
+      const withUndefined = { ...data, rev: undefined } as Open;
+      expect(contentHash("ref:s1", withUndefined)).toBe(contentHash("ref:s1", data));
+      expect(contentHash("ref:s1", { ...data, rev: "r" })).not.toBe(contentHash("ref:s1", data));
+    });
+
+    it("lives while the request is open and is dropped when it resolves", async () => {
+      const p = producer("ref");
+      p.open("ref:s1", open({ rev: "r1" }));
+      const row = requests.openSummaries()[0];
+      expect(row).toBeDefined();
+      p.resolved({ sessionId: "ref:s1", key: "k1", by: "elsewhere" } as never);
+      const gone = db
+        .prepare("SELECT * FROM attention_requests WHERE host_request_id = 'k1'")
+        .get() as never;
+      expect(p.revOf(gone)).toBeNull();
+    });
   });
 });

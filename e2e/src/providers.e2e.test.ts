@@ -19,10 +19,18 @@
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { Database } from "node:sqlite";
 import {
   AdminProviders,
@@ -633,6 +641,40 @@ describe.skipIf(!ENABLED)(
         ]);
       });
 
+      it("a rev reaches the agent with the answer; another rev under the same key is another request (P13)", async () => {
+        const first = await askAndFind(r, "s1", "k7", { rev: "r1" });
+        // The agent changes the content under the same key and bumps the rev: a new request.
+        await r.agent.emit({
+          ev: "ask",
+          key: "k7",
+          id: "s1",
+          type: "permission",
+          tool: "tool-k7",
+          input: "other content of k7",
+          rev: "r2",
+        });
+        const second = await until("a new request", async () =>
+          (await attentionOf(r)).find((a) => a.toolName === "tool-k7" && a.id !== first.id),
+        );
+        expect((await attentionById(r, first.id)).summary.state).toBe("gone");
+        // Nobody can approve what they did not see: the old card is closed.
+        const late = await answerOf(r, first.id);
+        expect(late.status, JSON.stringify(late.body)).toBe(409);
+        expect((await inboxOf(r)).filter((q) => q.cmd === "answer" && q.key === "k7")).toEqual([]);
+
+        const good = await answerOf(r, second.id);
+        expect(good.status, JSON.stringify(good.body)).toBe(200);
+        expect((await inboxOf(r)).filter((q) => q.cmd === "answer" && q.key === "k7")).toEqual([
+          expect.objectContaining({ behavior: "allow", rev: "r2" }),
+        ]);
+        // A request with no rev sends none.
+        const plain = await askAndFind(r, "s1", "k8");
+        expect((await answerOf(r, plain.id)).status).toBe(200);
+        const [sent] = (await inboxOf(r)).filter((q) => q.cmd === "answer" && q.key === "k8");
+        expect(sent).toBeDefined();
+        expect(sent?.rev ?? null).toBeNull();
+      });
+
       it("a request answered elsewhere ends answered_elsewhere, and a late answer is a 409", async () => {
         const summary = await askAndFind(r, "s1", "k4");
         await r.agent.emit({ ev: "ask_done", key: "k4", by: "elsewhere" });
@@ -1040,6 +1082,79 @@ describe.skipIf(!ENABLED)(
         ]);
         // No path and no name in the core's log.
         expect(r.core.stderr()).not.toContain("notes.txt");
+      });
+
+      it("a file attached to a launch goes to the agent, is bound to the new session, marked sent and shown in the chat (P13)", async () => {
+        const uploaded = await fetch(`${r.client.baseUrl}/api/v1/uploads`, {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${r.client.token}`,
+            "content-type": "application/octet-stream",
+            "x-upload-name": encodeURIComponent("launch-notes.txt"),
+          },
+          body: "notes given at launch\n",
+        });
+        expect(uploaded.status).toBe(201);
+        const upload = Upload.parse(await uploaded.json());
+        const { projectId } = (await r.snapshot()).projects[0] as { projectId: string };
+
+        const launched = await r.client.command("sessions.launch", {
+          projectId,
+          prompt: "start with the file",
+          attachments: [upload.uploadId],
+        });
+        expect(launched.status, JSON.stringify(launched.body)).toBe(200);
+        const { sessionId } = (launched.body as { result: { sessionId: string } }).result;
+        await until("launched session", () => r.session(sessionId));
+
+        // The agent got the staged path beside the prompt, and can read it after the launch.
+        const request = (await inboxOf(r)).find(
+          (q) => q.cmd === "launch" && q.prompt === "start with the file",
+        );
+        const files = request?.attachments as Array<{ uploadId: string; path: string }>;
+        expect(files).toEqual([expect.objectContaining({ uploadId: upload.uploadId })]);
+        const path = files[0]?.path ?? "";
+        expect(readFileSync(path, "utf8")).toBe("notes given at launch\n");
+
+        // Bound to the session by a second name for the same bytes, marked sent with a message id.
+        const [row] = queryDb<{ session_id: string; sent_at: number | null; message_id: string }>(
+          r,
+          "SELECT session_id, sent_at, message_id FROM uploads WHERE id = ?",
+          upload.uploadId,
+        );
+        expect(row?.session_id).toBe(sessionId);
+        expect(row?.sent_at).not.toBeNull();
+        expect(row?.message_id).toMatch(/^msg_/);
+        const folder = `p-${createHash("sha256").update(sessionId, "utf8").digest("hex").slice(0, 32)}`;
+        const linked = join(dirname(dirname(path)), folder, basename(path));
+        expect(statSync(linked).ino).toBe(statSync(path).ino);
+
+        // It shows in the conversation under the prompt.
+        const page = await r.client.http(
+          "GET",
+          `/api/v1/sessions/${encodeURIComponent(sessionId)}/conversation?limit=100`,
+        );
+        const item = ConversationPage.parse(page.body).items.find(
+          (i) => i.kind === "user_text" && i.text === "start with the file",
+        );
+        expect(item?.attachments).toEqual([
+          expect.objectContaining({ uploadId: upload.uploadId, name: "launch-notes.txt" }),
+        ]);
+
+        // A second send of the same file is refused, and it cannot be deleted any more.
+        const again = await r.client.command("sessions.sendMessage", {
+          sessionId,
+          text: "once more",
+          attachments: [upload.uploadId],
+        });
+        expect(again.status, JSON.stringify(again.body)).toBe(409);
+        expect(errorCode(again.body)).toBe("upload_sent");
+        const refused = await fetch(`${r.client.baseUrl}/api/v1/uploads/${upload.uploadId}`, {
+          method: "DELETE",
+          headers: { authorization: `Bearer ${r.client.token}` },
+        });
+        expect(refused.status).toBe(409);
+        expect(r.core.stderr()).not.toContain("launch-notes.txt");
       });
     });
 
