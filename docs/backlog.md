@@ -94,7 +94,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-90 | A removed session that still runs (its host or CLI lives) is in neither the sidebar nor the history; it needs a way back | web history list, core history join (`history.ts` skips live records), a "return to the list" action clearing `removedAt` | Built 2026-12-18 ("Повернути в список" in the history and in the chat, `sessions.restore`); awaiting the user's acceptance |
 | FB-91 | The usage battery sits in the composer row and crowds the model chip; it shows the weekly limit instead of the session's | chat header (`ConversationTitle`), `UsageIndicator`, composer row CSS, `usage/snapshot.ts` | Built 2026-12-18; awaiting the user's look |
 | FB-92 | The think bulb animation looks jerky on repeat: split it into an unlit eye-sweep loop while thinking and a lit, happy exit when thinking ends | web meadow art (`art/variants.ts` `think.2`, new `think-out` row), `model/wait.ts`, `model/scene.ts`, `engine.ts` | Built 2026-12-18; awaiting the user's look |
-| FB-93 | The chat shows only what came after the last context compaction; everything earlier is unreachable, and nothing says so | Claude plugin transcript reading (beside the FB-52 stitching), conversation view and outline | Found by the orchestrator 2026-12-19; not built, waits for the user's word |
+| FB-93 | The chat shows only what came after the last context compaction; everything earlier is unreachable, and nothing says so | Claude plugin transcript reading (beside the FB-52 stitching), conversation view and outline | Found by the orchestrator 2026-12-19; built on a branch 2026-12-19, not merged, waits for the user's word |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 

@@ -10,6 +10,7 @@ import type {
   Session,
   SessionHistoryItem,
 } from "@agent-hub/contract";
+import { COMPACTION_SUMMARY_PREFIX } from "@agent-hub/contract";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ApiError, NetworkError } from "../api/client.ts";
@@ -211,6 +212,23 @@ describe("conversation panel", () => {
     ]);
     expect(html).toContain("відповідь не збережена Claude Code");
     expect(html).not.toContain("[reply_not_saved]");
+  });
+
+  it("shows a context compaction as a quiet divider and keeps the summary folded (FB-93)", () => {
+    const summary = `${COMPACTION_SUMMARY_PREFIX} Summary text`;
+    const html = render([
+      item("b:0", {
+        kind: "system_notice",
+        notice: { subtype: "compact_boundary" },
+        at: "2026-12-01T10:04:00.000Z",
+      }),
+      item("s:0", { kind: "user_text", text: summary, origin: "hub" }),
+    ]);
+    expect(html).toContain(t("conversation.contextCompacted"));
+    expect(html).toContain("item-divider");
+    expect(html).not.toContain("[compact_boundary]");
+    expect(html).toContain(t("conversation.compaction"));
+    expect(html).not.toContain("item-user");
   });
 
   it("links subagents to their trace route; an unknown agent is plain text", () => {

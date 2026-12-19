@@ -861,6 +861,7 @@ export const messages = {
   "attachments.expired": "термін минув",
   "conversation.command": (p: { tag: string }) => `Команда · ${p.tag}`,
   "conversation.compaction": "Підсумок стиснення",
+  "conversation.contextCompacted": "Контекст стиснуто",
   "conversation.thinking": "Міркування",
   "conversation.thinkingRedacted": " (приховано)",
   "conversation.thinkingChars": (p: { n: number }) =>

@@ -2181,6 +2181,21 @@ a.row-action:hover {
   padding: 0 var(--space-1);
 }
 
+/* FB-93: where the context was compacted: a quiet rule with the words and the time on it. */
+.item-divider {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  text-align: center;
+}
+
+.item-divider::before,
+.item-divider::after {
+  content: "";
+  flex: 1;
+  border-top: var(--bw) solid var(--border-subtle);
+}
+
 .item-collapsed summary,
 .item-actions > summary {
   cursor: pointer;

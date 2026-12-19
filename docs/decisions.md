@@ -2,6 +2,27 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-19 — FB-93: the conversation before a context compaction
+
+Built on a branch, not merged (waits for the user's word; see FB-93 in `docs/backlog.md`).
+
+- **Cause.** A `compact_boundary` row has `parentUuid: null` and names the row before it in `logicalParentUuid`; the SDK's `getSessionMessages` follows only `parentUuid`, so everything before the last compaction was unreachable. The SDK also strips `subtype` from the boundary's message, so it read as an anonymous `system_notice`.
+- **Reuse of the FB-52 way** (`transcript/stitch.ts`). The reader gets a scope: `recent` (default, every live path: first page, `after`, the watcher) and `all`. `all` hands the rows before each boundary back to the SDK through the in-memory `sessionStore`, one segment per compaction (so the SDK's own filtering and chain walk apply), joined with the boundary row itself, which is the divider: the web shows a `compact_boundary` notice as a quiet "Контекст стиснуто" with its time; the long summary stays folded as before. Messages the SDK already returns after the boundary (`preservedSegment`) are removed from the earlier part by uuid, so each message appears once; they stay after the divider (where the SDK and Claude's context have them), not at their original time. A gap (FB-52) and compactions in one file work; a damaged or missing `logicalParentUuid` or an unreadable file gives today's answer.
+- **Cost on live paths.** `recent` never reads the earlier part: no segment read, and the rows are parsed only from the last boundary line (a gap after a compaction no longer parses the whole file). Per whole read the only addition is looking up the boundary row (tail of the file first). The first message of a `recent` read carries `earlier: true` (a boundary whose logical parent is in the file); the page then offers an `olderCursor` at the start of the recent part. No cache was needed: see the numbers.
+- **On demand.** `before` = the first item of the recent part (or an item before it) reads `all` and pages it; the outline and search always read `all`; `after` reads `all` only when its anchor is not in the recent part (a compaction under an open page), so ids and cursors held before a compaction stay valid. Item ids are `uuid:block`, unchanged.
+- **Not changed.** Other providers, subagent traces, sessions without a compaction, the contract (`subtype` is open).
+- **Measured** (`scripts/bench/fb93-compaction.ts`; generated transcript, invented text, 20.7 MB, 7004 rows, compactions after 1500 and 3000 turns so the recent part has ~1000 rows; fresh process per run, three runs, times in ms, peak RSS in MB with ~135 MB baseline after the SDK import; before = master at d64b97a0):
+
+  | operation | before | after |
+  |---|---|---|
+  | first page (200 items) | 35-37 ms, 199 MB | 31-34 ms, 196-198 MB |
+  | live `after` (one new row, with the first page read before it) | 14-15 ms, 241-245 MB | 15-16 ms, 236-239 MB |
+  | first older page across the last compaction | unreachable | 81-85 ms, 378-509 MB |
+  | outline (no query) | 39-40 ms, 501 entries (recent part only) | 87-92 ms, 1000 entries, more |
+  | search ("question 7") | 35-36 ms, 0 found | 84-88 ms, 111 found |
+
+  Nothing is near 1 s and the live paths are not slower than noise. The older page and the outline read the whole file and re-parse it each time; if a real transcript turns out much heavier, the cheapest remedy is to cache the parsed rows before the last boundary per session (bounded, dropped when the file is replaced or shrinks).
+
 ## 2026-12-19 — FB-49 leftover: clock, logger type and activity leave the core's internal list
 
 - **Moved.** `domain/clock` (`Stamp`, `Clock`, `Timers`, `systemClock`, `systemTimers`, `stampOf`) to `@agent-hub/platform/clock`; the `Logger`, `LogFields` and `LogLevel` types to `@agent-hub/platform/log` (types only, node-free); `domain/activity` (`activityKindOf`, `deriveActivity`, `ActivityValue`; it depends only on contract types) to `@agent-hub/contract`. The old core paths (`domain/clock.ts`, `domain/activity.ts`, `log.ts`) are thin re-exports, so no other core file changed. `createLogger` and the log writer stay in the core; `provider-claude` non-test files no longer import `domain/clock`, `log` or `domain/activity` from the core (its tests still take `createLogger` from `core/internal/log`, which the ratchet does not count). Logic, names and logged fields unchanged.
