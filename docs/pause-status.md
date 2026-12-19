@@ -15,7 +15,7 @@ Everything below is in `master` and runs on the user's hub; nothing is in `main`
 
 **To decide:**
 1. FB-49: accept it? Then the cleanup migration follows and the merge into `main`.
-2. FB-93: show the conversation before a context compaction? Recommended: yes. Built on the branch `worktree-agent-a8a1e0b385a329124` (e0d4ffba), **not merged**; on "yes" merge it, build, restart the core. Checked on this session's own compacted transcript: 1963 items instead of 380, none lost or doubled, 24 entries in the navigation instead of 0, the recent part as fast as before (about 70 ms), the whole about 200 ms. `npm test` 4459; `e2e:changed` gate E02 11/11 and vitest e2e 4 files / 10. Reviewed by the orchestrator.
+2. FB-93: show the conversation before a context compaction? Recommended: yes. Built on the branch `worktree-agent-a8a1e0b385a329124` (cd1f0394), **not merged**; on "yes" merge it, build, restart the core. Checked on this session's own compacted transcript: 1963 items instead of 380, none lost or doubled, 24 entries in the navigation instead of 0, the recent part as fast as before (about 70 ms), the whole about 200 ms. `npm test` 4459; `e2e:changed` gate E02 11/11 and vitest e2e 4 files / 10. Reviewed by the orchestrator and tried in a real browser with an invented session (desktop, phone, dark): no jump when the earlier part loads, "Мої повідомлення", the arrows and search reach messages that are not loaded yet. Pictures: `~/Library/Logs/agent-hub-overnight/fb93/shots/`.
 3. FB-83: five questions in section 9 of `design-fb-83-several-cores.md`.
 4. FB-10 and FB-11: the open questions in their drafts.
 
