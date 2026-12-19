@@ -201,6 +201,7 @@ export class PluginEvents {
         }
       }
       if (caps.subagents === undefined) this.options.subagents.providerGone(provider);
+      else if (caps.subagents.watchdog === undefined) this.options.subagents.watchdogGone(provider);
     });
   }
 

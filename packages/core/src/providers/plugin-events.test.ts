@@ -58,6 +58,7 @@ describe("PluginEvents", () => {
       sessionGone: vi.fn(),
       sessionLive: vi.fn(),
       providerGone: vi.fn(),
+      watchdogGone: vi.fn(),
     };
     turns = { started: vi.fn(), ended: vi.fn(), sessionGone: vi.fn() };
     events = new PluginEvents({

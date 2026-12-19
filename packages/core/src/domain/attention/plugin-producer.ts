@@ -10,7 +10,7 @@
  * - the same key with the same content and session while open only refreshes its answerability;
  *   the same key with other content or another session ends the old request `gone` and opens a
  *   new one (nobody approves what they did not see);
- * - a resolved row of the same request (same key and content, else the same tool call) opens
+ * - a resolved row of the same request (same content, by key or else by tool call) opens
  *   again under its own id;
  * - at most `MAX_OPEN` open requests per plugin;
  * - the content (detail) lives in the store's memory and the store's detail column only while
@@ -167,6 +167,7 @@ export class PluginAttention implements AttentionProducer {
     const current = this.port.row(data.key);
     if (current !== undefined) {
       if (current.sessionId === sessionId && current.inputSha256 === sha) {
+        this.port.reaffirm(data.key);
         this.refresh(data.key, data.answerable, data.answerAtCode);
         return;
       }
@@ -249,7 +250,7 @@ export class PluginAttention implements AttentionProducer {
         changed = true;
       }
     }
-    if (answerable !== undefined && !this.port.claimed(key)) {
+    if (answerable !== undefined) {
       const channel = answerable ? "host" : "none";
       if (channel !== row.channel) {
         // The store publishes `attention.updated` itself.

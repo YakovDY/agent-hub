@@ -36,7 +36,7 @@ const MEMORY_MAX = 5_000;
 /** The part of the answer ledger the plugin turns use. */
 export type TurnAnswers = Pick<
   AnswerLedger,
-  "begin" | "commit" | "abort" | "prompt" | "turnEnd" | "interrupt" | "now"
+  "begin" | "commit" | "abort" | "prompt" | "promptElsewhere" | "turnEnd" | "interrupt" | "now"
 >;
 
 interface Launch {
@@ -100,6 +100,8 @@ export class PluginTurns {
   private readonly turnEnded = new Map<string, true>();
   /** Per session: the `at` of its last counted `turn.ended` (survives `sessionGone`). */
   private readonly lastEnd = new Map<string, number>();
+  /** Per session: a hub message went and no turn started since (a start without a hash is its). */
+  private readonly hubSent = new Map<string, true>();
   /** Wall time this core started: an end before it, with no memory, is a replay. */
   private readonly bootAt: number;
 
@@ -148,8 +150,13 @@ export class PluginTurns {
     if (last !== undefined && at <= last) return;
     remember(this.lastStart, sessionId, at);
     this.turnEnded.delete(sessionId);
-    if (promptHash === undefined) return;
     const { answers } = this.options;
+    const fromHub = this.hubSent.delete(sessionId);
+    if (promptHash === undefined) {
+      // No text to match: the turn is the hub's only right after a hub message.
+      if (!fromHub) answers.promptElsewhere(sessionId);
+      return;
+    }
     const launch = this.launchFor(provider, entry.record.firstSeenAt, promptHash);
     if (launch !== null) {
       launch.sessionId = sessionId;
@@ -213,6 +220,7 @@ export class PluginTurns {
       begin: (kind, text, sessionId) => {
         const sha = sha256(text);
         if (sessionId !== null) {
+          if (kind !== "watchdog") remember(this.hubSent, sessionId, true);
           return { kind, sha, sessionId, entry: answers.begin(sessionId, sha), launch: null };
         }
         const startedAt = answers.now();
@@ -228,6 +236,10 @@ export class PluginTurns {
         let { entry } = ticket;
         const sessionId = ticket.launch?.sessionId ?? ticket.sessionId ?? details.sessionId;
         if (sessionId === undefined || sessionId === null) return;
+        // A launched session whose first turn did not start yet.
+        if (ticket.launch !== null && !this.lastStart.has(sessionId)) {
+          remember(this.hubSent, sessionId, true);
+        }
         // The launch's turn did not start yet: the hash is registered now, the turn matches it.
         entry ??= ticket.launch?.entry ?? answers.begin(sessionId, ticket.sha);
         answers.commit(entry, {
@@ -241,6 +253,7 @@ export class PluginTurns {
       },
       abort: (ticket) => {
         dropLaunch(ticket);
+        if (ticket.sessionId !== null) this.hubSent.delete(ticket.sessionId);
         const entry = ticket.entry ?? ticket.launch?.entry ?? null;
         if (entry !== null) answers.abort(entry);
       },

@@ -186,6 +186,53 @@ describe("plugin attention producer", () => {
     expect(stateOf(second)).toBe("open");
   });
 
+  it("other content for the same tool call never reopens the old id, by the same or another key", async () => {
+    const attention = producer("ref");
+    attention.open("ref:s1", open({ toolUseId: "tu1" }));
+    const first = idOf("k1");
+    attention.open(
+      "ref:s1",
+      open({ toolUseId: "tu1", detail: { inputText: "rm -rf", suggestions: [], questions: [] } }),
+    );
+    const second = requests.openSummaries()[0]?.id;
+    expect(second).not.toBe(first);
+    expect(stateOf(first)).toBe("gone");
+    // An answer on its way from the old card reaches nothing.
+    expect(await answer(first)).toMatchObject({ ok: false, status: 409 });
+    expect(calls).toHaveLength(0);
+    attention.resolved({ key: "k1", by: "gone" });
+    attention.open(
+      "ref:s1",
+      open({
+        key: "k2",
+        toolUseId: "tu1",
+        detail: { inputText: "third", suggestions: [], questions: [] },
+      }),
+    );
+    expect([first, second]).not.toContain(requests.openSummaries()[0]?.id);
+  });
+
+  it("a request re-sent while an answer is in flight stays open when the delivery fails", async () => {
+    const attention = producer("ref");
+    attention.open("ref:s1", open());
+    const pending = answer(idOf("k1"));
+    attention.sessionGone("ref:s1");
+    attention.open("ref:s1", open());
+    calls[0]?.settle({ kind: "failed", why: "x" });
+    expect(await pending).toMatchObject({ ok: false, status: 502 });
+    expect(requests.openSummaries()).toHaveLength(1);
+  });
+
+  it("answerable withdrawn while an answer is in flight holds after a failed delivery", async () => {
+    const attention = producer("ref");
+    attention.open("ref:s1", open());
+    const pending = answer(idOf("k1"));
+    attention.update({ key: "k1", answerable: false });
+    calls[0]?.settle({ kind: "failed", why: "x" });
+    await pending;
+    expect(requests.openSummaries()[0]).toMatchObject({ answerable: false, answerAt: "host" });
+  });
+
   it("session end: requests end gone; a claimed one holds, an in-flight answer gets 409", async () => {
     const p = producer("ref");
     p.open("ref:s1", open());

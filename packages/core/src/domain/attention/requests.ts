@@ -153,7 +153,7 @@ export interface AttentionOpenInput {
   key: string;
   /**
    * FB-49 P12: the producer that opens it (a port bound by `connect` sets it); absent = the one
-   * `attach` named. A tool-use id another open request of the session holds is stored as null.
+   * `attach` named. A tool-use id another request of the session holds is stored as null.
    */
   provider?: string;
   /** FB-49 P12: a resolved row of the same request to open again under its own id. */
@@ -223,12 +223,14 @@ export interface AttentionPort {
   /** Publishes `attention.updated` for the request as it is now (the producer's own text moved). */
   refresh(key: string): void;
   resolve(key: string, held: Held): void;
+  /** The plugin still holds the request: a resolution held by an answer in flight is dropped. */
+  reaffirm(key: string): void;
   row(key: string): AttentionRow | undefined;
   detail(key: string): AttentionDetail | undefined;
   claimed(key: string): boolean;
   keys(): string[];
   ofSession(sessionId: string): string[];
-  /** A resolved row of the session to reopen: same plugin key and content hash, else same tool call. */
+  /** A resolved row of the session to reopen: same content hash, by plugin key or else by tool call. */
   reopenCandidate(
     sessionId: string,
     key: string,
@@ -317,6 +319,10 @@ export class AttentionRequests implements AttentionService {
         const req = this.reqOf(provider, key);
         if (req) this.resolveOrHold(req, held);
       },
+      reaffirm: (key) => {
+        const claim = this.reqOf(provider, key)?.claim;
+        if (claim) claim.held = null;
+      },
       row: (key) => this.reqOf(provider, key)?.row,
       detail: (key) => this.reqOf(provider, key)?.detail,
       claimed: (key) => (this.reqOf(provider, key)?.claim ?? null) !== null,
@@ -337,7 +343,10 @@ export class AttentionRequests implements AttentionService {
       const same = getResolvedAttentionByKey(this.options.db, sessionId, key, inputSha256);
       if (same) return same;
       const byTool = getAttentionByToolUse(this.options.db, sessionId, toolUseId);
-      return byTool && byTool.state !== "open" ? byTool : null;
+      // Other content is another request: an answer to the old card must never reach it.
+      return byTool && byTool.state !== "open" && byTool.inputSha256 === inputSha256
+        ? byTool
+        : null;
     } catch (error) {
       storeFailed(this.options.log, "-", error);
       return null;
@@ -696,8 +705,9 @@ export class AttentionRequests implements AttentionService {
           input.reopenId !== undefined
             ? getAttention(db, input.reopenId)
             : getAttentionByToolUse(db, row.sessionId, row.toolUseId);
-        if (input.provider !== undefined && earlier?.state === "open") {
-          // Another open request of the session holds this tool call: this one carries none.
+        if (input.provider !== undefined && input.reopenId === undefined && earlier) {
+          // Another request of the session holds this tool call (open, or resolved with other
+          // content): this one is a new request and carries none.
           row.toolUseId = null;
           insertAttention(db, row, input.detail, input.stored);
         } else if (earlier) {

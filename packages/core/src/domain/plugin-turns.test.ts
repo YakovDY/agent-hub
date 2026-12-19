@@ -90,6 +90,22 @@ describe("PluginTurns", () => {
     sandbox.remove();
   });
 
+  it("a turn without a hash is the hub's right after a hub message, else started elsewhere", () => {
+    turns = create();
+    const ledger = turns.ledgerFor("ref");
+    const ticket = ledger.begin("message", "hi", "ref:s1");
+    now += 10;
+    turns.started("ref", "ref:s1", iso(now));
+    ledger.commit(ticket, { channel: "host" });
+    now += 10;
+    turns.ended("ref", "ref:s1", iso(now));
+    now += 10;
+    turns.started("ref", "ref:s1", iso(now));
+    now += 10;
+    turns.ended("ref", "ref:s1", iso(now));
+    expect(metrics("turn.end").map((row) => row.origin)).toEqual(["hub", "elsewhere"]);
+  });
+
   it("a hub message and its turn: one matched hub_messages row, one answer.message hub row, turn.end hub", () => {
     const ledger = turns.ledgerFor("ref");
     const ticket = ledger.begin("message", "do it", "ref:s1");

@@ -161,12 +161,14 @@ export class PluginSubagents {
     const t = port.get(sessionId, data.agentId);
     if (t === undefined || t.row.state === "finished") return;
     const now = clock.wall();
+    // An idle CPU sample is no sign of life: it must not use up the second of a real one.
+    const idle = data.kind === "cpu" && data.toolBusy === false;
     const last = this.lastSign.get(t);
-    if (last !== undefined && now - last < SIGN_MIN_INTERVAL_MS) return;
+    if (!idle && last !== undefined && now - last < SIGN_MIN_INTERVAL_MS) return;
     // A future time is now; a sign never moves the clock backwards.
     const at = Math.min(Date.parse(data.at), now);
     if (Number.isNaN(at) || at < t.row.lastSignAt) return;
-    this.lastSign.set(t, now);
+    if (!idle) this.lastSign.set(t, now);
     const batch = port.begin(at, clock.mono() - (now - at));
     if (data.kind === "cpu") port.cpu(batch, t, data.toolBusy ?? true);
     else port.sign(batch, t);
@@ -194,6 +196,18 @@ export class PluginSubagents {
     if (!port.of(sessionId).some((t) => t.row.state !== "finished")) return;
     const batch = port.begin(clock.wall(), clock.mono());
     port.endSession(batch, sessionId);
+    port.end(batch, { evaluate: false });
+  }
+
+  /** The plugin withdrew `subagents.watchdog`: a silent or flagged subagent is only running again. */
+  watchdogGone(provider: string): void {
+    const { port, clock } = this.options;
+    const marked = port
+      .running()
+      .filter((t) => t.row.state !== "running" && this.providerOf(t.row.sessionId) === provider);
+    if (marked.length === 0) return;
+    const batch = port.begin(clock.wall(), clock.mono());
+    for (const t of marked) port.restartClock(batch, t);
     port.end(batch, { evaluate: false });
   }
 

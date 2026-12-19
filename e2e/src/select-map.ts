@@ -87,7 +87,7 @@ export const RULES: readonly Rule[] = [
       `^(${CORE}(domain/(uploads|upload-files|attachments)|api/upload-routes|store/uploads)|${CLAUDE}transcript/attachments)`,
     ),
     gate: ["E02"],
-    files: ["uploads", "conversation", "launch"],
+    files: ["uploads", "conversation", "launch", "providers"],
   },
   // Hooks and ingress.
   {
@@ -115,7 +115,7 @@ export const RULES: readonly Rule[] = [
       `^(${CLAUDE}attention/|${CLAUDE}control/approval-responder|${CORE}api/attention-|${CORE}store/attention)`,
     ),
     gate: ["E03"],
-    files: ["attention", "held-hook", "question", "restart-attention", "tty-hold"],
+    files: ["attention", "held-hook", "question", "restart-attention", "tty-hold", "providers"],
   },
   // Subagent watchdog.
   {

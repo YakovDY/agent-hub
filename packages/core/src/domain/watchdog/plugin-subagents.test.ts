@@ -124,6 +124,37 @@ describe("PluginSubagents", () => {
     sandbox.remove();
   });
 
+  it("an idle cpu sample does not use up the second of a real sign", () => {
+    upsert("a1");
+    const sign = (extra: Record<string, unknown>) =>
+      plugin.sign("ref", "ref:s1", {
+        sessionId: "ref:s1",
+        agentId: "a1",
+        at: new Date(wall).toISOString(),
+        ...extra,
+      } as never);
+    advance(900);
+    sign({ kind: "cpu", toolBusy: false });
+    advance(50);
+    sign({ kind: "output" });
+    advance(900);
+    core.tick();
+    expect(state()).toBe("running");
+  });
+
+  it("a withdrawn watchdog clears a silent and a flagged subagent", () => {
+    upsert("a1");
+    advance(1_500);
+    core.tick();
+    expect(state()).toBe("silent");
+    caps.ref = { message: true, subagents: {} } as unknown as ProviderCapabilities;
+    plugin.watchdogGone("ref");
+    expect(state()).toBe("running");
+    advance(10_000);
+    core.tick();
+    expect(state()).toBe("running");
+  });
+
   it("tracks a running subagent with defaults and ignores a first-sight finished", () => {
     upsert("a0", { state: "finished" });
     expect(core.summaries(wall)).toHaveLength(0);
