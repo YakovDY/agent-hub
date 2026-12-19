@@ -1,6 +1,7 @@
 /** FB-49 P6: the gateway-backed control port keeps the API's refusal shape. */
 import { ErrorCodes } from "@agent-hub/contract";
 import { describe, expect, it, vi } from "vitest";
+import { UploadError } from "../domain/uploads.ts";
 import { mapProviderError } from "../providers/gateway.ts";
 import { ProviderCallError } from "../providers/runtime/runtime.ts";
 import { ApiError } from "./errors.ts";
@@ -356,5 +357,120 @@ describe("gatewayControl: the hub-message ledger of a plugin (FB-49 P12)", () =>
     expect(ledger.begin).toHaveBeenCalledWith("message", "see", "ref:s");
     expect(fake.markSent).toHaveBeenCalledWith(["upl_01"], expect.stringMatching(/^msg_/));
     expect(fake.unreserve).toHaveBeenCalled();
+  });
+});
+
+describe("gatewayControl: files of a plugin's launch (FB-49 P13)", () => {
+  const ticket = { kind: "launch" } as never;
+  const row = {
+    id: "upl_01",
+    sessionId: null,
+    deletedAt: null,
+    sentAt: null,
+    expiresAt: Date.now() + 3_600_000,
+    safeName: "a.txt",
+    kind: "text",
+    mime: "text/plain",
+    bytes: 3,
+  };
+  const fakeUploads = () => ({
+    get: () => row,
+    isExpired: () => false,
+    pathOf: () => import.meta.filename,
+    checkMessage: () => undefined,
+    reserve: vi.fn(),
+    unreserve: vi.fn(),
+    adoptLaunched: vi.fn(async () => undefined),
+    bind: vi.fn(),
+    markSent: vi.fn(),
+  });
+  function port(call: ControlGateway["call"], fake: ReturnType<typeof fakeUploads>, ledger = true) {
+    return gatewayControl({
+      gateway: { call },
+      uploads: fake as never,
+      launch: { pick: async () => (ledger ? "ref" : "claude") },
+      rootOf: () => "/proj",
+      ledger: (provider) =>
+        provider === "ref"
+          ? ({ begin: () => ticket, commit: vi.fn(), abort: vi.fn(), interrupt: vi.fn() } as never)
+          : null,
+    });
+  }
+
+  it("reserves the ids around the launch, adopts them with the new session id and releases", async () => {
+    const fake = fakeUploads();
+    const order: string[] = [];
+    fake.reserve.mockImplementation((() => order.push("reserve")) as never);
+    fake.adoptLaunched.mockImplementation((async () => order.push("adopt")) as never);
+    fake.unreserve.mockImplementation((() => order.push("unreserve")) as never);
+    const call = vi.fn(async () => {
+      order.push("call");
+      return { sessionId: "ref:new" };
+    });
+    const result = await port(call as never, fake).launch({
+      projectId: "p1",
+      prompt: "go",
+      attachments: ["upl_01", "upl_01"],
+    } as never);
+    expect(result).toMatchObject({ ok: true, sessionId: "ref:new" });
+    expect(order).toEqual(["reserve", "call", "adopt", "unreserve"]);
+    expect(fake.reserve).toHaveBeenCalledWith(["upl_01"]);
+    expect(fake.adoptLaunched).toHaveBeenCalledWith(
+      "upl_01".split(","),
+      "ref:new",
+      expect.stringMatching(/^msg_/),
+    );
+    // The plugin got the staged path beside the prompt, which is not changed.
+    expect(call).toHaveBeenCalledWith(
+      { provider: "ref" },
+      "session.launch",
+      expect.objectContaining({
+        prompt: "go",
+        attachments: [expect.objectContaining({ uploadId: "upl_01", path: import.meta.filename })],
+      }),
+    );
+  });
+
+  it("a failed launch leaves the files staged and reusable: nothing adopted, reservation released", async () => {
+    const fake = fakeUploads();
+    const result = await port(
+      (async () => {
+        throw new ApiError(502, ErrorCodes.launchFailed, "x");
+      }) as never,
+      fake,
+    ).launch({ projectId: "p1", prompt: "go", attachments: ["upl_01"] } as never);
+    expect(result).toMatchObject({ ok: false, status: 502 });
+    expect(fake.adoptLaunched).not.toHaveBeenCalled();
+    expect(fake.markSent).not.toHaveBeenCalled();
+    expect(fake.unreserve).toHaveBeenCalledWith(["upl_01"]);
+  });
+
+  it("a concurrent use is upload_sent and the plugin is never called", async () => {
+    const fake = fakeUploads();
+    fake.reserve.mockImplementation((() => {
+      throw new UploadError("upload_sent");
+    }) as never);
+    const call = vi.fn();
+    const result = await port(call as never, fake).launch({
+      projectId: "p1",
+      prompt: "go",
+      attachments: ["upl_01"],
+    } as never);
+    expect(result).toMatchObject({ ok: false, status: 409, code: ErrorCodes.uploadSent });
+    expect(call).not.toHaveBeenCalled();
+    expect(fake.unreserve).not.toHaveBeenCalled();
+  });
+
+  it("a provider without a core ledger (Claude) keeps its path: no reservation, no adoption", async () => {
+    const fake = fakeUploads();
+    const call = vi.fn(async () => ({ sessionId: "claude:x" }));
+    await port(call as never, fake, false).launch({
+      projectId: "p1",
+      prompt: "go",
+      attachments: ["upl_01"],
+    } as never);
+    expect(fake.reserve).not.toHaveBeenCalled();
+    expect(fake.adoptLaunched).not.toHaveBeenCalled();
+    expect(fake.unreserve).not.toHaveBeenCalled();
   });
 });

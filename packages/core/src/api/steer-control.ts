@@ -205,39 +205,67 @@ export function gatewayControl(options: {
         if (root === null) {
           return refusedOf(new ApiError(404, ErrorCodes.projectNotFound, "Unknown project."));
         }
-        const files = await deliverable("", input.attachments);
+        let files = await deliverable("", input.attachments);
         if (isRefusal(files)) return files;
         const provider = await options.launch.pick(input.projectId, input.provider);
-        const merged: Record<string, string> = { ...input.options };
-        if (input.permissionMode !== undefined && merged.permissions === undefined) {
-          merged.permissions = input.permissionMode;
-        }
         const ledger = options.ledger?.(provider) ?? null;
-        const ticket = ledger?.begin("launch", input.prompt, null) ?? null;
-        let value: OpValue<"session.launch">;
+        // FB-49 P13: a plugin whose ledger the core keeps gets its launch files reserved (a
+        // concurrent use is `upload_sent`), linked into the new session and marked sent.
+        const ids = ledger === null ? [] : [...new Set(input.attachments ?? [])];
+        if (ids.length > 0) {
+          try {
+            uploads.reserve(ids);
+          } catch (error) {
+            if (error instanceof UploadError) {
+              const { status, code, message } = uploadRefusal(error);
+              return { ok: false, status, code, message };
+            }
+            throw error;
+          }
+        }
         try {
-          value = await gateway.call({ provider }, "session.launch", {
-            projectRoot: root,
-            prompt: input.prompt,
-            attachments: files,
-            ...(input.title !== undefined ? { title: input.title } : {}),
-            ...(input.model !== undefined ? { model: input.model } : {}),
-            ...(input.effort !== undefined ? { effort: input.effort } : {}),
-            options: merged,
-            ...(input.deviceId !== undefined ? { deviceId: input.deviceId } : {}),
-          });
-        } catch (error) {
-          if (ledger !== null && ticket !== null) ledger.abort(ticket);
-          throw error;
+          // Checked again under the reservation: another message may have taken them meanwhile.
+          if (ids.length > 0) {
+            files = await deliverable("", input.attachments);
+            if (isRefusal(files)) return files;
+          }
+          const merged: Record<string, string> = { ...input.options };
+          if (input.permissionMode !== undefined && merged.permissions === undefined) {
+            merged.permissions = input.permissionMode;
+          }
+          const ticket = ledger?.begin("launch", input.prompt, null) ?? null;
+          let value: OpValue<"session.launch">;
+          try {
+            value = await gateway.call({ provider }, "session.launch", {
+              projectRoot: root,
+              prompt: input.prompt,
+              attachments: files,
+              ...(input.title !== undefined ? { title: input.title } : {}),
+              ...(input.model !== undefined ? { model: input.model } : {}),
+              ...(input.effort !== undefined ? { effort: input.effort } : {}),
+              options: merged,
+              ...(input.deviceId !== undefined ? { deviceId: input.deviceId } : {}),
+            });
+          } catch (error) {
+            if (ledger !== null && ticket !== null) ledger.abort(ticket);
+            throw error;
+          }
+          if (ledger !== null && ticket !== null) {
+            ledger.commit(ticket, {
+              sessionId: value.sessionId,
+              channel: "host",
+              deviceId: input.deviceId,
+            });
+          }
+          // The agent has the files: bind them to its session (the staged path it got stays
+          // valid) and mark them sent. Never fails the launch.
+          if (ids.length > 0) {
+            await uploads.adoptLaunched(ids, value.sessionId, `msg_${ulid()}`);
+          }
+          return { ok: true, sessionId: value.sessionId, firstUuid: null } as LaunchOutcome;
+        } finally {
+          if (ids.length > 0) uploads.unreserve(ids);
         }
-        if (ledger !== null && ticket !== null) {
-          ledger.commit(ticket, {
-            sessionId: value.sessionId,
-            channel: "host",
-            deviceId: input.deviceId,
-          });
-        }
-        return { ok: true, sessionId: value.sessionId, firstUuid: null } as LaunchOutcome;
       });
     },
     async continue(input) {
