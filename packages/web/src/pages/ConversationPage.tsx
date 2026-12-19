@@ -1077,6 +1077,17 @@ export function questionsLive(
 }
 
 /**
+ * The status word of a session's header ("активна" / "неактивна"): the roster's word when it
+ * lists the session, so it follows a continue or a stop without a reload of the page.
+ */
+export function headerStatus(
+  rosterSession: Pick<Session, "live"> | undefined,
+  state: Pick<ConversationState, "live" | "stream" | "truncated">,
+): Pick<ConversationState, "live" | "stream" | "truncated"> {
+  return { ...state, live: questionsLive(null, rosterSession, state.live) };
+}
+
+/**
  * The conversation proper, shared by the desktop panel and the phone page: status line, the
  * error, anchors and search (a session's own conversation only), and the scroll area with the
  * items. The caller puts it in a column whose height is bounded; the area scrolls by itself.
@@ -1166,7 +1177,12 @@ export function ConversationView({
             start={navStart}
             leading={
               statusInHeader ? undefined : (
-                <ConversationStatus state={state} onReload={reload} inline short />
+                <ConversationStatus
+                  state={headerStatus(rosterSession, state)}
+                  onReload={reload}
+                  inline
+                  short
+                />
               )
             }
             actions={navActions}
@@ -1354,7 +1370,12 @@ export function ConversationPanel({
           }
           status={
             agentId === null ? (
-              <ConversationStatus state={state} onReload={() => void store.reload()} inline short />
+              <ConversationStatus
+                state={headerStatus(rosterSession, state)}
+                onReload={() => void store.reload()}
+                inline
+                short
+              />
             ) : undefined
           }
         >
