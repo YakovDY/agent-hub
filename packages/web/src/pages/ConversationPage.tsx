@@ -93,7 +93,7 @@ import {
   can,
   LEGACY_PROVIDER,
   onlyImages,
-  providerOf,
+  providerOfSession,
   providerText,
   requestProviderId,
   uploadsImagesOnly,
@@ -659,10 +659,12 @@ export function panelControls(
   agentId: string | null,
   rosterSession: Session | undefined,
   page: Pick<ConversationState, "phase" | "live">,
+  /** FB-49 P14: the provider of a history-only session declares `continue`. */
+  canContinue = true,
 ): { warning: string | null; composer: Pick<Session, "steer"> | null } {
   if (agentId !== null) return { warning: null, composer: null };
   if (rosterSession) return { warning: rosterSession.warning, composer: rosterSession };
-  if (page.phase === "ready" && !page.live) {
+  if (page.phase === "ready" && !page.live && canContinue) {
     return { warning: null, composer: { steer: CONTINUE_ONLY } };
   }
   return { warning: null, composer: null };
@@ -1286,8 +1288,10 @@ export function ConversationPanel({
   const { store, state } = useConversation(sessionId, agentId);
   const rosterSession = sessions.find((s) => s.sessionId === sessionId);
   const providers = useProviders();
-  const provider = providerOf(providers, rosterSession);
-  const hasConversation = can(provider, "conversation");
+  const provider = providerOfSession(providers, rosterSession, sessionId);
+  // A history-only session of a provider that is not connected is still shown (read-only, neutral texts).
+  const hasConversation =
+    can(provider, "conversation") || (rosterSession === undefined && provider.id === "");
   // The watchdog log belongs to providers that track subagents (FB-49).
   const hasWatchdog = can(provider, "subagents");
   // Without a conversation view the watchdog log is the only tab there is.
@@ -1300,7 +1304,7 @@ export function ConversationPanel({
   const fullTitle = `${title}${
     agentId !== null ? t("conversation.subagentHeading", { id: agentId.slice(0, 8) }) : ""
   }`;
-  const controls = panelControls(agentId, rosterSession, state);
+  const controls = panelControls(agentId, rosterSession, state, can(provider, "continue"));
   const takeOverOpen = useTakeOverRequest(sessionPath(sessionId));
   // FB-26: showing the main conversation on a visible page marks its update seen.
   useMarkSeen(

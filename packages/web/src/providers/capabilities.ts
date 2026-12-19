@@ -1,5 +1,5 @@
 import type { ProviderCapabilities, ProviderInfo } from "@agent-hub/contract";
-import { LEGACY_CLAUDE } from "./legacy-claude.ts";
+import { LEGACY_CLAUDE, LEGACY_PROVIDER_ID } from "./legacy-claude.ts";
 
 /**
  * FB-49 P7 (AD-100, AD-114, AD-115): every decision the web takes about an agent provider lives in
@@ -71,16 +71,38 @@ export function effectiveProviders(
 }
 
 /**
- * The provider of a session (or anything with a `provider` field): an absent field is the first
- * provider in the list, an id not in the list is the bare provider.
+ * The provider of a session (or anything with a `provider` field): an absent field is the default
+ * (Claude) provider, never merely the first of the list; an id not in the list is the bare
+ * provider (FB-49 P14).
  */
 export function providerOf(
   providers: readonly WebProvider[],
   target: { provider?: string | undefined } | null | undefined,
 ): WebProvider {
-  const id = target?.provider;
-  if (id === undefined) return providers[0] ?? BARE_PROVIDER;
+  const id = target?.provider ?? LEGACY_PROVIDER_ID;
   return providers.find((provider) => provider.id === id) ?? BARE_PROVIDER;
+}
+
+/**
+ * The provider id a session id names: the part before the first `:` (the core prefixes every
+ * plugin's ids), else the default provider's (its ids carry no prefix).
+ */
+export function providerIdOfSessionId(sessionId: string): string {
+  const colon = sessionId.indexOf(":");
+  return colon > 0 ? sessionId.slice(0, colon) : LEGACY_PROVIDER_ID;
+}
+
+/**
+ * The provider of a session the page shows: the roster's, else (a history-only session) the one
+ * its id names. A prefix of a provider that is not connected is the bare provider, never another one.
+ */
+export function providerOfSession(
+  providers: readonly WebProvider[],
+  rosterSession: { provider?: string | undefined } | null | undefined,
+  sessionId: string,
+): WebProvider {
+  if (rosterSession) return providerOf(providers, rosterSession);
+  return providerOf(providers, { provider: providerIdOfSessionId(sessionId) });
 }
 
 /** The provider with this id, if the roster has one. */

@@ -111,6 +111,7 @@ function setup(): Harness {
   const logLines: string[] = [];
   const clock = { now: NOW };
   const history = new ProjectHistory({
+    defaultProvider: "claude",
     reader,
     project: (projectId) => (projectId === "prj_A" ? { projectId, rootPath: ROOT } : null),
     knownCwds: () => cwds,

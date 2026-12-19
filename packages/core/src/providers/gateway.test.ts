@@ -111,6 +111,31 @@ export default define({
     expect(gateway.providerOf("nope")).toBeNull();
   });
 
+  it("serves a named provider's session the roster does not know, by its prefix (P14)", async () => {
+    expect(gateway.providerByPrefix("demo:h1")).toBe("demo");
+    expect(gateway.providerByPrefix("other:h1")).toBeNull();
+    expect(gateway.providerByPrefix("h1")).toBeNull();
+    await expect(
+      gateway.call({ provider: "demo", sessionId: "demo:h1" }, "session.message", {
+        sessionId: "demo:h1",
+        text: "hi",
+        attachments: [],
+        origin: "user",
+        hubMessageId: "m",
+      }),
+    ).resolves.toEqual({ delivery: "h1|hi", messageId: null });
+    // Another provider's id never reaches this provider.
+    await expect(
+      gateway.call({ provider: "demo", sessionId: "other:h1" }, "session.message", {
+        sessionId: "other:h1",
+        text: "hi",
+        attachments: [],
+        origin: "user",
+        hubMessageId: "m",
+      }),
+    ).rejects.toMatchObject({ statusCode: 404, code: "session_not_found" });
+  });
+
   it("refuses an unknown session, a missing capability and an unconnected provider", async () => {
     await expect(
       gateway.call({ sessionId: "gone:x" }, "session.stop", {

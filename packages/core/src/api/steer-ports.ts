@@ -185,9 +185,13 @@ export interface SenderPort {
 export interface SessionCommandsPort {
   get(sessionId: string): Promise<SessionCommands | null>;
   /** `refresh` (FB-84): a user's retry lists again at once, past the back-off. */
-  getByCwd(cwd: string, options?: { refresh?: boolean }): Promise<SessionCommands>;
+  getByCwd(
+    cwd: string,
+    options?: { refresh?: boolean; provider?: string },
+  ): Promise<SessionCommands>;
 }
 
 export interface ProjectModelsPort {
-  get(cwd: string, options?: { refresh?: boolean }): Promise<ProjectModels>;
+  /** `provider` (FB-49 P14): whose list; absent is Claude's. */
+  get(cwd: string, options?: { refresh?: boolean; provider?: string }): Promise<ProjectModels>;
 }

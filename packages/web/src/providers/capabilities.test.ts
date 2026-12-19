@@ -10,7 +10,9 @@ import {
   launchProviders,
   onlyImages,
   providerById,
+  providerIdOfSessionId,
   providerOf,
+  providerOfSession,
   providerText,
   requestProviderId,
   uploadsImagesOnly,
@@ -73,8 +75,9 @@ describe("effectiveProviders and providerOf", () => {
 
   it("finds a session's provider: by id, the first when absent, the bare one when unknown", () => {
     expect(providerOf(full, { provider: "bare" }).id).toBe("bare");
-    expect(providerOf(full, {}).id).toBe("alpha");
-    expect(providerOf(full, undefined).id).toBe("alpha");
+    // An absent provider is the default (Claude) one, never the first of the list (P14).
+    expect(providerOf(full, {})).toBe(BARE_PROVIDER);
+    expect(providerOf(full, undefined)).toBe(BARE_PROVIDER);
     expect(providerOf(full, { provider: "gone" })).toBe(BARE_PROVIDER);
     expect(can(providerOf(full, { provider: "gone" }), "launch")).toBe(false);
     expect(providerOf([], {})).toBe(BARE_PROVIDER);
@@ -141,5 +144,33 @@ describe("request helpers", () => {
   it("accepts the fixtures as contract providers", () => {
     expect(ProviderInfo.safeParse(FULL_INFO).success).toBe(true);
     expect(ProviderInfo.safeParse(BARE_INFO).success).toBe(true);
+  });
+});
+
+describe("the provider of a session the roster does not know (FB-49 P14)", () => {
+  const claude = { ...FULL_INFO, id: "claude", name: "Claude Code" };
+  const ref = { ...FULL_INFO, id: "ref", name: "Reference" };
+  const list = effectiveProviders([claude, ref]);
+
+  it("names the provider by the id's prefix, else the default one", () => {
+    expect(providerIdOfSessionId("ref:s1")).toBe("ref");
+    expect(providerIdOfSessionId("0f3a-uuid")).toBe("claude");
+    expect(providerOfSession(list, undefined, "ref:s1").id).toBe("ref");
+    expect(providerOfSession(list, undefined, "0f3a-uuid").id).toBe("claude");
+  });
+
+  it("a prefix of a provider that is not connected is the bare provider, never another one", () => {
+    expect(providerOfSession(list, undefined, "gone:s1")).toBe(BARE_PROVIDER);
+    expect(providerOfSession(effectiveProviders([ref]), undefined, "plain-id")).toBe(BARE_PROVIDER);
+  });
+
+  it("a roster session keeps its own provider", () => {
+    expect(providerOfSession(list, { provider: "ref" }, "x").id).toBe("ref");
+  });
+
+  it("the legacy list (a core without providers) stays the one Claude", () => {
+    const legacy = effectiveProviders(null);
+    expect(providerOfSession(legacy, undefined, "abc")).toBe(LEGACY_PROVIDER);
+    expect(providerOf(legacy, {})).toBe(LEGACY_PROVIDER);
   });
 });

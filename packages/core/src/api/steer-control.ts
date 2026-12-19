@@ -15,6 +15,7 @@ import {
   type PreparedAttachments,
   uploadRefusal,
 } from "../domain/attachments.ts";
+import { SessionNotFound, TranscriptUnavailable } from "../domain/conversation.ts";
 import type { HubMessageKind } from "../domain/metrics/answers.ts";
 import type { MessageLedger } from "../domain/plugin-turns.ts";
 import { UploadError, type UploadService } from "../domain/uploads.ts";
@@ -86,6 +87,8 @@ export interface ControlPort {
 export interface ControlGateway {
   /** The provider of a session the roster knows, else null (history-only sessions are Claude's). */
   providerOf?(sessionId: string): string | null;
+  /** FB-49 P14: the provider a session only its history lists belongs to, by id prefix. */
+  providerByPrefix?(sessionId: string): string | null;
   call<O extends OpName>(target: GatewayTarget, op: O, args: OpArgs<O>): Promise<OpValue<O>>;
 }
 
@@ -110,10 +113,15 @@ export function gatewayControl(options: {
    * ops; null for a provider that keeps its own (the in-process one). Absent: none is kept.
    */
   ledger?: (provider: string) => MessageLedger | null;
+  /**
+   * FB-49 P14: the location guard for a continue of a session only a plugin's history lists
+   * (`SessionNotFound` → 404, `TranscriptUnavailable` → 503). Absent: no check.
+   */
+  locate?: (sessionId: string) => Promise<unknown>;
 }): ControlPort {
   const { gateway, uploads, rootOf } = options;
-  const ledgerOf = (sessionId: string): MessageLedger | null => {
-    const provider = gateway.providerOf?.(sessionId) ?? null;
+  const ledgerOf = (sessionId: string, fallback: string | null = null): MessageLedger | null => {
+    const provider = gateway.providerOf?.(sessionId) ?? fallback;
     return provider === null ? null : (options.ledger?.(provider) ?? null);
   };
   const delivery = new AttachmentDelivery(uploads);
@@ -270,10 +278,36 @@ export function gatewayControl(options: {
     },
     async continue(input) {
       return guard(async () => {
-        // A session only the history knows (not in the roster) is Claude's, the one history source.
+        // A session only a history knows (not in the roster) belongs to the provider its id names
+        // (P14), else to Claude.
         const known = gateway.providerOf?.(input.sessionId) ?? null;
+        const byPrefix =
+          known === null ? (gateway.providerByPrefix?.(input.sessionId) ?? null) : null;
+        if (byPrefix !== null && options.locate) {
+          try {
+            await options.locate(input.sessionId);
+          } catch (error) {
+            if (error instanceof SessionNotFound) {
+              return refusedOf(new ApiError(404, ErrorCodes.sessionNotFound, "Unknown session."));
+            }
+            if (error instanceof TranscriptUnavailable) {
+              return refusedOf(
+                new ApiError(
+                  503,
+                  ErrorCodes.transcriptUnavailable,
+                  "The session's history could not be read.",
+                ),
+              );
+            }
+            throw error;
+          }
+        }
         const target: GatewayTarget =
-          known === null ? { provider: CLAUDE_PROVIDER } : { sessionId: input.sessionId };
+          known !== null
+            ? { sessionId: input.sessionId }
+            : byPrefix !== null
+              ? { provider: byPrefix, sessionId: input.sessionId }
+              : { provider: CLAUDE_PROVIDER };
         const send = (files: OpArgs<"session.message">["attachments"]) =>
           gateway.call(target, "session.continue", {
             sessionId: input.sessionId,
@@ -286,7 +320,7 @@ export function gatewayControl(options: {
             ...(input.takeOver !== undefined ? { takeOver: input.takeOver } : {}),
             ...(input.deviceId !== undefined ? { deviceId: input.deviceId } : {}),
           });
-        const ledger = ledgerOf(input.sessionId);
+        const ledger = ledgerOf(input.sessionId, byPrefix);
         if (ledger !== null) {
           const done = await withLedger(
             ledger,

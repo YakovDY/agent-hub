@@ -1,9 +1,10 @@
 /**
  * FB-49 P5: the API's listing ports (`SessionCommandsPort`, `ProjectModelsPort`) on the provider
  * gateway. Commands and models are Claude's today (no other provider declares them), so a
- * project-level read goes to the `claude` provider; a session-level read goes to the session's
+ * project-level read goes to the provider the request names, else `claude`; a session-level read goes to the session's
  * own provider. With no Claude connected the answers stay the empty ones the API always gave
- * (`source: "none"`); a provider that lacks the capability is the gateway's 422 `unsupported`.
+ * (`source: "none"`), also for a named provider (`?provider=`, P14) that is unknown or not connected;
+ * a provider that lacks the capability is the gateway's 422 `unsupported`.
  */
 import { ErrorCodes, type ProjectModels, type SessionCommands } from "@agent-hub/contract";
 import { CLAUDE_PROVIDER } from "@agent-hub/contract/provider";
@@ -37,8 +38,9 @@ export function gatewayCommandsPort(options: GatewayReadsOptions): SessionComman
       }
     },
     async getByCwd(cwd, options): Promise<SessionCommands> {
-      if (!connected(CLAUDE_PROVIDER)) return { source: "none", fetchedAt: null, commands: [] };
-      return gateway.call({ provider: CLAUDE_PROVIDER }, "commands.list", {
+      const provider = options?.provider ?? CLAUDE_PROVIDER;
+      if (!connected(provider)) return { source: "none", fetchedAt: null, commands: [] };
+      return gateway.call({ provider }, "commands.list", {
         projectRoot: cwd,
         ...(options?.refresh ? { refresh: true } : {}),
       });
@@ -50,10 +52,11 @@ export function gatewayModelsPort(options: GatewayReadsOptions): ProjectModelsPo
   const { gateway, connected } = options;
   return {
     async get(cwd, options): Promise<ProjectModels> {
-      if (!connected(CLAUDE_PROVIDER)) {
+      const provider = options?.provider ?? CLAUDE_PROVIDER;
+      if (!connected(provider)) {
         return { source: "none", fetchedAt: null, models: [], defaultEffort: null };
       }
-      return gateway.call({ provider: CLAUDE_PROVIDER }, "models.list", {
+      return gateway.call({ provider }, "models.list", {
         projectRoot: cwd,
         ...(options?.refresh ? { refresh: true } : {}),
       });

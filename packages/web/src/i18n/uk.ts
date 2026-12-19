@@ -501,6 +501,10 @@ export const messages = {
   "history.back": "← Сесії",
   "history.heading": "Історія",
   "history.empty": "Минулих сесій немає.",
+  "history.incompleteFailed": (p: { names: string }) =>
+    `Історія неповна: не вдалося прочитати сесії — ${p.names}.`,
+  "history.incompleteLoading": (p: { names: string }) =>
+    `Історія неповна: сесії ще читаються — ${p.names}.`,
   "history.continueMenu": "Продовжити…",
   "history.cancel": "Скасувати",
   "history.today": "Сьогодні",
