@@ -125,7 +125,7 @@ An event the hub understands but may not apply (an undeclared capability, an unk
 ### Attention
 
 1. Send the session first (`session.upsert`, with `state: "waiting"` while it is blocked: the hub does not derive it), then `attention.open`. A request needs a live session of yours in a registered project.
-2. `key` names one request. Never reuse it for another one. The same key with the same content while open changes nothing but `answerable` and `answerAtCode`, so you may send your open requests again at any time. The same key with other content ends the old request `gone` and opens a new one.
+2. `key` names one request. Never reuse it for another one: an answer carries only the key, so one already on its way would reach the new request. The same key with the same content while open changes nothing but `answerable` and `answerAtCode`, so you may send your open requests again at any time. The same key with other content ends the old request `gone` and opens a new one.
 3. The hub calls `attention.answer {key, ...}` once per accepted answer; a second answer from another device gets 409 without reaching you. `message` may be absent on a deny: choose your own default. `answers` has one entry per question text. `suggestionId` is always one you offered. Return `{}` when the agent took it, `{gone: {code, resolvedBy}}` when you no longer hold the request, `{failed: {why}}` (a short code) when it could not be delivered: the request stays open. You need not report your own answer back.
 4. Send `attention.resolved` when it was answered elsewhere (`by: "elsewhere"`) or the agent dropped it (`by: "gone"`). The hub never infers this from a request missing in a later resync.
 5. `answerable: false` shows the card without buttons, with the text of `answerAtCode` from your `texts` ("Answer in the IDE").
@@ -145,7 +145,7 @@ Limits: 200 running subagents per session, 1000 per plugin.
 
 ### Turns
 
-Send `turn.started` and `turn.ended` once, when they happen; they are facts, not state to resend. `turn.ended` sets the "unseen" mark and counts a turn. `promptHash` is the lower-case hex SHA-256 of the prompt **exactly** as `session.message`, `session.continue` or `session.launch` carried it in `text`/`prompt` (UTF-8, without attachments). The hub matches it within 60 s against its own messages and counts the turn as the hub's; any other hash counts as an answer given elsewhere. Without it, a turn that starts right after a hub message is taken as the hub's and any other as started elsewhere, and prompts typed elsewhere are not counted. A future `at` is read as now, one older than 24 h is dropped.
+Send `turn.started` and `turn.ended` once, when they happen; they are facts, not state to resend. `turn.ended` sets the "unseen" mark and counts a turn. `promptHash` is the lower-case hex SHA-256 of the prompt **exactly** as `session.message`, `session.continue` or `session.launch` carried it in `text`/`prompt` (UTF-8, without attachments). The hub matches it within 60 s against its own messages and counts the turn as the hub's; any other hash counts as an answer given elsewhere. Without it, a turn that starts within 60 s of a hub message is taken as the hub's and any other as started elsewhere, and prompts typed elsewhere are not counted. A future `at` is read as now, one older than 24 h is dropped.
 
 ### The read side (conversation, commands, models)
 

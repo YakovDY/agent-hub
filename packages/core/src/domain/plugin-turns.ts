@@ -18,11 +18,12 @@
  */
 import { createHash } from "node:crypto";
 import type { Clock } from "./clock.ts";
-import type {
-  AnswerChannel,
-  AnswerLedger,
-  HubMessageKind,
-  PendingAnswer,
+import {
+  type AnswerChannel,
+  type AnswerLedger,
+  type HubMessageKind,
+  MATCH_WINDOW_MS,
+  type PendingAnswer,
 } from "./metrics/answers.ts";
 import type { Roster } from "./roster.ts";
 
@@ -36,7 +37,7 @@ const MEMORY_MAX = 5_000;
 /** The part of the answer ledger the plugin turns use. */
 export type TurnAnswers = Pick<
   AnswerLedger,
-  "begin" | "commit" | "abort" | "prompt" | "promptElsewhere" | "turnEnd" | "interrupt" | "now"
+  "begin" | "commit" | "abort" | "prompt" | "turnOrigin" | "turnEnd" | "interrupt" | "now"
 >;
 
 interface Launch {
@@ -53,6 +54,8 @@ export interface MessageTicket {
   sessionId: string | null;
   entry: PendingAnswer | null;
   launch: Launch | null;
+  /** The mark of this send in the turn memory; null for a launch. */
+  readonly sent: { at: number } | null;
 }
 
 /** What the steer commands call around a plugin's message, continue and launch ops. */
@@ -100,8 +103,8 @@ export class PluginTurns {
   private readonly turnEnded = new Map<string, true>();
   /** Per session: the `at` of its last counted `turn.ended` (survives `sessionGone`). */
   private readonly lastEnd = new Map<string, number>();
-  /** Per session: a hub message went and no turn started since (a start without a hash is its). */
-  private readonly hubSent = new Map<string, true>();
+  /** Per session: the last hub send no turn started for yet (a start without a hash may be its). */
+  private readonly hubSent = new Map<string, { at: number }>();
   /** Wall time this core started: an end before it, with no memory, is a replay. */
   private readonly bootAt: number;
 
@@ -151,10 +154,14 @@ export class PluginTurns {
     remember(this.lastStart, sessionId, at);
     this.turnEnded.delete(sessionId);
     const { answers } = this.options;
-    const fromHub = this.hubSent.delete(sessionId);
+    const sent = this.hubSent.get(sessionId);
+    this.hubSent.delete(sessionId);
     if (promptHash === undefined) {
-      // No text to match: the turn is the hub's only right after a hub message.
-      if (!fromHub) answers.promptElsewhere(sessionId);
+      // No text to match: the turn is the hub's when a hub message or launch went just before it.
+      const fromHub =
+        (sent !== undefined && now - sent.at <= MATCH_WINDOW_MS) ||
+        this.launchFor(provider, entry.record.firstSeenAt) !== null;
+      answers.turnOrigin(sessionId, fromHub ? "hub" : "elsewhere");
       return;
     }
     const launch = this.launchFor(provider, entry.record.firstSeenAt, promptHash);
@@ -192,13 +199,16 @@ export class PluginTurns {
     remember(this.turnEnded, sessionId, true);
   }
 
-  /** The unbound launch of the provider whose hash matches a session first seen after it began. */
-  private launchFor(provider: string, firstSeenAt: number, sha: string): Launch | null {
+  /** The unbound launch begun before the session was first seen, with this hash when one is given. */
+  private launchFor(provider: string, firstSeenAt: number, sha?: string): Launch | null {
     const list = this.launches.get(provider);
     if (list === undefined) return null;
     return (
       list.find(
-        (launch) => launch.entry === null && launch.sha === sha && firstSeenAt >= launch.startedAt,
+        (launch) =>
+          launch.entry === null &&
+          (sha === undefined || launch.sha === sha) &&
+          firstSeenAt >= launch.startedAt,
       ) ?? null
     );
   }
@@ -220,8 +230,9 @@ export class PluginTurns {
       begin: (kind, text, sessionId) => {
         const sha = sha256(text);
         if (sessionId !== null) {
-          if (kind !== "watchdog") remember(this.hubSent, sessionId, true);
-          return { kind, sha, sessionId, entry: answers.begin(sessionId, sha), launch: null };
+          const sent = { at: answers.now() };
+          remember(this.hubSent, sessionId, sent);
+          return { kind, sha, sessionId, entry: answers.begin(sessionId, sha), launch: null, sent };
         }
         const startedAt = answers.now();
         const kept = (this.launches.get(provider) ?? []).filter(
@@ -229,7 +240,7 @@ export class PluginTurns {
         );
         const launch: Launch = { sha, startedAt, sessionId: null, entry: null };
         this.launches.set(provider, [...kept, launch]);
-        return { kind, sha, sessionId: null, entry: null, launch };
+        return { kind, sha, sessionId: null, entry: null, launch, sent: null };
       },
       commit: (ticket, details) => {
         dropLaunch(ticket);
@@ -238,7 +249,7 @@ export class PluginTurns {
         if (sessionId === undefined || sessionId === null) return;
         // A launched session whose first turn did not start yet.
         if (ticket.launch !== null && !this.lastStart.has(sessionId)) {
-          remember(this.hubSent, sessionId, true);
+          remember(this.hubSent, sessionId, { at: answers.now() });
         }
         // The launch's turn did not start yet: the hash is registered now, the turn matches it.
         entry ??= ticket.launch?.entry ?? answers.begin(sessionId, ticket.sha);
@@ -253,7 +264,9 @@ export class PluginTurns {
       },
       abort: (ticket) => {
         dropLaunch(ticket);
-        if (ticket.sessionId !== null) this.hubSent.delete(ticket.sessionId);
+        // Only its own mark: an earlier message of the session may still wait for its turn.
+        const own = ticket.sessionId;
+        if (own !== null && this.hubSent.get(own) === ticket.sent) this.hubSent.delete(own);
         const entry = ticket.entry ?? ticket.launch?.entry ?? null;
         if (entry !== null) answers.abort(entry);
       },

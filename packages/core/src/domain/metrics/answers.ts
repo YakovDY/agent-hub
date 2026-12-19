@@ -208,9 +208,9 @@ export class AnswerLedger {
     return "elsewhere";
   }
 
-  /** FB-49 P12: a prompt of unknown text that the hub did not send opened a turn; not counted itself. */
-  promptElsewhere(sessionId: string): void {
-    this.lastOrigin.set(sessionId, "elsewhere");
+  /** FB-49 P12: a turn started by a prompt of unknown text: only its origin is kept, no answer is counted. */
+  turnOrigin(sessionId: string, origin: "hub" | "elsewhere"): void {
+    this.lastOrigin.set(sessionId, origin);
   }
 
   /**

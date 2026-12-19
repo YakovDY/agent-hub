@@ -90,6 +90,38 @@ describe("PluginTurns", () => {
     sandbox.remove();
   });
 
+  it("without a hash: a short turn that ends before the op's result is the hub's, a launch too", () => {
+    turns = create();
+    const ledger = turns.ledgerFor("ref");
+    const message = ledger.begin("message", "hi", "ref:s1");
+    now += 10;
+    turns.started("ref", "ref:s1", iso(now));
+    now += 10;
+    turns.ended("ref", "ref:s1", iso(now));
+    ledger.commit(message, { channel: "host" });
+    now += 10;
+    const launch = ledger.begin("launch", "go", null);
+    now += 10;
+    const base = records.get("ref:s1");
+    if (base) records.set("ref:s9", { ...base, lastTurnEndAt: null, firstSeenAt: now });
+    turns.started("ref", "ref:s9", iso(now));
+    now += 10;
+    turns.ended("ref", "ref:s9", iso(now));
+    ledger.commit(launch, { sessionId: "ref:s9", channel: "host" });
+    expect(metrics("turn.end").map((row) => row.origin)).toEqual(["hub", "hub"]);
+  });
+
+  it("without a hash: a message taken into a running turn does not claim a turn much later", () => {
+    turns = create();
+    const ledger = turns.ledgerFor("ref");
+    ledger.commit(ledger.begin("message", "steer", "ref:s1"), { channel: "host" });
+    now += 3_600_000;
+    turns.started("ref", "ref:s1", iso(now));
+    now += 10;
+    turns.ended("ref", "ref:s1", iso(now));
+    expect(metrics("turn.end").map((row) => row.origin)).toEqual(["elsewhere"]);
+  });
+
   it("a turn without a hash is the hub's right after a hub message, else started elsewhere", () => {
     turns = create();
     const ledger = turns.ledgerFor("ref");
