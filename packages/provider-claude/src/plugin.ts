@@ -33,6 +33,7 @@ import { ClaudeContexts } from "./context/service.ts";
 import { claudeExe } from "./control/launcher.ts";
 import { createControlOps } from "./control-ops.ts";
 import { ConversationWatcher } from "./conversation-watch.ts";
+import { HookGapWatch } from "./hook-gap.ts";
 import { createReadOps } from "./read-ops.ts";
 import { MapStorage } from "./storage.ts";
 import { CLAUDE_TEXTS } from "./texts.ts";
@@ -109,7 +110,14 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
     persistWindows: (value) => context?.emit("storage.put", { key: "contextWindows", value }),
     log: deps.log,
   });
+  let emitNotice: ((data: EventData<"notice">) => void) | null = null;
+  // `no-hooks`: set while a session has turned busy with no hook (hook-gap.ts). A change before
+  // `start` is emitted again there, as `poll_failing` is.
+  const hookGap = new HookGapWatch((active) =>
+    emitNotice?.({ code: "no-hooks", tone: "warn", active }),
+  );
   const phases = createClaudePhases(deps, {
+    hookGap,
     rateLimit: (frame) => usage?.hostReported(frame.windows, frame.at),
     contextReported: (sessionId, frame) => contexts.hostReported(sessionId, frame),
     contextHostEnded: (sessionId) => contexts.hostEnded(sessionId),
@@ -142,7 +150,6 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
   let restored: UsageSnapshot | null = null;
   const read = createReadOps(() => phases.readSide());
   const control = createControlOps(() => phases.controlSide());
-  let emitNotice: ((data: EventData<"notice">) => void) | null = null;
   let pollFailing: boolean | null = null;
   // `poll_failing` mirrors `health.agentsPoll`; the v1 banner keeps reading the health field.
   deps.bus.subscribe((event) => {
@@ -166,12 +173,17 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
         }
         return {};
       },
-      reconcile: (args) => phases.reconcile(args.trigger, args.budgetMs),
+      reconcile: (args) => {
+        // The Mac slept: the time asleep is no silence of the hooks.
+        if (args.trigger === "wake") hookGap.reset();
+        return phases.reconcile(args.trigger, args.budgetMs);
+      },
       start: (_args, ctx) => {
         context = ctx;
         emitNotice = (data) => ctx.emit("notice", data);
         // A poll that began failing during the start reconcile was seen before this op.
         if (pollFailing === true) emitNotice({ code: "poll_failing", tone: "error", active: true });
+        if (hookGap.isActive) emitNotice({ code: "no-hooks", tone: "warn", active: true });
         phases.start();
         if (restored !== null) ctx.emit("usage.updated", restored);
         return {};

@@ -48,6 +48,7 @@ import {
   reportedTime,
 } from "./batch.ts";
 import { type HostView, type PluginRoute, steerOf } from "./control/message-router.ts";
+import type { HookGapWatch } from "./hook-gap.ts";
 import type { BackgroundItem, HookEventName } from "./hook-ingress/meta.ts";
 import type {
   HistoryHealthSignal,
@@ -350,6 +351,8 @@ export interface ClaudeSessionsOptions {
   log?: Logger;
   /** Row P5′ (AD-55): the session has an open `question` attention request (late-bound). */
   hasOpenQuestion?: (sessionId: string) => boolean;
+  /** The `no-hooks` rule (`hook-gap.ts`): fed by the poll and the admitted hooks. */
+  hookGap?: HookGapWatch;
 }
 
 /** `busy` → working, `waiting` → waiting, `idle` → idle; anything else is unknown (null). */
@@ -959,6 +962,7 @@ export class ClaudeSessions {
       if (!entry) {
         if (!place) continue;
         this.discover(sessionId, row, place, now, touched);
+        this.watchRow(sessionId, row, false, signal.startedAt.mono);
         continue;
       }
       // P2: a late row of a process that ended (SessionEnd tombstone).
@@ -971,8 +975,10 @@ export class ClaudeSessions {
         continue;
       }
       this.own.touch(entry, touched, now);
-      if (!entry.record.live) this.revive(entry, row, now);
-      else this.refresh(entry, row, signal, now);
+      if (!entry.record.live) {
+        this.revive(entry, row, now);
+        this.watchRow(sessionId, row, false, signal.startedAt.mono);
+      } else this.refresh(entry, row, signal, now);
     }
 
     // X1: live sessions this successful poll did not list.
@@ -987,7 +993,31 @@ export class ClaudeSessions {
     }
 
     changes.push(...this.finish(touched, now));
+    this.options.hookGap?.evaluate(signal.endedAt.mono, (id) => this.hookGapTracked(id));
     return changes;
+  }
+
+  /**
+   * The `no-hooks` rule counts only live sessions whose hooks are expected here: not a hub-hosted
+   * one (its hooks may take another path) and none inside an ignored folder (dropped on purpose).
+   */
+  private hookGapTracked(sessionId: string): boolean {
+    const entry = this.own.get(sessionId);
+    if (!entry?.record.live) return false;
+    const { record } = entry;
+    if (record.origin === "hub" || record.holder === "host" || this.hostViews.has(sessionId)) {
+      return false;
+    }
+    return !this.isIgnored(record);
+  }
+
+  /** Feeds one poll row to the `no-hooks` rule; `becameBusy` only from `refresh`. */
+  private watchRow(sessionId: string, row: AgentRow, becameBusy: boolean, at: number): void {
+    const gap = this.options.hookGap;
+    if (!gap) return;
+    const state = this.mapRow(row)?.state;
+    if (state === undefined) return;
+    gap.polled(sessionId, state === "working" || state === "waiting", becameBusy, at);
   }
 
   /** A failed poll changes no session (failed polls never count as misses). */
@@ -1700,6 +1730,7 @@ export class ClaudeSessions {
       }
     }
     this.lastHookAt = now;
+    this.options.hookGap?.hook(meta.session_id, at.mono);
     const pollSoon = entry ? this.hookRows(entry, signal, created) : false;
     const changes: Change[] = this.finish(touched, now);
     if (pollSoon) changes.push({ kind: "pollSoon" });
@@ -2269,6 +2300,15 @@ export class ClaudeSessions {
     const polled = this.mapRow(row);
     if (!polled) return; // P8
     const mapped = this.settledPoll(entry, polled);
+    const wasBusy = record.state === "working" || record.state === "waiting";
+    const nowBusy = mapped.state === "working" || mapped.state === "waiting";
+    // `no-hooks`: only a poll that really moves a tracked, not busy session to busy counts.
+    const moves =
+      !wasBusy &&
+      nowBusy &&
+      signal.startedAt.mono >= entry.lastStateHookMono + this.options.hookGraceMs &&
+      this.hookGapTracked(record.sessionId);
+    this.options.hookGap?.polled(record.sessionId, nowBusy, moves, signal.startedAt.mono);
     if (mapped.state === record.state) {
       // P5: the poll agrees; it may refine `waitingFor`.
       // `input_needed` is the CLI's coarser label for an open question; keep `question`.
