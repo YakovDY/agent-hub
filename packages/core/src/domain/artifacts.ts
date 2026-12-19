@@ -21,7 +21,13 @@ import { createHash } from "node:crypto";
 import { constants, type Stats } from "node:fs";
 import { type FileHandle, realpath, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { type Artifact, type ArtifactState, EventTypes, toTime } from "@agent-hub/contract";
+import {
+  type Artifact,
+  type ArtifactState,
+  EventTypes,
+  type ShareFields,
+  toTime,
+} from "@agent-hub/contract";
 import { fileGuard } from "@agent-hub/platform/fs";
 import { monotonicFactory } from "ulid";
 import type { EventBus } from "../events/bus.ts";
@@ -264,13 +270,8 @@ export interface ArtifactServiceOptions {
   newId?: () => string;
 }
 
-/** The share fields of one `share_artifact` call (AD-45): metadata, never file content. */
-export interface ShareFields {
-  toolUseId: string;
-  path: string;
-  title: string;
-  note: string | null;
-}
+/** Moved to `@agent-hub/contract` (the Claude plugin imports it there); kept as a re-export. */
+export type { ShareFields };
 
 /** What `onHook` needs of a hook signal; the Claude hook signal fits it structurally. */
 export interface ShareSignal {

@@ -13,8 +13,9 @@
  * the PID to be dead). One take-over per session at a time. Logs: ids, codes, ms; never a
  * token or text (AD-18).
  */
+
+import type { SessionRecord } from "@agent-hub/contract";
 import { ErrorCodes } from "@agent-hub/contract";
-import type { SessionRecord } from "@agent-hub/core/internal/store/sessions";
 import type { Logger } from "@agent-hub/platform/log";
 import type { ControlRequest } from "../swttch/control.ts";
 import type { PluginSendResult } from "../swttch/registry.ts";
