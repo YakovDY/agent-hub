@@ -2122,6 +2122,11 @@ a.row-action:hover {
   gap: var(--space-3);
 }
 
+/* In line with the messages below it, not in the panel's corner. */
+.load-earlier {
+  margin: var(--space-3) var(--space-3) 0;
+}
+
 .conversation > li {
   min-width: 0;
 }
@@ -2179,6 +2184,21 @@ a.row-action:hover {
 
 .item-notice {
   padding: 0 var(--space-1);
+}
+
+/* FB-93: where the context was compacted: a quiet rule with the words and the time on it. */
+.item-divider {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  text-align: center;
+}
+
+.item-divider::before,
+.item-divider::after {
+  content: "";
+  flex: 1;
+  border-top: var(--bw) solid var(--border-subtle);
 }
 
 .item-collapsed summary,

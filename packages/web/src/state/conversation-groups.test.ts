@@ -93,6 +93,9 @@ describe("classifyItem", () => {
     expect(
       classifyItem(item("n", { kind: "system_notice", notice: { subtype: "reply_not_saved" } })),
     ).toBe("message");
+    expect(
+      classifyItem(item("n", { kind: "system_notice", notice: { subtype: "compact_boundary" } })),
+    ).toBe("message");
     expect(classifyItem(item("n", { kind: "system_notice", notice: { subtype: "other" } }))).toBe(
       "action",
     );

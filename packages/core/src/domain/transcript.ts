@@ -31,15 +31,26 @@ export interface MappedMessage {
   uuid: string;
   blocks: number;
   items: ConversationItem[];
+  /**
+   * FB-93, on the first message of a read of the recent part only: the session has an earlier
+   * part before a context compaction that this read did not include (`scope: "all"` does).
+   */
+  earlier?: true;
 }
 
 /** Reads one session's conversation (or one subagent's trace), mapped. Never stores content. */
 export interface ConversationReader {
   /**
    * The session's messages from `offset` (default 0), mapped. `[]` when the SDK finds no
-   * transcript (or nothing at that offset); throws when the SDK read fails.
+   * transcript (or nothing at that offset); throws when the SDK read fails. `scope` (FB-93,
+   * default `recent`): `all` also reads the part before each context compaction (a whole read,
+   * no `offset`); `recent` never touches it.
    */
-  read(sessionId: string, dir: string, options?: { offset?: number }): Promise<MappedMessage[]>;
+  read(
+    sessionId: string,
+    dir: string,
+    options?: { offset?: number; scope?: "recent" | "all" },
+  ): Promise<MappedMessage[]>;
   /** The session's subagent ids. */
   listSubagents(sessionId: string, dir: string): Promise<string[]>;
   /** One subagent's trace, mapped with its `agentId`. */
