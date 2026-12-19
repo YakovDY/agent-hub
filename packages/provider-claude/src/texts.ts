@@ -135,7 +135,7 @@ export const CLAUDE_TEXTS: TextCatalogue = {
   // A catalogue text is at most 160 characters. The legacy copy in the web keeps the old
   // wording ("no hook for 10 minutes"); the rule here is `hook-gap.ts`.
   "no-hooks.body": {
-    uk: "Сесія почала роботу, а хуків від неї ядро не отримало; стани можуть запізнюватися. Перевірте, чи `agent-hub install` налаштував хуки (і для старіших сесій).",
-    en: "A session began working but the core got no hook from it; states may lag. Check that `agent-hub install` set the hooks up (also for older sessions).",
+    uk: "Сесія працює, а хуків від неї немає, тож її стан може запізнюватися. Перевірте `agent-hub doctor`.",
+    en: "A session is working but sends no hooks, so its state may lag. Check `agent-hub doctor`.",
   },
 };

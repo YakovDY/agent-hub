@@ -1017,7 +1017,7 @@ export class ClaudeSessions {
     if (!gap) return;
     const state = this.mapRow(row)?.state;
     if (state === undefined) return;
-    gap.polled(sessionId, state === "working" || state === "waiting", becameBusy, at);
+    gap.polled(sessionId, state === "working", becameBusy, at);
   }
 
   /** A failed poll changes no session (failed polls never count as misses). */
@@ -2303,12 +2303,14 @@ export class ClaudeSessions {
     const wasBusy = record.state === "working" || record.state === "waiting";
     const nowBusy = mapped.state === "working" || mapped.state === "waiting";
     // `no-hooks`: only a poll that really moves a tracked, not busy session to busy counts.
+    const rawBusy = polled.state === "working";
     const moves =
       !wasBusy &&
+      rawBusy &&
       nowBusy &&
       signal.startedAt.mono >= entry.lastStateHookMono + this.options.hookGraceMs &&
       this.hookGapTracked(record.sessionId);
-    this.options.hookGap?.polled(record.sessionId, nowBusy, moves, signal.startedAt.mono);
+    this.options.hookGap?.polled(record.sessionId, rawBusy, moves, signal.startedAt.mono);
     if (mapped.state === record.state) {
       // P5: the poll agrees; it may refine `waitingFor`.
       // `input_needed` is the CLI's coarser label for an open question; keep `question`.
