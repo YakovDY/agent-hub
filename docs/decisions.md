@@ -2,6 +2,13 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-19 — Claude Code 2.1.353 supported
+
+Maintenance story, same procedure as 2.1.352.
+
+- **2.1.353 added to `packages/provider-claude/src/supported-versions.json`** after recording `packages/core/fixtures/claude-2.1.353/` with `e2e/src/record-fixtures.ts` (`ANTHROPIC_MODEL=haiku`) and `can-use-tool.json` with gate group E03 in record mode (11/11). `packages/cli/test/doctor.test.ts` expectations list 2.1.353. `subagent-meta.json` was not recorded; the doctor `subagents.trace` warning stays.
+- **No drift against 2.1.352:** the key paths with value types of all five fixture files are identical, and the same hook events were not observed (`PermissionDenied`, `StopFailure`, `SubagentStart`, `SubagentStop`, `Notification(idle_prompt)`).
+
 ## 2026-12-19 — FB-3 follow-up: messages from other agents hidden by the record's marker
 
 A user record with `origin.kind: "peer"` (returned by `getSessionMessages`, though the SDK's `SessionMessage` type does not declare it; the one mapper in `provider-claude/src/transcript/conversation.ts` serves the page read, the live catch-up and subagent traces) sets the optional `ConversationItem.peer`. The web's `classifyItem` hides it and the Claude outline/search (`isOutlineItem`) skips it; the agent's own answer stays. Fallback for records without `origin`: `injectedTag` also names `agent-message` for a text whose first line is exactly `Another Claude session sent a message:` followed by `<agent-message`; a typed text that quotes the tag or has the sentence elsewhere stays visible. Other `origin.kind` values (`human`, `channel`, `task-notification`, `coordinator`, `unclassified`, `observer`) are not marked: they can carry a person's text, and task notifications are already hidden by their tag. Other providers' items without `peer` behave as before.
