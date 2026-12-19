@@ -307,7 +307,9 @@ describe.skipIf(!BUILT || process.platform === "win32")(
       expect(result.stdout).not.toContain(readFileSync(join(home, "host.token"), "utf8").trim());
       const json = cli(["doctor", "--json"]);
       expect(json.status).toBe(0);
-      const parsed = JSON.parse(json.stdout) as { checks: Array<{ id: string; status: string }> };
+      const parsed = JSON.parse(json.stdout) as {
+        checks: Array<{ id: string; status: string; title: string }>;
+      };
       const status = (id: string) => parsed.checks.find((c) => c.id === id)?.status;
       expect(status("core")).toBe("pass");
       // macOS also looks for Swttch (version unknown is a warning); the claude version is supported.
@@ -315,6 +317,12 @@ describe.skipIf(!BUILT || process.platform === "win32")(
       // This home has no hook block, shim or service: a pass there would be a false report.
       for (const id of ["install.block", "install.shim", "install.mcp"]) {
         expect(status(id), id).toBe("warn");
+      }
+      // X10 on a real system: the listener check reads `/proc` (Linux) or `lsof` (macOS).
+      expect(status("remote.listen")).toBe("pass");
+      if (process.platform === "linux") {
+        const service = parsed.checks.find((c) => c.id === "install.launchagent");
+        expect(service?.title).toMatch(/systemd/);
       }
       expect(parsed.checks.length).toBeGreaterThan(3);
       expect(parsed.checks.every((c) => ["pass", "warn", "fail", "skip"].includes(c.status))).toBe(
