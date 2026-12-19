@@ -218,3 +218,143 @@ describe("senderControl.setModel: a partial switch", () => {
     });
   });
 });
+
+describe("gatewayControl: the hub-message ledger of a plugin (FB-49 P12)", () => {
+  const ticket = { kind: "message" } as never;
+
+  function ledgerPort(call: ControlGateway["call"], withLedger = true, uploadsFake = uploads) {
+    const ledger = {
+      begin: vi.fn(() => ticket),
+      commit: vi.fn(),
+      abort: vi.fn(),
+      interrupt: vi.fn(),
+    };
+    const port = gatewayControl({
+      gateway: { call, providerOf: (id: string) => (id === "ref:s" ? "ref" : null) },
+      uploads: uploadsFake,
+      launch: { pick: async () => "ref" },
+      rootOf: () => "/proj",
+      ledger: (provider) => (withLedger && provider === "ref" ? ledger : null),
+    });
+    return { port, ledger };
+  }
+
+  it("registers the text before the op and commits it when the op took", async () => {
+    const order: string[] = [];
+    const call = vi.fn(async () => {
+      order.push("call");
+      return { delivery: "host", messageId: "m" };
+    });
+    const { port, ledger } = ledgerPort(call as never);
+    ledger.begin.mockImplementation((() => {
+      order.push("begin");
+      return ticket;
+    }) as never);
+    await port.message({ sessionId: "ref:s", text: "hi", deviceId: "d" });
+    expect(order).toEqual(["begin", "call"]);
+    expect(ledger.begin).toHaveBeenCalledWith("message", "hi", "ref:s");
+    expect(ledger.commit).toHaveBeenCalledWith(ticket, { channel: "host", deviceId: "d" });
+    expect(ledger.abort).not.toHaveBeenCalled();
+  });
+
+  it("aborts when the op fails and keeps the refusal", async () => {
+    const { port, ledger } = ledgerPort((async () => {
+      throw new ApiError(409, ErrorCodes.channelBusy, "busy");
+    }) as never);
+    await expect(port.message({ sessionId: "ref:s", text: "hi" })).resolves.toMatchObject({
+      ok: false,
+      status: 409,
+    });
+    expect(ledger.abort).toHaveBeenCalledWith(ticket);
+    expect(ledger.commit).not.toHaveBeenCalled();
+  });
+
+  it("the watchdog's ask is a ledger kind of its own", async () => {
+    const { port, ledger } = ledgerPort((async () => ({
+      delivery: "host",
+      messageId: "m",
+    })) as never);
+    await port.message({ sessionId: "ref:s", text: "status?", origin: "watchdog" });
+    expect(ledger.begin).toHaveBeenCalledWith("watchdog", "status?", "ref:s");
+  });
+
+  it("a provider that keeps its own ledger (null) is not touched", async () => {
+    const call = vi.fn(async () => ({ delivery: "host", messageId: "m" }));
+    const { port, ledger } = ledgerPort(call as never, false);
+    await port.message({ sessionId: "ref:s", text: "hi" });
+    expect(ledger.begin).not.toHaveBeenCalled();
+    expect(call).toHaveBeenCalled();
+  });
+
+  it("a launch registers before the op, commits with the new session id, aborts on failure", async () => {
+    const call = vi.fn(async () => ({ sessionId: "ref:new" }));
+    const { port, ledger } = ledgerPort(call as never);
+    await port.launch({ projectId: "p1", prompt: "go", deviceId: "d" } as never);
+    expect(ledger.begin).toHaveBeenCalledWith("launch", "go", null);
+    expect(ledger.commit).toHaveBeenCalledWith(ticket, {
+      sessionId: "ref:new",
+      channel: "host",
+      deviceId: "d",
+    });
+    const failing = ledgerPort((async () => {
+      throw new ApiError(502, ErrorCodes.channelFailed, "x");
+    }) as never);
+    await failing.port.launch({ projectId: "p1", prompt: "go" } as never);
+    expect(failing.ledger.abort).toHaveBeenCalledWith(ticket);
+    expect(failing.ledger.commit).not.toHaveBeenCalled();
+  });
+
+  it("continue is a ledger send of kind continue", async () => {
+    const { port, ledger } = ledgerPort((async () => ({ sessionId: "ref:s" })) as never);
+    await port.continue({ sessionId: "ref:s", text: "again" });
+    expect(ledger.begin).toHaveBeenCalledWith("continue", "again", "ref:s");
+    expect(ledger.commit).toHaveBeenCalled();
+  });
+
+  it("an accepted interrupt is recorded with its channel", async () => {
+    const { port, ledger } = ledgerPort((async () => ({ delivery: "plugin" })) as never);
+    await port.interrupt({ sessionId: "ref:s", deviceId: "d" });
+    expect(ledger.interrupt).toHaveBeenCalledWith("ref:s", "plugin", "d");
+  });
+
+  it("uploads are bound, given to the plugin as paths beside the text and marked sent", async () => {
+    const row = {
+      id: "upl_01",
+      sessionId: null,
+      deletedAt: null,
+      sentAt: null,
+      expiresAt: Date.now() + 3_600_000,
+      safeName: "a.txt",
+      kind: "file",
+      mime: "text/plain",
+      bytes: 3,
+    };
+    const fake = {
+      get: () => row,
+      isExpired: () => false,
+      pathOf: () => import.meta.filename,
+      checkMessage: () => undefined,
+      reserve: vi.fn(),
+      unreserve: vi.fn(),
+      bind: vi.fn(async () => ({ ...row, sessionId: "ref:s" })),
+      sessionDir: () => "/up/x",
+      markSent: vi.fn(),
+      ttlHours: 24,
+    };
+    const call = vi.fn(async () => ({ delivery: "host", messageId: "m" }));
+    const { port, ledger } = ledgerPort(call as never, true, fake as never);
+    await port.message({ sessionId: "ref:s", text: "see", attachments: ["upl_01"] });
+    expect(fake.bind).toHaveBeenCalledWith("upl_01", "ref:s");
+    expect(call).toHaveBeenCalledWith(
+      { sessionId: "ref:s" },
+      "session.message",
+      expect.objectContaining({
+        text: "see",
+        attachments: [expect.objectContaining({ uploadId: "upl_01", name: "a.txt" })],
+      }),
+    );
+    expect(ledger.begin).toHaveBeenCalledWith("message", "see", "ref:s");
+    expect(fake.markSent).toHaveBeenCalledWith(["upl_01"], expect.stringMatching(/^msg_/));
+    expect(fake.unreserve).toHaveBeenCalled();
+  });
+});

@@ -286,7 +286,8 @@ export class UploadService {
   async receive(input: ReceiveInput): Promise<Upload> {
     const { sessionId, length } = input;
     if (sessionId !== null) {
-      if (uploadFolderOf(sessionId) === null) throw new UploadError("bad_request");
+      // The HTTP upload binds to a UUID session only; a plugin's session binds through `bind`.
+      if (!UUID.test(sessionId)) throw new UploadError("bad_request");
       if (!this.sessionExists(sessionId)) throw new UploadError("session_not_found");
     }
     if (length === null) throw new UploadError("length_required");

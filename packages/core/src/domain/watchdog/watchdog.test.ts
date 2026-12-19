@@ -191,3 +191,101 @@ describe("SubagentWatchdog without a provider half", () => {
     expect(loadSessionEvents(db, S1).map((row) => row.kind)).not.toContain("ask_sent");
   });
 });
+
+describe("SubagentWatchdog options of a second instance (FB-49 P12)", () => {
+  let sandbox: Sandbox;
+  let db: Db;
+  let wall = 1_000_000;
+  let mono = 100_000;
+
+  beforeEach(async () => {
+    sandbox = createSandbox("watchdog-options");
+    db = await openStore({ path: join(sandbox.root, "hub.db"), backupDir: sandbox.root });
+    db.exec("PRAGMA foreign_keys = OFF");
+    wall = 1_000_000;
+    mono = 100_000;
+  });
+
+  afterEach(() => {
+    db.close();
+    sandbox.remove();
+  });
+
+  const S2 = "22222222-2222-4222-8222-222222222222";
+
+  function make(extra: Partial<ConstructorParameters<typeof SubagentWatchdog>[0]> = {}) {
+    return new SubagentWatchdog({
+      db,
+      bus: new EventBus({ epoch: "ep_test" }),
+      log: quiet,
+      roster,
+      clock: { wall: () => wall, mono: () => mono },
+      config: CONFIG,
+      message: async () => ({ ok: true, delivery: "host", messageId: null }),
+      ...extra,
+    });
+  }
+
+  function trackIn(core: SubagentWatchdog, sessionId: string, agentId: string) {
+    const batch = core.begin(wall, mono);
+    const t = core.track(batch, {
+      sessionId,
+      agentId,
+      projectId: "prj_1",
+      agentType: "agent",
+      shape: "background",
+      parentToolUseId: null,
+      transcriptPath: null,
+    });
+    core.end(batch, { evaluate: true });
+    return t;
+  }
+
+  it("boot loads only the sessions `owns` names", () => {
+    const first = make();
+    trackIn(first, S1, "a1");
+    trackIn(first, S2, "a2");
+    const second = make({ owns: (id) => id === S2 });
+    second.boot();
+    expect(second.summaries(wall).map((s) => s.agentId)).toEqual(["a2"]);
+    const all = make();
+    all.boot();
+    expect(all.summaries(wall)).toHaveLength(2);
+  });
+
+  it("`watches` false never makes a subagent silent; true keeps today's behaviour", () => {
+    const off = make({ watches: () => false });
+    trackIn(off, S1, "a1");
+    wall += 10_000;
+    mono += 10_000;
+    off.tick();
+    expect(off.summaries(wall)[0]?.state).toBe("running");
+    const on = make({ watches: () => true });
+    on.boot();
+    wall += 10_000;
+    mono += 10_000;
+    on.tick();
+    expect(on.summaries(wall)[0]?.state).not.toBe("running");
+  });
+
+  it("`steer` narrows the ask: no message channel refuses the ask", async () => {
+    const core = make({
+      steer: (_id, base) => ({ ...base, message: false, reason: "capability_absent" }),
+    });
+    trackIn(core, S1, "a1");
+    wall += 1_000;
+    mono += 1_000;
+    core.tick();
+    const result = await core.askStatus(S1, "a1");
+    expect(result).toMatchObject({ ok: false, details: { reason: "no_message_channel" } });
+  });
+
+  it("closesOrphans false leaves the silence metrics' sweep to another instance", () => {
+    const calls: string[] = [];
+    const silence = { closeOrphans: () => calls.push("sweep") } as never;
+    make({ silence, closesOrphans: false }).boot();
+    expect(calls).toEqual([]);
+    make({ silence }).boot();
+    expect(calls).toEqual(["sweep"]);
+  });
+});
