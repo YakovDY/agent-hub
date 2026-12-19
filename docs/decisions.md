@@ -8,6 +8,7 @@ Maintenance story, same procedure as 2.1.352.
 
 - **2.1.353 added to `packages/provider-claude/src/supported-versions.json`** after recording `packages/core/fixtures/claude-2.1.353/` with `e2e/src/record-fixtures.ts` (`ANTHROPIC_MODEL=haiku`) and `can-use-tool.json` with gate group E03 in record mode (11/11). `packages/cli/test/doctor.test.ts` expectations list 2.1.353. `subagent-meta.json` was not recorded; the doctor `subagents.trace` warning stays.
 - **No drift against 2.1.352:** the key paths with value types of all five fixture files are identical, and the same hook events were not observed (`PermissionDenied`, `StopFailure`, `SubagentStart`, `SubagentStop`, `Notification(idle_prompt)`).
+- **Answers to questions (FB-85):** the wordings the hub parses are still in the 2.1.353 binary. "The user asked for more questions" is now put together from parts; the parser matches only that beginning, so it still holds. Found by searching the binary, not by a recorded session.
 
 ## 2026-12-19 — FB-3 follow-up: messages from other agents hidden by the record's marker
 
