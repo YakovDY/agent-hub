@@ -60,6 +60,7 @@ import { PluginEvents } from "./providers/plugin-events.ts";
 import { ProviderRuntime, RuntimeBootError } from "./providers/runtime/runtime.ts";
 import { storedOwnSession } from "./providers/runtime/seed.ts";
 import { UsageService } from "./providers/usage.ts";
+import { WatchRouter } from "./providers/watch-router.ts";
 import { Reconciler } from "./reconcile.ts";
 import { RemoteMonitor } from "./remote-check.ts";
 import { type HomePaths, homePaths, readSettings, SettingsError } from "./settings.ts";
@@ -282,6 +283,9 @@ async function boot(): Promise<Running> {
   let conversationHub: ConversationHub | null = null;
   // The project history the Claude plugin locates sessions with (built below, after `prepare`).
   let projectHistory: ProjectHistory | null = null;
+  // FB-49 P14: which provider each watched conversation's `conversation.watch` note went to, and
+  // the re-resolution of those (a session may enter the roster after it was first watched).
+  let reresolveWatches: () => void = () => {};
   // Shared artifacts (AD-45): admitted `PostToolUse` hooks of the share tool record a share.
   // `/file` locates sessions through the conversation service, created with the API below.
   let locateSession: ConversationService["locate"] | null = null;
@@ -506,6 +510,7 @@ async function boot(): Promise<Running> {
                 failed.push(sessionId),
               );
       commitChanges(commitSink, signal, changes);
+      reresolveWatches();
       // Claude's post-commit observers (prompt ledger, watchdog, attention) run after delivery.
       if (change.provider === CLAUDE_PROVIDER_ID) {
         (claudeWiring as ClaudeWiring | null)?.sessionsCommitted(changes);
@@ -529,9 +534,7 @@ async function boot(): Promise<Running> {
       if (provider.state !== "on") projectHistory?.forgetProvider(provider.id);
       // A provider that is on again has lost its watch notes: send them again.
       if (provider.state === "on") {
-        conversationHub?.rewatch(
-          (sessionId) => (gateway.providerOf(sessionId) ?? CLAUDE_PROVIDER_ID) === provider.id,
-        );
+        conversationHub?.rewatch((sessionId) => watchProviderOf(sessionId) === provider.id);
         usageRef?.providerOn(provider.id);
       }
     },
@@ -792,6 +795,7 @@ async function boot(): Promise<Running> {
   // drives `health.history` through the sink.
   const history = new ProjectHistory({
     reader: claude.transcriptReader,
+    defaultProvider: CLAUDE_PROVIDER_ID,
     project: (projectId) => {
       const row = getProject(db, projectId);
       return row
@@ -838,20 +842,25 @@ async function boot(): Promise<Running> {
   // The continue guard (E02 story 4, AD-42): where a session lives, its uncached transcript
   // list and a best-effort registry rescan, all available from here on.
   claude.setContinueLocate((sessionId) => conversation.locate(sessionId));
+  /** Whose conversation a session is: the roster's provider, else the id's prefix, else the default. */
+  const watchProviderOf = (sessionId: string): string =>
+    gateway.providerOf(sessionId) ?? gateway.providerByPrefix(sessionId) ?? CLAUDE_PROVIDER_ID;
+  const noteWatch = (provider: string, sessionId: string, on: boolean): void => {
+    const own = runtime.ownSessionId(provider, sessionId);
+    if (own !== null) runtime.note(provider, "conversation.watch", { sessionId: own, on });
+  };
+  const watchRouter = new WatchRouter({ resolve: watchProviderOf, note: noteWatch });
   const hub = new ConversationHub({
     service: conversation,
     // The provider nudges (`conversation.changed`) only while someone watches the session.
-    watchNote: (sessionId, on) => {
-      const provider = gateway.providerOf(sessionId) ?? CLAUDE_PROVIDER_ID;
-      const own = runtime.ownSessionId(provider, sessionId);
-      if (own !== null) runtime.note(provider, "conversation.watch", { sessionId: own, on });
-    },
+    watchNote: (sessionId, on) => watchRouter.watch(sessionId, on),
     projectRegistered: (projectId) => getProject(db, projectId) !== null,
     debounceMs: config.conversationReadDebounceMs,
     safetyPollMs: config.conversationSafetyPollMs,
     log,
   });
   conversationHub = hub;
+  reresolveWatches = () => watchRouter.reresolve();
   locateSession = (sessionId) => conversation.locate(sessionId);
 
   // Step: interface API (built, not yet bound), then the admin socket, then the API port: a
@@ -873,6 +882,7 @@ async function boot(): Promise<Running> {
     // FB-49 P12: the in-process provider keeps its own ledger; any other plugin's is the core's.
     ledger: (provider) =>
       provider === CLAUDE_PROVIDER_ID ? null : pluginTurns.ledgerFor(provider),
+    locate: (sessionId) => conversation.locateListed(sessionId),
   });
   controlRef = control;
   let apiPort = config.apiPort;

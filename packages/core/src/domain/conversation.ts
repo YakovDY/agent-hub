@@ -210,6 +210,22 @@ export class ConversationService {
   }
 
   /**
+   * FB-49 P14: whether a plugin's history lists `sessionId` in a registered, not ignored place
+   * (no conversation capability needed). Throws `SessionNotFound` or `TranscriptUnavailable`.
+   */
+  async locateListed(sessionId: string): Promise<LocatedSession> {
+    let found: { projectId: string; dir: string } | null;
+    try {
+      found = await this.options.history.locate(sessionId, this.options.projects());
+    } catch (error) {
+      if (error instanceof HistoryUnavailable) throw new TranscriptUnavailable();
+      throw error;
+    }
+    if (found === null) throw new SessionNotFound();
+    return { sessionId, projectId: found.projectId, dir: found.dir, live: false };
+  }
+
+  /**
    * The session's provider: its roster record's, else the other provider whose history lists it
    * (by id prefix, P14), else Claude (the history's first source).
    */

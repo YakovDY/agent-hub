@@ -15,6 +15,7 @@ import {
   type PreparedAttachments,
   uploadRefusal,
 } from "../domain/attachments.ts";
+import { SessionNotFound, TranscriptUnavailable } from "../domain/conversation.ts";
 import type { HubMessageKind } from "../domain/metrics/answers.ts";
 import type { MessageLedger } from "../domain/plugin-turns.ts";
 import { UploadError, type UploadService } from "../domain/uploads.ts";
@@ -112,6 +113,11 @@ export function gatewayControl(options: {
    * ops; null for a provider that keeps its own (the in-process one). Absent: none is kept.
    */
   ledger?: (provider: string) => MessageLedger | null;
+  /**
+   * FB-49 P14: the location guard for a continue of a session only a plugin's history lists
+   * (`SessionNotFound` → 404, `TranscriptUnavailable` → 503). Absent: no check.
+   */
+  locate?: (sessionId: string) => Promise<unknown>;
 }): ControlPort {
   const { gateway, uploads, rootOf } = options;
   const ledgerOf = (sessionId: string, fallback: string | null = null): MessageLedger | null => {
@@ -277,6 +283,25 @@ export function gatewayControl(options: {
         const known = gateway.providerOf?.(input.sessionId) ?? null;
         const byPrefix =
           known === null ? (gateway.providerByPrefix?.(input.sessionId) ?? null) : null;
+        if (byPrefix !== null && options.locate) {
+          try {
+            await options.locate(input.sessionId);
+          } catch (error) {
+            if (error instanceof SessionNotFound) {
+              return refusedOf(new ApiError(404, ErrorCodes.sessionNotFound, "Unknown session."));
+            }
+            if (error instanceof TranscriptUnavailable) {
+              return refusedOf(
+                new ApiError(
+                  503,
+                  ErrorCodes.transcriptUnavailable,
+                  "The session's history could not be read.",
+                ),
+              );
+            }
+            throw error;
+          }
+        }
         const target: GatewayTarget =
           known !== null
             ? { sessionId: input.sessionId }

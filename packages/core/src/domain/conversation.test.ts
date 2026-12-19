@@ -14,6 +14,7 @@ import {
   SubagentNotFound,
   TranscriptUnavailable,
 } from "./conversation.ts";
+import { HistoryUnavailable } from "./history.ts";
 
 const AT0 = Date.parse("2026-12-16T10:00:00.000Z");
 const at = (n: number) => new Date(AT0 + n * 1000).toISOString();
@@ -147,6 +148,30 @@ describe("ConversationService on the gateway", () => {
       hasConversation: () => false,
     });
     await expect(without.locate("ref:h1")).rejects.toBeInstanceOf(TranscriptUnavailable);
+  });
+
+  it("locateListed asks the history only, without the conversation capability (P14)", async () => {
+    const fake = plugin([item("i0", 0)]);
+    const make = (locate: () => Promise<unknown>) =>
+      new ConversationService({
+        gateway: fake.gateway as never,
+        session: () => undefined,
+        project: () => ({ projectId: "prj", rootPath: "/p" }),
+        projects: () => [{ projectId: "prj", rootPath: "/p" }],
+        history: { locate } as never,
+        hasConversation: () => false,
+      });
+    await expect(
+      make(async () => ({ projectId: "prj", dir: "/p" })).locateListed("ref:h1"),
+    ).resolves.toMatchObject({ projectId: "prj", live: false });
+    await expect(make(async () => null).locateListed("ref:h1")).rejects.toBeInstanceOf(
+      SessionNotFound,
+    );
+    await expect(
+      make(async () => {
+        throw new HistoryUnavailable();
+      }).locateListed("ref:h1"),
+    ).rejects.toBeInstanceOf(TranscriptUnavailable);
   });
 
   it("maps plugin failures to the domain's errors", async () => {

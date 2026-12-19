@@ -54,9 +54,10 @@ interface Rig {
   logs: string[];
   clock: { now: number };
   ids(): Promise<string[]>;
+  page(): Promise<{ ids: string[]; incomplete?: string[]; loading?: string[] }>;
 }
 
-function setup(options: { readMs?: number; unprefixed?: string[] } = {}): Rig {
+function setup(options: { readMs?: number; waitMs?: number; unprefixed?: string[] } = {}): Rig {
   const reader = new FakeTranscriptReader();
   const pages = new Map<string, (args: OpArgs<"history.list">) => Promise<Listed>>();
   const connected = ["ref"];
@@ -90,7 +91,9 @@ function setup(options: { readMs?: number; unprefixed?: string[] } = {}): Rig {
     onHealth: () => {},
     log: createLogger({ dir: null, mirrorToStderr: true, stderr: (l) => logs.push(l) }),
     clock: () => clock.now,
+    defaultProvider: "claude",
     plugins,
+    pluginWaitMs: options.waitMs ?? 20,
     ...(options.readMs === undefined ? {} : { pluginReadMs: options.readMs }),
   });
   const rig: Rig = {
@@ -101,10 +104,17 @@ function setup(options: { readMs?: number; unprefixed?: string[] } = {}): Rig {
     calls,
     logs,
     clock,
-    async ids() {
+    async page() {
       const result = await history.read("prj_A", { limit: 200, cursor: null, now: clock.now });
       if (result === "project_not_found") throw new Error("not found");
-      return result.items.map((item) => item.sessionId);
+      return {
+        ids: result.items.map((item) => item.sessionId),
+        ...(result.incomplete ? { incomplete: result.incomplete } : {}),
+        ...(result.loading ? { loading: result.loading } : {}),
+      };
+    },
+    async ids() {
+      return (await rig.page()).ids;
     },
   };
   return rig;
@@ -208,9 +218,11 @@ describe("history of other providers (FB-49 P14)", () => {
         row("out", 2000, { cwd: "/tmp/ah-p14/other" }),
         row("hidden", 3000, { cwd: `${ROOT}/ignored/x` }),
         row("badtime", 4000, { lastActivityAt: "not a time" as Row["lastActivityAt"] }),
+        row("dots", 4500, { cwd: `${ROOT}/sub/../sub` }),
+        row("slash", 4600, { cwd: `${ROOT}/sub/` }),
       ]),
     );
-    expect(await r.ids()).toEqual(["ref:ok", "ref:sub"]);
+    expect(await r.ids()).toEqual(["ref:ok", "ref:sub", "ref:slash"]);
   });
 
   it("never lets a plugin without its own prefix shadow another provider's id", async () => {
@@ -220,12 +232,12 @@ describe("history of other providers (FB-49 P14)", () => {
     expect(await r.ids()).toEqual(["shared"]);
   });
 
-  it("a failing plugin leaves Claude's history, logs its id and a code only", async () => {
+  it("a failing plugin leaves the default list, names itself incomplete, logs id and code only", async () => {
     r.reader.set(ROOT, [claudeEntry("c1", 2000)]);
     r.pages.set("ref", async () => {
       throw new ApiError(502, "channel_failed", "secret title text");
     });
-    expect(await r.ids()).toEqual(["c1"]);
+    expect(await r.page()).toEqual({ ids: ["c1"], incomplete: ["ref"] });
     const log = r.logs.join("\n");
     expect(log).toContain("history_plugin_failed");
     expect(log).toContain("ref");
@@ -233,24 +245,74 @@ describe("history of other providers (FB-49 P14)", () => {
     expect(log).not.toContain("secret");
   });
 
-  it("a slow plugin is cut off at the deadline and does not hold the others back", async () => {
-    r = setup({ readMs: 30 });
-    r.reader.set(ROOT, [claudeEntry("c1", 2000)]);
-    r.connected.push("slow");
-    r.pages.set("ref", once([row("p1", 1000)]));
-    r.pages.set("slow", () => new Promise<Listed>(() => {}));
-    expect(await r.ids()).toEqual(["ref:p1", "c1"]);
-    expect(r.logs.join("\n")).toContain("timeout");
+  it("remembers a failed read for 30 s instead of trying on every request", async () => {
+    r.pages.set("ref", async () => {
+      throw new Error("down");
+    });
+    await r.page();
+    await r.page();
+    await r.page();
+    expect(r.calls.length).toBe(1);
+    r.clock.now += HOUR_PAST_CACHE;
+    await r.page();
+    expect(r.calls.length).toBe(2);
   });
 
-  it("Claude's failure keeps its history_unavailable alone, and shows the plugins' history beside them", async () => {
-    r.reader.failWith = new Error("boom");
+  it("serves the last good list when a re-read fails, still incomplete, until forgotten", async () => {
     r.pages.set("ref", once([row("p1", 1000)]));
-    expect(await r.ids()).toEqual(["ref:p1"]);
+    expect((await r.page()).ids).toEqual(["ref:p1"]);
     r.pages.set("ref", async () => {
       throw new Error("down");
     });
     r.clock.now += HOUR_PAST_CACHE;
+    expect(await r.page()).toEqual({ ids: ["ref:p1"], incomplete: ["ref"] });
+    r.history.forgetProvider("ref");
+    expect(await r.page()).toEqual({ ids: [], incomplete: ["ref"] });
+  });
+
+  it("answers after the short wait with the plugin still loading, and the read fills the cache", async () => {
+    r = setup({ waitMs: 10 });
+    r.reader.set(ROOT, [claudeEntry("c1", 2000)]);
+    let release: () => void = () => {};
+    r.pages.set(
+      "ref",
+      () =>
+        new Promise<Listed>((resolve) => {
+          release = () => resolve({ items: [row("p1", 1000)], nextCursor: null });
+        }),
+    );
+    expect(await r.page()).toEqual({ ids: ["c1"], incomplete: ["ref"], loading: ["ref"] });
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(await r.page()).toEqual({ ids: ["ref:p1", "c1"] });
+    expect(r.calls.length).toBe(1);
+  });
+
+  it("a slow plugin is cut off at its deadline; its page loop ends with it", async () => {
+    r = setup({ readMs: 40, waitMs: 5 });
+    r.reader.set(ROOT, [claudeEntry("c1", 2000)]);
+    let calls = 0;
+    r.pages.set("ref", async () => {
+      calls += 1;
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      return { items: [row(`s${calls}`, calls * 1000)], nextCursor: `c${calls}` };
+    });
+    expect((await r.page()).ids).toEqual(["c1"]);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const after = calls;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(calls).toBe(after);
+    expect(calls).toBeLessThanOrEqual(3);
+    expect(r.logs.join("\n")).toContain("timeout");
+    expect(await r.page()).toEqual({ ids: ["c1"], incomplete: ["ref"] });
+  });
+
+  it("the default provider failing shows the plugins' sessions, or is history_unavailable with none", async () => {
+    r.reader.failWith = new Error("boom");
+    r.pages.set("ref", once([row("p1", 1000)]));
+    expect(await r.page()).toEqual({ ids: ["ref:p1"], incomplete: ["claude"] });
+    r.history.forgetProvider("ref");
+    r.pages.set("ref", once([]));
     await expect(r.ids()).rejects.toBeInstanceOf(HistoryUnavailable);
   });
 
@@ -259,7 +321,7 @@ describe("history of other providers (FB-49 P14)", () => {
     r.pages.set("ref", async () => {
       throw new Error("down");
     });
-    expect(await r.ids()).toEqual([]);
+    expect(await r.page()).toEqual({ ids: [], incomplete: ["ref"] });
   });
 
   it("caches per project and provider for 30 s and drops a provider that goes away", async () => {
@@ -300,6 +362,18 @@ describe("history of other providers (FB-49 P14)", () => {
     });
     expect(await r.history.locate("ref:nope", [project])).toBeNull();
     expect(await r.history.locate("c1", [project])).toEqual({ projectId: "prj_A", dir: ROOT });
+  });
+
+  it("locates a prefixed id by asking only that provider, to the first hit", async () => {
+    r.pages.set("ref", once([row("p1", 1000)]));
+    const projects = ["a", "b", "c", "d", "e", "f"].map((n) => ({
+      projectId: `prj_${n}`,
+      rootPath: ROOT,
+    }));
+    expect(await r.history.locate("ref:p1", projects)).toMatchObject({ projectId: "prj_a" });
+    expect(r.reader.calls).toEqual([]);
+    // First chunk of four is asked, the rest never.
+    expect(r.calls.length).toBe(4);
   });
 });
 

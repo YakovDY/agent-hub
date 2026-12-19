@@ -263,6 +263,11 @@ describe("what the conversation panel shows", () => {
     });
   });
 
+  it("a history-only session of an agent without `continue` gets no composer (P14)", () => {
+    expect(panelControls(null, undefined, ready, false)).toEqual({ warning: null, composer: null });
+    expect(panelControls(null, undefined, ready, true).composer).not.toBeNull();
+  });
+
   it("nothing while loading or failed, for a live session the roster lacks, or a subagent trace", () => {
     const none = { warning: null, composer: null };
     expect(panelControls(null, undefined, { phase: "loading", live: false })).toEqual(none);

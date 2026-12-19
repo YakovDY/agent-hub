@@ -5172,6 +5172,18 @@
             "string",
             "null"
           ]
+        },
+        "incomplete": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "loading": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [

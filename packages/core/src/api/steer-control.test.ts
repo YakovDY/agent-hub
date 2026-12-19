@@ -1,6 +1,7 @@
 /** FB-49 P6: the gateway-backed control port keeps the API's refusal shape. */
 import { ErrorCodes } from "@agent-hub/contract";
 import { describe, expect, it, vi } from "vitest";
+import { SessionNotFound, TranscriptUnavailable } from "../domain/conversation.ts";
 import { UploadError } from "../domain/uploads.ts";
 import { mapProviderError } from "../providers/gateway.ts";
 import { ProviderCallError } from "../providers/runtime/runtime.ts";
@@ -198,6 +199,52 @@ describe("gatewayControl: continuing a session only a history knows (FB-49 P14)"
     );
     expect(ledger.begin).toHaveBeenCalledWith("continue", "t", "ref:h1");
     expect(ledger.commit).toHaveBeenCalled();
+  });
+
+  it("never reaches the plugin for an id its history does not list (404) or cannot read (503)", async () => {
+    const call = vi.fn(async () => ({ sessionId: "ref:h1" }));
+    const make = (error: unknown) =>
+      gatewayControl({
+        ...launchOptions,
+        gateway: { call, providerOf: () => null, providerByPrefix: () => "ref" } as never,
+        locate: async () => {
+          throw error;
+        },
+      });
+    await expect(
+      make(new SessionNotFound()).continue({ sessionId: "ref:h1", text: "t" }),
+    ).resolves.toMatchObject({ ok: false, status: 404, code: ErrorCodes.sessionNotFound });
+    await expect(
+      make(new TranscriptUnavailable()).continue({ sessionId: "ref:h1", text: "t" }),
+    ).resolves.toMatchObject({ ok: false, status: 503, code: ErrorCodes.transcriptUnavailable });
+    expect(call).not.toHaveBeenCalled();
+  });
+
+  it("checks the location before the ledger and the op", async () => {
+    const order: string[] = [];
+    const call = vi.fn(async () => {
+      order.push("call");
+      return { sessionId: "ref:h1" };
+    });
+    const ledger = {
+      begin: vi.fn(() => {
+        order.push("ledger");
+        return { t: 1 };
+      }),
+      commit: vi.fn(),
+      abort: vi.fn(),
+      interrupt: vi.fn(),
+    };
+    const port = gatewayControl({
+      ...launchOptions,
+      gateway: { call, providerOf: () => null, providerByPrefix: () => "ref" } as never,
+      ledger: () => ledger as never,
+      locate: async () => {
+        order.push("locate");
+      },
+    });
+    await port.continue({ sessionId: "ref:h1", text: "t" });
+    expect(order).toEqual(["locate", "ledger", "call"]);
   });
 
   it("falls back to Claude for an id no other provider owns, and refuses a provider without continue", async () => {

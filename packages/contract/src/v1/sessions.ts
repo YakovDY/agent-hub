@@ -216,6 +216,13 @@ export type SessionHistoryItem = z.infer<typeof SessionHistoryItem>;
 export const ProjectHistory = z.object({
   items: z.array(SessionHistoryItem),
   nextCursor: z.string().nullable(),
+  /**
+   * FB-49 P14: ids of the agents whose sessions are missing from the list because their source
+   * failed or was not read yet; absent when the list is complete.
+   */
+  incomplete: z.array(z.string()).optional(),
+  /** The part of `incomplete` that is still being read (a later request may have it). */
+  loading: z.array(z.string()).optional(),
 });
 export type ProjectHistory = z.infer<typeof ProjectHistory>;
 

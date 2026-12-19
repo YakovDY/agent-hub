@@ -1625,6 +1625,12 @@ describe.skipIf(!ENABLED)(
         const opened = await get("/api/v1/sessions/reference:h1/conversation");
         expect(opened.status).toBe(200);
         expect(JSON.stringify(opened.body)).toContain("old question");
+        // An id the plugin's history does not list never reaches the plugin.
+        const ghost = await r.client.command("sessions.continue", {
+          sessionId: "reference:ghost",
+          text: "hello?",
+        });
+        expect(ghost.status).toBe(404);
         const continued = await r.client.command("sessions.continue", {
           sessionId: "reference:h1",
           text: "back again",
