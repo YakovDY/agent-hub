@@ -965,15 +965,18 @@ describe.skipIf(!ENABLED)(
       });
 
       it("an upload goes to the agent beside the text, is bound as sent, and shows in the conversation", async () => {
-        const uploaded = await fetch(`${r.client.baseUrl}/api/v1/uploads`, {
-          method: "POST",
-          headers: {
-            authorization: `Bearer ${r.client.token}`,
-            "content-type": "application/octet-stream",
-            "x-upload-name": encodeURIComponent("notes.txt"),
+        const uploaded = await fetch(
+          `${r.client.baseUrl}/api/v1/uploads?sessionId=${encodeURIComponent("reference:s1")}`,
+          {
+            method: "POST",
+            headers: {
+              authorization: `Bearer ${r.client.token}`,
+              "content-type": "application/octet-stream",
+              "x-upload-name": encodeURIComponent("notes.txt"),
+            },
+            body: "the attached notes\n",
           },
-          body: "the attached notes\n",
-        });
+        );
         expect(uploaded.status).toBe(201);
         const upload = Upload.parse(await uploaded.json());
 

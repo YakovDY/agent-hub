@@ -126,7 +126,7 @@ export interface ReceiveInput {
   name: string;
   /** The declared `Content-Length`; `null` when the request had none. */
   length: number | null;
-  /** UUID of the session to bind to; `null` stages the file. */
+  /** The session to bind to (the core's id); `null` stages the file. */
   sessionId: string | null;
   body: AsyncIterable<Buffer>;
   /** Ends the request (destroys the socket); called when the body stalls. */
@@ -286,9 +286,10 @@ export class UploadService {
   async receive(input: ReceiveInput): Promise<Upload> {
     const { sessionId, length } = input;
     if (sessionId !== null) {
-      // The HTTP upload binds to a UUID session only; a plugin's session binds through `bind`.
-      if (!UUID.test(sessionId)) throw new UploadError("bad_request");
-      if (!this.sessionExists(sessionId)) throw new UploadError("session_not_found");
+      // A UUID may be unknown (404); any other id must be a session the hub holds (a plugin's).
+      if (!this.sessionExists(sessionId)) {
+        throw new UploadError(UUID.test(sessionId) ? "session_not_found" : "bad_request");
+      }
     }
     if (length === null) throw new UploadError("length_required");
     if (!Number.isSafeInteger(length) || length < 0) throw new UploadError("bad_request");

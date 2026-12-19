@@ -62,6 +62,33 @@ describe("upload folders of non-UUID sessions", () => {
     expect(() => uploads.sessionDir("")).toThrow(UploadError);
   });
 
+  it("receives a file straight into a plugin's session, and refuses a non-UUID id nobody holds", async () => {
+    const send = (service: UploadService, sessionId: string) =>
+      service.receive({
+        deviceId: "d",
+        name: "a.png",
+        length: PNG.length,
+        sessionId,
+        body: (async function* () {
+          yield PNG;
+        })(),
+      });
+    const upload = await send(uploads, "reference:s1");
+    const row = uploads.get(upload.uploadId);
+    expect(row?.sessionId).toBe("reference:s1");
+    expect(readdirSync(join(root, uploadFolderOf("reference:s1") ?? ""))).toHaveLength(1);
+    const strict = new UploadService({
+      db,
+      log: createLogger({ dir: null, mirrorToStderr: true, stderr: () => undefined }),
+      root,
+      sessionExists: () => false,
+      isLive: () => false,
+      freeBytes: () => Number.MAX_SAFE_INTEGER,
+    });
+    await expect(send(strict, "reference:s9")).rejects.toMatchObject({ code: "bad_request" });
+    await expect(send(strict, UUID_ID)).rejects.toMatchObject({ code: "session_not_found" });
+  });
+
   it("binds a staged upload into the hashed folder, and the sweep keeps that folder while used", async () => {
     const body = (async function* () {
       yield PNG;

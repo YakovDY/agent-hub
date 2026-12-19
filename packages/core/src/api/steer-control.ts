@@ -5,7 +5,7 @@
  * it from a `SenderPort` (kept for the test harness until P6 M3 deletes the sender seam).
  * Refusals keep the API's status and closed-list codes.
  */
-import { EffortLevel, ErrorCodes } from "@agent-hub/contract";
+import { EffortLevel, ErrorCodes, toTime } from "@agent-hub/contract";
 import { hostTakesSettings } from "@agent-hub/contract/host";
 import { CLAUDE_PROVIDER } from "@agent-hub/contract/provider";
 import type { OpArgs, OpName, OpValue } from "@agent-hub/contract/provider/v2";
@@ -133,7 +133,7 @@ export function gatewayControl(options: {
     mime: row.mime,
     bytes: row.bytes,
     path: uploads.pathOf(row),
-    expiresAt: new Date(row.expiresAt).toISOString().replace(/\.\d{3}Z$/, "Z"),
+    expiresAt: toTime(row.expiresAt),
   });
   const deliverable = async (
     sessionId: string,

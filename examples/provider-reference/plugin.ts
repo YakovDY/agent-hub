@@ -515,8 +515,8 @@ async function resync(): Promise<void> {
   // The session first: the core accepts a request or a worker only of a session it knows.
   for (const row of answer.sessions as AgentSession[]) publishSession(row);
   // Then what the agent still holds for them. Sending an open request again is harmless: the
-  // same key with the same content only refreshes it; one the agent no longer holds is simply
-  // not sent, and the core ends it when it reconciles.
+  // same key with the same content only refreshes it. The core never guesses from a missing one:
+  // a request the agent dropped needs `attention.resolved` (see `ask_done`).
   for (const ask of (answer.asks ?? []) as AgentAsk[]) emit("attention.open", openOf(ask));
   for (const worker of (answer.workers ?? []) as AgentWorker[]) {
     emit("subagent.upsert", workerOf(worker));
@@ -593,8 +593,7 @@ function attachmentOf(file: DeliveredAttachment): ConversationAttachment {
     name: file.name,
     kind: file.kind,
     bytes: file.bytes,
-    // Re-formatted: the chat's time has milliseconds, whatever form the hub delivered.
-    expiresAt: new Date(expires).toISOString(),
+    expiresAt: file.expiresAt,
     expired,
     preview: file.kind === "image" && !expired,
   };
