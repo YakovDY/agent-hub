@@ -2,6 +2,13 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-19 — One scrollbar in the open tools panel (proposal, not merged until the user agrees)
+
+- **Before:** with "Інструменти" open and "Мої повідомлення" listed, `.conversation-nav` (shared `overflow-y: auto`), `.conversation-nav-open` (`max-height: 50vh; overflow-y: auto`) and the composer's `.panel-foot` (squeezed to 96-123 px of 148) each scrolled.
+- **Now** (`packages/web/src/styles.css`): the panel `.conversation-nav-open` is the only scroller (no `50vh`); `.conversation-nav` is a flex column that clips (`overflow: hidden`) and is capped at `max(160px, calc(67% - 150px))` of the conversation panel, so about a third stays for the chat; the search field is already sticky inside the panel and the toggle sits above it. While the tools are open the composer keeps its height (`flex-shrink: 0`, except with a pinned request card). Measured at 700, 900 and 1200 px: the chat keeps 35% of the panel; the phone layout (own rules in `phone/phone.css`, unchanged) also has one scroller.
+- **Not covered:** a pinned request card plus open tools on a very short window can still squeeze the chat. Unit test `tools-panel-scroll.test.ts` pins the rules.
+- **Status.** On a side branch with before/after pictures; not merged until the user agrees.
+
 ## 2026-12-19 — The reason line under the message field shows words, not the code (proposal, not merged until the user agrees)
 
 - **Rule** (`steerReasonText` in `packages/web/src/command-text.ts`; used by the conversation page and the meadow's bubbles). When there are words for the reason (the provider's `steer_reason.<code>` or the generic table), the line shows only the words: "Сесія не працює". When only the generic "Хаб не може керувати цією сесією" is left, the code stays, because it is then the only clue. Failures of a command the user just gave (`steerFailureText`) keep the code.
