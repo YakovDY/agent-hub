@@ -2,6 +2,27 @@
 
 Where work stopped and how the next session resumes. Delete this file once its items are picked up. The durable records stay in the ticket tree (`tickets.py status`), `docs/decisions.md` and `docs/backlog.md`.
 
+## Morning list, 2026-12-19 (start here)
+
+Everything below is in `master` and runs on the user's hub; nothing is in `main` (after the acceptance). Details per item are in the run log further down.
+
+**To check, about 10 minutes in the hub:**
+1. A chat where subagents reported: no reports signed "Ви"; the navigation through your messages skips them.
+2. Permission and question cards, the subagent line, launching, continuing from Історія: as before (desktop and phone).
+3. Launch a session with a file and leave the page at once: the agent can read the file.
+4. The evening batch of 2026-12-18: questions as cards in the chat, slamming a slime, a removed session that still runs is in Історія with "Повернути в список".
+5. GitHub → Actions, the run of the last push: macOS and Linux must be green, Windows may be red.
+
+**To decide:**
+1. FB-49: accept it? Then the cleanup migration follows and the merge into `main`.
+2. FB-93: show the conversation before a context compaction? Recommended: yes.
+3. FB-83: five questions in section 9 of `design-fb-83-several-cores.md`.
+4. FB-10 and FB-11: the open questions in their drafts.
+
+**Needs the Windows PC, about 30 minutes:** steps 1 to 9 of `plan-fb-82-x9-service.md`, then 11, 12 and 17 of `plan-fb-82-x10-doctor.md` (both in `_bmad-output/research-fb82-cross-platform-core/`).
+
+**Can be deleted on this Mac:** the Docker images `agent-hub-linux*` and `agent-hub-x11*` and the stopped container `x11-dev`; the logs in `~/Library/Logs/agent-hub-overnight/`. Keep the database copies in `~/.agent-hub/backup/` until FB-49 is accepted.
+
 ## Overnight run 2026-12-17 → 2026-12-18 09:00 (FB-49 rest + FB-82 batch A)
 
 - Guard: `scripts/overnight/overnight.py start "2026-12-18 09:00"` (caffeinate, 5 h floor 30%); weekly cap for this run **40%** (12% at start, 19:59); STOP flag `~/Library/Logs/agent-hub-overnight/STOP`; usage log `~/Library/Logs/agent-hub-overnight/usage-poll.log`. Nothing merges into `main` (after the user's acceptance).
