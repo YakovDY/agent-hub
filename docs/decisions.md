@@ -2,6 +2,10 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-19 — FB-82 X12: the first run on a real Windows PC
+
+The user ran part 1 of `install-windows-wsl.uk.md` on their PC (Windows 10.0.26300, Node 26.15.1) and reported every check passed. This settles most of the "not verified on Windows" notes of X8, X9 and X10: named pipes, the logon task as a standard user, no console window, the access list, the restart after a crash, hosts outliving a restart. Doctor's warnings were those of a fresh install (no remote origin, hook events not seen yet). Not covered: a non-English display language, a profile folder outside ASCII, `uninstall`, steps 13 to 16 and 18 of the X10 list. One trap, in the guide now: with nvm for Windows, `C:\Program Files\nodejs` is a link into nvm's folder, so a Node installed by winget overwrites nvm's version and breaks its npm; the hub gets its own nvm version, by its real path. The Windows CI job stays non-blocking until X11's Windows half.
+
 ## 2026-12-19 — FB-11 and FB-10 are not built
 
 - **FB-11, author to reviewer pairing (user):** dropped. It came from pixel-office, where an agent is a bare session that does exactly one given task and therefore needs a reviewer. The user's agents work with BMad skills that already contain checks and reviews by specialised subagents in the project's context. Quality rules stay with the project and the user; the hub does not add a second mechanism.
