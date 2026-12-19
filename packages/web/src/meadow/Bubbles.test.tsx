@@ -54,7 +54,11 @@ describe("meadow bubbles (AD-92, AD-97)", () => {
     ).toContain("channel_busy");
     expect(
       bubbleText(view({ kind: "refused", reason: { kind: "steer", code: "not_live" } })),
-    ).toContain("not_live");
+    ).toContain(t("errors.steerReason.not_live"));
+    // 2026-12-19: a refusal with words shows no code (was: toContain("not_live")).
+    expect(
+      bubbleText(view({ kind: "refused", reason: { kind: "steer", code: "not_live" } })),
+    ).not.toContain("not_live");
   });
 
   it("only a pending send has a cancel button", () => {

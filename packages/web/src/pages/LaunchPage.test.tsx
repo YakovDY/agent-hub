@@ -341,7 +341,8 @@ describe("steer controls", () => {
     expect(html).not.toContain(`aria-label="${t("composer.interrupt")}"`);
     expect(html).not.toContain(`aria-label="${t("composer.stop")}"`);
     expect(html).toContain(text);
-    expect(html).toContain(`(${reason})`);
+    // 2026-12-19: words for the reason are shown without the code (was `(${reason})`).
+    expect(html).not.toContain(`(${reason})`);
   });
 
   it("a plugin session whose route lists send_message gets the composer", () => {
@@ -374,7 +375,8 @@ describe("steer controls", () => {
     expect(html).not.toContain("<textarea");
     expect(disabled(html, t("composer.interrupt"))).toBe(false);
     expect(html).not.toContain(`aria-label="${t("composer.stop")}"`);
-    expect(html).toContain("(plugin_route_missing)");
+    // 2026-12-19: the provider's words show without the code.
+    expect(html).not.toContain("(plugin_route_missing)");
   });
 
   it("explains command failures with the core's code", () => {

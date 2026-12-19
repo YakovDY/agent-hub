@@ -22,10 +22,11 @@ export function steerReasonText(
   if (reason === null) return null;
   const fromProvider = providerText(provider, `steer_reason.${reason}`);
   const key = Object.hasOwn(STEER_REASON_TEXT, reason) ? STEER_REASON_TEXT[reason] : undefined;
-  return t("errors.withCode", {
-    text: fromProvider ?? t(key ?? "errors.steer.cannot"),
-    code: reason,
-  });
+  // With words for the reason, show only the words; the code is an internal detail. When only the
+  // generic "cannot" text is left, the code is the only clue, so it stays.
+  if (fromProvider !== null && fromProvider !== undefined) return fromProvider;
+  if (key !== undefined) return t(key);
+  return t("errors.withCode", { text: t("errors.steer.cannot"), code: reason });
 }
 
 const STEER_CODE_TEXT: Record<string, PlainKey> = {
