@@ -495,6 +495,13 @@ interface AgentLine {
   tool?: { name: string; failed: boolean };
   ask?: { header: string; options: string[]; multi?: boolean };
   answer?: string;
+  attachments?: Array<{
+    uploadId: string;
+    name: string;
+    kind: "image" | "other" | "pdf" | "text" | "video";
+    bytes: number;
+    expiresAt: string;
+  }>;
 }
 
 /** One agent line -> one or two `ConversationItem`s (id `<line>:<block>`, stable across reads). */

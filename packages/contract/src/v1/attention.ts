@@ -53,6 +53,12 @@ export const AttentionSummary = z.object({
   /** `state` is `open` and `channel` is not `none`. */
   answerable: z.boolean(),
   answerAt: AnswerAt,
+  /**
+   * FB-49 P12: a plugin's own code (a key of its `texts`, shown before `answerAt`) naming where
+   * the request can be answered when the hub cannot. Additive: absent for an answerable request
+   * and for a plugin that sends none.
+   */
+  answerAtCode: z.string().max(64).nullable().optional(),
   openedAt: Time,
   resolvedAt: Time.nullable(),
   resolvedBy: ResolvedBy,

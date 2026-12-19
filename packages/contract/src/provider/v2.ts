@@ -10,7 +10,6 @@
  * The v1 subpath (`@agent-hub/contract/provider`) stays frozen.
  */
 import { z } from "zod";
-import { AttentionQuestion } from "../v1/attention.ts";
 import { Time } from "../v1/common.ts";
 import { absolutePath } from "../v1/paths.ts";
 import { EffortLevel, ProjectModels } from "../v1/project-models.ts";
@@ -200,7 +199,7 @@ export type DiagnoseCheck = z.infer<typeof DiagnoseCheck>;
 
 /** `attention.answer` args mirror the API's `AttentionAnswer` (`decision` of the design = `behavior`). */
 const AttentionAnswerArgs = z.object({
-  key: z.string(),
+  key: z.string().min(1).max(200),
   behavior: z.enum(["allow", "deny"]),
   message: z.string().optional(),
   answers: z.record(z.string(), z.string()).optional(),
@@ -506,28 +505,54 @@ const SessionEnded = z.object({
   endReason: EndReason.optional(),
 });
 
+/**
+ * FB-49 P12: the bounds of the attention, subagent and turn events. The core drops an event over
+ * them (`provider_event_invalid`), so a plugin author sees the same limits the core applies.
+ */
+const PluginKey = z.string().min(1).max(200);
+const PluginToolName = z.string().min(1).max(256);
+/** A SHA-256 as lower-case hex. */
+const PromptHash = z.string().regex(/^[0-9a-f]{64}$/);
+
+/** `AttentionQuestion` with the bounds a plugin's question keeps. */
+const PluginQuestion = z.object({
+  question: z.string().min(1).max(4000),
+  header: z.string().max(300).nullable(),
+  multiSelect: z.boolean(),
+  options: z
+    .array(
+      z.object({
+        label: z.string().min(1).max(300),
+        description: z.string().max(4000).nullable(),
+      }),
+    )
+    .max(20),
+});
+
 const AttentionOpen = z.object({
-  key: z.string(),
+  key: PluginKey,
   sessionId: OwnSessionId,
-  agentId: z.string().optional(),
+  agentId: z.string().min(1).max(200).optional(),
   kind: z.enum(["permission", "question"]),
-  toolName: z.string(),
-  toolUseId: z.string().optional(),
+  toolName: PluginToolName,
+  toolUseId: z.string().min(1).max(200).optional(),
   answerable: z.boolean(),
   /** A code from the plugin's texts naming where it can be answered (AD-114). */
   answerAtCode: TextCode.nullable().optional(),
   /** Content-bearing: kept only while open (AD-18 exception). */
   detail: z.object({
     inputText: z.string(),
-    suggestions: z.array(
-      z.object({
-        suggestionId: z.string(),
-        label: z.string(),
-        scope: z.string(),
-        subject: z.string().nullable(),
-      }),
-    ),
-    questions: z.array(AttentionQuestion),
+    suggestions: z
+      .array(
+        z.object({
+          suggestionId: z.string().min(1).max(200),
+          label: z.string().max(300),
+          scope: z.string().max(64),
+          subject: z.string().max(1000).nullable(),
+        }),
+      )
+      .max(20),
+    questions: z.array(PluginQuestion).max(10),
   }),
 });
 
@@ -556,34 +581,34 @@ export const EventSchemas = {
   "turn.started": z.object({
     sessionId: OwnSessionId,
     at: Time,
-    promptHash: z.string().optional(),
+    promptHash: PromptHash.optional(),
   }),
-  "turn.ended": z.object({ sessionId: OwnSessionId, at: Time, promptHash: z.string().optional() }),
+  "turn.ended": z.object({ sessionId: OwnSessionId, at: Time, promptHash: PromptHash.optional() }),
   "subagent.upsert": z.object({
     sessionId: OwnSessionId,
-    agentId: z.string(),
-    agentType: z.string().optional(),
+    agentId: PluginKey,
+    agentType: z.string().min(1).max(128).optional(),
     shape: SubagentShape.optional(),
-    parentToolUseId: z.string().optional(),
+    parentToolUseId: z.string().min(1).max(200).optional(),
     state: z.enum(["running", "finished"]),
     endReason: SubagentEndReason.optional(),
-    openTool: z.string().nullable().optional(),
+    openTool: PluginToolName.nullable().optional(),
   }),
   "subagent.sign": z.object({
     sessionId: OwnSessionId,
-    agentId: z.string(),
+    agentId: PluginKey,
     kind: z.enum(["event", "output", "cpu"]),
     at: Time,
     toolBusy: z.boolean().optional(),
   }),
   "attention.open": AttentionOpen,
   "attention.update": z.object({
-    key: z.string(),
+    key: PluginKey,
     answerable: z.boolean().optional(),
     answerAtCode: TextCode.nullable().optional(),
   }),
   "attention.resolved": z.object({
-    key: z.string(),
+    key: PluginKey,
     by: z.enum(["elsewhere", "gone"]),
     decision: z.enum(["allow", "deny"]).optional(),
   }),

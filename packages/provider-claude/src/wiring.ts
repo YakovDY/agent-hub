@@ -15,6 +15,7 @@
  */
 import { existsSync } from "node:fs";
 import { EventTypes, toTime } from "@agent-hub/contract";
+import { CLAUDE_PROVIDER } from "@agent-hub/contract/provider";
 import {
   type ContextFrame,
   HOST_PROTOCOL_VERSION,
@@ -288,6 +289,12 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
       silence: metrics.silence,
       asks: metrics.asks,
       falseAlarms: metrics.falseAlarms,
+      // FB-49 P12: another plugin's subagents are served by the core's own watchdog; a session the
+      // roster does not know stays this domain's.
+      owns: (sessionId) => {
+        const entry = roster.entry(sessionId);
+        return entry === undefined || entry.record.provider === CLAUDE_PROVIDER;
+      },
       // Late-bound: the sender needs the host links and the plugin registry, created below.
       // FB-49 P6b: the status ask goes through the core's gateway (`session.message`, origin
       // `watchdog`), late-bound in the core.

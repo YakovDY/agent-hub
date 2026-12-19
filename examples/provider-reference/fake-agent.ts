@@ -34,6 +34,8 @@ interface Line {
   /** A `question` line: the options offered, and the answer once given (labels or own text). */
   ask?: { header: string; options: string[]; multi?: boolean };
   answer?: string;
+  /** Files the hub delivered beside the text (path and name as the hub sent them). */
+  attachments?: Array<Record<string, unknown>>;
 }
 
 interface Sess {
@@ -60,6 +62,10 @@ const auto = args.includes("--auto");
 if (!socketPath) throw new Error("usage: fake-agent.ts --socket <path> [--auto]");
 
 const sessions = new Map<string, Sess>();
+/** Requests the agent holds until they are answered; a `watch` hands them over again. */
+const asks = new Map<string, Record<string, unknown>>();
+/** Background workers by `<session>/<worker>`, the last event of each. */
+const workers = new Map<string, Record<string, unknown>>();
 const watchers = new Set<Socket>();
 const inbox: Array<Record<string, unknown>> = [];
 let counter = 0;
@@ -117,6 +123,13 @@ function publish(event: Record<string, unknown>): void {
     broadcast({ ev: "session", ...view(sess) });
     return;
   }
+  if (event.ev === "ask") asks.set(String(event.key), event);
+  else if (event.ev === "ask_done") asks.delete(String(event.key));
+  else if (event.ev === "worker") {
+    const id = `${String(event.id)}/${String(event.workerId)}`;
+    if (event.status === "running") workers.set(id, event);
+    else workers.delete(id);
+  }
   broadcast(event);
 }
 
@@ -126,9 +139,19 @@ function reply(rid: unknown, body: Record<string, unknown>): string {
 
 const fail = (code: string, extra: Record<string, unknown> = {}) => ({ ok: false, code, ...extra });
 
-function startTurn(sess: Sess, prompt: string, via?: "hub"): void {
-  say(sess, "user", prompt, via ? { via } : {});
+function startTurn(
+  sess: Sess,
+  prompt: string,
+  via?: "hub",
+  attachments?: Array<Record<string, unknown>>,
+): void {
+  say(sess, "user", prompt, {
+    ...(via ? { via } : {}),
+    ...(attachments && attachments.length > 0 ? { attachments } : {}),
+  });
   publish({ ev: "session", id: sess.id, status: "busy" });
+  // The plugin hashes the prompt for the hub's own-message match and sends no text.
+  broadcast({ ev: "turn", edge: "start", id: sess.id, prompt });
   broadcast({ ev: "changed", id: sess.id });
   if (auto) {
     publish({ ev: "tool", id: sess.id, kind: "think", tool: null });
@@ -136,6 +159,7 @@ function startTurn(sess: Sess, prompt: string, via?: "hub"): void {
       say(sess, "assistant", `Done: ${prompt.slice(0, 40)}`);
       publish({ ev: "tool", id: sess.id, kind: null, tool: null });
       publish({ ev: "session", id: sess.id, status: "idle" });
+      broadcast({ ev: "turn", edge: "end", id: sess.id });
       broadcast({ ev: "changed", id: sess.id });
     }, 1000);
   }
@@ -152,6 +176,8 @@ function handle(socket: Socket, request: Record<string, unknown>): Record<string
       return {
         ok: true,
         sessions: [...sessions.values()].filter((s) => s.status !== "gone").map(view),
+        asks: [...asks.values()],
+        workers: [...workers.values()],
         usage: usageNow(),
       };
     case "launch": {
@@ -167,18 +193,31 @@ function handle(socket: Socket, request: Record<string, unknown>): Record<string
         effort: request.effort ?? null,
       });
       const created = sessions.get(id);
-      if (created) startTurn(created, String(request.prompt), "hub");
+      if (created) {
+        startTurn(
+          created,
+          String(request.prompt),
+          "hub",
+          request.attachments as Array<Record<string, unknown>> | undefined,
+        );
+      }
       return { ok: true, sessionId: id };
     }
     case "message":
       if (!sess || sess.status === "gone") return fail("not_live");
       if (sess.heldBy) return fail("busy", { reason: "held_by_ide" });
-      startTurn(sess, String(request.text), "hub");
+      startTurn(
+        sess,
+        String(request.text),
+        "hub",
+        request.attachments as Array<Record<string, unknown>> | undefined,
+      );
       return { ok: true, messageId: `m-${sess.lines.length}` };
     case "interrupt":
       if (sess?.status !== "busy") return fail("not_working");
       publish({ ev: "tool", id: sess.id, kind: null, tool: null });
       publish({ ev: "session", id: sess.id, status: "idle" });
+      broadcast({ ev: "turn", edge: "end", id: sess.id });
       return { ok: true };
     case "stop":
       if (!sess) return fail("not_found");
@@ -193,7 +232,12 @@ function handle(socket: Socket, request: Record<string, unknown>): Record<string
       if (typeof request.model === "string")
         publish({ ev: "session", id: sess.id, model: request.model });
       publish({ ev: "session", id: sess.id, status: "idle" });
-      startTurn(sess, String(request.text), "hub");
+      startTurn(
+        sess,
+        String(request.text),
+        "hub",
+        request.attachments as Array<Record<string, unknown>> | undefined,
+      );
       return { ok: true, sessionId: sess.id };
     case "set_model":
       if (!sess || sess.status === "gone") return fail("not_live");
@@ -202,9 +246,14 @@ function handle(socket: Socket, request: Record<string, unknown>): Record<string
       if ("effort" in request)
         publish({ ev: "session", id: sess.id, effort: request.effort ?? null });
       return { ok: true, model: sess.model, effort: sess.effort };
-    case "answer":
-      broadcast({ ev: "ask_done", key: request.key, by: "hub", behavior: request.behavior });
-      return { ok: true };
+    case "answer": {
+      // A request the agent does not hold (answered at its terminal, or never asked) is unknown.
+      const known = asks.delete(String(request.key));
+      if (known) {
+        broadcast({ ev: "ask_done", key: request.key, by: "hub", behavior: request.behavior });
+      }
+      return { ok: true, known };
+    }
     case "forget":
       sessions.delete(String(request.session));
       return { ok: true };

@@ -41,6 +41,7 @@ import {
   type AttentionRow,
   getAttention,
   getAttentionByToolUse,
+  getResolvedAttentionByKey,
   insertAttention,
   listOpenAttention,
   listRecentAttention,
@@ -133,12 +134,30 @@ export interface AttentionProducer {
   settle(key: string, poll: ReconcilePoll): Held | null;
   /** The reconcile kept the request open: the producer re-classifies it. */
   reconciled(key: string): void;
+  /**
+   * FB-49 P12: a refusal before the claim (the plugin's own check of the answer against the
+   * request it holds, e.g. a suggestion the detail did not offer); null lets the answer go on.
+   */
+  vet?(
+    row: AttentionRow,
+    detail: AttentionDetail,
+    input: AnswerInput,
+  ): Extract<AnswerOutcome, { ok: false }> | null;
+  /** FB-49 P12: the plugin's own code (a key of its `texts`) for where a request can be answered. */
+  answerAtCode?(row: AttentionRow): string | null;
 }
 
 /** ≈ `attention.open`: everything a new request needs; the store adds ids, time and `desk`. */
 export interface AttentionOpenInput {
   /** The producer's own key for the request; the id the store knows it by may differ on reopen. */
   key: string;
+  /**
+   * FB-49 P12: the producer that opens it (a port bound by `connect` sets it); absent = the one
+   * `attach` named. A tool-use id another open request of the session holds is stored as null.
+   */
+  provider?: string;
+  /** FB-49 P12: a resolved row of the same request to open again under its own id. */
+  reopenId?: string;
   /** In-process only: an id the producer minted already (a v2 event never proposes one). */
   id?: string;
   sessionId: string;
@@ -193,8 +212,34 @@ export interface AttentionRequestsOptions {
   answers?: Pick<AnswerLedger, "attention"> & Partial<Pick<AnswerLedger, "attentionWait">>;
 }
 
+/**
+ * FB-49 P12: the store as one producer sees it: the same methods as the store's key-taking ones,
+ * bound to the provider that `connect` named.
+ */
+export interface AttentionPort {
+  readonly provider: string;
+  open(input: Omit<AttentionOpenInput, "provider">): string;
+  setChannel(key: string, channel: AttentionChannel): void;
+  /** Publishes `attention.updated` for the request as it is now (the producer's own text moved). */
+  refresh(key: string): void;
+  resolve(key: string, held: Held): void;
+  row(key: string): AttentionRow | undefined;
+  detail(key: string): AttentionDetail | undefined;
+  claimed(key: string): boolean;
+  keys(): string[];
+  ofSession(sessionId: string): string[];
+  /** A resolved row of the session to reopen: same plugin key and content hash, else same tool call. */
+  reopenCandidate(
+    sessionId: string,
+    key: string,
+    inputSha256: string,
+    toolUseId: string | null,
+  ): AttentionRow | null;
+}
+
 /** An open request in memory. */
 interface Req {
+  provider: string;
   key: string;
   row: AttentionRow;
   detail: AttentionDetail;
@@ -228,9 +273,11 @@ export class AttentionRequests implements AttentionService {
   private readonly newId: () => string;
   /** Open requests by `att_` id (insertion order = open order). */
   private readonly byId = new Map<string, Req>();
-  /** The producer's key → the id the store knows the request by. */
+  /** `provider NUL key` → the id the store knows the request by. */
   private readonly byKey = new Map<string, string>();
   private producer: AttentionProducer | null = null;
+  /** FB-49 P12: the producers `connect` added, by provider id. */
+  private readonly others = new Map<string, AttentionProducer>();
 
   constructor(options: AttentionRequestsOptions) {
     this.options = options;
@@ -238,17 +285,93 @@ export class AttentionRequests implements AttentionService {
     this.newId = options.newId ?? (() => `att_${ulid()}`);
   }
 
-  /** One producer per store for now. */
+  /**
+   * The in-process producer (Claude's): the key-taking methods without a provider act for it.
+   * One only; a plugin without a producer of its own is added with `connect`.
+   */
   attach(producer: AttentionProducer): void {
     if (this.producer !== null) throw new Error("attention producer already attached");
     this.producer = producer;
   }
 
+  /** FB-49 P12: adds the producer of another provider and returns its port. */
+  connect(producer: AttentionProducer): AttentionPort {
+    const { provider } = producer;
+    if (this.others.has(provider) || this.producer?.provider === provider) {
+      throw new Error("attention producer already connected");
+    }
+    this.others.set(provider, producer);
+    return {
+      provider,
+      open: (input) => this.open({ ...input, provider }),
+      setChannel: (key, channel) => this.reqOf(provider, key) && this.setChannelOf(provider, key, channel),
+      refresh: (key) => {
+        const req = this.reqOf(provider, key);
+        if (req) this.options.bus.publish(EventTypes.attentionUpdated, { attention: this.summary(req.row) });
+      },
+      resolve: (key, held) => {
+        const req = this.reqOf(provider, key);
+        if (req) this.resolveOrHold(req, held);
+      },
+      row: (key) => this.reqOf(provider, key)?.row,
+      detail: (key) => this.reqOf(provider, key)?.detail,
+      claimed: (key) => (this.reqOf(provider, key)?.claim ?? null) !== null,
+      keys: () => this.keysOf(provider),
+      ofSession: (sessionId) => this.keysOf(provider, sessionId),
+      reopenCandidate: (sessionId, key, sha, toolUseId) =>
+        this.reopenCandidate(sessionId, key, sha, toolUseId),
+    };
+  }
+
+  private reopenCandidate(
+    sessionId: string,
+    key: string,
+    inputSha256: string,
+    toolUseId: string | null,
+  ): AttentionRow | null {
+    try {
+      const same = getResolvedAttentionByKey(this.options.db, sessionId, key, inputSha256);
+      if (same) return same;
+      const byTool = getAttentionByToolUse(this.options.db, sessionId, toolUseId);
+      return byTool && byTool.state !== "open" ? byTool : null;
+    } catch (error) {
+      storeFailed(this.options.log, "-", error);
+      return null;
+    }
+  }
+
+  private producerOf(provider: string): AttentionProducer | null {
+    if (this.producer !== null && this.producer.provider === provider) return this.producer;
+    return this.others.get(provider) ?? null;
+  }
+
+  /** The provider the key-taking methods without one act for. */
+  private defaultProvider(): string {
+    return this.producer?.provider ?? "";
+  }
+
+  private indexKey(provider: string, key: string): string {
+    return `${provider}\u0000${key}`;
+  }
+
+  private keysOf(provider: string, sessionId?: string): string[] {
+    return [...this.byId.values()]
+      .filter(
+        (req) =>
+          req.provider === provider && (sessionId === undefined || req.row.sessionId === sessionId),
+      )
+      .map((req) => req.key);
+  }
+
   // --- reads for the producer ------------------------------------------------------------
 
-  private req(key: string): Req | undefined {
-    const id = this.byKey.get(key);
+  private reqOf(provider: string, key: string): Req | undefined {
+    const id = this.byKey.get(this.indexKey(provider, key));
     return id === undefined ? undefined : this.byId.get(id);
+  }
+
+  private req(key: string): Req | undefined {
+    return this.reqOf(this.defaultProvider(), key);
   }
 
   row(key: string): AttentionRow | undefined {
@@ -268,16 +391,14 @@ export class AttentionRequests implements AttentionService {
     return this.req(key)?.reloaded === true;
   }
 
-  /** Keys of all open requests, oldest opened first. */
+  /** Keys of the attached producer's open requests, oldest opened first. */
   keys(): string[] {
-    return [...this.byId.values()].map((req) => req.key);
+    return this.keysOf(this.defaultProvider());
   }
 
-  /** Keys of a session's open requests, in open order. */
+  /** Keys of a session's open requests of the attached producer, in open order. */
   ofSession(sessionId: string): string[] {
-    return [...this.byId.values()]
-      .filter((req) => req.row.sessionId === sessionId)
-      .map((req) => req.key);
+    return this.keysOf(this.defaultProvider(), sessionId);
   }
 
   // --- reads for the API -----------------------------------------------------------------
@@ -321,10 +442,11 @@ export class AttentionRequests implements AttentionService {
     for (const [id, req] of this.byId) {
       if (req.row.projectId !== projectId) continue;
       this.byId.delete(id);
-      this.byKey.delete(req.key);
-      this.producer?.released(req.key, "forgotten", req.row);
+      this.byKey.delete(this.indexKey(req.provider, req.key));
+      this.producerOf(req.provider)?.released(req.key, "forgotten", req.row);
     }
     this.producer?.projectForgotten(projectId);
+    for (const producer of this.others.values()) producer.projectForgotten(projectId);
   }
 
   // --- boot and reconcile -----------------------------------------------------------------
@@ -340,6 +462,7 @@ export class AttentionRequests implements AttentionService {
     for (const { row, detail, stored } of rows) {
       const source = adopt({ row, detail, stored });
       this.byId.set(row.id, {
+        provider: this.defaultProvider(),
         key: row.id,
         row,
         detail: detail ?? {
@@ -354,7 +477,7 @@ export class AttentionRequests implements AttentionService {
         source,
         reloaded: true,
       });
-      this.byKey.set(row.id, row.id);
+      this.byKey.set(this.indexKey(this.defaultProvider(), row.id), row.id);
     }
     if (rows.length > 0) this.options.log.info("attention_boot_reloaded", { count: rows.length });
     return rows.length;
@@ -367,15 +490,16 @@ export class AttentionRequests implements AttentionService {
   reconcile(_trigger: string, poll: ReconcilePoll): void {
     for (const req of [...this.byId.values()]) {
       if (this.byId.get(req.row.id) !== req) continue;
+      const producer = this.producerOf(req.provider);
       if (req.reloaded) {
         req.reloaded = false;
-        const verdict = this.producer?.settle(req.key, poll) ?? null;
+        const verdict = producer?.settle(req.key, poll) ?? null;
         if (verdict !== null) {
           this.resolveOrHold(req, verdict);
           continue;
         }
       }
-      this.producer?.reconciled(req.key);
+      producer?.reconciled(req.key);
     }
   }
 
@@ -392,8 +516,10 @@ export class AttentionRequests implements AttentionService {
         continue;
       }
       if (req.row.channel === "none") {
+        const code = this.producerOf(req.provider)?.answerAtCode?.(req.row) ?? null;
         return failure(422, ErrorCodes.notAnswerable, "The hub cannot answer this request.", {
           answerAt: this.answerAt(req.row),
+          ...(code !== null ? { answerAtCode: code } : {}),
         });
       }
       if (req.row.kind !== "question" && input.answers !== undefined) {
@@ -415,6 +541,8 @@ export class AttentionRequests implements AttentionService {
       if (input.suggestionId !== undefined && input.behavior !== "allow") {
         return failure(400, ErrorCodes.badRequest, "A suggestion goes only with allow.");
       }
+      const vetoed = this.producerOf(req.provider)?.vet?.(req.row, req.detail, input) ?? null;
+      if (vetoed !== null) return vetoed;
       return this.claimAndSend(req, input);
     }
   }
@@ -433,10 +561,10 @@ export class AttentionRequests implements AttentionService {
     const started = this.now();
     let outcome: DeliveryOutcome;
     try {
-      if (this.producer === null || this.options.deliver === undefined) {
+      if (this.producerOf(req.provider) === null || this.options.deliver === undefined) {
         throw new Error("no producer");
       }
-      outcome = await this.options.deliver(this.producer.provider, req.key, input);
+      outcome = await this.options.deliver(req.provider, req.key, input);
     } catch (error) {
       outcome = { kind: "failed", why: error instanceof Error ? error.name : "error" };
     }
@@ -502,7 +630,10 @@ export class AttentionRequests implements AttentionService {
         ms,
       });
       if (this.byId.get(row.id) === req) {
-        this.producer?.deliveryFailed(req.key, { channel: row.channel, why: outcome.why });
+        this.producerOf(req.provider)?.deliveryFailed(req.key, {
+          channel: row.channel,
+          why: outcome.why,
+        });
       }
       return failure(502, ErrorCodes.channelFailed, "The session host did not take the answer.");
     } finally {
@@ -532,6 +663,7 @@ export class AttentionRequests implements AttentionService {
    */
   open(input: AttentionOpenInput): string {
     const { db, log } = this.options;
+    const provider = input.provider ?? this.defaultProvider();
     const row: AttentionRow = {
       id: input.id ?? this.newId(),
       sessionId: input.sessionId,
@@ -556,9 +688,18 @@ export class AttentionRequests implements AttentionService {
       inTransaction(db, () => {
         // A row of the same tool call already resolved (a reconcile, a session end or an
         // earlier answer, then the producer's replay) opens again under its own id.
-        const earlier = getAttentionByToolUse(db, row.sessionId, row.toolUseId);
-        if (earlier) {
+        const earlier =
+          input.reopenId !== undefined
+            ? getAttention(db, input.reopenId)
+            : getAttentionByToolUse(db, row.sessionId, row.toolUseId);
+        if (input.provider !== undefined && earlier?.state === "open") {
+          // Another open request of the session holds this tool call: this one carries none.
+          row.toolUseId = null;
+          insertAttention(db, row, input.detail, input.stored);
+        } else if (earlier) {
           row.id = earlier.id;
+          // `reopenAttention` keeps the stored tool-use id.
+          row.toolUseId = earlier.toolUseId;
           reopenAttention(db, row, input.detail, input.stored);
         } else {
           insertAttention(db, row, input.detail, input.stored);
@@ -569,6 +710,7 @@ export class AttentionRequests implements AttentionService {
       storeFailed(log, row.id, error);
     }
     this.byId.set(row.id, {
+      provider,
       key: input.key,
       row,
       detail: input.detail,
@@ -576,7 +718,7 @@ export class AttentionRequests implements AttentionService {
       source: input.source,
       reloaded: false,
     });
-    this.byKey.set(input.key, row.id);
+    this.byKey.set(this.indexKey(provider, input.key), row.id);
     log.info("attention_opened", {
       id: row.id,
       sessionId: row.sessionId,
@@ -615,11 +757,12 @@ export class AttentionRequests implements AttentionService {
 
   /** Moves the request's channel (store, log, `attention.updated`). */
   setChannel(key: string, channel: AttentionChannel): void {
-    const req = this.req(key);
-    if (req) this.setChannelOf(req, channel);
+    this.setChannelOf(this.defaultProvider(), key, channel);
   }
 
-  private setChannelOf(req: Req, channel: AttentionChannel): void {
+  private setChannelOf(provider: string, key: string, channel: AttentionChannel): void {
+    const req = this.reqOf(provider, key);
+    if (!req) return;
     const { db, log, bus } = this.options;
     req.row = { ...req.row, channel };
     try {
@@ -659,8 +802,9 @@ export class AttentionRequests implements AttentionService {
     const { db, log, bus } = this.options;
     const { row } = req;
     this.byId.delete(row.id);
-    if (this.byKey.get(req.key) === row.id) this.byKey.delete(req.key);
-    this.producer?.released(req.key, "resolved", row);
+    const indexKey = this.indexKey(req.provider, req.key);
+    if (this.byKey.get(indexKey) === row.id) this.byKey.delete(indexKey);
+    this.producerOf(req.provider)?.released(req.key, "resolved", row);
     try {
       inTransaction(db, () => resolveAttention(db, row.id, resolution));
     } catch (error) {
@@ -708,10 +852,19 @@ export class AttentionRequests implements AttentionService {
   }
 
   private answerAt(row: AttentionRow): AnswerAt {
-    return this.producer?.answerAt(row) ?? "terminal";
+    return this.producerOf(this.providerOfRow(row))?.answerAt(row) ?? "terminal";
+  }
+
+  /** The provider of an open request's row (a resolved row reads as the attached producer's). */
+  private providerOfRow(row: AttentionRow): string {
+    return this.byId.get(row.id)?.provider ?? this.defaultProvider();
   }
 
   private summary(row: AttentionRow): AttentionSummary {
+    const open = row.state === "open" && row.channel === "none";
+    const code = open
+      ? (this.producerOf(this.providerOfRow(row))?.answerAtCode?.(row) ?? null)
+      : null;
     return {
       id: row.id,
       sessionId: row.sessionId,
@@ -723,7 +876,8 @@ export class AttentionRequests implements AttentionService {
       state: row.state,
       channel: row.channel,
       answerable: row.state === "open" && row.channel !== "none",
-      answerAt: row.state === "open" && row.channel === "none" ? this.answerAt(row) : null,
+      answerAt: open ? this.answerAt(row) : null,
+      ...(code !== null ? { answerAtCode: code } : {}),
       openedAt: toTime(row.openedAt),
       resolvedAt: row.resolvedAt === null ? null : toTime(row.resolvedAt),
       resolvedBy: row.resolvedBy,
