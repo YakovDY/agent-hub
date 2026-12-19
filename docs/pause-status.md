@@ -16,9 +16,11 @@ Everything below is in `master` and runs on the user's hub; `main` follows after
 
 **Decided by the user 2026-12-19:** FB-49 accepted, FB-93 and the three chat details accepted (all merged, with the cleanup migration, schema 26), FB-95 accepted and next to build, FB-94 agreed after it.
 
-**To decide:** the five questions of FB-83 (asked in the chat 2026-12-19, section 9 of `design-fb-83-several-cores.md`); the open questions of the FB-10 and FB-11 drafts.
+**FB-83 answered 2026-12-19** (section 9 of its design; Windows and WSL both).
 
-**Needs the Windows PC, about 30 minutes:** steps 1 to 9 of `plan-fb-82-x9-service.md`, then 11, 12 and 17 of `plan-fb-82-x10-doctor.md` (both in `_bmad-output/research-fb82-cross-platform-core/`).
+**To decide:** the open questions of the FB-10 and FB-11 drafts (asked in the chat 2026-12-19).
+
+**Needs the Windows PC, about 30 minutes:** steps 1 to 9 of `plan-fb-82-x9-service.md`, then 11, 12 and 17 of `plan-fb-82-x10-doctor.md` (both in `_bmad-output/research-fb82-cross-platform-core/`). Since the FB-83 answers also the WSL steps of both lists (step 10 of the first).
 
 **Can be deleted on this Mac:** the Docker images `agent-hub-linux*` and `agent-hub-x11*` and the stopped container `x11-dev`; the logs in `~/Library/Logs/agent-hub-overnight/`. Keep the database copies in `~/.agent-hub/backup/` until FB-49 is accepted.
 

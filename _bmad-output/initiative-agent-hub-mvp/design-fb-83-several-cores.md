@@ -1,6 +1,6 @@
 ---
 title: 'FB-83 design: one hub interface over several cores'
-status: draft, awaiting the user's answers
+status: accepted, the user's questions answered 2026-12-19
 created: '2026-12-19'
 backlog: 'docs/backlog.md FB-83; depends on FB-49 (built) and FB-82 (X11, X12 open)'
 binds: 'decision 2026-12-16 "several cores, a cross-platform core"; G2, G4; AD-4, AD-11, AD-13, AD-18, AD-30, AD-31, AD-50, AD-51, AD-71, AD-72, AD-76, AD-77, AD-80, AD-99 to AD-118'
@@ -241,6 +241,16 @@ Sizes are changed lines with tests, **as merged**, not as planned. Four of FB-49
 **Needed before R8, not before R1:** the Windows check list of FB-82 (X9, X10) and X11. Everything up to R7 can be built and tested on the Mac.
 
 ## 9. Questions for the user
+
+**Answered by the user, 2026-12-19:** 1: all projects of the PC, new ones automatically. 2: same colour and shape for the same project, two groups, the label tells them apart. 3: **both** native Windows and WSL. 4: no hub page and no push on the PC itself. 5: pause after the first stage.
+
+**What answer 3 changes (orchestrator, technical):**
+- The PC is two machines in the list (section 6), two installations and two pairings. Labels: `ПК` and `ПК · WSL`.
+- The two cores must not share ports. WSL 2 can forward a port of the distro to the Windows loopback address, so both on 47800/47801 may collide; the WSL core gets its own pair of ports, and each gets its own HTTPS port in `tailscale serve`. Both points are to be checked on the PC before R8, not assumed.
+- A project is one machine's: the same folder registered in Windows (`C:\...`) and in WSL (`/mnt/c/...`) is two projects. Advice for the user: register it where its agents run.
+- The PC check list of FB-82 now includes the WSL steps (step 10 of `plan-fb-82-x9-service.md` and the WSL part of `plan-fb-82-x10-doctor.md`), optional until today. R8 is checked on both.
+
+The questions as they were asked:
 
 1. **Which projects of the PC appear?** Recommendation: all projects registered on the PC, new ones automatically; hide one with the existing project switch. The alternative, ticking them one by one on the Mac, adds a list to the settings and about 200 lines.
 2. **The same project on both machines: same colour?** Recommendation: two groups, the PC's copy takes the colour and shape of the Mac project of the same name, and the label tells them apart. Otherwise every copy gets its own colour. Only the first-sight rule changes.

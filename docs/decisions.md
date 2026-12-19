@@ -2,6 +2,10 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-19 — FB-83: the user's answers
+
+All projects of the other machine appear, new ones automatically; the same project has the same colour on both machines; agents run in native Windows **and** in WSL, so the PC is two machines with two installations and separate ports; no hub page or push on the PC itself; a pause for a few days of use after the first stage (R1 to R4 and the label). Details: section 9 of `design-fb-83-several-cores.md`.
+
 ## 2026-12-19 — The agent's name on request cards
 
 - **Rule.** While more than one agent provider is on, a permission or question card names its agent with the quiet `tag agent-tag` of the history rows (full card: in the header before the kind chip; pinned card: in the meta line after the kind chip). With one agent (or no `providers`) nothing changes. One rule for both: `agentNameShown` in `providers/capabilities.ts`, now used by `rowAgent` (history) and `AttentionRequest` (which feeds `AttentionCard` on the attention page, the phone's request page and the pinned card). Side effect: the card's provider is now found by the session id's prefix when the session is not in the roster.
