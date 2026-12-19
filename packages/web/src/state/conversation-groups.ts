@@ -119,7 +119,9 @@ export function classifyItem(item: ConversationItem, questions?: QuestionIndex):
     case "unrecognized":
       return "action";
     case "system_notice":
-      return item.notice?.subtype === "interrupted" || item.notice?.subtype === "reply_not_saved"
+      return item.notice?.subtype === "interrupted" ||
+        item.notice?.subtype === "reply_not_saved" ||
+        item.notice?.subtype === "compact_boundary"
         ? "message"
         : "action";
     default:

@@ -411,6 +411,15 @@ export function ConversationItemView({
         <SettingChangeView item={item} setting={item.setting} highlight={highlight} />
       ) : null;
     case "system_notice":
+      if (item.notice?.subtype === "compact_boundary") {
+        // FB-93: the earlier part of the session ends here; the long summary that follows is
+        // folded as before.
+        return (
+          <div className="item item-notice item-divider muted small">
+            <span>{t("conversation.contextCompacted")}</span> {time(item.at)}
+          </div>
+        );
+      }
       if (item.notice?.subtype === "reply_not_saved") {
         return (
           <div className="item item-notice muted small">
@@ -538,7 +547,12 @@ export function ConversationItems({
   return (
     <>
       {hasEarlier && (
-        <button type="button" disabled={loadingEarlier} onClick={onLoadEarlier}>
+        <button
+          type="button"
+          className="load-earlier"
+          disabled={loadingEarlier}
+          onClick={onLoadEarlier}
+        >
           {loadingEarlier ? t("common.loading") : t("conversation.loadEarlier")}
         </button>
       )}

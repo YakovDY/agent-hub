@@ -105,13 +105,6 @@ describe("retention job", () => {
     );
     wd.run("wdg_old", NOW - 401 * DAY);
     wd.run("wdg_new", NOW - 399 * DAY);
-    // The frozen `hosts` table is no longer pruned (P4b-3): the rows stay until the cleanup migration.
-    const host = db.prepare(
-      "INSERT INTO hosts (session_id, host_pid, socket_path, origin, started_at, ended_at, exit_reason) VALUES (?, 1, '/h.sock', 'launch', 0, ?, ?)",
-    );
-    host.run("s_old_asleep", NOW - 91 * DAY, "idle_stop");
-    host.run("s_recent", NOW - 89 * DAY, "stop_command");
-    host.run("s_old_live", null, null);
     const hubMessage = db.prepare(
       "INSERT INTO hub_messages (id, session_id, kind, channel, prompt_sha256, sent_at) VALUES (?, 's_recent', 'message', 'host', ?, ?)",
     );
@@ -162,10 +155,6 @@ describe("retention job", () => {
       },
     ]);
     expect(db.prepare("SELECT id FROM watchdog_events").all()).toEqual([{ id: "wdg_new" }]);
-    expect(db.prepare("SELECT session_id FROM hosts ORDER BY session_id").all()).toEqual([
-      { session_id: "s_old_live" },
-      { session_id: "s_recent" },
-    ]);
     expect(db.prepare("SELECT agent_id FROM subagents ORDER BY agent_id").all()).toEqual([
       { agent_id: "a_live_old" },
       { agent_id: "a_new" },
@@ -240,6 +229,7 @@ describe("retention job", () => {
       "hub-pre-0023.db",
       "hub-pre-0024.db",
       "hub-pre-0025.db",
+      "hub-pre-0026.db",
     ]);
     expect(statSync(join(backupDir, "hub-2026-12-20.db")).size).toBeGreaterThan(0);
 
