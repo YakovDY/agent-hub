@@ -95,6 +95,8 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-91 | The usage battery sits in the composer row and crowds the model chip; it shows the weekly limit instead of the session's | chat header (`ConversationTitle`), `UsageIndicator`, composer row CSS, `usage/snapshot.ts` | Built 2026-12-18; awaiting the user's look |
 | FB-92 | The think bulb animation looks jerky on repeat: split it into an unlit eye-sweep loop while thinking and a lit, happy exit when thinking ends | web meadow art (`art/variants.ts` `think.2`, new `think-out` row), `model/wait.ts`, `model/scene.ts`, `engine.ts` | Built 2026-12-18; awaiting the user's look |
 | FB-93 | The chat shows only what came after the last context compaction; everything earlier is unreachable, and nothing says so | Claude plugin transcript reading (beside the FB-52 stitching), conversation view and outline | Found by the orchestrator 2026-12-19; not built, waits for the user's word |
+| FB-94 | Finish moving Claude out of the core: the Claude plugin uses the same protocol as any other plugin | Core (`claude-seam.ts`, `main.ts`, `config*.ts`, history, attention, watchdog), `packages/provider-claude`, `session-host`, web legacy texts | Agreed by the user 2026-12-19; after FB-49 is accepted, before a public release or the first real second agent |
+| FB-95 | An agent that is not signed in, or asks to trust a new folder, is not shown as such | Claude plugin (host frames, sessions), provider contract, web chat, row and launch form | Found 2026-12-19 on the user's question; waits for the user's word |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -718,3 +720,20 @@ The "thinking" animation with the light bulb (`think` variant 2 "Лампочк�
 Found by the orchestrator while checking the FB-3 follow-up on a hub session that had been compacted: the page read returns 234 items that start at the compaction summary, with no older cursor, and the outline has no message the user typed before it. Cause (checked 2026-12-19 on the transcript file, structure only): the `compact_boundary` row has `parentUuid: null` and names the row before it in `logicalParentUuid`, which is in the file; the Agent SDK's `getSessionMessages` follows only `parentUuid`, so it stops there, as it did at the gap of FB-52. In that session 5929 of 6878 rows, with every message the user typed, are hidden. Neither the chat nor the documents say that a part is missing.
 
 Proposal: show the earlier part too, with a divider "Контекст стиснуто" between the parts, loaded only on "Завантажити раніші", and let "Мої повідомлення" and search cover the whole session. The FB-52 stitching already hands earlier rows back to the SDK and could be extended to a compaction. Cost: reading and parsing the whole 18 MB file took 0.08 s in Python; time and memory through the SDK are still to be measured. The smallest step, if the full one is too costly: one line at the top saying that the earlier part is not shown.
+
+## FB-94 — Claude as an ordinary plugin (2026-12-19)
+
+The user asked whether no reference to Claude Code is left in the hub's code. The work with Claude is in `packages/provider-claude`, and the core imports neither its code nor the Anthropic SDK, but the core still treats Claude as special. Counted 2026-12-19, code lines that name Claude, Swttch, PhpStorm or Anthropic, without tests and comments: core 106 in 13 files, web 53 in 8 (mostly `legacy-claude.ts`), `session-host` 38 in 4, contract, CLI and `mcp-share` 21.
+
+Scope: (1) history, attention and the subagent watchdog of Claude go through the provider protocol instead of `claude-seam.ts`; (2) Claude's and Swttch's settings leave the core's config schema; (3) the default provider is a setting, not a constant; (4) the 26 internal core modules the plugin imports go to zero (`KNOWN_CLAUDE_IMPORTS`), so that it could live in its own repository; (5) `session-host` belongs to the plugin; (6) the web's legacy texts go when old cores are no longer supported. `KNOWN_NAMES` in `packages/core/src/boundary.test.ts` shrinks with each step. No visible change for the user; permissions and history carry the risk, so the full gate runs per step.
+
+## FB-95 — Sign-in and folder trust (2026-12-19)
+
+The user asked how the hub shows an agent's request to sign in, and Claude Code's question in a folder it has not worked in. Nothing handles either, and no test covered them. Probed with Claude Code 2.1.353 and empty temporary profiles (the user's login untouched, no model request):
+
+- **Not signed in, launched from the hub:** the launch is accepted; within a second the session is idle with `alert: turn_error` ("Останній хід завершився помилкою"), and the chat holds the agent's text "Not logged in · Please run /login". No request card; a further message is accepted too. The SDK names the cause (`error: "authentication_failed"`), and the hub drops it.
+- **New folder, launched the hub's way (stream-json):** no trust question at all; the agent starts at once. Per the 2026-12-01 research, project hooks and `.mcp.json` run there too.
+- **New folder, a terminal:** Claude Code asks "Trust this folder?"; until it is answered `claude agents --json` is empty and no hook fires, so the hub shows nothing.
+- Not probed: a login that expires in the middle of a session, PhpStorm, the other error kinds (`billing_error`, `account_on_hold`).
+
+Proposal: (1) the plugin passes the kind of the error on; the session row and the chat say "Claude Code не ввійшов в акаунт" with what to do (run `claude` in a terminal, then `/login`), and a push goes out once; (2) the launch form warns before a launch when the account is known to be signed out; (3) the first launch in a folder Claude Code does not trust yet asks once in the hub. Signing in from the hub itself is left out: it needs a browser on the Mac. Tests: the empty-profile probe is cheap and can become an e2e.
