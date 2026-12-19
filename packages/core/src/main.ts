@@ -36,11 +36,14 @@ import { ConversationService, SessionNotFound } from "./domain/conversation.ts";
 import { ConversationHub } from "./domain/conversation-hub.ts";
 import { ProjectHistory } from "./domain/history.ts";
 import { FLUSH_INTERVAL_MS, type MeasuredSignal, Metrics } from "./domain/metrics/index.ts";
+import { PluginTurns } from "./domain/plugin-turns.ts";
 import { Roster } from "./domain/roster.ts";
 import { commitChanges } from "./domain/roster-sink.ts";
 import { SessionSettings } from "./domain/session-settings.ts";
 import { runSleepSweep, SLEEP_SWEEP_INTERVAL_MS } from "./domain/sleep-sweep.ts";
 import { UploadService } from "./domain/uploads.ts";
+import { PluginSubagents, routedWatchdog } from "./domain/watchdog/plugin-subagents.ts";
+import { SubagentWatchdog, subagentKey } from "./domain/watchdog/watchdog.ts";
 import { EventBus } from "./events/bus.ts";
 import { ExitCode } from "./exit-codes.ts";
 import { CORE_PROCESS_TITLE, checkLock, type LockInfo, removeLock, writeLock } from "./lock.ts";
@@ -53,12 +56,14 @@ import {
 import { ProviderGateway } from "./providers/gateway.ts";
 import { gatewayCommandsPort, gatewayModelsPort } from "./providers/gateway-reads.ts";
 import { LaunchService } from "./providers/launch.ts";
+import { PluginEvents } from "./providers/plugin-events.ts";
 import { ProviderRuntime, RuntimeBootError } from "./providers/runtime/runtime.ts";
 import { storedOwnSession } from "./providers/runtime/seed.ts";
 import { UsageService } from "./providers/usage.ts";
 import { Reconciler } from "./reconcile.ts";
 import { RemoteMonitor } from "./remote-check.ts";
 import { type HomePaths, homePaths, readSettings, SettingsError } from "./settings.ts";
+import { endForeignOpenAttention } from "./store/attention.ts";
 import { type Db, openStore, StoreTooNewError, setMeta } from "./store/db.ts";
 import { getDevice, toWireDevice } from "./store/devices.ts";
 import { MigrationError } from "./store/migrate.ts";
@@ -125,6 +130,8 @@ interface Running {
   runtime: ProviderRuntime;
   pushSender: PushSender;
   usage: UsageService;
+  /** FB-49 P12: the watchdog of the other plugins' subagents. */
+  pluginWatchdog: SubagentWatchdog;
 }
 
 /** The port a listening Fastify instance is bound to (0 when it listens on a socket). */
@@ -343,8 +350,88 @@ async function boot(): Promise<Running> {
     }),
   });
   roster.setAttentionCounter((sessionId) => attentionRequests.count(sessionId));
+  // FB-49 P12: requests another plugin left open end `gone` now, before anything is served; the
+  // plugin sends them again and they reopen. The in-process producer settles its own at the
+  // reconcile.
+  try {
+    const ended = endForeignOpenAttention(db, CLAUDE_PROVIDER_ID, Date.now());
+    if (ended > 0) log.info("attention_plugin_rows_ended", { count: ended });
+  } catch (error) {
+    log.error("attention_store_failed", { id: "-", code: errorCode(error) });
+  }
   // What a plugin's session facts commit through: rows, then events (the roster sink's core).
   const commitSink = { db, bus, log, metrics };
+  // FB-49 P12: attention, subagents and turns of every plugin that has no producer in process.
+  // The watchdog serves only those plugins' sessions; it boots before the plugins start, so the
+  // running subagents of sessions that sleep now end `session_gone` before anything is served.
+  const pluginTurns: PluginTurns = new PluginTurns({
+    answers: metrics.answers,
+    roster,
+    setTurnEnd: (provider, sessionId, at) => {
+      const stamp = stampOf(systemClock);
+      commitChanges(
+        commitSink,
+        { kind: "provider", at: stamp },
+        roster.upsert(provider, sessionId, { lastTurnEndAt: at }, stamp),
+      );
+    },
+    drop: (provider, ev, code) => pluginEvents.drop(provider, ev, code),
+  });
+  const pluginWatchdog: SubagentWatchdog = new SubagentWatchdog({
+    db,
+    bus,
+    log,
+    roster,
+    config: {
+      enabled: config.watchdogEnabled,
+      silentMs: config.watchdogSilentMs,
+      flagMs: config.watchdogFlagMs,
+      longRunningMs: config.watchdogLongRunningMs,
+      cpuLifeMs: config.watchdogCpuLifeMs,
+      autoAsk: config.watchdogAutoAsk,
+      askMs: config.watchdogAskMs,
+      askDailyCap: config.watchdogAskDailyCap,
+    },
+    silence: metrics.silence,
+    asks: metrics.asks,
+    falseAlarms: metrics.falseAlarms,
+    message: (message) =>
+      controlRef
+        ? controlRef.message({ ...message })
+        : Promise.reject(new Error("control port not ready")),
+    parent: (sessionId) => pluginTurns.parent(sessionId),
+    openAgentWaits: () => {
+      const waits = new Set<string>();
+      for (const request of attentionRequests.openSummaries()) {
+        if (request.agentId) waits.add(subagentKey(request.sessionId, request.agentId));
+      }
+      return waits;
+    },
+    owns: (sessionId) => {
+      const entry = roster.entry(sessionId);
+      return entry !== undefined && entry.record.provider !== CLAUDE_PROVIDER_ID;
+    },
+    closesOrphans: false,
+    steer: (sessionId, base) => pluginSubagents.steer(sessionId, base),
+    watches: (t) => pluginSubagents.watches(t),
+  });
+  const pluginSubagents: PluginSubagents = new PluginSubagents({
+    port: pluginWatchdog,
+    roster,
+    clock: systemClock,
+    capabilities: (provider) => runtime.capabilities(provider),
+    drop: (provider, ev, code) => pluginEvents.drop(provider, ev, code),
+  });
+  const pluginEvents: PluginEvents = new PluginEvents({
+    log,
+    hasOwnProducer: (provider) => provider === CLAUDE_PROVIDER_ID,
+    capabilities: (provider) => runtime.capabilities(provider),
+    roster,
+    requests: attentionRequests,
+    subagents: pluginSubagents,
+    turns: pluginTurns,
+  });
+
   // FB-49 runtime: the provider runtime (AD-99…AD-106), built after the store, the bus and the
   // core's own domains. Claude is a first-party inline plugin like any other connected package
   // (AD-117); the runtime hands it the in-process services it builds its parts from.
@@ -422,15 +509,21 @@ async function boot(): Promise<Running> {
       // Claude's post-commit observers (prompt ledger, watchdog, attention) run after delivery.
       if (change.provider === CLAUDE_PROVIDER_ID) {
         (claudeWiring as ClaudeWiring | null)?.sessionsCommitted(changes);
+      } else {
+        pluginEvents.sessionsCommitted(change.provider, changes);
       }
       return failed;
     },
     onOff: (provider) => {
       const at = stampOf(systemClock);
-      commitChanges(commitSink, { kind: "providerOff", at }, roster.providerOff(provider, at));
+      const changes = roster.providerOff(provider, at);
+      commitChanges(commitSink, { kind: "providerOff", at }, changes);
+      pluginEvents.providerOff(provider);
+      pluginEvents.sessionsCommitted(provider, changes);
     },
     onProviderUpdated: (provider) => {
       bus.publish(EventTypes.providerUpdated, { provider });
+      pluginEvents.providerUpdated(provider.id, provider.capabilities);
       // A provider that is on again has lost its watch notes: send them again.
       if (provider.state === "on") {
         conversationHub?.rewatch(
@@ -460,7 +553,7 @@ async function boot(): Promise<Running> {
     },
     knowsSession: (sessionId) => roster.entry(sessionId) !== undefined,
     // FB-49 P5: events with a session the runtime does not apply itself (core-prefixed ids).
-    onEvent: (_provider, ev, data) => {
+    onEvent: (provider, ev, data) => {
       if (ev === "conversation.changed") {
         conversationHub?.changed(data.sessionId as string, {
           ...(typeof data.agentId === "string" ? { agentId: data.agentId } : {}),
@@ -478,6 +571,9 @@ async function boot(): Promise<Running> {
           .catch((error: unknown) =>
             log.error("artifact_share_failed", { code: errorCode(error) }),
           );
+      } else {
+        // FB-49 P12: attention, subagents and turns of a plugin without a producer in process.
+        pluginEvents.onEvent(provider, ev, data);
       }
     },
   });
@@ -517,6 +613,14 @@ async function boot(): Promise<Running> {
       runtime.projectsChanged();
     }
   });
+  // FB-49 P12: the sessions of other plugins sleep now, so their running subagents end here.
+  try {
+    pluginWatchdog.boot();
+    pluginSubagents.reconcile();
+  } catch (error) {
+    log.error("watchdog_boot_failed", { code: errorCode(error) });
+  }
+  pluginWatchdog.start();
   try {
     await runtime.loadFirstParty();
     await runtime.prepare();
@@ -544,7 +648,14 @@ async function boot(): Promise<Running> {
   };
   writeLock(paths.lock, lock);
   if (claudeWiring !== null) writeHookUrl(paths, hookPort);
-  roster.setSubagentCounter((sessionId) => claude.watchdog.counts(sessionId));
+  // FB-49 P12: one watchdog API over Claude's and the other plugins' subagents.
+  const watchdogApi = routedWatchdog({
+    primary: claude.watchdog,
+    plugins: pluginWatchdog,
+    isPrimary: (sessionId) =>
+      (gateway.providerOf(sessionId) ?? CLAUDE_PROVIDER_ID) === CLAUDE_PROVIDER_ID,
+  });
+  roster.setSubagentCounter((sessionId) => watchdogApi.counts(sessionId));
   /** Releases the hook port on a boot failure after `prepare`. */
   const closeIngress = async (): Promise<void> => {
     await claude.closeIngress();
@@ -618,7 +729,10 @@ async function boot(): Promise<Running> {
     bus,
     // AD-17: every connected plugin re-reads its own sources inside the core's budget.
     reconcilePlugins: (trigger, budgetMs) => runtime.reconcile(trigger, budgetMs),
-    reconcileSubagents: () => claude.watchdog.reconcile(),
+    reconcileSubagents: () => {
+      claude.watchdog.reconcile();
+      pluginSubagents.reconcile();
+    },
     reconcileAttention: (trigger, poll) => attentionRequests.reconcile(trigger, poll),
     closeWaits: (trigger, at) =>
       metrics.closeWaits(trigger, at.wall, (sessionId) => {
@@ -654,6 +768,7 @@ async function boot(): Promise<Running> {
     wake.stop();
     reconciler.stop();
     usageService.stop();
+    pluginWatchdog.stop();
     claude.stop();
   };
 
@@ -738,6 +853,9 @@ async function boot(): Promise<Running> {
     uploads,
     launch: launchService,
     rootOf: (projectId) => getProject(db, projectId)?.rootPath ?? null,
+    // FB-49 P12: the in-process provider keeps its own ledger; any other plugin's is the core's.
+    ledger: (provider) =>
+      provider === CLAUDE_PROVIDER_ID ? null : pluginTurns.ledgerFor(provider),
   });
   controlRef = control;
   let apiPort = config.apiPort;
@@ -772,7 +890,7 @@ async function boot(): Promise<Running> {
         control,
       },
       attention: attentionRequests,
-      watchdog: claude.watchdog,
+      watchdog: watchdogApi,
       commands: gatewayCommandsPort(readsOptions),
       models: gatewayModelsPort(readsOptions),
       artifacts,
@@ -898,6 +1016,7 @@ async function boot(): Promise<Running> {
     runtime,
     pushSender,
     usage: usageService,
+    pluginWatchdog,
   };
   running.retentionTimer.unref();
   running.sweepTimer.unref();
@@ -956,6 +1075,7 @@ async function shutdown(running: Running, signal: string): Promise<never> {
   // FB-49 runtime: events stop applying now; the plugins end after the listeners close.
   running.runtime.mute();
   running.usage.stop();
+  running.pluginWatchdog.stop();
   running.pushSender.stop();
   // Stops the poller, probe, registry and watchdog, closes the host links (hosts keep running,
   // AD-39) and gives every held hook 204 before any listener closes (AD-52).

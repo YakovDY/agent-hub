@@ -175,6 +175,42 @@ export function getAttentionByToolUse(
 }
 
 /**
+ * FB-49 P12: the newest resolved row of a session with this producer key (`host_request_id`) and
+ * content hash (`input_sha256`): the same request again, to open under its own id.
+ */
+export function getResolvedAttentionByKey(
+  db: Db,
+  sessionId: string,
+  key: string,
+  inputSha256: string,
+): AttentionRow | null {
+  const raw = db
+    .prepare(
+      `SELECT * FROM attention_requests WHERE session_id = ? AND host_request_id = ?
+         AND input_sha256 = ? AND state != 'open' ORDER BY opened_at DESC, id DESC LIMIT 1`,
+    )
+    .get(sessionId, key, inputSha256) as RawAttentionRow | undefined;
+  return raw ? fromRaw(raw) : null;
+}
+
+/**
+ * FB-49 P12, boot: a plugin's requests the previous run left open end `gone` (resolved by
+ * `reconcile`) before anything is served; the plugin sends them again and they reopen. The rows
+ * of `keepProvider` (the in-process producer, which settles its own at the reconcile) stay.
+ * Returns how many ended.
+ */
+export function endForeignOpenAttention(db: Db, keepProvider: string, at: number): number {
+  const result = db
+    .prepare(
+      `UPDATE attention_requests SET state = 'gone', resolved_at = ?, resolved_by = 'reconcile',
+         decision = NULL, device_id = NULL, detail_json = NULL, input_json = NULL
+       WHERE state = 'open' AND session_id IN (SELECT session_id FROM sessions WHERE provider <> ?)`,
+    )
+    .run(at, keepProvider);
+  return Number(result.changes);
+}
+
+/**
  * Opens an existing row of the same tool call again (a request the host still holds after the
  * row was resolved, e.g. by a reconcile, a session end or an earlier answer): every column but `id` from `row`.
  */

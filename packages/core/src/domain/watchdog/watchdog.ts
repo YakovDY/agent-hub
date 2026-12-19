@@ -45,6 +45,7 @@ import type { Logger } from "../../log.ts";
 import { inTransaction } from "../../store/commands.ts";
 import type { Db } from "../../store/db.ts";
 import { RETENTION } from "../../store/retention.ts";
+import type { SessionRecord } from "../../store/sessions.ts";
 import { loadSubagents, type SubagentRow, upsertSubagent } from "../../store/subagents.ts";
 import {
   episodeFlagState,
@@ -63,6 +64,7 @@ import type { Roster } from "../roster.ts";
 import { toLogEntry } from "./log-entry.ts";
 import {
   type AskDecision,
+  type AskSteer,
   askDecision,
   askText,
   countsOf,
@@ -287,6 +289,24 @@ export interface WatchdogCoreOptions {
   onSessionDropped?: (sessionId: string) => void;
   /** Session ids the provider keeps memory for, so the prune sees them. */
   extraSessionIds?: () => Iterable<string>;
+  /**
+   * FB-49 P12: the sessions this instance serves; `boot` loads only their stored subagents. Absent:
+   * all of them (one instance serves every session).
+   */
+  owns?: (sessionId: string) => boolean;
+  /**
+   * FB-49 P12: narrows the router's `steer` of a session for the status ask (a plugin that does
+   * not declare `message` has no ask channel). Absent: the roster's `steer` as it is.
+   */
+  steer?: (sessionId: string, steer: AskSteer) => AskSteer;
+  /**
+   * FB-49 P12: whether the silence clock of a subagent runs. False: the subagent is shown but
+   * never silent or flagged (no watchdog declared, or a tool open with no `cpu` sign: time in a
+   * tool alone never counts, AD-65). Absent: always true.
+   */
+  watches?: (t: Tracked) => boolean;
+  /** FB-49 P12: `false` leaves the silence metrics' orphan sweep to another instance. */
+  closesOrphans?: boolean;
 }
 
 const NO_WAITS: ReadonlySet<string> = new Set();
@@ -387,6 +407,7 @@ export class SubagentWatchdog implements SubagentPort, WatchdogApi {
     const mono = this.clock.mono();
     const claimed = new Set<number>();
     for (const row of loadSubagents(this.options.db)) {
+      if (this.options.owns && !this.options.owns(row.sessionId)) continue;
       const tool = row.openToolName;
       const since = row.openToolStartedAt;
       const openTools = new Map<string, OpenTool>();
@@ -426,7 +447,9 @@ export class SubagentWatchdog implements SubagentPort, WatchdogApi {
       this.publishedCounts.set(sessionId, JSON.stringify(this.counts(sessionId)));
     }
     // A metric row no stored silent subagent claims would stay open forever (AD-68).
-    this.options.silence?.closeOrphans(claimed, this.clock.wall());
+    if (this.options.closesOrphans !== false) {
+      this.options.silence?.closeOrphans(claimed, this.clock.wall());
+    }
     // FB-59: counts only, so a missing sidebar line can be told from a missing load.
     this.options.log.info("subagents_loaded", {
       subagents: this.tracked.size,
@@ -694,7 +717,7 @@ export class SubagentWatchdog implements SubagentPort, WatchdogApi {
       this.signAt(t, wall, mono);
       this.activityAt(t, paused ? "waiting" : "working", t.row.openToolName, wall);
     }
-    if (!paused) this.silence(t, mono, wall);
+    if (!paused && (this.options.watches?.(t) ?? true)) this.silence(t, mono, wall);
     this.longRunning(t, wall);
   }
 
@@ -860,7 +883,7 @@ export class SubagentWatchdog implements SubagentPort, WatchdogApi {
       live: record?.live ?? false,
       sessionState: record?.state ?? "ended",
       turnEnded: parent.turnEnded,
-      steer: record ? roster.steer(record) : { message: false, reason: "not_live" },
+      steer: this.steerOf(sessionId, record),
       openAgentCall: parent.openAgentCall,
       fgSibling: this.of(sessionId).some(
         (other) =>
@@ -873,6 +896,13 @@ export class SubagentWatchdog implements SubagentPort, WatchdogApi {
           ? this.config.askDailyCap - (asks?.autoSince(this.clock.wall()) ?? 0) - this.capReserved
           : 0,
     });
+  }
+
+  private steerOf(sessionId: string, record: SessionRecord | undefined): AskSteer {
+    const base: AskSteer = record
+      ? this.options.roster.steer(record)
+      : { message: false, reason: "not_live" };
+    return this.options.steer ? this.options.steer(sessionId, base) : base;
   }
 
   /** `SubagentSummary.ask`: whether `subagents.askStatus` would be accepted now. */

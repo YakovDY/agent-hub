@@ -208,6 +208,11 @@ export class AnswerLedger {
     return "elsewhere";
   }
 
+  /** FB-49 P12: a turn started by a prompt of unknown text: only its origin is kept, no answer is counted. */
+  turnOrigin(sessionId: string, origin: "hub" | "elsewhere"): void {
+    this.lastOrigin.set(sessionId, origin);
+  }
+
   /**
    * A main-agent `Stop` closed a turn (FB-74): one `turn.end` row, `origin` `hub` when the
    * session's latest prompt was a hub message, else `elsewhere`. A write error is logged only.

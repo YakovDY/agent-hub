@@ -552,3 +552,29 @@ describe("question dialog (FB-40)", () => {
     expect(questionFirstLine([])).toBe("");
   });
 });
+
+describe("answerAtCode of a plugin (FB-49 P12)", () => {
+  const pluginProvider = {
+    ...LEGACY_PROVIDER,
+    texts: {
+      ...LEGACY_PROVIDER.texts,
+      in_app: { en: "in the plugin app", uk: "в застосунку плагіна" },
+    },
+  };
+  const cannot = (extra: Partial<AttentionSummary>, provider = pluginProvider) =>
+    card({
+      summary: summary({ channel: "none", answerable: false, answerAt: "host", ...extra }),
+      provider,
+    });
+
+  it("words the place from the provider's text of the code, before answerAt", () => {
+    const html = cannot({ answerAtCode: "in_app" });
+    expect(html).toContain(t("attention.request.cannotAnswer", { where: "в застосунку плагіна" }));
+  });
+
+  it("falls back to answerAt when the code names no text of the provider", () => {
+    const withCode = cannot({ answerAtCode: "unknown_code" });
+    const without = cannot({});
+    expect(withCode).toBe(without);
+  });
+});

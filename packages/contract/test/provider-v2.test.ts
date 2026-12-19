@@ -374,3 +374,73 @@ describe("P4b-1 additions", () => {
     ).toBe(false);
   });
 });
+
+describe("bounds of the attention, subagent and turn events (FB-49 P12)", () => {
+  const open = {
+    key: "k1",
+    sessionId: "s1",
+    kind: "permission",
+    toolName: "Bash",
+    answerable: true,
+    detail: { inputText: "ls", suggestions: [], questions: [] },
+  };
+  const ok = (name: keyof typeof EventSchemas, data: unknown) =>
+    EventSchemas[name].safeParse(data).success;
+
+  it("bounds keys, tool names and agent types", () => {
+    expect(ok("attention.open", { ...open, key: "k".repeat(200) })).toBe(true);
+    expect(ok("attention.open", { ...open, key: "k".repeat(201) })).toBe(false);
+    expect(ok("attention.open", { ...open, key: "" })).toBe(false);
+    expect(ok("attention.open", { ...open, toolName: "t".repeat(257) })).toBe(false);
+    expect(ok("attention.update", { key: "k".repeat(201) })).toBe(false);
+    expect(ok("attention.resolved", { key: "k".repeat(201), by: "gone" })).toBe(false);
+    const up = { sessionId: "s1", agentId: "a", state: "running" };
+    expect(ok("subagent.upsert", { ...up, agentType: "t".repeat(129) })).toBe(false);
+    expect(ok("subagent.upsert", { ...up, openTool: "t".repeat(257) })).toBe(false);
+    expect(ok("subagent.upsert", { ...up, agentId: "a".repeat(201) })).toBe(false);
+    expect(
+      ok("subagent.sign", { sessionId: "s1", agentId: "a".repeat(201), kind: "event", at: T }),
+    ).toBe(false);
+  });
+
+  it("bounds suggestions and questions", () => {
+    const suggestion = { suggestionId: "s", label: "l", scope: "rules", subject: null };
+    const withSuggestions = (n: number) => ({
+      ...open,
+      detail: { ...open.detail, suggestions: Array.from({ length: n }, () => suggestion) },
+    });
+    expect(ok("attention.open", withSuggestions(20))).toBe(true);
+    expect(ok("attention.open", withSuggestions(21))).toBe(false);
+    expect(
+      ok("attention.open", {
+        ...open,
+        detail: { ...open.detail, suggestions: [{ ...suggestion, label: "l".repeat(301) }] },
+      }),
+    ).toBe(false);
+    const question = { question: "q", header: null, multiSelect: false, options: [] };
+    const withQuestions = (n: number) => ({
+      ...open,
+      kind: "question",
+      detail: { ...open.detail, questions: Array.from({ length: n }, () => question) },
+    });
+    expect(ok("attention.open", withQuestions(10))).toBe(true);
+    expect(ok("attention.open", withQuestions(11))).toBe(false);
+    const option = { label: "o", description: null };
+    expect(
+      ok("attention.open", {
+        ...open,
+        detail: {
+          ...open.detail,
+          questions: [{ ...question, options: Array.from({ length: 21 }, () => option) }],
+        },
+      }),
+    ).toBe(false);
+  });
+
+  it("takes a prompt hash as 64 lower-case hex only", () => {
+    const hash = "a".repeat(64);
+    expect(ok("turn.started", { sessionId: "s1", at: T, promptHash: hash })).toBe(true);
+    expect(ok("turn.started", { sessionId: "s1", at: T, promptHash: "A".repeat(64) })).toBe(false);
+    expect(ok("turn.ended", { sessionId: "s1", at: T, promptHash: "abc" })).toBe(false);
+  });
+});

@@ -4,6 +4,7 @@
  * so a plugin author sees the same errors here as the core would drop silently.
  */
 import { type ChildProcess, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
@@ -238,6 +239,77 @@ describe("reference plugin", { timeout: 30_000 }, () => {
     expect(unknown).toMatchObject({ ok: false, code: "not_live" });
   });
 
+  it("keeps requests, workers, turns and attachments in the shapes the core takes", async () => {
+    const launched = await call("session.launch", {
+      projectRoot: ROOT,
+      prompt: "with a file",
+      attachments: [
+        {
+          uploadId: "upl_01ARZ3NDEKTSV4RRFFQ69G5FAV",
+          name: "a.png",
+          kind: "image",
+          mime: "image/png",
+          bytes: 3,
+          path: "/u/a.png",
+          expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+        },
+      ],
+      options: {},
+    });
+    const sessionId = launched.ok ? launched.value.sessionId : "";
+    // The turn carries the hash of the prompt exactly as the op had it: no attachment in it.
+    const hash = createHash("sha256").update("with a file").digest("hex");
+    await until("turn.started", () =>
+      events("turn.started").some((d) => (d as { promptHash?: string }).promptHash === hash),
+    );
+    const inbox = ((await script("script.inbox")) as { inbox: Array<Record<string, unknown>> })
+      .inbox;
+    expect(inbox.find((r) => r.prompt === "with a file")?.attachments).toHaveLength(1);
+    const page = await call("conversation.page", { sessionId, limit: 5 });
+    expect(page.ok && page.value.items[0]?.attachments).toEqual([
+      expect.objectContaining({
+        uploadId: "upl_01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        expired: false,
+        preview: true,
+      }),
+    ]);
+
+    // A request with a suggestion, held by the agent: the same key is sent again on resync, and
+    // an answer to a key the agent does not hold is `gone`, not a failure.
+    await script("script.emit", {
+      event: {
+        ev: "ask",
+        key: "k2",
+        id: sessionId,
+        type: "permission",
+        tool: "bash",
+        input: "rm x",
+        rules: [{ id: "r1", label: "Always", scope: "project", subject: "rm" }],
+      },
+    });
+    await until("open k2", () =>
+      events("attention.open").some((d) => (d as { key: string }).key === "k2"),
+    );
+    const before = events("attention.open").length;
+    expect((await call("reconcile", { trigger: "wake", budgetMs: 1000 })).ok).toBe(true);
+    expect(events("attention.open").length).toBeGreaterThan(before);
+    expect(await call("attention.answer", { key: "k2", behavior: "allow" })).toMatchObject({
+      ok: true,
+      value: {},
+    });
+    expect(await call("attention.answer", { key: "k2", behavior: "allow" })).toMatchObject({
+      ok: true,
+      value: { gone: { code: "not_holding", resolvedBy: "elsewhere" } },
+    });
+
+    // A worker is a background helper unless it says otherwise.
+    await script("script.emit", {
+      event: { ev: "worker", id: sessionId, workerId: "w1", status: "running" },
+    });
+    await until("worker", () => events("subagent.upsert").length > 0);
+    expect(events("subagent.upsert").at(-1)).toMatchObject({ agentId: "w1", shape: "background" });
+  });
+
   it("emits usage, notices and capability changes the contract accepts", async () => {
     await script("script.emit", {
       event: {
@@ -267,6 +339,8 @@ describe("reference plugin", { timeout: 30_000 }, () => {
         "session.upsert",
         "session.ended",
         "attention.open",
+        "subagent.upsert",
+        "turn.started",
         "usage.updated",
         "notice",
         "capabilities.changed",

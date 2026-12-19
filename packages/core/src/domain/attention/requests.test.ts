@@ -331,3 +331,112 @@ describe("generic attention store", () => {
     expect(seen.map((e) => e.type)).toEqual(["attention.resolved"]);
   });
 });
+
+/** FB-49 P12: several producers on one store. */
+class OtherProducer extends FakeProducer {
+  override readonly provider = "other";
+  vetted: string[] = [];
+  refuse = false;
+  code: string | null = null;
+  vet(_row: unknown, _detail: unknown, input: AnswerInput) {
+    this.vetted.push(input.attentionId);
+    return this.refuse
+      ? ({ ok: false, status: 400, code: ErrorCodes.badRequest, message: "no" } as const)
+      : null;
+  }
+  answerAtCode(): string | null {
+    return this.code;
+  }
+}
+
+describe("several producers", () => {
+  let other: OtherProducer;
+  let port: ReturnType<AttentionRequests["connect"]>;
+
+  beforeEach(() => {
+    other = new OtherProducer();
+    port = requests.connect(other);
+  });
+
+  const portInput = (key: string, extra: Partial<AttentionOpenInput> = {}) => {
+    const { provider: _drop, ...rest } = input(key, extra);
+    return rest;
+  };
+
+  it("refuses a provider connected twice, or the attached one", () => {
+    expect(() => requests.connect(new OtherProducer())).toThrow();
+    const same = new FakeProducer();
+    expect(() => requests.connect(same)).toThrow();
+  });
+
+  it("the same key under two providers is two requests, each resolves only its own", () => {
+    const mine = requests.open(input("k"));
+    const theirs = port.open(portInput("k"));
+    expect(mine).not.toBe(theirs);
+    expect(requests.count("s1")).toBe(2);
+    port.resolve("k", { state: "gone", resolvedBy: "interrupt" });
+    expect(requests.row("k")?.id).toBe(mine);
+    expect(port.row("k")).toBeUndefined();
+    expect(requests.get(theirs)?.summary.state).toBe("gone");
+    expect(port.keys()).toEqual([]);
+    expect(requests.keys()).toEqual(["k"]);
+  });
+
+  it("an answer is delivered through the request's own provider, released to its producer", async () => {
+    const theirs = port.open(portInput("k"));
+    const pending = answer(theirs);
+    expect(producer.providers).toEqual(["other"]);
+    expect(other.deliveries).toHaveLength(0); // delivery goes through the store's `deliver`
+    producer.deliveries[0]?.settle({ kind: "ok" });
+    await pending;
+    expect(other.released_).toEqual([{ key: "k", why: "resolved" }]);
+    expect(producer.released_).toEqual([]);
+  });
+
+  it("vet refuses before the claim: nothing delivered, the request stays open", async () => {
+    other.refuse = true;
+    const id = port.open(portInput("k"));
+    expect(await answer(id)).toMatchObject({ ok: false, status: 400 });
+    expect(other.vetted).toEqual([id]);
+    expect(producer.deliveries).toHaveLength(0);
+    expect(port.claimed("k")).toBe(false);
+    expect(requests.count("s1")).toBe(1);
+  });
+
+  it("the summary carries the producer's answerAtCode while the request cannot be answered", () => {
+    other.code = "in_app";
+    const id = port.open(portInput("k", { channel: "none" }));
+    expect(requests.get(id)?.summary).toMatchObject({ answerAtCode: "in_app" });
+    const mine = requests.open(input("m", { channel: "none" }));
+    expect(requests.get(mine)?.summary.answerAtCode).toBeUndefined();
+  });
+
+  it("opens a resolved row again under its own id with reopenId", () => {
+    const id = port.open(portInput("k", { toolUseId: "tu1" }));
+    port.resolve("k", { state: "gone", resolvedBy: "session_end" });
+    const row = requests.get(id)?.summary;
+    expect(row?.state).toBe("gone");
+    const again = port.open(portInput("k", { toolUseId: "tu1", reopenId: id }));
+    expect(again).toBe(id);
+    expect(requests.get(id)?.summary.state).toBe("open");
+  });
+
+  it("a tool-use id another open request of the session holds is stored as null", () => {
+    const first = port.open(portInput("k1", { toolUseId: "tu1" }));
+    const second = port.open(portInput("k2", { toolUseId: "tu1" }));
+    expect(second).not.toBe(first);
+    const stored = db
+      .prepare("SELECT id, tool_use_id FROM attention_requests ORDER BY opened_at, rowid")
+      .all();
+    expect(stored).toEqual([
+      { id: first, tool_use_id: "tu1" },
+      { id: second, tool_use_id: null },
+    ]);
+  });
+
+  it("forgetting a project reaches every producer", () => {
+    requests.forgetProject("prj_1");
+    expect(other.forgotten).toEqual(["prj_1"]);
+    expect(producer.forgotten).toEqual(["prj_1"]);
+  });
+});

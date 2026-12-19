@@ -2,6 +2,18 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-19 — FB-49 P12: Attention, subagents and turns of any plugin
+
+- **What was wrong.** Provider API v2 and `docs/providers.md` described `attention.*`, `subagent.*` and `turn.*` as working, but the core dropped them for every plugin except Claude. Now one consumer (`providers/plugin-events.ts`) takes them for every v2 plugin without a producer of its own in process. Claude keeps its producers unchanged.
+- **The request store takes several producers** (amends P3a, which allowed one). `attach` still names the in-process one, so Claude's code did not move; `connect` gives another provider a port bound to it. Keys are separate per provider, and delivery goes to the request's own producer. Claim, held resolution and first answer wins are the same code for all.
+- **A request never outlives its live session.** Session end, plugin crash, switch-off and a withdrawn capability end it `gone`; a core start ends the rows other plugins left open before anything is served. The plugin sends what the agent still holds, and the same key with the same content opens again under the same id. Rejected: keeping requests open while the plugin is away; nobody could answer them, and their content would stay stored for nobody. Cost: the waiting time starts again, and a push may repeat.
+- **The same key with other content is another request.** The core keeps a SHA-256 of the content (existing column `input_sha256`; the plugin's key is in `host_request_id`, so no migration). The old one ends and a new id opens, so nobody approves what they did not see.
+- **A second watchdog instance** serves other plugins' sessions, same class and thresholds; one API routes by the session's provider. Rejected: one shared instance, which would have meant rebuilding Claude's. The daily cap of automatic asks is counted in the store over both; two asks in flight at the same moment may pass it by one.
+- **Silence rules for plugins.** An identical `subagent.upsert` is not a sign of life. No `watchdog` declared: never silent. No `cpu` sign declared: never flagged while a tool is open, because time in a tool alone never counts (AD-65).
+- **The core keeps the hub-message ledger for other plugins** (`domain/plugin-turns.ts`): the hash is registered before the op and dropped when it fails. A launch has no session id yet, so its hash waits until the first matching `turn.started`. Claude keeps its own ledger.
+- **Contract.** `AttentionSummary.answerAtCode` (optional) words "where to answer" from the plugin's texts. The v2 attention, subagent and turn events got size limits; nothing accepted them before, so nothing breaks.
+- **Uploads of plugin sessions** were refused or never bound, since the store knew only UUID session ids. Such a session now gets a folder named by a hash of its id (a colon is not valid in a Windows file name); UUID folders are unchanged. Files of a launch are still neither bound nor marked sent for other plugins. `DeliveredAttachment.expiresAt` now has the milliseconds the contract's `Time` asks for.
+
 ## 2026-12-19 — FB-82 X11 (Linux half): the Linux job on a real Linux, and it blocks
 
 - **How it was run.** The CI steps ran on real Linux (`node:26-bookworm`, arm64, user `node`) in a throwaway Docker container on this Mac, from a `git archive` of HEAD (nothing mounted, no `--privileged`, no host network): `scripts/linux-ci/run.sh` (`docs/environment.md`, "Linux run"). The first run, before this story, had six real failures in 4033 tests.
@@ -13,6 +25,7 @@ Newest first. Each entry: date, decision, reason. Supersede an entry by adding a
 - **E2E on Linux.** `providers.e2e.test.ts` is the only vitest e2e file that starts no real `claude`; it passes on Linux (33 passed, 4 todo) and is a step of the Linux job. `launch` and `tty-hold` (real `claude`) read a process's cwd and environment through `e2e/src/support/proc-info.ts` (`/proc` on Linux, `lsof`/`ps eww` on macOS); `pgrep` and `ps` are procps on Linux and stay; `openssl` (the e2e TLS proxy) is on Linux too and is replaced when the Windows half needs it.
 - **The Linux CI job blocks** (`ci.yml`): the whole container run, install to e2e, was green twice in a row after the last change (numbers in `docs/environment.md`). Windows stays non-blocking.
 - **Windows half still needs:** `.mjs` fakes launched as `node file` (shebangs), `taskkill` teardown, pipe names in the test helpers, `os.tmpdir()` for short paths, `selfsigned` instead of `openssl`, a `proc-info` branch for win32, `script`-free pair tests (no pty), and a Windows runner to run all of it.
+
 
 ## 2026-12-19 — FB-82 X10: Doctor and remote access per OS
 
