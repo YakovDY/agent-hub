@@ -5,7 +5,7 @@ import { newCommandId } from "../api/client.ts";
 import { useRoster } from "../app-state.ts";
 import { session as authSession } from "../auth/session.ts";
 import { t } from "../i18n/uk.ts";
-import { providerOf } from "../providers/capabilities.ts";
+import { agentNameShown, providerOfSession } from "../providers/capabilities.ts";
 import { useProviders } from "../providers/use-providers.ts";
 import { AttentionCard, attentionFailureText } from "./AttentionCard.tsx";
 import { useNow } from "./SessionRow.tsx";
@@ -113,6 +113,11 @@ export function AttentionRequest({
       <p className="muted">{t("common.loading")}</p>
     );
   }
+  const agent = providerOfSession(
+    providers,
+    sessions.find((s) => s.sessionId === summary.sessionId),
+    summary.sessionId,
+  );
   return (
     <>
       {showsAlreadyAnswered(noteAlreadyAnswered, answeredBeforeOpen) && (
@@ -125,10 +130,8 @@ export function AttentionRequest({
         detail={loaded?.detail ?? null}
         project={projects.find((p) => p.projectId === summary.projectId)}
         session={sessions.find((s) => s.sessionId === summary.sessionId)}
-        provider={providerOf(
-          providers,
-          sessions.find((s) => s.sessionId === summary.sessionId),
-        )}
+        provider={agent}
+        agentName={agentNameShown(providers, agent)}
         resolved={resolved}
         now={now}
         variant={variant}

@@ -2,6 +2,24 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-19 — The agent's name on request cards (proposal, not merged until the user agrees)
+
+- **Rule.** While more than one agent provider is on, a permission or question card names its agent with the quiet `tag agent-tag` of the history rows (full card: in the header before the kind chip; pinned card: in the meta line after the kind chip). With one agent (or no `providers`) nothing changes. One rule for both: `agentNameShown` in `providers/capabilities.ts`, now used by `rowAgent` (history) and `AttentionRequest` (which feeds `AttentionCard` on the attention page, the phone's request page and the pinned card). Side effect: the card's provider is now found by the session id's prefix when the session is not in the roster.
+- **Status.** On a side branch with before/after pictures; not merged until the user agrees.
+
+## 2026-12-19 — One scrollbar in the open tools panel (proposal, not merged until the user agrees)
+
+- **Before:** with "Інструменти" open and "Мої повідомлення" listed, `.conversation-nav` (shared `overflow-y: auto`), `.conversation-nav-open` (`max-height: 50vh; overflow-y: auto`) and the composer's `.panel-foot` (squeezed to 96-123 px of 148) each scrolled.
+- **Now** (`packages/web/src/styles.css`): the panel `.conversation-nav-open` is the only scroller (no `50vh`); `.conversation-nav` is a flex column that clips (`overflow: hidden`) and is capped at `max(160px, calc(67% - 150px))` of the conversation panel, so about a third stays for the chat; the search field is already sticky inside the panel and the toggle sits above it. While the tools are open the composer keeps its height (`flex-shrink: 0`, except with a pinned request card). Measured at 700, 900 and 1200 px: the chat keeps 35% of the panel; the phone layout (own rules in `phone/phone.css`, unchanged) also has one scroller.
+- **Not covered:** a pinned request card plus open tools on a very short window can still squeeze the chat. Unit test `tools-panel-scroll.test.ts` pins the rules.
+- **Status.** On a side branch with before/after pictures; not merged until the user agrees.
+
+## 2026-12-19 — The reason line under the message field shows words, not the code (proposal, not merged until the user agrees)
+
+- **Rule** (`steerReasonText` in `packages/web/src/command-text.ts`; used by the conversation page and the meadow's bubbles). When there are words for the reason (the provider's `steer_reason.<code>` or the generic table), the line shows only the words: "Сесія не працює". When only the generic "Хаб не може керувати цією сесією" is left, the code stays, because it is then the only clue. Failures of a command the user just gave (`steerFailureText`) keep the code.
+- **Changed assertions** (they pinned the code on purpose, `continue.test.tsx` since 2026-12-02): `pages/continue.test.tsx`, `pages/LaunchPage.test.tsx` (the steer-reason table) and `meadow/Bubbles.test.tsx` now expect the words and no `(code)`; new `command-text.test.ts` pins the three cases.
+- **Status.** On a side branch with before/after pictures; not merged until the user agrees.
+
 ## 2026-12-19 — FB-49 cleanup: migration 0026 drops `hosts` and `meta.hook_field_census` (branch only, not merged until FB-49 is accepted)
 
 - **Status:** built on a worktree branch and **not merged into `master`** until the user accepts FB-49: from schema 26 on there is no easy way back to a build older than P4b-3 (see below). Closes the "owed after the acceptance" item of the P4b-3 entry (2026-12-18).

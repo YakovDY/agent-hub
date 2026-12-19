@@ -200,7 +200,10 @@ describe("composer of an asleep session", () => {
       />,
     );
     expect(html).not.toContain("<textarea");
-    expect(html).toContain("(not_live)");
+    // Rule since 2026-12-19 (was: pinned "(not_live)" since 2026-12-02): with words for the
+    // reason, the line shows only the words; the code appears only when no words are left.
+    expect(html).toContain(t("errors.steerReason.not_live"));
+    expect(html).not.toContain("(not_live)");
   });
 
   it("a session opened from history outside the roster gets a continue-only composer", () => {
