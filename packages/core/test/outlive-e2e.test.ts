@@ -473,7 +473,7 @@ describe("hub agents outlive the core (spawned core, real host, fake CLI)", {
     await stopHostDirectly(join(home, "hosts", `${dead}.sock`), token);
     await until("dead host gone", 10_000, () => !alive(hostPidOf(dead)));
 
-    // Put the store back as the previous build left it: open `hosts` rows, no host keys, v24.
+    // Put the store back as the previous build left it: open `hosts` rows, no host keys, v24 (the restart then runs 0025 and 0026).
     const store = new DatabaseSync(join(home, "hub.db"));
     try {
       const keyed = store
@@ -483,6 +483,14 @@ describe("hub agents outlive the core (spawned core, real host, fake CLI)", {
         .all() as Array<{ key: string; value_json: string }>;
       expect(keyed.map((row) => row.key).sort()).toEqual(
         [idling, asking, dead].map((id) => `host/${id}`).sort(),
+      );
+      // Schema 26 has no `hosts` table: make the one a build of schema 24 had (migration 0002).
+      store.exec(
+        `CREATE TABLE hosts (
+           session_id TEXT PRIMARY KEY NOT NULL REFERENCES sessions(session_id) ON DELETE CASCADE,
+           host_pid INTEGER NOT NULL, claude_pid INTEGER, socket_path TEXT NOT NULL,
+           origin TEXT NOT NULL, started_at INTEGER NOT NULL, ended_at INTEGER, exit_reason TEXT
+         ) STRICT`,
       );
       const insert = store.prepare(
         "INSERT INTO hosts (session_id, host_pid, claude_pid, socket_path, origin, started_at) VALUES (?, ?, ?, ?, ?, ?)",
@@ -565,7 +573,7 @@ describe("hub agents outlive the core (spawned core, real host, fake CLI)", {
     });
     const db = new DatabaseSync(join(home, "hub.db"), { readOnly: true });
     try {
-      expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 25 });
+      expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 26 });
       const removed = db
         .prepare("SELECT removed_at FROM sessions WHERE session_id = ?")
         .get(idling) as { removed_at: number | null };
