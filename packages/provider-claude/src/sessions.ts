@@ -15,6 +15,8 @@
  * are dropped here in the same tick: they are never stored, logged, evented, counted or kept,
  * beyond the realpath cache in `Membership` (AD-4).
  */
+
+import type { SessionRecord } from "@agent-hub/contract";
 import {
   activityKindOf,
   DEFAULT_HEALTH,
@@ -37,7 +39,6 @@ import {
   type Membership,
   type Root,
 } from "@agent-hub/core/internal/domain/membership";
-import type { SessionRecord } from "@agent-hub/core/internal/store/sessions";
 import type { Logger } from "@agent-hub/platform/log";
 import type { AgentRow } from "./agents-poller/row.ts";
 import {

@@ -11,7 +11,7 @@
  * core's attention settle needs (`ReconcilePoll`).
  */
 
-import type { ReconcilePoll, ReconcileTrigger } from "@agent-hub/core/internal/reconcile";
+import type { ReconcilePoll, ReconcileTrigger } from "@agent-hub/contract";
 import type { Clock } from "@agent-hub/platform/clock";
 import type { Logger } from "@agent-hub/platform/log";
 import type { PollFailedSignal, PollSignal } from "./signals.ts";

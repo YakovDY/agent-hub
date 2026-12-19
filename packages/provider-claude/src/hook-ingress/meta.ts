@@ -5,7 +5,7 @@
  * store or an event. Values are kept only when they are strings of bounded length.
  */
 import { createHash } from "node:crypto";
-import type { ShareFields } from "@agent-hub/core/internal/domain/artifacts";
+import type { ShareFields } from "@agent-hub/contract";
 
 /** The events (E01, E04) of `packages/hook-shim/events.json`; a core test keeps the two equal. */
 export const HOOK_EVENTS = [

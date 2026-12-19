@@ -9,9 +9,10 @@
  * session's wire adds (never stored). Both are kept as JSON-ready values so a diff is a string
  * comparison per key.
  */
+
+import type { SessionRecord } from "@agent-hub/contract";
 import { toTime } from "@agent-hub/contract";
 import { type EventData, EventSchemas, PROVIDER_V2_LIMITS } from "@agent-hub/contract/provider/v2";
-import type { SessionRecord } from "@agent-hub/core/internal/store/sessions";
 import type { Stamp } from "@agent-hub/platform/clock";
 import type { Logger } from "@agent-hub/platform/log";
 import type { z } from "zod";

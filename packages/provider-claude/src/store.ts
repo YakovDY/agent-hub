@@ -7,7 +7,7 @@
  * `historyMs` leaves memory), applied lazily on every read, so a session the core pruned is never
  * "known" to the plugin: its next signal re-creates it with a full first item.
  */
-import type { SessionRecord } from "@agent-hub/core/internal/store/sessions";
+import type { SessionRecord } from "@agent-hub/contract";
 
 /** `historyDays` default (the core's `DEFAULT_HISTORY_MS`): 90 days. */
 export const DEFAULT_HISTORY_MS = 90 * 24 * 3_600_000;
