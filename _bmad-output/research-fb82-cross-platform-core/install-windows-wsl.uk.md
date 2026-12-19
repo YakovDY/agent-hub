@@ -99,6 +99,7 @@ which node claude git
 
 - **Жоден шлях не має починатися з `/mnt/c`**: інакше це програма з Windows, яку WSL показує як свою.
 - Node **26 або новіший**. Через nvm для Linux: `nvm install 26 && nvm use 26`. Хаб запам'ятає саме цю версію, потім її не видаляй.
+  - Якщо `node` пише `libatomic.so.1: cannot open shared object file`, у дистрибутиві бракує системної бібліотеки: `sudo apt-get update && sudo apt-get install -y libatomic1` (Ubuntu, Debian).
 - Claude Code встановлений у WSL окремо від Windows (`~/.local/bin/claude`), і ти ввійшов у ньому в акаунт: запусти `claude`, напиши «привіт», дочекайся відповіді.
 
 ### 2.2. Завантажити й зібрати
