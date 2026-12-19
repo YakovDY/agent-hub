@@ -392,6 +392,11 @@ describe("bounds of the attention, subagent and turn events (FB-49 P12)", () => 
     expect(ok("attention.open", { ...open, key: "k".repeat(201) })).toBe(false);
     expect(ok("attention.open", { ...open, key: "" })).toBe(false);
     expect(ok("attention.open", { ...open, toolName: "t".repeat(257) })).toBe(false);
+    // FB-49 P13: `rev` is optional, short and opaque.
+    expect(ok("attention.open", { ...open, rev: "r1" })).toBe(true);
+    expect(ok("attention.open", { ...open, rev: "r".repeat(64) })).toBe(true);
+    expect(ok("attention.open", { ...open, rev: "r".repeat(65) })).toBe(false);
+    expect(ok("attention.open", { ...open, rev: "" })).toBe(false);
     expect(ok("attention.update", { key: "k".repeat(201) })).toBe(false);
     expect(ok("attention.resolved", { key: "k".repeat(201), by: "gone" })).toBe(false);
     const up = { sessionId: "s1", agentId: "a", state: "running" };

@@ -68,7 +68,10 @@ export function cutUtf8(text: string, maxBytes: number): { text: string; cut: bo
 
 type OpenData = EventData<"attention.open">;
 
-/** SHA-256 over what the user is asked to approve: session, agent, kind, tool and detail. */
+/**
+ * SHA-256 over what the user is asked to approve: session, agent, kind, tool and detail, and the
+ * plugin's `rev` when it sends one (a request without a `rev` hashes as before P13).
+ */
 export function contentHash(sessionId: string, data: OpenData): string {
   return createHash("sha256")
     .update(
@@ -85,6 +88,7 @@ export function contentHash(sessionId: string, data: OpenData): string {
           q.multiSelect,
           q.options.map((o) => [o.label, o.description]),
         ]),
+        ...(data.rev === undefined ? [] : [data.rev]),
       ]),
       "utf8",
     )
@@ -97,6 +101,8 @@ export class PluginAttention implements AttentionProducer {
   private readonly port: AttentionPort;
   /** The plugin's `answerAtCode` per open request key. */
   private readonly codes = new Map<string, string>();
+  /** The plugin's `rev` per open request key (kept as long as the request is open). */
+  private readonly revs = new Map<string, string>();
 
   constructor(options: PluginAttentionOptions) {
     this.options = options;
@@ -119,10 +125,18 @@ export class PluginAttention implements AttentionProducer {
     return key === null ? null : (this.codes.get(key) ?? null);
   }
 
+  revOf(row: AttentionRow): string | null {
+    const key = row.hostRequestId;
+    return key === null ? null : (this.revs.get(key) ?? null);
+  }
+
   released(key: string, _why: "resolved" | "forgotten", row: AttentionRow): void {
     // A claimed request that was replaced under the same key releases late: keep the new code.
     const live = this.port.row(key);
-    if (live === undefined || live.id === row.id) this.codes.delete(key);
+    if (live === undefined || live.id === row.id) {
+      this.codes.delete(key);
+      this.revs.delete(key);
+    }
   }
 
   projectForgotten(): void {}
@@ -189,6 +203,8 @@ export class PluginAttention implements AttentionProducer {
     if (data.answerAtCode !== undefined && data.answerAtCode !== null) {
       this.codes.set(data.key, data.answerAtCode);
     } else this.codes.delete(data.key);
+    if (data.rev !== undefined) this.revs.set(data.key, data.rev);
+    else this.revs.delete(data.key);
     this.port.open({
       key: data.key,
       ...(reopen ? { reopenId: reopen.id } : {}),

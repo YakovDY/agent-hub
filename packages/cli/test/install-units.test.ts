@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -27,6 +28,7 @@ describe("atomic settings edit", () => {
   posix.it("keeps the mode, creates a missing file 0600, and edits a symlink at its target", () => {
     const file = join(dir, "s.json");
     writeFileSync(file, "{}\n", { mode: 0o640 });
+    chmodSync(file, 0o640);
     editAtomically(file, () => ({ write: Buffer.from("[1]\n") }));
     expect(readFileSync(file, "utf8")).toBe("[1]\n");
     expect(statSync(file).mode & 0o777).toBe(0o640);

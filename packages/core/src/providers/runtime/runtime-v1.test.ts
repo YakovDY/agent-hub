@@ -228,4 +228,13 @@ describe("ProviderRuntime with v1 plugins", { timeout: 20_000 }, () => {
     expect(lines).toEqual([]);
     expect(offs).toEqual([]);
   });
+
+  it("a v1 plugin is not sent the reconcile op on wake (FB-49 P13)", async () => {
+    const r = run([plugin("good", module("demo", `setInterval(() => {}, 1000);`))]);
+    await until("on", () => r.info()[0]?.state === "on");
+    await expect(r.reconcile("wake", 50)).resolves.toBe("skipped");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(lines).toEqual([]);
+    expect(r.info()[0]?.state).toBe("on");
+  });
 });

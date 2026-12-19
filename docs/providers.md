@@ -76,7 +76,7 @@ Every message is JSON only (no functions, `Date`, `Buffer`). Session ids inside 
 | `sessions.resend` (note) | `{sessionIds[]}` (1 to 500 own ids): the core could not apply those sessions' last `session.batch` items; send each again, whole (every field, as a first item). Asked once per session until an apply of it succeeds, never while the core stops | always (a plugin may ignore it) | one-way |
 | `projects.set` (note) | `{projects[]}` (root, ignored folders, active) on every change | always | one-way |
 | `start` / `stop` | `{}` / `{graceMs}` | always | 10 s / grace |
-| `reconcile` | `{trigger: start\|wake, budgetMs}` to `{poll: ok\|failed\|skipped}` | first-party (inline) plugins only today; a worker sends its picture after `welcome` | the budget |
+| `reconcile` | `{trigger: start\|wake, budgetMs}` to `{poll: ok\|failed\|skipped}` | inline plugins on `start` and `wake`; a worker only on `wake` (it sends its picture after `welcome`, so never on `start`) | the budget |
 | `session.message` | `{sessionId, text, attachments[], origin, hubMessageId}` to `{delivery, messageId}` | `message` | `hostCommandTimeoutMs` |
 | `session.interrupt` | `{sessionId}` to `{delivery}` | `interrupt` | same |
 | `session.stop` | `{sessionId, interrupt}` to `{}` | `stop` | same |
@@ -84,7 +84,7 @@ Every message is JSON only (no functions, `Date`, `Buffer`). Session ids inside 
 | `session.continue` | `{sessionId, text, attachments[], model?, effort?, options, takeOver?}` to `{sessionId}` | `continue` | same |
 | `session.setModel` | `{sessionId, model?, effort?}` to the applied `{model?, effort?}` | `models.switchRunning` | 5 s |
 | `session.forget` (note) | `{sessionId}`: the user removed it in the hub | always | one-way |
-| `attention.answer` | `{key, behavior, message?, answers?, suggestionId?}` to `{}`, `{gone: {code, resolvedBy}}` or `{failed: {why}}` | `attention` | 10 s |
+| `attention.answer` | `{key, behavior, message?, answers?, suggestionId?, rev?}` to `{}`, `{gone: {code, resolvedBy}}` or `{failed: {why}}` | `attention` | 10 s |
 | `conversation.page` | `{sessionId, agentId?, before?, after?, limit}` to a `ConversationPage` | `conversation` | 10 s |
 | `conversation.outline` | `{sessionId, q?}` to a `ConversationOutline` | `conversation.outline` | 10 s |
 | `conversation.watch` (note) | `{sessionId, on}` | `conversation.live` | one-way |
@@ -98,6 +98,8 @@ Every message is JSON only (no functions, `Date`, `Buffer`). Session ids inside 
 
 An op your plugin does not define answers `unknown_op`, which the hub treats as "capability absent". `defineProvider()` does this for you.
 
+When the Mac wakes, the hub sends `reconcile {trigger: "wake", budgetMs}` to every worker plugin that is connected and not switched off, and does not wait for it: a plugin that lacks the op, fails it or runs past the budget is neither restarted nor counted as a crash, and never delays the hub's own reconcile. Use it to read the agent's state again and send what changed (sessions, open requests). A v1 plugin is never sent it.
+
 ### Plugin to core (events)
 
 | Event | Data | Notes |
@@ -107,7 +109,7 @@ An op your plugin does not define answers `unknown_op`, which the hub treats as 
 | `turn.started` / `turn.ended` | `{sessionId, at, promptHash?}` | see [Turns](#turns) |
 | `subagent.upsert` | `{sessionId, agentId, agentType?, shape?, parentToolUseId?, state: running\|finished, endReason?, openTool?}` | see [Subagents](#subagents) |
 | `subagent.sign` | `{sessionId, agentId, kind: event\|output\|cpu, at, toolBusy?}` | same |
-| `attention.open` | `{key, sessionId, agentId?, kind: permission\|question, toolName, toolUseId?, answerable, answerAtCode?, detail{inputText, suggestions[], questions[]}}` | see [Attention](#attention); the open request is the one place content is kept while open |
+| `attention.open` | `{key, sessionId, agentId?, kind: permission\|question, toolName, toolUseId?, answerable, answerAtCode?, rev?, detail{inputText, suggestions[], questions[]}}` | see [Attention](#attention); the open request is the one place content is kept while open |
 | `attention.update` | `{key, answerable?, answerAtCode?}` | same |
 | `attention.resolved` | `{key, by: elsewhere\|gone}` | same |
 | `conversation.changed` | `{sessionId, agentId?, reset?}` | a nudge only; the hub then calls `conversation.page{after}` |
@@ -129,9 +131,14 @@ An event the hub understands but may not apply (an undeclared capability, an unk
 3. The hub calls `attention.answer {key, ...}` once per accepted answer; a second answer from another device gets 409 without reaching you. `message` may be absent on a deny: choose your own default. `answers` has one entry per question text. `suggestionId` is always one you offered. Return `{}` when the agent took it, `{gone: {code, resolvedBy}}` when you no longer hold the request, `{failed: {why}}` (a short code) when it could not be delivered: the request stays open. You need not report your own answer back.
 4. Send `attention.resolved` when it was answered elsewhere (`by: "elsewhere"`) or the agent dropped it (`by: "gone"`). The hub never infers this from a request missing in a later resync.
 5. `answerable: false` shows the card without buttons, with the text of `answerAtCode` from your `texts` ("Answer in the IDE").
-6. When the session ends or goes asleep, your plugin crashes or is switched off, or you withdraw the capability, the hub ends the open requests `gone`. After a plugin or core restart send the ones the agent still holds: the same key and content open again under the same id.
+6. `rev` (optional, at most 64 characters, opaque) names the revision of the content under a key. The hub keeps it as long as the request is open and echoes it as `rev` in the `attention.answer` of that request (nothing is added when you sent none). It is part of what makes a request "the same content": another `rev` under the same key ends the old request and opens a new one. Refuse an answer whose `rev` is not the one you hold now with `ProviderError("bad_request", ...)`: the answer is not delivered and the request stays open.
+7. When the session ends or goes asleep, your plugin crashes or is switched off, or you withdraw the capability, the hub ends the open requests `gone`. After a plugin or core restart send the ones the agent still holds: the same key and content open again under the same id.
 
 Limits: 100 open requests per plugin; `key`, ids 200 characters; `toolName` 256; 20 suggestions; 10 questions with 20 options. `inputText` is shown up to 64 KiB and marked as cut beyond it.
+
+### Files of a launch
+
+`session.launch` carries `attachments[]` as `session.message` does: each has an absolute `path` you may read right away and at any time until `expiresAt` (the path is the staged file's, and it stays valid). The prompt itself is not changed. After the launch succeeds the hub binds the files to the new session by a hard link in the session's uploads folder (no copy, one quota charge), marks them sent with a message id and removes both names when they expire. A launch that fails leaves the files staged, so the user can retry. Show them under the first user message through `ConversationItem.attachments` (`uploadId` as delivered). A plugin that keeps its own hub-message ledger (Claude) is not affected.
 
 ### Subagents
 
