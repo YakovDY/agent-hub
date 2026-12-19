@@ -4,7 +4,7 @@ Where work stopped and how the next session resumes. Delete this file once its i
 
 ## Morning list, 2026-12-19 (start here)
 
-Everything below is in `master` and runs on the user's hub; `main` follows after the full gate of the accepted state. Details per item are in the run log further down.
+Everything below is in `master` and runs on the user's hub; `main` equals `master` since 2026-12-19 14:05 (accepted by the user; full verification: `npm test` 4478, gate 54/54, vitest e2e 35 files / 180; the user's database is at schema 26, the copy before it is `~/.agent-hub/backup/hub-pre-0026.db`). Details per item are in the run log further down.
 
 **To check, about 10 minutes in the hub:**
 1. A chat where subagents reported: no reports signed "Ви"; the navigation through your messages skips them.
