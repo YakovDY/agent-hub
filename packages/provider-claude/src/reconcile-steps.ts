@@ -10,9 +10,10 @@
  * Budget and retry delay use the monotonic clock. Returns whether the poll succeeded, which the
  * core's attention settle needs (`ReconcilePoll`).
  */
-import type { Clock } from "@agent-hub/core/internal/domain/clock";
-import type { Logger } from "@agent-hub/core/internal/log";
+
 import type { ReconcilePoll, ReconcileTrigger } from "@agent-hub/core/internal/reconcile";
+import type { Clock } from "@agent-hub/platform/clock";
+import type { Logger } from "@agent-hub/platform/log";
 import type { PollFailedSignal, PollSignal } from "./signals.ts";
 
 /** The registry step is cut after this (or the remaining budget, if less). */

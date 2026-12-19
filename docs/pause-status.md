@@ -2,10 +2,32 @@
 
 Where work stopped and how the next session resumes. Delete this file once its items are picked up. The durable records stay in the ticket tree (`tickets.py status`), `docs/decisions.md` and `docs/backlog.md`.
 
+## Morning list, 2026-12-19 (start here)
+
+Everything below is in `master` and runs on the user's hub; nothing is in `main` (after the acceptance). Details per item are in the run log further down.
+
+**To check, about 10 minutes in the hub:**
+1. A chat where subagents reported: no reports signed "Ви"; the navigation through your messages skips them.
+2. Permission and question cards, the subagent line, launching, continuing from Історія: as before (desktop and phone).
+3. Launch a session with a file and leave the page at once: the agent can read the file.
+4. The evening batch of 2026-12-18: questions as cards in the chat, slamming a slime, a removed session that still runs is in Історія with "Повернути в список".
+5. GitHub → Actions, the run of the last push: macOS and Linux must be green, Windows may be red.
+
+**To decide:**
+1. FB-49: accept it? Then the cleanup migration follows and the merge into `main`.
+2. FB-93: show the conversation before a context compaction? Recommended: yes.
+3. FB-83: five questions in section 9 of `design-fb-83-several-cores.md`.
+4. FB-10 and FB-11: the open questions in their drafts.
+
+**Needs the Windows PC, about 30 minutes:** steps 1 to 9 of `plan-fb-82-x9-service.md`, then 11, 12 and 17 of `plan-fb-82-x10-doctor.md` (both in `_bmad-output/research-fb82-cross-platform-core/`).
+
+**Can be deleted on this Mac:** the Docker images `agent-hub-linux*` and `agent-hub-x11*` and the stopped container `x11-dev`; the logs in `~/Library/Logs/agent-hub-overnight/`. Keep the database copies in `~/.agent-hub/backup/` until FB-49 is accepted.
+
 ## Overnight run 2026-12-17 → 2026-12-18 09:00 (FB-49 rest + FB-82 batch A)
 
 - Guard: `scripts/overnight/overnight.py start "2026-12-18 09:00"` (caffeinate, 5 h floor 30%); weekly cap for this run **40%** (12% at start, 19:59); STOP flag `~/Library/Logs/agent-hub-overnight/STOP`; usage log `~/Library/Logs/agent-hub-overnight/usage-poll.log`. Nothing merges into `main` (after the user's acceptance).
 - Plan: FB-49 P6 rest → P4b-2a → P4b-2b → P4b-3 → P8 → P10 → P11 → epic gate (full `npm run e2e` + full vitest e2e); in parallel FB-82 X1 → X2, X3, X4, X5; plus the Claude text catalogue bug (below, "To check").
+- **2026-12-19 06:55: last merge of the night.** New `e2e/src/providers-mixed.e2e.test.ts`: Claude and the reference plugin connected to one core (history, lists, requests, continue, switching the plugin off); it found no defect. FB-49 leftover: the clock, the logger type and the activity rule moved out of the core (`@agent-hub/platform`, the contract); the Claude plugin's list of core imports went from 32 to 29. Full verification: `npm test` 4447 passed, gate 54/54, full vitest e2e 35 passed files / 180 passed, first run. This push runs the CI.
 - **2026-12-19 06:30: the missing-hooks notice and Claude Code 2.1.353 merged.** Notice: the hub says "Хуки Claude Code не доходять" when a session outside the hub works for a minute or more and no hook of it arrives within 10 minutes; before, the Claude plugin never raised it. A probe on a real terminal session showed that open menus and `/context` send no hooks, so they do not count. Known limit: a shell command typed with `!` that runs longer than 10 minutes would raise it until the next hook. 2.1.353: fixtures identical in structure to 2.1.352. `npm test` 4446, gate 54/54, vitest e2e 25 files / 118.
   - **For the user, FB-93** (`docs/backlog.md`): after a context compaction the chat and "Мої повідомлення" show only the newer part. Cause proven, the fix looks cheap; build it? Recommended: yes.
 - **2026-12-19 05:55: FB-49 P14 and the FB-3 follow-up merged.** P14: project history, opening and continuing from it, and the project's command and model lists work for any plugin; a slow or failed agent does not hold the others back, and the history page names the agents whose sessions are missing. One Opus review: no high, 5 medium and 3 low, all fixed. FB-3: reports of subagents and other agents are hidden in the chat and the outline again, by the record's own marker. Together: `npm test` 4412, gate 54/54, full vitest e2e 34 files / 172, first run. With Claude alone the history looks as before. Not covered by e2e: Claude and a second agent connected at the same time (unit tests only).
@@ -35,7 +57,7 @@ Where work stopped and how the next session resumes. Delete this file once its i
 - **2026-12-18 16:16: FB-49 is built for Claude; the epic gate is green; it waits for the user's acceptance.** On the merged tree: `npm test` 3770, `npm run e2e` 54/54, full vitest e2e 34 files / 152, first run, no reruns. Nothing merged into `main` (after the acceptance).
   - **P4b-3 merged** (3eaf254): session hosts and the hook census live in the Claude plugin's storage; schema 25. One Opus review, no high. On the user's hub: migrated, the running hub session relinked, no warnings, `doctor` 0 failed.
   - **Rollback from schema 25:** stop the core, `PRAGMA user_version = 24`, start the older build (keeps the data), or restore `~/.agent-hub/backup/hub-before-p4b3-20261218.db`.
-  - **Owed after the acceptance:** a cleanup migration that drops `hosts` and `meta.hook_field_census`; smaller leftovers: 32 core modules the Claude package still imports (a ratchet test lists them), the Claude-only settings composition, the upload steps of the reference plugin (`it.todo`).
+  - **Owed after the acceptance:** a cleanup migration that drops `hosts` and `meta.hook_field_census`; smaller leftovers: 29 core modules the Claude package still imports (a ratchet test lists them), the Claude-only settings composition, the upload steps of the reference plugin (`it.todo`).
   - **To accept:** (1) sessions from PhpStorm, a terminal and the hub appear, work, wait and fall asleep as before; (2) launch, continue, message, interrupt, stop, model switch from the hub; (3) permission and question cards, desktop and phone; (4) the limits battery and its panel; (5) the context ring and its popover ("≈" is an estimate); (6) words, not codes, in the launch form's "Дозволи"; (7) `agent-hub status` lists the provider.
   - **Next, on the user's word:** FB-87, FB-85, FB-90; FB-82 X4, then X6-X8 (unblocked by P4b); Claude Code 2.1.352 support.
   - The daytime run that led here:

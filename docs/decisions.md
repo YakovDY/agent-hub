@@ -2,6 +2,12 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-19 — FB-49 leftover: clock, logger type and activity leave the core's internal list
+
+- **Moved.** `domain/clock` (`Stamp`, `Clock`, `Timers`, `systemClock`, `systemTimers`, `stampOf`) to `@agent-hub/platform/clock`; the `Logger`, `LogFields` and `LogLevel` types to `@agent-hub/platform/log` (types only, node-free); `domain/activity` (`activityKindOf`, `deriveActivity`, `ActivityValue`; it depends only on contract types) to `@agent-hub/contract`. The old core paths (`domain/clock.ts`, `domain/activity.ts`, `log.ts`) are thin re-exports, so no other core file changed. `createLogger` and the log writer stay in the core; `provider-claude` non-test files no longer import `domain/clock`, `log` or `domain/activity` from the core (its tests still take `createLogger` from `core/internal/log`, which the ratchet does not count). Logic, names and logged fields unchanged.
+- **Left in the core: `isUnder`.** The core's `domain/paths.ts` version is deliberately not the platform one (off win32 it does not normalise `/a/../b` or `//`; see the 2026-12-16 paths entry), so `control/launcher.ts` keeps importing it from `domain/membership`.
+- **Ratchet (check 4 in `packages/core/src/boundary.test.ts`):** `KNOWN_CLAUDE_IMPORTS` shrinks from 32 to 29 modules (`domain/activity`, `domain/clock`, `log` removed).
+
 ## 2026-12-19 — The Claude plugin raises `no-hooks` on evidence of a missed hook
 
 - **Amends the "Notices." entry** ("`no_hooks` stays derived by the web"): with `providers` in the snapshot the Claude plugin emits the notice `no-hooks` (tone `warn`) itself. The web's old rule ("any live session sent no hook for 10 minutes") stays only in the legacy copy for a core without providers; it fired for every idle session during a break.

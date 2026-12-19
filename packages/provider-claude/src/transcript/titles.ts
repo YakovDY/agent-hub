@@ -12,8 +12,8 @@ import {
   systemClock,
   systemTimers,
   type Timers,
-} from "@agent-hub/core/internal/domain/clock";
-import type { Logger } from "@agent-hub/core/internal/log";
+} from "@agent-hub/platform/clock";
+import type { Logger } from "@agent-hub/platform/log";
 import type { TitleSignal } from "../signals.ts";
 import { titleText } from "./history.ts";
 

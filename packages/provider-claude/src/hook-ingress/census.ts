@@ -4,7 +4,7 @@
  * as outside leaves no trace) and is persisted in the plugin's storage under `hookFieldCensus`
  * (FB-49 P4b-3; it lived in `meta.hook_field_census`) whenever it grows.
  */
-import type { Logger } from "@agent-hub/core/internal/log";
+import type { Logger } from "@agent-hub/platform/log";
 import type { PluginStorage } from "../storage.ts";
 import { CENSUS_FIELDS_MAX, CENSUS_NAME_MAX, isHookEvent } from "./meta.ts";
 

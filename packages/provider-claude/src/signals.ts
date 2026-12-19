@@ -5,7 +5,7 @@
  */
 import type { Health } from "@agent-hub/contract";
 import type { ExitingFrame, ReadyFrame, StateFrame, TurnFrame } from "@agent-hub/contract/host";
-import type { Stamp } from "@agent-hub/core/internal/domain/clock";
+import type { Stamp } from "@agent-hub/platform/clock";
 import type { AgentRow } from "./agents-poller/row.ts";
 import type {
   BackgroundFields,

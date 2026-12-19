@@ -5,11 +5,11 @@
  * held events and one resync at the end, single flight with one queued run.
  */
 
-import type { Timers } from "@agent-hub/core/internal/domain/clock";
 import { Membership } from "@agent-hub/core/internal/domain/membership";
 import { EventBus } from "@agent-hub/core/internal/events/bus";
 import { createLogger } from "@agent-hub/core/internal/log";
 import { Reconciler, type ReconcilerOptions } from "@agent-hub/core/internal/reconcile";
+import type { Timers } from "@agent-hub/platform/clock";
 import { describe, expect, it } from "vitest";
 import { claudeRoster } from "../../core/test/support/claude-roster.ts";
 import { AgentsPoller, type RunResult } from "./agents-poller/poller.ts";

@@ -13,8 +13,8 @@
  * 8 MiB; 204 accepted.
  */
 import { createHash, timingSafeEqual } from "node:crypto";
-import { type Clock, stampOf, systemClock } from "@agent-hub/core/internal/domain/clock";
-import type { Logger } from "@agent-hub/core/internal/log";
+import { type Clock, stampOf, systemClock } from "@agent-hub/platform/clock";
+import type { Logger } from "@agent-hub/platform/log";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import type { HookSignal } from "../signals.ts";
 import { HeldHooks, type Hold } from "./held.ts";

@@ -45,10 +45,12 @@ Needs `npm run build` first (the dev core serves the built web client and the se
 | `packages/mcp-share/`, artifact routes, domain and store | none | share |
 | auth, devices, host guard, push routes and service, `store/devices`, TLS proxy and fake push | E06 | remote, push |
 | metrics domain and route | none | metrics |
-| provider runtime, gateway and worker entry (`providers/runtime/`, `gateway`, `usage`, `api/usage-routes`, `plugin-worker`), `provider-claude/src/usage/`, `packages/contract/src/provider/`, `examples/provider-reference/` | none | providers (no real `claude`: a fake agent) |
+| provider runtime, gateway and worker entry (`providers/runtime/`, `gateway`, `usage`, `api/usage-routes`, `plugin-worker`), `provider-claude/src/usage/`, `packages/contract/src/provider/`, `examples/provider-reference/` | none | providers (no real `claude`: a fake agent), providers-mixed (real `claude`, haiku: Claude and the reference plugin on one core) |
 | generic attention domain (`domain/attention`) | E03 | providers, attention, held-hook, question, restart-attention, tty-hold |
 | a changed `e2e/src/<name>.e2e.test.ts`, `run-eNN.ts`, `run.ts` or `gate/` | the group it belongs to | that file |
 | anything else (contract, core wiring, store, `package.json`, harness) | all | all |
+
+`providers-mixed` (`e2e/src/providers-mixed.e2e.test.ts`, FB-49 P12-P14) is also selected by the attention, subagent watchdog, upload, conversation/history and roster/session rows: it runs Claude (two haiku turns, one held Bash request, one stopped session for the history) beside the reference plugin and checks providers, merged history and paging, a failing plugin history, `?provider=` lists, one open request each, plugin history open and continue without a Claude host, and the plugin switched off (flood) while Claude's session, request and history stay.
 
 Token and turn numbers: `AGENT_HUB_E2E_USAGE_FILE=<file>` makes the harness append one JSON line per `result` message (tokens, cost, turns); `node e2e/src/support/usage.ts <file>` sums them, and the gate prints the sum when the variable is set. Sessions a hub core launches report only to the core; for those, sum the `usage` of the sandbox transcripts under `~/.claude/projects/`.
 

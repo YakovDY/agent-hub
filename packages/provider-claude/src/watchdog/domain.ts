@@ -7,7 +7,7 @@
  * constructor options and public methods, so `main.ts`, the sink and the tests do not change;
  * it goes when Claude is reached through the gateway (P4, P6).
  */
-import { type Clock, systemClock, type Timers } from "@agent-hub/core/internal/domain/clock";
+
 import type { AskMetricsApi } from "@agent-hub/core/internal/domain/metrics/asks";
 import type { FalseAlarmMetricsApi } from "@agent-hub/core/internal/domain/metrics/false-alarms";
 import type { SilenceEpisodesApi } from "@agent-hub/core/internal/domain/metrics/silence";
@@ -21,8 +21,9 @@ import {
   type WatchdogCoreOptions,
 } from "@agent-hub/core/internal/domain/watchdog/watchdog";
 import type { EventBus } from "@agent-hub/core/internal/events/bus";
-import type { Logger } from "@agent-hub/core/internal/log";
 import type { Db } from "@agent-hub/core/internal/store/db";
+import { type Clock, systemClock, type Timers } from "@agent-hub/platform/clock";
+import type { Logger } from "@agent-hub/platform/log";
 import type { PsRow } from "../process-probe.ts";
 import type { Change } from "../sessions.ts";
 import type { Signal } from "../signals.ts";

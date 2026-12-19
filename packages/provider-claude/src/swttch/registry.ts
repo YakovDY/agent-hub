@@ -31,6 +31,7 @@ import { join } from "node:path";
 import { type Health, toTime } from "@agent-hub/contract";
 import { SWTTCH_HOLDER_OWNER_PREFIX, SWTTCH_PINNED_ACTIONS } from "@agent-hub/contract/host";
 import type { PluginSendResult, PluginSendTarget } from "@agent-hub/core/internal/api/steer-ports";
+import { Membership, type Root } from "@agent-hub/core/internal/domain/membership";
 import {
   type Clock,
   type Stamp,
@@ -38,9 +39,8 @@ import {
   systemClock,
   systemTimers,
   type Timers,
-} from "@agent-hub/core/internal/domain/clock";
-import { Membership, type Root } from "@agent-hub/core/internal/domain/membership";
-import type { Logger } from "@agent-hub/core/internal/log";
+} from "@agent-hub/platform/clock";
+import type { Logger } from "@agent-hub/platform/log";
 import { answerToolVersionOk } from "../attention/route-pin.ts";
 import { isAlive as processIsAlive } from "../process-probe.ts";
 import type { RegistryEntry, RegistryRoute, RegistrySignal } from "../signals.ts";

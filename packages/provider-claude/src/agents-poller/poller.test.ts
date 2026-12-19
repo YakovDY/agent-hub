@@ -1,8 +1,8 @@
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Timers } from "@agent-hub/core/internal/domain/clock";
 import { createLogger } from "@agent-hub/core/internal/log";
+import type { Timers } from "@agent-hub/platform/clock";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { macOnly } from "../../../../test-support/platform.ts";
 import type { PollFailedSignal, PollSignal } from "../signals.ts";

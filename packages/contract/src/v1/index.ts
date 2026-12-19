@@ -186,6 +186,7 @@ import {
   WatchdogMetrics,
 } from "./watchdog.ts";
 
+export { type ActivityValue, activityKindOf, deriveActivity } from "./activity.ts";
 export {
   AdminCensus,
   AdminPairingCode,
