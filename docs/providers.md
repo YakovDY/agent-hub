@@ -50,8 +50,9 @@ Three levels; a lower level can only narrow a higher one: plugin (`manifest.capa
 | `takeOver` | "continue in the hub" for an idle session another program holds |
 | `conversation` (`outline`, `subagentTraces`, `live`) | the conversation tab, search/outline, subagent traces, live updates |
 | `history` | the project's non-live sessions in the history menu |
-| `attention` (`permission`, `question`) | approval and question cards, the badge, push notifications |
-| `subagents.watchdog.signs` | the subagent line and the silence watchdog; `signs` lists which signs of life the plugin reports (`event`, `output`, `cpu`) |
+| `attention` (`permission`, `question`) | approval and question cards, the badge, push notifications; a request of a kind you do not declare is dropped |
+| `subagents` | the subagent line and tree; without `watchdog` a subagent is never called silent or stuck |
+| `subagents.watchdog.signs` | the silence watchdog; `signs` lists which signs of life the plugin reports (`event`, `output`, `cpu`), others are dropped. Without `cpu` a subagent is never flagged while a tool is open (the hub cannot tell a long tool from a stuck one) |
 | `commands` | composer autocomplete |
 | `models` (`effort`, `switchRunning`) | the model and effort pickers (launch form, chat chip); `switchRunning` allows changing them in a running session. An empty or absent list hides the pickers |
 | `uploads` (`images`, `files`) | the attach, drop and paste controls and the accept list |
@@ -75,7 +76,7 @@ Every message is JSON only (no functions, `Date`, `Buffer`). Session ids inside 
 | `sessions.resend` (note) | `{sessionIds[]}` (1 to 500 own ids): the core could not apply those sessions' last `session.batch` items; send each again, whole (every field, as a first item). Asked once per session until an apply of it succeeds, never while the core stops | always (a plugin may ignore it) | one-way |
 | `projects.set` (note) | `{projects[]}` (root, ignored folders, active) on every change | always | one-way |
 | `start` / `stop` | `{}` / `{graceMs}` | always | 10 s / grace |
-| `reconcile` | `{trigger: start\|wake, budgetMs}` to `{poll: ok\|failed\|skipped}` | always | the budget |
+| `reconcile` | `{trigger: start\|wake, budgetMs}` to `{poll: ok\|failed\|skipped}` | first-party (inline) plugins only today; a worker sends its picture after `welcome` | the budget |
 | `session.message` | `{sessionId, text, attachments[], origin, hubMessageId}` to `{delivery, messageId}` | `message` | `hostCommandTimeoutMs` |
 | `session.interrupt` | `{sessionId}` to `{delivery}` | `interrupt` | same |
 | `session.stop` | `{sessionId, interrupt}` to `{}` | `stop` | same |
@@ -83,7 +84,7 @@ Every message is JSON only (no functions, `Date`, `Buffer`). Session ids inside 
 | `session.continue` | `{sessionId, text, attachments[], model?, effort?, options, takeOver?}` to `{sessionId}` | `continue` | same |
 | `session.setModel` | `{sessionId, model?, effort?}` to the applied `{model?, effort?}` | `models.switchRunning` | 5 s |
 | `session.forget` (note) | `{sessionId}`: the user removed it in the hub | always | one-way |
-| `attention.answer` | `{key, behavior, message?, answers?, ...}` to `{}` | `attention` | 10 s |
+| `attention.answer` | `{key, behavior, message?, answers?, suggestionId?}` to `{}`, `{gone: {code, resolvedBy}}` or `{failed: {why}}` | `attention` | 10 s |
 | `conversation.page` | `{sessionId, agentId?, before?, after?, limit}` to a `ConversationPage` | `conversation` | 10 s |
 | `conversation.outline` | `{sessionId, q?}` to a `ConversationOutline` | `conversation.outline` | 10 s |
 | `conversation.watch` (note) | `{sessionId, on}` | `conversation.live` | one-way |
@@ -103,9 +104,12 @@ An op your plugin does not define answers `unknown_op`, which the hub treats as 
 |---|---|---|
 | `session.upsert` | `{sessionId, cwd?, state?, waitingFor?, activity?, title?, pid?, live?, origin?, holder?, steer?, model?, effort?, effortSource?, backgroundTasks?, toolErrorAt?, context?, endReason?, warning?, startedAt?}` | an absent field is unchanged, `null` clears it; the first upsert of a session needs `cwd` and `state`; an upsert with a `state` other than `asleep`/`ended` and no `live` means live. While working, an absent `activity` means `thinking` |
 | `session.ended` | `{sessionId, state: asleep\|ended, endReason?}` | |
-| `turn.started` / `turn.ended` | `{sessionId, at, promptHash?}` | `promptHash` is a SHA-256 the hub matches against its own messages |
-| `subagent.upsert` / `subagent.sign` | the subagent's state and its signs of life | `subagents` capability |
-| `attention.open` / `.update` / `.resolved` | an approval or question that blocks a session | `attention`; the open request is the one place content is kept while open |
+| `turn.started` / `turn.ended` | `{sessionId, at, promptHash?}` | see [Turns](#turns) |
+| `subagent.upsert` | `{sessionId, agentId, agentType?, shape?, parentToolUseId?, state: running\|finished, endReason?, openTool?}` | see [Subagents](#subagents) |
+| `subagent.sign` | `{sessionId, agentId, kind: event\|output\|cpu, at, toolBusy?}` | same |
+| `attention.open` | `{key, sessionId, agentId?, kind: permission\|question, toolName, toolUseId?, answerable, answerAtCode?, detail{inputText, suggestions[], questions[]}}` | see [Attention](#attention); the open request is the one place content is kept while open |
+| `attention.update` | `{key, answerable?, answerAtCode?}` | same |
+| `attention.resolved` | `{key, by: elsewhere\|gone}` | same |
 | `conversation.changed` | `{sessionId, agentId?, reset?}` | a nudge only; the hub then calls `conversation.page{after}` |
 | `artifact.shared` | `{sessionId, path, title, note?, key?}` | the hub checks the path; a repeated `key` (e.g. a tool-use id) adds no second artifact |
 | `usage.updated` | a `UsageSnapshot` | indicator (share left, tone) and panel rows, already localised by the plugin |
@@ -115,6 +119,33 @@ An op your plugin does not define answers `unknown_op`, which the hub treats as 
 | `load.sample` | `{cpuMs}` | CPU of children the plugin ran, for the hub's load budget |
 
 The hub validates every event and result with the contract's zod schemas (`EventSchemas`, `OpSchemas`). An invalid event is dropped and logged once per plugin and event name (`provider_event_invalid`); an invalid op result is a failed call.
+
+An event the hub understands but may not apply (an undeclared capability, an unknown or sleeping session, a limit) is dropped with one `provider_event_dropped {provider, ev, code}` line per plugin, event and code.
+
+### Attention
+
+1. Send the session first (`session.upsert`, with `state: "waiting"` while it is blocked: the hub does not derive it), then `attention.open`. A request needs a live session of yours in a registered project.
+2. `key` names one request. Never reuse it for another one: an answer carries only the key, so one already on its way would reach the new request. The same key with the same content while open changes nothing but `answerable` and `answerAtCode`, so you may send your open requests again at any time. The same key with other content ends the old request `gone` and opens a new one.
+3. The hub calls `attention.answer {key, ...}` once per accepted answer; a second answer from another device gets 409 without reaching you. `message` may be absent on a deny: choose your own default. `answers` has one entry per question text. `suggestionId` is always one you offered. Return `{}` when the agent took it, `{gone: {code, resolvedBy}}` when you no longer hold the request, `{failed: {why}}` (a short code) when it could not be delivered: the request stays open. You need not report your own answer back.
+4. Send `attention.resolved` when it was answered elsewhere (`by: "elsewhere"`) or the agent dropped it (`by: "gone"`). The hub never infers this from a request missing in a later resync.
+5. `answerable: false` shows the card without buttons, with the text of `answerAtCode` from your `texts` ("Answer in the IDE").
+6. When the session ends or goes asleep, your plugin crashes or is switched off, or you withdraw the capability, the hub ends the open requests `gone`. After a plugin or core restart send the ones the agent still holds: the same key and content open again under the same id.
+
+Limits: 100 open requests per plugin; `key`, ids 200 characters; `toolName` 256; 20 suggestions; 10 questions with 20 options. `inputText` is shown up to 64 KiB and marked as cut beyond it.
+
+### Subagents
+
+`subagent.upsert` reports a subagent that runs inside one of your live sessions. `shape` matters: a status ask goes only for `background` ones (a foreground one blocks its parent); the default is `unknown`. `openTool` is the tool it is in (`null` when it left it; absent = unchanged). `finished` ends it (`endReason` defaults to `stopped`), `running` again reopens it.
+
+With `subagents.watchdog` the hub runs the silence clock: no sign of life for `watchdogSilentMs` makes it silent, `watchdogFlagMs` flags it stuck. A **change** in `subagent.upsert` is a sign of life; an identical repeat is not, so a resync never hides silence. Otherwise send `subagent.sign` when it did something (`event`), wrote output (`output`) or its tool used CPU (`cpu`, `toolBusy: false` says the tool is idle). One sign a second is enough; more are ignored. Waiting for the user is not silence: give the request the subagent's `agentId`.
+
+The status ask arrives as `session.message` with `origin: "watchdog"` and a fixed text, only when you declare `message` and the session's `steer.message` is true.
+
+Limits: 200 running subagents per session, 1000 per plugin.
+
+### Turns
+
+Send `turn.started` and `turn.ended` once, when they happen; they are facts, not state to resend. `turn.ended` sets the "unseen" mark and counts a turn. `promptHash` is the lower-case hex SHA-256 of the prompt **exactly** as `session.message`, `session.continue` or `session.launch` carried it in `text`/`prompt` (UTF-8, without attachments). The hub matches it within 60 s against its own messages and counts the turn as the hub's; any other hash counts as an answer given elsewhere. Without it, a turn that starts within 60 s of a hub message is taken as the hub's and any other as started elsewhere, and prompts typed elsewhere are not counted. A future `at` is read as now, one older than 24 h is dropped.
 
 ### The read side (conversation, commands, models)
 
@@ -177,7 +208,7 @@ In `config.json` (`~/.agent-hub/config.json`):
 ## 7. Lifecycle, restart and switch-off
 
 - **Load.** A first-party package of the hub (inside the hub's `packages/` with `agentHub.firstParty` in its `package.json`) runs inline in the core; every other plugin runs in a worker thread. Plugins start after the API is up and never delay the core.
-- **Start.** The worker sends `hello`; the hub validates the manifest and the version, answers with the `welcome` note, then `start` (10 s). After a core restart a plugin's sessions are asleep until it reports them again, so send the full picture of every open session after `welcome`.
+- **Start.** The worker sends `hello`; the hub validates the manifest and the version, answers with the `welcome` note, then `start` (10 s). After a core restart a plugin's sessions are asleep until it reports them again, so send the full picture after `welcome`: every open session, then its open requests, then its running subagents.
 - **Health.** The hub pings a worker every 30 s (5 s to answer); three misses count as a crash.
 - **Crash.** A v2 worker is restarted after 1 s, 5 s and 30 s, its sessions asleep meanwhile (state `restarting`). A fourth crash within 10 minutes switches it off with `crash_loop`.
 - **Switch-off for good** (one `provider_off {index, provider, reason}` log line, its sessions go asleep, restart the core to try again): `bad_hello` (invalid manifest), `id_taken` (id already used by an earlier entry, or `claude`), `api_unsupported`, `flood` (more than 1000 events within 10 s; the rest is dropped unparsed), `crash_loop`, `start_timeout`, `start_failed` (the plugin answered `start` with an error).
@@ -199,7 +230,7 @@ In `config.json` (`~/.agent-hub/config.json`):
 ## 8. Test your plugin
 
 - **Unit.** `examples/provider-reference/plugin.test.ts` calls the plugin through the envelope with no hub: every op argument and value and every emitted event is parsed with `OpSchemas` and `EventSchemas`. Copy it and the fake-agent pattern for your own agent.
-- **In a real core.** `e2e/src/providers.e2e.test.ts` starts a dev core with the reference plugin and drives the fake agent through its scripted control socket (`emit` pushes any agent event, `inbox` returns what the plugin sent): sessions in the roster, activity, notices, capabilities, usage, storage, a crash loop, a flood, a v1 plugin beside it. It starts no real `claude`. Run it with `AGENT_HUB_E2E=1 npx vitest run --project @agent-hub/e2e src/providers.e2e.test.ts`.
+- **In a real core.** `e2e/src/providers.e2e.test.ts` starts a dev core with the reference plugin and drives the fake agent through its scripted control socket (`emit` pushes any agent event, `inbox` returns what the plugin sent): sessions in the roster, activity, notices, capabilities, usage, storage, approvals and questions, subagents and the watchdog, turns, an upload, a crash loop, a flood, a v1 plugin beside it. It starts no real `claude`. Run it with `AGENT_HUB_E2E=1 npx vitest run --project @agent-hub/e2e src/providers.e2e.test.ts`.
 - **By hand.** Run `node examples/provider-reference/fake-agent.ts --socket /tmp/agent.sock --auto`, connect the plugin with `providerOptions.reference.agentSocket` set to that path, and watch the hub.
 - A dev core (`AGENT_HUB_DEV=1`) reads `AGENT_HUB_PROVIDER_RESTART_MS=100,100,100` to shorten the restart backoff in tests.
 

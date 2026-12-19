@@ -141,6 +141,17 @@
                 }
               ]
             },
+            "answerAtCode": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "openedAt": {
               "type": "string",
               "format": "date-time",
@@ -574,6 +585,17 @@
                 }
               ]
             },
+            "answerAtCode": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "openedAt": {
               "type": "string",
               "format": "date-time",
@@ -902,6 +924,17 @@
                     }
                   ]
                 },
+                "answerAtCode": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 64
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "openedAt": {
                   "type": "string",
                   "format": "date-time",
@@ -1200,6 +1233,17 @@
                 }
               ]
             },
+            "answerAtCode": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "openedAt": {
               "type": "string",
               "format": "date-time",
@@ -1361,6 +1405,17 @@
                       "background",
                       "host"
                     ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "answerAtCode": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 64
                   },
                   {
                     "type": "null"
@@ -1599,6 +1654,17 @@
                 "background",
                 "host"
               ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "answerAtCode": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 64
             },
             {
               "type": "null"
@@ -11836,6 +11902,17 @@
                       "background",
                       "host"
                     ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "answerAtCode": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 64
                   },
                   {
                     "type": "null"

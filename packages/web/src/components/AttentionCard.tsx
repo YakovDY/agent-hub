@@ -261,7 +261,15 @@ const ANSWER_AT_TEXT: Record<string, PlainKey> = {
  * Where the user can answer a request the hub cannot (an open enum): the provider's
  * `answer_at.<where>`, then the generic table, then the code as it is.
  */
-function answerAtText(answerAt: string, provider: WebProvider): string {
+function answerAtText(
+  answerAt: string,
+  provider: WebProvider,
+  answerAtCode?: string | null,
+): string {
+  if (answerAtCode) {
+    const coded = providerText(provider, answerAtCode);
+    if (coded !== null) return coded;
+  }
   const own = providerText(provider, `answer_at.${answerAt}`);
   if (own !== null) return own;
   return Object.hasOwn(ANSWER_AT_TEXT, answerAt)
@@ -553,7 +561,7 @@ export function AttentionCard({
               {!summary.answerable && summary.answerAt !== null && (
                 <p className="muted small attention-answer-at">
                   {t("attention.question.cannotAnswer", {
-                    where: answerAtText(summary.answerAt, provider),
+                    where: answerAtText(summary.answerAt, provider, summary.answerAtCode),
                   })}
                 </p>
               )}
@@ -582,7 +590,7 @@ export function AttentionCard({
               {!summary.answerable && summary.answerAt !== null && (
                 <p className="muted small attention-answer-at">
                   {t("attention.request.cannotAnswer", {
-                    where: answerAtText(summary.answerAt, provider),
+                    where: answerAtText(summary.answerAt, provider, summary.answerAtCode),
                   })}
                 </p>
               )}

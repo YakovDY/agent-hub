@@ -1,27 +1,43 @@
 /**
- * FB-49 P9: provider plugins end to end with the reference plugin (`examples/provider-reference`)
- * and its fake agent. NO real `claude` runs: the cores below point `claudeBin` at a stub that
- * lists no agents, so this file may run beside anything and never counts against the
- * one-real-`claude`-at-a-time rule. Each case starts a dev core on a temp home.
+ * FB-49 P9 and P12: provider plugins end to end with the reference plugin
+ * (`examples/provider-reference`) and its fake agent. NO real `claude` runs: the cores below
+ * point `claudeBin` at a stub that lists no agents, so this file may run beside anything and
+ * never counts against the one-real-`claude`-at-a-time rule. Each case starts a dev core on a
+ * temp home.
  *
- * What the current core can serve is asserted here (hello/negotiation, session upsert/ended into
- * the roster and snapshot, notices, capability changes, usage, plugin storage, restart policy,
- * flood, a v1 plugin beside it). Steps that need the API routes of P5 (read side) and P6
- * (control side) are `it.todo` with the story that enables them.
+ * Asserted here: hello/negotiation, session upsert/ended into the roster and snapshot, notices,
+ * capability changes, usage, plugin storage, restart policy, flood, a v1 plugin beside it, the
+ * control side (launch, message, interrupt, stop, continue, model), the read side
+ * (conversation, outline, live nudges, artifacts, commands) and, since P12, the events any
+ * plugin sends for attention, subagents and turns: a permission request listed, answered once
+ * (CAS) and never kept in the store, a suggestion and a question answered, invalid answers,
+ * a request answered elsewhere, a request reopened under the same id after a plugin crash and
+ * after a core restart, the subagent tree with silence, status ask, flag, false alarm and the
+ * watchdog log (short `watchdog*Ms` values), turn ends and the hub-message ledger
+ * (`hub_messages`, `turn.end`), and an upload delivered beside the text, bound and shown in
+ * the conversation.
  */
 import { type ChildProcess, spawn } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "node:sqlite";
 import {
   AdminProviders,
+  type Attention,
+  AttentionList,
+  type AttentionSummary,
+  ConversationPage,
   type EventEnvelope,
   ProjectsRegisterAccepted,
   type ProviderInfo,
   type Session,
   type Snapshot,
+  type SubagentSummary,
+  Upload,
+  WatchdogLogPage,
 } from "@agent-hub/contract";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type DevCore, startDevCore } from "./support/dev-core.ts";
@@ -148,7 +164,8 @@ async function rig(
   expect(registered.status, JSON.stringify(registered.body)).toBe(200);
   ProjectsRegisterAccepted.parse(registered.body);
   const stream = await client.events();
-  const snapshot = () => client.snapshot();
+  // `self` is read at call time: a restart swaps `core`, `client` and `stream` (`restartCore`).
+  const snapshot = () => self.client.snapshot();
   const self: Rig = {
     dir,
     agent,
@@ -160,9 +177,11 @@ async function rig(
     session: async (id) => (await snapshot()).sessions.find((s) => s.sessionId === id),
     provider: async (id) => (await snapshot()).providers?.find((p) => p.id === id),
     admin: async () =>
-      AdminProviders.parse((await adminRequest(core.adminSock, "GET", "/admin/v1/providers")).body),
+      AdminProviders.parse(
+        (await adminRequest(self.core.adminSock, "GET", "/admin/v1/providers")).body,
+      ),
     state(provider, key) {
-      const db = new Database(join(core.home, "hub.db"), { readOnly: true });
+      const db = new Database(join(self.core.home, "hub.db"), { readOnly: true });
       try {
         const row = db
           .prepare("SELECT value_json FROM provider_state WHERE provider = ? AND key = ?")
@@ -173,8 +192,8 @@ async function rig(
       }
     },
     async dispose() {
-      stream.close();
-      await core.dispose();
+      self.stream.close();
+      await self.core.dispose();
       agent.stop();
       rmSync(dir, { recursive: true, force: true });
     },
@@ -194,6 +213,73 @@ const referenceOnly = ({ dir, agent }: { dir: string; agent: FakeAgent }) => ({
 
 const frames = (rig: Rig, type: string): EventEnvelope[] =>
   rig.stream.events.filter((e) => e.type === type);
+
+/** Stops the core cleanly and starts it again on the same home and ports (the agent lives on). */
+async function restartCore(r: Rig): Promise<void> {
+  r.stream.close();
+  const { home, offset } = r.core;
+  await r.core.stop();
+  r.core = await startDevCore({}, { reuse: { home, offset } });
+  r.client = await HubClient.pair(r.core.baseUrl, r.core.adminSock);
+  r.stream = await r.client.events();
+}
+
+/** Reads the hub's database read-only (the way `rig.state` does). */
+function queryDb<T>(r: Rig, sql: string, ...params: Array<string | number>): T[] {
+  const db = new Database(join(r.core.home, "hub.db"), { readOnly: true });
+  try {
+    return db.prepare(sql).all(...params) as T[];
+  } finally {
+    db.close();
+  }
+}
+
+const errorCode = (body: unknown): string | undefined =>
+  (body as { error?: { code?: string } }).error?.code;
+
+/** The fake agent's inbox: what the plugin sent it, without the listing calls. */
+async function inboxOf(r: Rig): Promise<Array<Record<string, unknown>>> {
+  return ((await r.agent.script("script.inbox")).inbox as Array<Record<string, unknown>>).filter(
+    (request) => request.cmd !== "models",
+  );
+}
+
+/** Every attention request the hub shows, open or resolved, newest first. */
+async function attentionOf(r: Rig, state: "open" | "recent" = "open"): Promise<AttentionSummary[]> {
+  const answer = await r.client.http("GET", `/api/v1/attention?state=${state}`);
+  expect(answer.status).toBe(200);
+  return AttentionList.parse(answer.body).items;
+}
+
+async function attentionById(r: Rig, id: string): Promise<Attention> {
+  const answer = await r.client.http("GET", `/api/v1/attention/${id}`);
+  expect(answer.status).toBe(200);
+  return answer.body as Attention;
+}
+
+/** The agent asks; resolves with the hub's summary of the request (found by its tool name). */
+async function askAndFind(
+  r: Rig,
+  sessionId: string,
+  key: string,
+  extra: Record<string, unknown> = {},
+): Promise<AttentionSummary> {
+  await r.agent.emit({
+    ev: "ask",
+    key,
+    id: sessionId,
+    type: "permission",
+    tool: `tool-${key}`,
+    input: `input of ${key}`,
+    ...extra,
+  });
+  return until(`attention ${key}`, async () =>
+    (await attentionOf(r)).find((a) => a.toolName === `tool-${key}`),
+  );
+}
+
+const answerOf = (r: Rig, attentionId: string, body: Record<string, unknown> = {}) =>
+  r.client.command("attention.answer", { attentionId, behavior: "allow", ...body });
 
 describe.skipIf(!ENABLED)(
   "provider plugins (reference plugin, fake agent)",
@@ -440,18 +526,521 @@ describe.skipIf(!ENABLED)(
         expect(data.provider).toBe("reference");
         expect(data.usage.indicator.tone).toBe("warn");
       });
+    });
 
-      // Needs the API routes of P5 (read side) and P6 (control side) on the plugin ops.
-      // The reference plugin has no `uploads` capability (its agent reads text only): the
-      // attachment path needs the P6 control ops and an uploads-capable plugin.
-      it.todo("upload attachment delivered to the agent and enriched in the conversation (P6)");
-      it.todo(
-        "permission request answered in the hub: CAS, already_resolved on the second answer (P4/P6)",
-      );
-      it.todo("question answered; request answered elsewhere (P4/P6)");
-      it.todo(
-        "subagent start, silence, ask (fixed text reaches the agent), flag, false alarm (P4/P6)",
-      );
+    describe("attention of a plugin: requests, answers, suggestions and questions (P12)", () => {
+      let r: Rig;
+      beforeAll(async () => {
+        r = await rig("attention", referenceOnly);
+        await until("on", async () => (await r.provider("reference"))?.state === "on");
+        await r.agent.emit({ ev: "session", id: "s1", cwd: r.root, status: "idle" });
+        await until("session", () => r.session("reference:s1"));
+      });
+      afterAll(async () => {
+        await r?.dispose();
+      });
+
+      it("lists a permission request with a readable detail; two answers at once give one 200 and one 409; the store keeps no detail", async () => {
+        const summary = await askAndFind(r, "s1", "k1");
+        expect(summary).toMatchObject({
+          sessionId: "reference:s1",
+          kind: "permission",
+          state: "open",
+          channel: "host",
+          answerable: true,
+        });
+        expect((await r.session("reference:s1"))?.attentionCount).toBe(1);
+        expect((await attentionById(r, summary.id)).detail).toMatchObject({
+          inputText: "input of k1",
+          questions: [],
+          suggestions: [],
+        });
+
+        const [first, second] = await Promise.all([
+          answerOf(r, summary.id),
+          answerOf(r, summary.id),
+        ]);
+        const statuses = [first.status, second.status].sort();
+        expect(statuses, JSON.stringify([first.body, second.body])).toEqual([200, 409]);
+        const loser = first.status === 409 ? first : second;
+        expect(errorCode(loser.body)).toBe("already_resolved");
+
+        // The agent heard one answer.
+        const answers = (await inboxOf(r)).filter((q) => q.cmd === "answer" && q.key === "k1");
+        expect(answers).toEqual([expect.objectContaining({ behavior: "allow" })]);
+        expect((await attentionById(r, summary.id)).summary).toMatchObject({
+          state: "answered_in_hub",
+          resolvedBy: "hub",
+          decision: "allow",
+        });
+        expect((await attentionById(r, summary.id)).detail).toBeNull();
+        const [row] = queryDb<{ detail_json: string | null; input_json: string | null }>(
+          r,
+          "SELECT detail_json, input_json FROM attention_requests WHERE id = ?",
+          summary.id,
+        );
+        expect(row).toEqual({ detail_json: null, input_json: null });
+        expect((await r.session("reference:s1"))?.attentionCount).toBe(0);
+      });
+
+      it("answers with a suggestion; an unknown suggestion is a 400 and nothing reaches the agent", async () => {
+        const summary = await askAndFind(r, "s1", "k2", {
+          rules: [{ id: "r1", label: "Always allow bash", scope: "rules", subject: "bash" }],
+        });
+        expect((await attentionById(r, summary.id)).detail?.suggestions).toEqual([
+          expect.objectContaining({ suggestionId: "r1", label: "Always allow bash" }),
+        ]);
+        const bad = await answerOf(r, summary.id, { suggestionId: "nope" });
+        expect(bad.status, JSON.stringify(bad.body)).toBe(400);
+        expect((await attentionById(r, summary.id)).summary.state).toBe("open");
+        expect((await inboxOf(r)).filter((q) => q.cmd === "answer" && q.key === "k2")).toEqual([]);
+
+        const good = await answerOf(r, summary.id, { suggestionId: "r1" });
+        expect(good.status, JSON.stringify(good.body)).toBe(200);
+        expect((await inboxOf(r)).filter((q) => q.cmd === "answer" && q.key === "k2")).toEqual([
+          expect.objectContaining({ behavior: "allow", suggestionId: "r1" }),
+        ]);
+      });
+
+      it("answers a question; answers that do not match the questions are a 400", async () => {
+        const summary = await askAndFind(r, "s1", "k3", {
+          type: "question",
+          questions: [{ text: "Pick one?", header: "Pick", options: ["A", "B"] }],
+        });
+        expect(summary.kind).toBe("question");
+        expect((await attentionById(r, summary.id)).detail?.questions).toEqual([
+          expect.objectContaining({
+            question: "Pick one?",
+            header: "Pick",
+            options: [
+              { label: "A", description: null },
+              { label: "B", description: null },
+            ],
+          }),
+        ]);
+        for (const answers of [{}, { "Another question?": "A" }]) {
+          const bad = await answerOf(r, summary.id, { answers });
+          expect(bad.status, JSON.stringify(bad.body)).toBe(400);
+          expect(errorCode(bad.body)).toBe("invalid_answers");
+        }
+        expect((await attentionById(r, summary.id)).summary.state).toBe("open");
+        expect((await inboxOf(r)).filter((q) => q.cmd === "answer" && q.key === "k3")).toEqual([]);
+
+        const good = await answerOf(r, summary.id, { answers: { "Pick one?": "B" } });
+        expect(good.status, JSON.stringify(good.body)).toBe(200);
+        expect((await inboxOf(r)).filter((q) => q.cmd === "answer" && q.key === "k3")).toEqual([
+          expect.objectContaining({ answers: { "Pick one?": "B" } }),
+        ]);
+      });
+
+      it("a request answered elsewhere ends answered_elsewhere, and a late answer is a 409", async () => {
+        const summary = await askAndFind(r, "s1", "k4");
+        await r.agent.emit({ ev: "ask_done", key: "k4", by: "elsewhere" });
+        const done = await until("answered elsewhere", async () => {
+          const found = await attentionById(r, summary.id);
+          return found.summary.state === "answered_elsewhere" ? found : null;
+        });
+        expect(done.summary.resolvedBy).toBe("elsewhere");
+        expect(done.detail).toBeNull();
+        const late = await answerOf(r, summary.id);
+        expect(late.status).toBe(409);
+        expect(errorCode(late.body)).toBe("already_resolved");
+      });
+
+      it("an answer to a request the agent no longer holds is already_resolved, not a failure", async () => {
+        const summary = await askAndFind(r, "s1", "k5");
+        // The agent drops it without telling the plugin (a script client plays "the terminal").
+        expect((await r.agent.script("answer", { key: "k5", behavior: "allow" })).known).toBe(true);
+        const late = await answerOf(r, summary.id);
+        expect(late.status, JSON.stringify(late.body)).toBe(409);
+        expect(errorCode(late.body)).toBe("already_resolved");
+        const found = await attentionById(r, summary.id);
+        expect(found.summary.state).not.toBe("open");
+        expect(found.summary.resolvedBy).toBe("elsewhere");
+      });
+
+      it("drops a request of a session the roster does not know, without naming it in the log", async () => {
+        await r.agent.emit({
+          ev: "ask",
+          key: "k6",
+          id: "nobody",
+          type: "permission",
+          tool: "tool-k6",
+        });
+        await sleep(500);
+        expect((await attentionOf(r)).some((a) => a.toolName === "tool-k6")).toBe(false);
+        // The log names no unknown session id and no key.
+        expect(r.core.logs().some((l) => JSON.stringify(l).includes("nobody"))).toBe(false);
+      });
+    });
+
+    describe("a request survives a plugin crash and a core restart (P12)", () => {
+      let r: Rig;
+      beforeAll(async () => {
+        r = await rig("attention-restart", referenceOnly, FAST_RESTARTS);
+        await until("on", async () => (await r.provider("reference"))?.state === "on");
+        await r.agent.emit({ ev: "session", id: "s1", cwd: r.root, status: "idle" });
+        await until("session", () => r.session("reference:s1"));
+      });
+      afterAll(async () => {
+        await r?.dispose();
+      });
+
+      it("a crash ends the open request gone, and the restarted plugin reopens it under the same id", async () => {
+        const summary = await askAndFind(r, "s1", "kc");
+        await r.agent.emit({ ev: "crash" });
+        const ended = await r.stream.waitFor(
+          (e) =>
+            e.type === "attention.resolved" &&
+            (e.data as { attention: AttentionSummary }).attention.id === summary.id,
+          15_000,
+        );
+        expect((ended.data as { attention: AttentionSummary }).attention).toMatchObject({
+          state: "gone",
+          resolvedBy: "session_end",
+        });
+        // The agent still holds the request: the plugin sends it again after its restart.
+        const back = await until("reopened", async () => {
+          const found = (await attentionOf(r)).find((a) => a.id === summary.id);
+          return found ?? null;
+        });
+        expect(back).toMatchObject({ state: "open", resolvedAt: null, resolvedBy: null });
+        expect((await attentionOf(r)).filter((a) => a.toolName === "tool-kc")).toHaveLength(1);
+        expect((await r.session("reference:s1"))?.attentionCount).toBe(1);
+        const answered = await answerOf(r, summary.id);
+        expect(answered.status, JSON.stringify(answered.body)).toBe(200);
+        expect((await inboxOf(r)).filter((q) => q.cmd === "answer" && q.key === "kc")).toHaveLength(
+          1,
+        );
+      });
+
+      it("a core restart with an open request reopens it under the same id once the plugin is back", async () => {
+        const summary = await askAndFind(r, "s1", "kr");
+        await restartCore(r);
+        const back = await until(
+          "reopened after the restart",
+          async () => (await attentionOf(r)).find((a) => a.id === summary.id) ?? null,
+          25_000,
+        );
+        expect(back).toMatchObject({ state: "open", sessionId: "reference:s1", answerable: true });
+        expect((await attentionOf(r)).filter((a) => a.toolName === "tool-kr")).toHaveLength(1);
+        // The restart did not leave a second row for the same request.
+        const rows = queryDb<{ id: string; state: string }>(
+          r,
+          "SELECT id, state FROM attention_requests WHERE tool_name = ?",
+          "tool-kr",
+        );
+        expect(rows).toEqual([{ id: summary.id, state: "open" }]);
+        const answered = await answerOf(r, summary.id);
+        expect(answered.status, JSON.stringify(answered.body)).toBe(200);
+        expect((await inboxOf(r)).filter((q) => q.cmd === "answer" && q.key === "kr")).toHaveLength(
+          1,
+        );
+      });
+    });
+
+    describe("subagents of a plugin: tree, silence, status ask, flag, false alarm (P12)", () => {
+      let r: Rig;
+      const subagent = async (): Promise<SubagentSummary | undefined> =>
+        (await r.snapshot()).subagents.find(
+          (s) => s.sessionId === "reference:s1" && s.agentId === "w1",
+        );
+      const log = async () => {
+        const answer = await r.client.http(
+          "GET",
+          `/api/v1/sessions/${encodeURIComponent("reference:s1")}/watchdog?limit=100`,
+        );
+        expect(answer.status).toBe(200);
+        return WatchdogLogPage.parse(answer.body).items;
+      };
+      beforeAll(async () => {
+        // The tick is 10 s: silence after 2 s, the ask from 3 s, the flag from 12 s of silence.
+        r = await rig("subagents", (c) => ({
+          ...referenceOnly(c),
+          watchdogSilentMs: 2000,
+          watchdogAskMs: 3000,
+          watchdogFlagMs: 12_000,
+          watchdogAutoAsk: true,
+        }));
+        await until("on", async () => (await r.provider("reference"))?.state === "on");
+        await r.agent.emit({ ev: "session", id: "s1", cwd: r.root, status: "idle" });
+        await until("session", () => r.session("reference:s1"));
+      });
+      afterAll(async () => {
+        await r?.dispose();
+      });
+
+      it("shows a background worker in the tree, then silence, the fixed status ask, the flag and a false alarm", async () => {
+        await r.agent.emit({
+          ev: "worker",
+          id: "s1",
+          workerId: "w1",
+          status: "running",
+          kind: "researcher",
+        });
+        const tracked = await until("tracked", subagent);
+        expect(tracked).toMatchObject({
+          sessionId: "reference:s1",
+          agentType: "researcher",
+          shape: "background",
+          state: "running",
+          endedAt: null,
+        });
+
+        // Silence: no sign of life. The ask goes to the parent session, with the fixed text.
+        await until(
+          "silent",
+          async () => ((await subagent())?.state !== "running" ? true : null),
+          40_000,
+        );
+        const asked = await until(
+          "ask_sent",
+          async () => (await log()).find((e) => e.kind === "ask_sent"),
+          40_000,
+        );
+        expect(asked.detail).toMatchObject({ origin: "auto" });
+        const ask = (await inboxOf(r)).find(
+          (q) => q.cmd === "message" && String(q.text).startsWith("agent-hub status check:"),
+        );
+        expect(ask).toMatchObject({ session: "s1" });
+        expect(String(ask?.text)).toContain("researcher");
+        expect(String(ask?.text)).toContain("has shown no activity for");
+
+        // The flag, then the user calls it a false alarm.
+        const flagged = await until(
+          "flagged",
+          async () => {
+            const sub = await subagent();
+            return sub?.state === "flagged_stuck" ? sub : null;
+          },
+          60_000,
+        );
+        expect(flagged.episode).toMatchObject({ flagReason: "no_output", falseAlarm: false });
+        const marked = await r.client.command("subagents.markFalseAlarm", {
+          sessionId: "reference:s1",
+          agentId: "w1",
+          episodeId: flagged.episode?.episodeId,
+          falseAlarm: true,
+        });
+        expect(marked.status, JSON.stringify(marked.body)).toBe(200);
+        expect((await subagent())?.episode?.falseAlarm).toBe(true);
+
+        // A sign of life ends the episode.
+        await r.agent.emit({ ev: "worker_beat", id: "s1", workerId: "w1", beat: "event" });
+        await until("running again", async () =>
+          (await subagent())?.state === "running" ? true : null,
+        );
+
+        const kinds = (await log()).map((e) => e.kind);
+        expect(kinds).toEqual(
+          expect.arrayContaining([
+            "silence_start",
+            "ask_sent",
+            "flagged",
+            "false_alarm",
+            "cleared",
+          ]),
+        );
+        // No ask text and no content in the log rows.
+        expect(JSON.stringify(await log())).not.toContain("status check");
+      });
+
+      it("ends the row when the worker finishes, and when the session goes away", async () => {
+        await r.agent.emit({ ev: "worker", id: "s1", workerId: "w1", status: "done" });
+        const done = await until("finished", async () => {
+          const sub = await subagent();
+          return sub?.state === "finished" ? sub : null;
+        });
+        expect(done.endedAt).not.toBeNull();
+        await r.agent.emit({ ev: "worker", id: "s1", workerId: "w2", status: "running" });
+        await until("w2", async () =>
+          (await r.snapshot()).subagents.find((s) => s.agentId === "w2"),
+        );
+        await r.agent.emit({ ev: "session", id: "s1", status: "gone" });
+        const gone = await until("w2 ended", async () => {
+          const sub = (await r.snapshot()).subagents.find((s) => s.agentId === "w2");
+          return sub?.state === "finished" ? sub : null;
+        });
+        expect(gone.endReason).toBe("session_gone");
+      });
+    });
+
+    describe("turns and uploads of a plugin: the hub-message ledger and attachments (P12)", () => {
+      let r: Rig;
+      const count = (sql: string, ...params: Array<string | number>) =>
+        queryDb<{ n: number }>(r, sql, ...params)[0]?.n ?? 0;
+      beforeAll(async () => {
+        r = await rig("turns", referenceOnly);
+        await until("on", async () => (await r.provider("reference"))?.state === "on");
+        await r.agent.emit({ ev: "session", id: "s1", cwd: r.root, status: "idle" });
+        await until("session", () => r.session("reference:s1"));
+      });
+      afterAll(async () => {
+        await r?.dispose();
+      });
+
+      it("a hub message is matched by the turn that starts: one hub_messages row, one hub answer, one hub turn.end, an unseen turn end", async () => {
+        const sent = await r.client.command("sessions.sendMessage", {
+          sessionId: "reference:s1",
+          text: "hello from the hub",
+        });
+        expect(sent.status, JSON.stringify(sent.body)).toBe(200);
+        const sha = createHash("sha256").update("hello from the hub").digest("hex");
+        await until("matched", () =>
+          count(
+            "SELECT COUNT(*) AS n FROM hub_messages WHERE session_id = ? AND prompt_sha256 = ? AND matched_at IS NOT NULL",
+            "reference:s1",
+            sha,
+          ),
+        );
+        expect(
+          count("SELECT COUNT(*) AS n FROM hub_messages WHERE session_id = ?", "reference:s1"),
+        ).toBe(1);
+
+        expect((await r.session("reference:s1"))?.unseenTurnEndAt ?? null).toBeNull();
+        await r.agent.emit({ ev: "session", id: "s1", status: "idle" });
+        await r.agent.emit({ ev: "turn", edge: "end", id: "s1" });
+        const unseen = await until(
+          "unseen turn end",
+          async () => (await r.session("reference:s1"))?.unseenTurnEndAt,
+        );
+        expect(Date.parse(unseen)).toBeGreaterThan(Date.now() - 60_000);
+
+        await until("turn.end", () =>
+          count(
+            "SELECT COUNT(*) AS n FROM metric_events WHERE name = 'turn.end' AND session_id = ?",
+            "reference:s1",
+          ),
+        );
+        expect(
+          queryDb<{ origin: string }>(
+            r,
+            "SELECT origin FROM metric_events WHERE name = 'turn.end' AND session_id = ?",
+            "reference:s1",
+          ),
+        ).toEqual([{ origin: "hub" }]);
+        expect(
+          queryDb<{ origin: string }>(
+            r,
+            "SELECT origin FROM metric_events WHERE name = 'answer.message' AND session_id = ?",
+            "reference:s1",
+          ),
+        ).toEqual([{ origin: "hub" }]);
+      });
+
+      it("a turn typed at the agent itself is counted elsewhere, once", async () => {
+        await sleep(30);
+        await r.agent.emit({
+          ev: "turn",
+          edge: "start",
+          id: "s1",
+          prompt: "typed in the terminal",
+        });
+        await until("elsewhere message", () =>
+          count(
+            "SELECT COUNT(*) AS n FROM metric_events WHERE name = 'answer.message' AND origin = 'elsewhere' AND session_id = ?",
+            "reference:s1",
+          ),
+        );
+        await sleep(30);
+        await r.agent.emit({ ev: "turn", edge: "end", id: "s1" });
+        await until(
+          "second turn.end",
+          () =>
+            count(
+              "SELECT COUNT(*) AS n FROM metric_events WHERE name = 'turn.end' AND session_id = ?",
+              "reference:s1",
+            ) === 2,
+        );
+        const turns = queryDb<{ origin: string }>(
+          r,
+          "SELECT origin FROM metric_events WHERE name = 'turn.end' AND session_id = ? ORDER BY ended_at, id",
+          "reference:s1",
+        );
+        expect(turns.map((t) => t.origin)).toEqual(["hub", "elsewhere"]);
+        // Still one hub message and one hub answer.
+        expect(
+          count("SELECT COUNT(*) AS n FROM hub_messages WHERE session_id = ?", "reference:s1"),
+        ).toBe(1);
+      });
+
+      it("an upload goes to the agent beside the text, is bound as sent, and shows in the conversation", async () => {
+        const uploaded = await fetch(
+          `${r.client.baseUrl}/api/v1/uploads?sessionId=${encodeURIComponent("reference:s1")}`,
+          {
+            method: "POST",
+            headers: {
+              authorization: `Bearer ${r.client.token}`,
+              "content-type": "application/octet-stream",
+              "x-upload-name": encodeURIComponent("notes.txt"),
+            },
+            body: "the attached notes\n",
+          },
+        );
+        expect(uploaded.status).toBe(201);
+        const upload = Upload.parse(await uploaded.json());
+
+        const sent = await r.client.command("sessions.sendMessage", {
+          sessionId: "reference:s1",
+          text: "read the file",
+          attachments: [upload.uploadId],
+        });
+        expect(sent.status, JSON.stringify(sent.body)).toBe(200);
+
+        // The agent got the text as written and the file beside it, not folded into the text.
+        const message = (await inboxOf(r)).find(
+          (q) => q.cmd === "message" && q.text === "read the file",
+        );
+        expect(message).toBeDefined();
+        const files = message?.attachments as Array<{
+          uploadId: string;
+          name: string;
+          path: string;
+        }>;
+        expect(files).toEqual([
+          expect.objectContaining({ uploadId: upload.uploadId, name: "notes.txt" }),
+        ]);
+        expect(readFileSync(files[0]?.path ?? "", "utf8")).toBe("the attached notes\n");
+
+        // The hash of the text alone matched the turn the agent started.
+        const sha = createHash("sha256").update("read the file").digest("hex");
+        await until("matched", () =>
+          count(
+            "SELECT COUNT(*) AS n FROM hub_messages WHERE session_id = ? AND prompt_sha256 = ? AND matched_at IS NOT NULL",
+            "reference:s1",
+            sha,
+          ),
+        );
+
+        // The upload is sent now: it cannot be deleted any more.
+        const refused = await fetch(`${r.client.baseUrl}/api/v1/uploads/${upload.uploadId}`, {
+          method: "DELETE",
+          headers: { authorization: `Bearer ${r.client.token}` },
+        });
+        expect(refused.status).toBe(409);
+        expect(errorCode(await refused.json())).toBe("upload_sent");
+
+        const page = await r.client.http(
+          "GET",
+          `/api/v1/sessions/${encodeURIComponent("reference:s1")}/conversation?limit=100`,
+        );
+        expect(page.status, JSON.stringify(page.body)).toBe(200);
+        const item = ConversationPage.parse(page.body).items.find(
+          (i) => i.kind === "user_text" && i.text === "read the file",
+        );
+        expect(item).toMatchObject({ origin: "hub" });
+        expect(item?.attachments).toEqual([
+          expect.objectContaining({
+            uploadId: upload.uploadId,
+            name: "notes.txt",
+            kind: "text",
+            expired: false,
+            preview: false,
+          }),
+        ]);
+        // No path and no name in the core's log.
+        expect(r.core.stderr()).not.toContain("notes.txt");
+      });
     });
 
     describe("Claude's context fill through its session host (P11)", () => {

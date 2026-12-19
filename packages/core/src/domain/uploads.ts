@@ -6,6 +6,8 @@
  * `<ulid>-<safe name>.part` and renamed once complete; a failed or aborted upload leaves nothing.
  * Logs carry ids, kind, byte counts and the outcome, never a name or content (AD-18).
  */
+
+import { createHash } from "node:crypto";
 import { constants, mkdirSync, realpathSync, statfsSync } from "node:fs";
 import {
   chmod,
@@ -69,6 +71,19 @@ export class UploadError extends Error {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FILE_ID = /^([0-9A-HJKMNP-TV-Z]{26})-/;
 const STAGED = "staged";
+/** Folder name of a session that has no UUID id (a plugin's `provider:id`): `p-` + a hash. */
+const HASHED_FOLDER = /^p-[0-9a-f]{32}$/;
+
+/**
+ * The folder name of a session under the uploads root. A UUID is its own name (unchanged); any
+ * other id (FB-49 P12: `reference:s1`, with a colon a Windows file name does not allow) is a
+ * hash, so no character of the id ever reaches the file system. Null: not a usable id.
+ */
+export function uploadFolderOf(sessionId: string): string | null {
+  if (UUID.test(sessionId)) return sessionId;
+  if (sessionId.length === 0 || sessionId.length > 400 || sessionId.includes("\0")) return null;
+  return `p-${createHash("sha256").update(sessionId, "utf8").digest("hex").slice(0, 32)}`;
+}
 const HOUR = 3_600_000;
 export const SWEEP_INTERVAL_MS = 10 * 60_000;
 /** A partial file untouched for this long is a leftover of an upload that died. */
@@ -111,7 +126,7 @@ export interface ReceiveInput {
   name: string;
   /** The declared `Content-Length`; `null` when the request had none. */
   length: number | null;
-  /** UUID of the session to bind to; `null` stages the file. */
+  /** The session to bind to (the core's id); `null` stages the file. */
   sessionId: string | null;
   body: AsyncIterable<Buffer>;
   /** Ends the request (destroys the socket); called when the body stalls. */
@@ -247,13 +262,15 @@ export class UploadService {
 
   /** Absolute path of a row's file (it may be gone). */
   pathOf(row: UploadRow): string {
-    return join(this.root, row.sessionId ?? STAGED, `${ulidOf(row.id)}-${row.safeName}`);
+    const folder = row.sessionId === null ? STAGED : (uploadFolderOf(row.sessionId) ?? STAGED);
+    return join(this.root, folder, `${ulidOf(row.id)}-${row.safeName}`);
   }
 
   /** The folder a session's uploads live in (the host's `additionalDirectories`, S2). */
   sessionDir(sessionId: string): string {
-    if (!UUID.test(sessionId)) throw new UploadError("bad_request");
-    return join(this.root, sessionId);
+    const folder = uploadFolderOf(sessionId);
+    if (folder === null) throw new UploadError("bad_request");
+    return join(this.root, folder);
   }
 
   /**
@@ -262,15 +279,17 @@ export class UploadService {
    */
   async prepareSessionDir(sessionId: string): Promise<string> {
     this.sessionDir(sessionId);
-    return this.ensureDir(sessionId);
+    return this.ensureDir(uploadFolderOf(sessionId) ?? sessionId);
   }
 
   /** Streams one upload to disk. See the class comment; refusals are `UploadError`. */
   async receive(input: ReceiveInput): Promise<Upload> {
     const { sessionId, length } = input;
     if (sessionId !== null) {
-      if (!UUID.test(sessionId)) throw new UploadError("bad_request");
-      if (!this.sessionExists(sessionId)) throw new UploadError("session_not_found");
+      // A UUID may be unknown (404); any other id must be a session the hub holds (a plugin's).
+      if (!this.sessionExists(sessionId)) {
+        throw new UploadError(UUID.test(sessionId) ? "session_not_found" : "bad_request");
+      }
     }
     if (length === null) throw new UploadError("length_required");
     if (!Number.isSafeInteger(length) || length < 0) throw new UploadError("bad_request");
@@ -368,7 +387,9 @@ export class UploadService {
     if (length > cap) throw new UploadError("upload_too_large");
     const name = safeName(input.name, sniffed, UPLOAD_LIMITS.nameBytes);
 
-    const dir = await this.ensureDir(input.sessionId ?? STAGED);
+    const dir = await this.ensureDir(
+      input.sessionId === null ? STAGED : (uploadFolderOf(input.sessionId) ?? STAGED),
+    );
     const fileUlid = ulid(this.now());
     const id = `upl_${fileUlid}`;
     const finalPath = join(dir, `${fileUlid}-${name}`);
@@ -472,17 +493,18 @@ export class UploadService {
    * folder; one bound to the same session is returned as is; one bound elsewhere is refused.
    */
   async bind(id: string, sessionId: string): Promise<UploadRow> {
-    if (!UUID.test(sessionId)) throw new UploadError("bad_request");
+    const folder = uploadFolderOf(sessionId);
+    if (folder === null) throw new UploadError("bad_request");
     const row = this.get(id);
     if (!row || row.deletedAt !== null) throw new UploadError("upload_not_found");
     if (row.expiresAt <= this.now()) throw new UploadError("upload_expired");
     if (row.sessionId === sessionId) return row;
     if (row.sessionId !== null) throw new UploadError("upload_bound_elsewhere");
-    const target = join(this.root, sessionId, `${ulidOf(row.id)}-${row.safeName}`);
+    const target = join(this.root, folder, `${ulidOf(row.id)}-${row.safeName}`);
     // The folder may vanish between creating it and the move (a sweep); retry once while the
     // source file is still there, so only a really missing file reads as expired.
     for (let attempt = 0; ; attempt += 1) {
-      await this.ensureDir(sessionId);
+      await this.ensureDir(folder);
       try {
         await rename(this.pathOf(row), target);
         break;
@@ -612,7 +634,11 @@ export class UploadService {
     let folders: string[] = [];
     await guarded("list_root", async () => {
       folders = (await readdir(this.root, { withFileTypes: true }))
-        .filter((entry) => entry.isDirectory() && (entry.name === STAGED || UUID.test(entry.name)))
+        .filter(
+          (entry) =>
+            entry.isDirectory() &&
+            (entry.name === STAGED || UUID.test(entry.name) || HASHED_FOLDER.test(entry.name)),
+        )
         .map((entry) => entry.name);
     });
     for (const folder of folders) {
@@ -640,7 +666,13 @@ export class UploadService {
             }
           });
         }
-        if (folder === STAGED || this.inFlightBytes !== 0 || this.isLive(folder)) return;
+        if (folder === STAGED || this.inFlightBytes !== 0) return;
+        if (HASHED_FOLDER.test(folder)) {
+          const used = [...live.values()].some(
+            (row) => row.sessionId !== null && uploadFolderOf(row.sessionId) === folder,
+          );
+          if (used) return;
+        } else if (this.isLive(folder)) return;
         // A folder just made by a bind or a launch is about to be filled: leave it for now.
         if (now - (await stat(dir)).mtimeMs < FOLDER_GRACE_MS) return;
         try {

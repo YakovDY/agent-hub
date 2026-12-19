@@ -17,7 +17,7 @@ function toApiError(error: unknown): unknown {
   return error;
 }
 
-const UploadQuery = z.object({ sessionId: z.string().min(1).max(64).optional() });
+const UploadQuery = z.object({ sessionId: z.string().min(1).max(128).optional() });
 
 /** The header's name, percent-decoded; an undecodable or oversized one is 400. */
 function nameOf(header: string | string[] | undefined): string {

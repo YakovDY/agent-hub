@@ -63,6 +63,11 @@ export interface WatchdogOptions {
   openAgentWaits?: () => ReadonlySet<string>;
   /** Id source for `epi_` and `wdg_` ids (tests). */
   newId?: (prefix: "epi" | "wdg") => string;
+  /**
+   * FB-49 P12: the sessions this domain serves (the generic half loads only their stored
+   * subagents at boot). Absent: every stored subagent.
+   */
+  owns?: (sessionId: string) => boolean;
 }
 
 export class WatchdogDomain implements WatchdogApi {
@@ -89,6 +94,7 @@ export class WatchdogDomain implements WatchdogApi {
       parent: (sessionId) => this.signs.parent(sessionId),
       openAgentWaits: options.openAgentWaits,
       newId: options.newId,
+      owns: options.owns,
       onTick: (batch) => this.signs.tick(batch),
       onWaitEnded: (t, at) => this.signs.waitEnded(t, at),
       onFinished: (t, at) => this.signs.finished(t, at),
