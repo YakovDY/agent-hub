@@ -119,6 +119,8 @@ Every place below treats a project as local or an unknown session as Claude's. R
 
 ### 3.2 Pairing and keys
 
+**To be amended before R2 (user, 2026-12-19, FB-99):** pairing must be easy and quick, from the hub's pages on both sides, not a link carried to a CLI command. The keys, roles and limits below stay.
+
 1. On the PC: `Спарити інший пристрій` (a remote code: one use, 5 minutes, AD-72).
 2. On the Mac: `agent-hub machines add <link> --name "ПК"`. The CLI makes a P-256 key, pairs with `role: "core"`, writes `~/.agent-hub/machines/pc.json` (0600, or the access list on Windows), adds the config entry and runs `agent-hub restart`. Session hosts survive a restart.
 3. `agent-hub machines list` and `machines remove pc`. Remove revokes its own device on the PC when reachable, deletes the key and the config entry, and deletes the machine's projects, with their sessions, from the main core's database. When the PC cannot be reached, it says so and names the device to revoke there.

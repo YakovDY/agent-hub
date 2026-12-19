@@ -66,7 +66,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-61 | Show the project name in the open chat (session titles can repeat) | Web conversation header (desktop and `/m/`) | Built 2026-12-14; awaiting the user's look |
 | FB-62 | Upload files, screenshots and videos into a session from the hub; the hub's copy is deleted after 12 h | Core (upload route, temp store, sweep) + composer and launch form (web, `/m/`) + message routing | Built 2026-12-14; awaiting the user's look |
 | FB-63 | Progress updates an agent shows mid-turn (Claude Code's `thinkingDisplay: "updates"`) are missing from the hub's chat | Core conversation mapper (`transcript/conversation.ts`) + web conversation | Built 2026-12-14; awaiting the user's look |
-| FB-64 | A skill that updates a provider plugin when its LLM agent changes; research automatic updates of plugins and the core (GitHub releases, npm) for the public release | Provider plugins (after FB-49), release and distribution | After FB-49 is built; plan on the user's go |
+| FB-64 | A skill that updates a provider plugin when its LLM agent changes; research automatic updates of plugins and the core (GitHub releases, npm) for the public release | Provider plugins (after FB-49), release and distribution | Plan together with FB-98, on the user's go |
 | FB-65 | The hub does not say when remote access is down (Tailscale stopped after a reboot) | Core health (`status`, `doctor`) + a notice in the desktop client | Built 2026-12-14; awaiting the user's look |
 | FB-66 | Ignored folders match only a path from the project root, so `sandbox` misses the e2e sandboxes inside worktrees | Core membership (`isInIgnoredFolder`) + Settings → Проєкти hint | Built 2026-12-14; awaiting the user's look |
 | FB-67 | Check that the background-wait state (FB-54) shows in the phone layout | Web `/m/`: sessions list, conversation tools, meadow if shown | Fix built 2026-12-12 (the chip itself reads "чекає фонову задачу"); awaiting the user's look on the phone |
@@ -99,6 +99,8 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-95 | An agent that is not signed in, or asks to trust a new folder, is not shown as such | Claude plugin (host frames, sessions), provider contract, web chat, row and launch form | Accepted by the user 2026-12-19: to build next, before FB-94; starts when the user says to go on after the open questions |
 | FB-96 | Registering a project: a path in the wrong form gets only "Ядро не може прийняти ці дані (bad_request)" | Web project form (Settings), `projects.register` refusal, `docs` guide for WSL | Feedback 2026-12-19 from the first WSL install; waits for the user's word |
 | FB-97 | Registering a project: choose the folder in a folder browser, not only by typing its path | Core (a folder listing for the signed-in user), web project form (desktop and `/m/`) | From the user 2026-12-19; build together with FB-96, on the user's word |
+| FB-98 | A simple installation of the hub on every system: installer scripts or packages for macOS, Windows, WSL and Linux | Release bundle, `agent-hub install`, docs; planned together with FB-64 | From the user 2026-12-19; plan first, on the user's word |
+| FB-99 | Easy and quick pairing between cores | FB-83 stories R2 and R7 (replaces the CLI-only step of design section 3.2) | From the user 2026-12-19; part of FB-83 |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -749,3 +751,17 @@ On the hub inside WSL the user typed the project's folder the way Windows shows 
 From the user: when a project is registered, the folder can be chosen in a file-manager-like view, not only typed. Typing the path stays.
 
 Design notes: the browser's own folder dialog does not give a page the full path, and the page may run on another machine than the core (the phone, Windows in front of a WSL core). So the hub shows its own view and the core lists the folders: it works the same on macOS, Windows (drives first) and in WSL (Linux paths, which also answers FB-96). Start at the home folder; breadcrumbs, one level up, hidden folders behind a switch; folders that are already projects are marked, and those that cannot be one (the home or root folder, inside or above a project) say why. Only folder names are sent, never files or contents, only to a signed-in device and only on request; nothing is logged but a code; links that lead elsewhere are shown by their real path. To decide in the design: whether a phone may browse the Mac's folders, or only a device paired on this machine.
+
+## FB-98 — Simple installation everywhere (2026-12-19)
+
+From the user, after installing the hub by hand on Windows and in WSL: simplify the installation on all systems and prepare installers, as scripts or as packages.
+
+What stood in the way that day, to be removed by the installer: a checkout and a build on the target machine; the right Node (26 or newer), and nvm for Windows, whose folder a winget Node overwrites; `npm` blocked in PowerShell; `libatomic1` missing on a bare Ubuntu; the repository being private (Git sign-in); the ports of a second core on one PC, to be set before the install; several commands in a fixed order.
+
+Direction to weigh in the plan: one ready bundle per system (compiled code, production dependencies and its own Node), so that nothing is built on the machine and no Node is needed; on top of it one command per system (`install.ps1`, `install.sh`) that checks, picks free ports (WSL beside Windows), installs, opens the hub and pairs the browser. The same bundle is what FB-64 updates and rolls back, so both are planned as one. Packages (`.pkg`, MSI or winget, `.deb`) come on top of the bundle; without a signature macOS and Windows warn about them, and a signature needs paid certificates, so they fit the public release. Also to decide: where bundles are kept while the repository is private, and checksums. Claude Code itself and its sign-in stay the user's step; the installer says when they are missing (FB-95).
+
+## FB-99 — Quick pairing between cores (2026-12-19)
+
+From the user: pairing between the cores must be easy and quick. Today's design (FB-83, section 3.2) has a link copied from the PC and a CLI command on the Mac, after a Tailscale command on the PC.
+
+Wanted, to be worked out in R2 and R7: everything in the hub's pages. On the Mac `Налаштування → Машини → Додати комп'ютер` lists the hubs found in the user's own tailnet, or takes a code; the user confirms a short matching code on both sides. The hub on the PC turns on its `tailscale serve` address itself after asking (free HTTPS port, WSL beside Windows), and never Funnel. No restart of the main core by hand. The rules of AD-120 and AD-121 stay: only the main core dials, one key per machine, a `core` device has fewer rights, the code is for one use and 5 minutes. To check: whether finding hubs by asking the tailnet's machines is acceptable, or only a code is.
