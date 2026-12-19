@@ -31,6 +31,7 @@ import { type DevCore, startDevCore } from "./support/dev-core.ts";
 import { hookSettings } from "./support/hook-settings.ts";
 import { type EventStream, HubClient } from "./support/hub-client.ts";
 import { claudeBin, cleanClaudeEnv, E2E_ROOT, e2eDir } from "./support/paths.ts";
+import { pidsWithCwd } from "./support/proc-info.ts";
 import { heldShims } from "./support/processes.ts";
 
 const ENABLED = process.env.AGENT_HUB_E2E === "1";
@@ -58,16 +59,7 @@ function squash(text: string): string {
 
 /** Pids of processes whose working directory is `dir` (the interactive claude and its tree). */
 function pidsInDir(dir: string): number[] {
-  const listed = spawnSync("lsof", ["-d", "cwd", "-Fpn"], { encoding: "utf8" }).stdout ?? "";
-  const pids: number[] = [];
-  let current = 0;
-  for (const line of listed.split("\n")) {
-    if (line.startsWith("p")) current = Number(line.slice(1));
-    else if (line.startsWith("n") && line.slice(1) === dir && current !== process.pid) {
-      pids.push(current);
-    }
-  }
-  return pids;
+  return pidsWithCwd(dir);
 }
 
 async function until<T>(

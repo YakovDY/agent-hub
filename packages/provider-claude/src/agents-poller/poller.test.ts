@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { Timers } from "@agent-hub/core/internal/domain/clock";
 import { createLogger } from "@agent-hub/core/internal/log";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { macOnly } from "../../../../test-support/platform.ts";
 import type { PollFailedSignal, PollSignal } from "../signals.ts";
 import {
   AgentsPoller,
@@ -113,7 +114,8 @@ describe("runAgentsJson with a fake claudeBin", { timeout: 60_000 }, () => {
       ok: false,
       reason: "exit",
       code: "3",
-      cpuMs: expect.any(Number),
+      // CPU comes from `/usr/bin/time -p`, which only macOS has (X5): null elsewhere.
+      cpuMs: process.platform === "darwin" ? expect.any(Number) : null,
     });
   });
 
@@ -152,15 +154,18 @@ describe("runAgentsJson with a fake claudeBin", { timeout: 60_000 }, () => {
     expect(alive()).toBe(false);
   });
 
-  it("reports the child's user+sys CPU from /usr/bin/time -p", async () => {
-    // About 0.1 s of CPU: `time -p` prints hundredths, so it only has to be well above 0.01 s. A
-    // longer burn (600000 rounds, 1.5 s of CPU) stretches to over the 10 s kill timeout when the
-    // machine is shared by many busy processes, and the poll then reports `timeout`.
-    const bin = script("burn", `i=0\nwhile [ $i -lt 30000 ]; do i=$((i+1)); done\necho '[]'`);
-    const result = await runAgentsJson(bin, 10_000).result;
-    expect(result).toMatchObject({ ok: true, stdout: "[]\n" });
-    expect(result.cpuMs).toBeGreaterThan(0);
-  });
+  macOnly("CPU comes from BSD /usr/bin/time -p; elsewhere it is null by design (X5)").it(
+    "reports the child's user+sys CPU from /usr/bin/time -p",
+    async () => {
+      // About 0.1 s of CPU: `time -p` prints hundredths, so it only has to be well above 0.01 s. A
+      // longer burn (600000 rounds, 1.5 s of CPU) stretches to over the 10 s kill timeout when the
+      // machine is shared by many busy processes, and the poll then reports `timeout`.
+      const bin = script("burn", `i=0\nwhile [ $i -lt 30000 ]; do i=$((i+1)); done\necho '[]'`);
+      const result = await runAgentsJson(bin, 10_000).result;
+      expect(result).toMatchObject({ ok: true, stdout: "[]\n" });
+      expect(result.cpuMs).toBeGreaterThan(0);
+    },
+  );
 
   it("reports a missing binary as a spawn failure", async () => {
     expect(await runAgentsJson(join(dir, "missing"), 15_000).result).toMatchObject({

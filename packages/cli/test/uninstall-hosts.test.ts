@@ -22,13 +22,13 @@ import { DatabaseSync } from "node:sqlite";
 import type { Ipc } from "@agent-hub/platform/ipc";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { pipeIpc } from "../../../test-support/pipe-ipc.ts";
-import { macOnly, posixOnly } from "../../../test-support/platform.ts";
+import { posixOnly } from "../../../test-support/platform.ts";
 import type { InstallContext } from "../src/install/context.ts";
 import { stopHost } from "../src/install/hosts.ts";
 import { run } from "../src/main.ts";
 import { createTempHome, fakeIo, type TempHome, testContext } from "./install-support.ts";
 
-const gated = macOnly("launchctl stub and shell stubs");
+const gated = posixOnly("launchctl stub and shell stubs");
 const posix = posixOnly("Unix sockets and signals");
 
 const TOKEN = "t".repeat(43);
