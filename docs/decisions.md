@@ -2,6 +2,11 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-19 — The agent's name on request cards (proposal, not merged until the user agrees)
+
+- **Rule.** While more than one agent provider is on, a permission or question card names its agent with the quiet `tag agent-tag` of the history rows (full card: in the header before the kind chip; pinned card: in the meta line after the kind chip). With one agent (or no `providers`) nothing changes. One rule for both: `agentNameShown` in `providers/capabilities.ts`, now used by `rowAgent` (history) and `AttentionRequest` (which feeds `AttentionCard` on the attention page, the phone's request page and the pinned card). Side effect: the card's provider is now found by the session id's prefix when the session is not in the roster.
+- **Status.** On a side branch with before/after pictures; not merged until the user agrees.
+
 ## 2026-12-19 — One scrollbar in the open tools panel (proposal, not merged until the user agrees)
 
 - **Before:** with "Інструменти" open and "Мої повідомлення" listed, `.conversation-nav` (shared `overflow-y: auto`), `.conversation-nav-open` (`max-height: 50vh; overflow-y: auto`) and the composer's `.panel-foot` (squeezed to 96-123 px of 148) each scrolled.

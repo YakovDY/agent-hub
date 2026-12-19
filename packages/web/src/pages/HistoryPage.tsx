@@ -11,6 +11,7 @@ import { SettingsCard } from "../components/SettingsCard.tsx";
 import { formatDateTime, formatDayHeading, formatDayMonth, formatTime } from "../i18n/format.ts";
 import { openLabel, t } from "../i18n/uk.ts";
 import {
+  agentNameShown,
   BARE_PROVIDER,
   can,
   historyProviders,
@@ -346,7 +347,7 @@ export function rowAgent(
   if (providers === undefined) return { name: undefined, canContinue: true };
   const provider = providerOf(providers, item);
   return {
-    name: providers.filter((p) => p.state === "on").length > 1 ? provider.name : undefined,
+    name: agentNameShown(providers, provider),
     canContinue: can(provider, "continue"),
   };
 }

@@ -249,6 +249,8 @@ export interface AttentionCardProps {
   variant?: "full" | "pinned";
   /** The session's provider (FB-49): its texts say where a request can be answered. */
   provider?: WebProvider;
+  /** The agent's name, set only while several agents are on (`agentNameShown`): a quiet tag. */
+  agentName?: string | undefined;
 }
 
 const ANSWER_AT_TEXT: Record<string, PlainKey> = {
@@ -499,11 +501,17 @@ export function AttentionCard({
   onAnswer,
   variant = "full",
   provider = LEGACY_PROVIDER,
+  agentName,
 }: AttentionCardProps) {
   const pinned = variant === "pinned";
   const final = resolved ?? (summary.state === "open" ? null : summary);
   const answerable = final === null && summary.answerable;
   const disabled = !answerable || busy;
+
+  const agentTag =
+    agentName !== undefined && agentName !== "" ? (
+      <span className="tag agent-tag">{agentName}</span>
+    ) : null;
 
   return (
     <article
@@ -523,11 +531,13 @@ export function AttentionCard({
             </strong>
             {project && session?.title && <span className="muted small"> · {project.name}</span>}
           </span>
+          {agentTag}
           <span className="chip">{kindLabel(summary.kind)}</span>
         </header>
       )}
       <p className="attention-meta small">
         {pinned && <span className="chip">{kindLabel(summary.kind)}</span>}{" "}
+        {pinned && agentTag && <>{agentTag} </>}
         <span className="attention-tool">{summary.toolName}</span>
         {summary.agentId !== null && (
           <span className="attention-agent">
