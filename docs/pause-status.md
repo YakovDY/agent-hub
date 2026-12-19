@@ -24,9 +24,7 @@ Everything below is in `master` and runs on the user's hub; `main` equals `maste
 
 **FB-10 and FB-11 are not built** (2026-12-19, `docs/decisions.md`). No open design questions are left; FB-64 (updates) waits for the user's go to plan it.
 
-**Native Windows checked by the user 2026-12-19, all checks of part 1 of the guide passed** (install without admin, private state dir, restart with a live session, restart after a crash, logon without a console window, doctor 0 failed); hooks reach the core. Node 26.15.1 from nvm for Windows. WSL is next.
-
-**Needs the Windows PC, about 30 minutes:** steps 1 to 9 of `plan-fb-82-x9-service.md`, then 11, 12 and 17 of `plan-fb-82-x10-doctor.md` (both in `_bmad-output/research-fb82-cross-platform-core/`). Since the FB-83 answers also the WSL steps of both lists (step 10 of the first). The user's guide in Ukrainian, both parts in one: `_bmad-output/research-fb82-cross-platform-core/install-windows-wsl.uk.md` (WSL on ports 47810/47811).
+**Windows and WSL checked by the user on their PC 2026-12-19, every check of the guide passed** (`_bmad-output/research-fb82-cross-platform-core/install-windows-wsl.uk.md`): two cores side by side, native on 47800/47801 and WSL on 47810/47811, autostart, restart with a live session, restart after a crash, hooks. No `tailscale serve` on the PC. Both stay installed for FB-83. Feedback from it: FB-96, FB-97.
 
 **Can be deleted on this Mac:** the Docker images `agent-hub-linux*` and `agent-hub-x11*` and the stopped container `x11-dev`; the logs in `~/Library/Logs/agent-hub-overnight/`. Keep the database copies in `~/.agent-hub/backup/` until FB-49 is accepted.
 
