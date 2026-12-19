@@ -17,13 +17,15 @@
  * Without `agentSocket` the plugin starts the fake agent itself in demo mode (`--auto`).
  */
 import { type ChildProcess, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { createConnection, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { threadId } from "node:worker_threads";
-import type { ConversationItem } from "@agent-hub/contract";
+import type { ConversationAttachment, ConversationItem } from "@agent-hub/contract";
 import {
+  type DeliveredAttachment,
   defineProvider,
   type EventData,
   type EventName,
@@ -300,6 +302,85 @@ function publishSessions(rows: Array<Partial<AgentSession> & { id: string }>): v
   emit("session.batch", { origin: { source: "agent:sessions", at: nowIso() }, items });
 }
 
+// --- attention and subagents (delete this block if your agent has neither) --------------------
+
+/** A request the agent holds until it is answered, in the agent's own shape. */
+interface AgentAsk {
+  key: string;
+  /** The session it blocks. */
+  id: string;
+  type?: "permission" | "question";
+  tool: string;
+  input?: string;
+  /** "Always allow" offers the agent makes with a permission request. */
+  rules?: Array<{ id: string; label: string; scope: string; subject?: string | null }>;
+  /** Questions of a `question` request. */
+  questions?: Array<{
+    text: string;
+    header?: string;
+    multi?: boolean;
+    options: Array<string | { label: string; note?: string }>;
+  }>;
+}
+
+/** A helper the agent runs inside a session, in the agent's own shape. */
+interface AgentWorker {
+  id: string;
+  workerId: string;
+  status: "running" | "done" | "gone";
+  kind?: string;
+  shape?: "foreground" | "background";
+  openTool?: string | null;
+}
+
+/** The request as `attention.open`: the one place the hub keeps content, and only while open. */
+function openOf(ask: AgentAsk): EventData<"attention.open"> {
+  return {
+    key: String(ask.key),
+    sessionId: String(ask.id),
+    kind: ask.type === "question" ? "question" : "permission",
+    toolName: String(ask.tool),
+    // This agent can be answered from the hub while it holds the request.
+    answerable: true,
+    answerAtCode: "answer.ide",
+    detail: {
+      inputText: String(ask.input ?? ""),
+      suggestions: (ask.rules ?? []).map((rule) => ({
+        suggestionId: rule.id,
+        label: rule.label,
+        scope: rule.scope,
+        subject: rule.subject ?? null,
+      })),
+      questions: (ask.questions ?? []).map((q) => ({
+        question: q.text,
+        header: q.header ?? null,
+        multiSelect: q.multi === true,
+        options: q.options.map((option) =>
+          typeof option === "string"
+            ? { label: option, description: null }
+            : { label: option.label, description: option.note ?? null },
+        ),
+      })),
+    },
+  };
+}
+
+/** A worker as `subagent.upsert`. A worker reports its shape; without one it runs in the background. */
+function workerOf(worker: AgentWorker): EventData<"subagent.upsert"> {
+  return {
+    sessionId: String(worker.id),
+    agentId: String(worker.workerId),
+    agentType: worker.kind ?? "worker",
+    shape: worker.shape ?? "background",
+    state: worker.status === "running" ? "running" : "finished",
+    ...(worker.status === "gone" ? { endReason: "session_gone" as const } : {}),
+    openTool: worker.openTool ?? null,
+  };
+}
+
+/** SHA-256 hex, the form of `promptHash`. */
+const hashOf = (text: string) => createHash("sha256").update(text).digest("hex");
+
 /** Agent events -> hub events. This is the heart of a plugin: translate, never interpret. */
 function onAgentEvent(e: Record<string, unknown>): void {
   const id = String(e.id ?? "");
@@ -323,7 +404,18 @@ function onAgentEvent(e: Record<string, unknown>): void {
       break;
     }
     case "turn":
-      emit(e.edge === "start" ? "turn.started" : "turn.ended", { sessionId: id, at: nowIso() });
+      // A turn starts and ends; the hub matches `promptHash` against the messages it sent (so
+      // the user's own typing at the terminal is never counted as the hub's). The hash is of
+      // the prompt exactly as the hub's op carried it; the text itself never leaves here.
+      if (e.edge === "start") {
+        emit("turn.started", {
+          sessionId: id,
+          at: nowIso(),
+          ...(typeof e.prompt === "string" ? { promptHash: hashOf(e.prompt) } : {}),
+        });
+      } else {
+        emit("turn.ended", { sessionId: id, at: nowIso() });
+      }
       break;
     case "background": {
       // capability activity.background: tasks the agent keeps running after the turn.
@@ -337,37 +429,22 @@ function onAgentEvent(e: Record<string, unknown>): void {
     }
     case "ask":
       // capability attention: a request that blocks the session until answered (AD-107).
-      emit("attention.open", {
-        key: String(e.key),
-        sessionId: id,
-        kind: e.type === "question" ? "question" : "permission",
-        toolName: String(e.tool),
-        answerable: true,
-        answerAtCode: "answer.ide",
-        detail: {
-          inputText: String(e.input ?? ""),
-          suggestions: [],
-          questions: (e.questions as never) ?? [],
-        },
-      });
+      emit("attention.open", openOf(e as unknown as AgentAsk));
       break;
     case "ask_done":
-      // Answered here by the hub (`attention.answer`) is the core's own doing; only "elsewhere" is news.
-      if (e.by !== "hub") emit("attention.resolved", { key: String(e.key), by: "elsewhere" });
+      // Answered here by the hub (`attention.answer`) is the core's own doing; only an answer
+      // given elsewhere (the terminal, the IDE) or a request the agent dropped is news.
+      if (e.by !== "hub") {
+        emit("attention.resolved", {
+          key: String(e.key),
+          by: e.by === "gone" ? "gone" : "elsewhere",
+        });
+      }
       break;
-    case "worker": {
+    case "worker":
       // capability subagents: a helper the agent started inside a session.
-      emit("subagent.upsert", {
-        sessionId: id,
-        agentId: String(e.workerId),
-        agentType: "worker",
-        shape: "foreground",
-        state: e.status === "running" ? "running" : "finished",
-        ...(e.status === "gone" ? { endReason: "session_gone" as const } : {}),
-        openTool: (e.openTool as string | null) ?? null,
-      });
+      emit("subagent.upsert", workerOf(e as unknown as AgentWorker));
       break;
-    }
     case "worker_beat":
       emit("subagent.sign", {
         sessionId: id,
@@ -435,7 +512,15 @@ function onAgentEvent(e: Record<string, unknown>): void {
 /** Sends every open session to the core (after `start` and after `reconcile`). */
 async function resync(): Promise<void> {
   const answer = await link.ask("watch");
+  // The session first: the core accepts a request or a worker only of a session it knows.
   for (const row of answer.sessions as AgentSession[]) publishSession(row);
+  // Then what the agent still holds for them. Sending an open request again is harmless: the
+  // same key with the same content only refreshes it; one the agent no longer holds is simply
+  // not sent, and the core ends it when it reconciles.
+  for (const ask of (answer.asks ?? []) as AgentAsk[]) emit("attention.open", openOf(ask));
+  for (const worker of (answer.workers ?? []) as AgentWorker[]) {
+    emit("subagent.upsert", workerOf(worker));
+  }
   const usage = answer.usage as Record<string, unknown> | undefined;
   if (usage) emit("usage.updated", usageOf(usage));
 }
@@ -495,13 +580,22 @@ interface AgentLine {
   tool?: { name: string; failed: boolean };
   ask?: { header: string; options: string[]; multi?: boolean };
   answer?: string;
-  attachments?: Array<{
-    uploadId: string;
-    name: string;
-    kind: "image" | "other" | "pdf" | "text" | "video";
-    bytes: number;
-    expiresAt: string;
-  }>;
+  /** Files the hub delivered beside the text, as it sent them. */
+  attachments?: DeliveredAttachment[];
+}
+
+/** A delivered file as the chat shows it; `expired` is the plugin's view at read time. */
+function attachmentOf(file: DeliveredAttachment): ConversationAttachment {
+  const expired = Date.parse(file.expiresAt) <= Date.now();
+  return {
+    uploadId: file.uploadId,
+    name: file.name,
+    kind: file.kind,
+    bytes: file.bytes,
+    expiresAt: file.expiresAt,
+    expired,
+    preview: file.kind === "image" && !expired,
+  };
 }
 
 /** One agent line -> one or two `ConversationItem`s (id `<line>:<block>`, stable across reads). */
@@ -572,6 +666,10 @@ function itemsOf(line: AgentLine): ConversationItem[] {
       ...(line.role === "user"
         ? { origin: line.via === "hub" ? ("hub" as const) : ("elsewhere" as const) }
         : {}),
+      // capability uploads: the files of a hub message show under it in the chat.
+      ...(line.role === "user" && line.attachments?.length
+        ? { attachments: line.attachments.map(attachmentOf) }
+        : {}),
     },
   ];
 }
@@ -589,14 +687,6 @@ function claimForHub(sessionId: string): void {
   hubLaunched.add(sessionId);
   const session = known.get(sessionId);
   if (session && session.status !== "gone") emit("session.upsert", upsertOf(session));
-}
-
-// --- launch and continue helpers ------------------------------------------------------------
-
-/** Folds the hub's attachments into the prompt text: the agent here only reads text. */
-function withAttachments(text: string, attachments: Array<{ name: string; path: string }>): string {
-  if (attachments.length === 0) return text;
-  return `${text}\n${attachments.map((a) => `[attached ${a.name}: ${a.path}]`).join("\n")}`;
 }
 
 // --- the module ----------------------------------------------------------------------------
@@ -668,7 +758,9 @@ export default defineProvider({
     "session.message": async (args) => {
       const reply = await link.ask("message", {
         session: args.sessionId,
-        text: withAttachments(args.text, args.attachments),
+        text: args.text,
+        // The files go beside the text, never folded into it: the hub hashes the text.
+        attachments: args.attachments,
       });
       return { delivery: "reference-agent", messageId: String(reply.messageId ?? "") };
     },
@@ -687,7 +779,8 @@ export default defineProvider({
         "launch",
         {
           cwd: args.projectRoot,
-          prompt: withAttachments(args.prompt, args.attachments),
+          prompt: args.prompt,
+          attachments: args.attachments,
           model: args.model,
           effort: args.effort,
           mode: args.options.mode,
@@ -703,7 +796,8 @@ export default defineProvider({
         "continue",
         {
           session: args.sessionId,
-          text: withAttachments(args.text, args.attachments),
+          text: args.text,
+          attachments: args.attachments,
           model: args.model,
           takeOver: args.takeOver === true,
         },
@@ -760,12 +854,17 @@ export default defineProvider({
 
     // --- capability attention -----------------------------------------------------------------
     "attention.answer": async (args) => {
-      await link.ask("answer", {
+      const reply = await link.ask("answer", {
         key: args.key,
         behavior: args.behavior,
         message: args.message,
         answers: args.answers,
+        suggestionId: args.suggestionId,
+        updatedInput: args.updatedInput,
       });
+      // The agent no longer holds the request (answered at its terminal, or never asked): say
+      // so, and the hub closes the card as answered elsewhere instead of calling it a failure.
+      if (!reply.known) return { gone: { code: "not_holding", resolvedBy: "elsewhere" as const } };
       return {};
     },
 

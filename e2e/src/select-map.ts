@@ -122,7 +122,17 @@ export const RULES: readonly Rule[] = [
     name: "subagent watchdog",
     match: new RegExp(`^(${CLAUDE}watchdog/|${CORE}domain/watchdog/|${CORE}api/watchdog-)`),
     gate: ["E04"],
-    files: ["watchdog", "subagents"],
+    // FB-49 P12: `domain/watchdog/` also watches the subagents of other plugins.
+    files: ["watchdog", "subagents", "providers"],
+  },
+  // FB-49 P12: the consumer of every plugin's attention, subagent and turn events, the turn
+  // ledger and the control gateway also serve Claude's messages, launches and interrupts, so
+  // they keep selecting the whole set (as when they were unmapped), providers included.
+  {
+    name: "plugin events, turn ledger and control gateway",
+    match: new RegExp(`^${CORE}(domain/plugin-turns|providers/plugin-events|api/steer-control)`),
+    gate: GATE_GROUPS,
+    files: E2E_FILES,
   },
   // FB-49 provider plugins: the runtime, the gateway, the worker entry, the v2 contract and the
   // reference plugin. The providers e2e starts no real `claude`.

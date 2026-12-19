@@ -88,6 +88,28 @@ describe("planFor", () => {
     });
   });
 
+  it("selects providers for the watchdog, the plugin event consumer, the turn ledger and the gateway", () => {
+    expect(planFor(["packages/core/src/domain/watchdog/plugin-subagents.ts"])).toMatchObject({
+      gate: ["E04"],
+      files: ["providers", "subagents", "watchdog"],
+      all: false,
+    });
+    expect(planFor(["packages/core/src/domain/watchdog/watchdog.ts"]).files).toEqual(
+      expect.arrayContaining(["watchdog", "subagents", "providers"]),
+    );
+    for (const path of [
+      "packages/core/src/domain/plugin-turns.ts",
+      "packages/core/src/providers/plugin-events.ts",
+      "packages/core/src/api/steer-control.ts",
+    ]) {
+      const plan = planFor([path]);
+      // What each selected before the rule: the whole set.
+      expect(plan.files).toEqual([...E2E_FILES]);
+      expect(plan.gate).toEqual(["E01", "E02", "E03", "E04", "E06"]);
+      expect(plan.files).toContain("providers");
+    }
+  });
+
   it("maps a changed e2e file to itself", () => {
     expect(planFor(["e2e/src/hooks.e2e.test.ts"])).toMatchObject({ gate: [], files: ["hooks"] });
     expect(planFor(["e2e/src/run-e04.ts"])).toMatchObject({ gate: ["E04"], files: [] });
