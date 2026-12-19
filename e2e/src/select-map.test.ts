@@ -78,7 +78,11 @@ describe("planFor", () => {
       "examples/provider-reference/plugin.ts",
       "e2e/src/providers.e2e.test.ts",
     ]) {
-      expect(planFor([path])).toMatchObject({ gate: [], files: ["providers"], all: false });
+      expect(planFor([path])).toMatchObject({
+        gate: [],
+        files: ["providers", "providers-mixed"],
+        all: false,
+      });
     }
     // The runtime itself loads Claude and feeds the snapshot: everything.
     expect(planFor(["packages/core/src/providers/runtime/runtime.ts"]).all).toBe(true);
@@ -91,7 +95,7 @@ describe("planFor", () => {
   it("selects providers for the watchdog, the plugin event consumer, the turn ledger and the gateway", () => {
     expect(planFor(["packages/core/src/domain/watchdog/plugin-subagents.ts"])).toMatchObject({
       gate: ["E04"],
-      files: ["providers", "subagents", "watchdog"],
+      files: ["providers", "providers-mixed", "subagents", "watchdog"],
       all: false,
     });
     expect(planFor(["packages/core/src/domain/watchdog/watchdog.ts"]).files).toEqual(
@@ -108,6 +112,24 @@ describe("planFor", () => {
       expect(plan.gate).toEqual(["E01", "E02", "E03", "E04", "E06"]);
       expect(plan.files).toContain("providers");
     }
+  });
+
+  it("selects providers-mixed for what selects providers and for Claude's session, history and attention code", () => {
+    for (const path of [
+      "examples/provider-reference/plugin.ts",
+      "packages/core/src/providers/gateway.ts",
+      "e2e/src/providers.e2e.test.ts",
+      "packages/provider-claude/src/attention/responder.ts",
+      "packages/provider-claude/src/transcript/reader.ts",
+      "packages/provider-claude/src/sessions.ts",
+      "packages/core/src/domain/history.ts",
+    ]) {
+      expect(planFor([path]).files, path).toContain("providers-mixed");
+    }
+    expect(planFor(["e2e/src/providers-mixed.e2e.test.ts"])).toMatchObject({
+      gate: [],
+      files: ["providers-mixed"],
+    });
   });
 
   it("maps a changed e2e file to itself", () => {

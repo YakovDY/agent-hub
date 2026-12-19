@@ -69,6 +69,8 @@ const workers = new Map<string, Record<string, unknown>>();
 const watchers = new Set<Socket>();
 const inbox: Array<Record<string, unknown>> = [];
 let counter = 0;
+/** `script.history_mode`: `fail` makes the `history` listing fail (the e2e of mixed providers). */
+let historyMode: "ok" | "fail" = "ok";
 
 const now = () => new Date().toISOString();
 
@@ -263,6 +265,7 @@ function handle(socket: Socket, request: Record<string, unknown>): Record<string
       sessions.delete(String(request.session));
       return { ok: true };
     case "history": {
+      if (historyMode === "fail") return fail("unavailable");
       const rows = [...sessions.values()]
         .filter((s) => s.status === "gone" && s.cwd === request.cwd)
         .sort((a, b) => b.lastAt.localeCompare(a.lastAt));
@@ -306,6 +309,9 @@ function handle(socket: Socket, request: Record<string, unknown>): Record<string
     // --- script commands (the e2e test) ---
     case "script.emit":
       publish(request.event as Record<string, unknown>);
+      return { ok: true };
+    case "script.history_mode":
+      historyMode = request.mode === "fail" ? "fail" : "ok";
       return { ok: true };
     case "script.inbox":
       return { ok: true, inbox };
