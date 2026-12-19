@@ -16,6 +16,10 @@ Everything below is in `master` and runs on the user's hub; `main` equals `maste
 
 **Decided by the user 2026-12-19:** FB-49 accepted, FB-93 and the three chat details accepted (all merged, with the cleanup migration, schema 26), FB-95 accepted and next to build, FB-94 agreed after it.
 
+**Seen and confirmed by the user 2026-12-19:** FB-93 (the divider and the earlier part), one scrollbar in "Інструменти", no code in the reason line.
+
+**Paused by the user 2026-12-19:** do not start FB-95, the FB-64 plan or anything else until the user says so.
+
 **FB-83 answered 2026-12-19** (section 9 of its design; Windows and WSL both).
 
 **FB-10 and FB-11 are not built** (2026-12-19, `docs/decisions.md`). No open design questions are left; FB-64 (updates) waits for the user's go to plan it.
