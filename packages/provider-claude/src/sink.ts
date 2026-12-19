@@ -18,7 +18,7 @@
 import { EventTypes } from "@agent-hub/contract";
 import type { Metrics } from "@agent-hub/core/internal/domain/metrics/index";
 import type { EventBus } from "@agent-hub/core/internal/events/bus";
-import type { Logger } from "@agent-hub/core/internal/log";
+import type { Logger } from "@agent-hub/platform/log";
 import type { HookCensus } from "./hook-ingress/census.ts";
 import type { Change, ClaudeSessions } from "./sessions.ts";
 import type { Signal } from "./signals.ts";

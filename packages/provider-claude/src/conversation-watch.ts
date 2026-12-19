@@ -9,7 +9,7 @@
 import { type FSWatcher, watch as fsWatch } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, normalize, sep, win32 } from "node:path";
-import type { Logger } from "@agent-hub/core/internal/log";
+import type { Logger } from "@agent-hub/platform/log";
 import { createPaths } from "@agent-hub/platform/paths";
 
 /** Remembered `transcript_path`s (sessions seen in hooks, not yet watched). */

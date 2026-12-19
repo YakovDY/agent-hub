@@ -14,8 +14,8 @@
  * token or text (AD-18).
  */
 import { ErrorCodes } from "@agent-hub/contract";
-import type { Logger } from "@agent-hub/core/internal/log";
 import type { SessionRecord } from "@agent-hub/core/internal/store/sessions";
+import type { Logger } from "@agent-hub/platform/log";
 import type { ControlRequest } from "../swttch/control.ts";
 import type { PluginSendResult } from "../swttch/registry.ts";
 import type { PluginRoute } from "./message-router.ts";

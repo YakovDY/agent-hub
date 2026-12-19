@@ -7,7 +7,7 @@
  */
 import type { UsageSnapshot } from "@agent-hub/contract";
 import type { RateLimitWindow } from "@agent-hub/contract/host";
-import type { Logger } from "@agent-hub/core/internal/log";
+import type { Logger } from "@agent-hub/platform/log";
 import { buildSnapshot, mergeRateLimit } from "./snapshot.ts";
 import type { RawUsage, RawWindow, ReadUsage } from "./source.ts";
 

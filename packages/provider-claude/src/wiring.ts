@@ -29,11 +29,11 @@ import {
   type StoredOwnSession,
 } from "@agent-hub/contract/provider/v2";
 import { buildCensus } from "@agent-hub/core/internal/api/census";
-import { stampOf, systemClock } from "@agent-hub/core/internal/domain/clock";
 import type { ClaudeCoreDeps, ClaudeWiring } from "@agent-hub/core/internal/providers/claude-seam";
 import { getAttentionByToolUse } from "@agent-hub/core/internal/store/attention";
 import { getMeta, setMeta } from "@agent-hub/core/internal/store/db";
 import { getProject, listProjects } from "@agent-hub/core/internal/store/projects";
+import { stampOf, systemClock } from "@agent-hub/platform/clock";
 import { ipc } from "@agent-hub/platform/ipc";
 import type { FastifyInstance } from "fastify";
 import { AgentsPoller, runAgentsJson } from "./agents-poller/poller.ts";

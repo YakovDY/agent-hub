@@ -20,9 +20,9 @@ import {
   systemClock,
   systemTimers,
   type Timers,
-} from "@agent-hub/core/internal/domain/clock";
-import type { Logger } from "@agent-hub/core/internal/log";
+} from "@agent-hub/platform/clock";
 import { createProcessLifecycle, type ProcessLifecycle } from "@agent-hub/platform/lifecycle";
+import type { Logger } from "@agent-hub/platform/log";
 import type { PollFailedSignal, PollFailure, PollSignal } from "../signals.ts";
 import { parseAgentsJson } from "./row.ts";
 

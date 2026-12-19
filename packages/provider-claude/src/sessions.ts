@@ -16,7 +16,9 @@
  * beyond the realpath cache in `Membership` (AD-4).
  */
 import {
+  activityKindOf,
   DEFAULT_HEALTH,
+  deriveActivity,
   EffortLevel,
   type EndReason,
   type Health,
@@ -30,14 +32,13 @@ import {
 } from "@agent-hub/contract";
 import { CLAUDE_PROVIDER } from "@agent-hub/contract/provider";
 import type { StoredOwnSession } from "@agent-hub/contract/provider/v2";
-import { activityKindOf, deriveActivity } from "@agent-hub/core/internal/domain/activity";
 import {
   isInIgnoredFolder,
   type Membership,
   type Root,
 } from "@agent-hub/core/internal/domain/membership";
-import type { Logger } from "@agent-hub/core/internal/log";
 import type { SessionRecord } from "@agent-hub/core/internal/store/sessions";
+import type { Logger } from "@agent-hub/platform/log";
 import type { AgentRow } from "./agents-poller/row.ts";
 import {
   type BatchCallback,

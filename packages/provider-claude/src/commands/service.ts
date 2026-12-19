@@ -21,7 +21,7 @@ import {
   type HostSlashCommand,
   parseSlashCommands,
 } from "@agent-hub/contract/host";
-import type { Logger } from "@agent-hub/core/internal/log";
+import type { Logger } from "@agent-hub/platform/log";
 import { deriveCommands } from "./derive.ts";
 import type { ListCommands, ListingSessions } from "./listing.ts";
 

@@ -59,6 +59,16 @@
       "development": "./src/tailscale.ts",
       "types": "./dist/tailscale.d.ts",
       "default": "./dist/tailscale.js"
+    },
+    "./clock": {
+      "development": "./src/clock.ts",
+      "types": "./dist/clock.d.ts",
+      "default": "./dist/clock.js"
+    },
+    "./log": {
+      "development": "./src/log.ts",
+      "types": "./dist/log.d.ts",
+      "default": "./dist/log.js"
     }
   }
 }
