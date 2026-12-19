@@ -98,6 +98,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-94 | Finish moving Claude out of the core: the Claude plugin uses the same protocol as any other plugin | Core (`claude-seam.ts`, `main.ts`, `config*.ts`, history, attention, watchdog), `packages/provider-claude`, `session-host`, web legacy texts | Agreed by the user 2026-12-19; after FB-49 is accepted, before a public release or the first real second agent |
 | FB-95 | An agent that is not signed in, or asks to trust a new folder, is not shown as such | Claude plugin (host frames, sessions), provider contract, web chat, row and launch form | Accepted by the user 2026-12-19: to build next, before FB-94; starts when the user says to go on after the open questions |
 | FB-96 | Registering a project: a path in the wrong form gets only "Ядро не може прийняти ці дані (bad_request)" | Web project form (Settings), `projects.register` refusal, `docs` guide for WSL | Feedback 2026-12-19 from the first WSL install; waits for the user's word |
+| FB-97 | Registering a project: choose the folder in a folder browser, not only by typing its path | Core (a folder listing for the signed-in user), web project form (desktop and `/m/`) | From the user 2026-12-19; build together with FB-96, on the user's word |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -741,4 +742,10 @@ Accepted by the user 2026-12-19, all parts: (1) the plugin passes the kind of th
 
 ## FB-96 — A clear answer to a project path in the wrong form (2026-12-19)
 
-On the hub inside WSL the user typed the project's folder the way Windows shows it (`\\wsl$\Ubuntu\home\...`, then without the prefix) and got "Ядро не може прийняти ці дані (bad_request)" each time, with no hint of what is expected. Wanted: the form says which form of path this core takes (by the core's OS), recognises a `\\wsl$\<distro>\...` or `\\wsl.localhost\<distro>\...` path on a WSL core and offers the Linux path, and names the reason in words. The placeholder `~/Projects/my-project` should fit the core's OS too. A folder picker served by the core would remove the question altogether; to be weighed then.
+On the hub inside WSL the user typed the project's folder the way Windows shows it (`\\wsl$\Ubuntu\home\...`, then without the prefix) and got "Ядро не може прийняти ці дані (bad_request)" each time, with no hint of what is expected. Wanted: the form says which form of path this core takes (by the core's OS), recognises a `\\wsl$\<distro>\...` or `\\wsl.localhost\<distro>\...` path on a WSL core and offers the Linux path, and names the reason in words. The placeholder `~/Projects/my-project` should fit the core's OS too. The folder browser is FB-97.
+
+## FB-97 — Choose the project's folder in a folder browser (2026-12-19)
+
+From the user: when a project is registered, the folder can be chosen in a file-manager-like view, not only typed. Typing the path stays.
+
+Design notes: the browser's own folder dialog does not give a page the full path, and the page may run on another machine than the core (the phone, Windows in front of a WSL core). So the hub shows its own view and the core lists the folders: it works the same on macOS, Windows (drives first) and in WSL (Linux paths, which also answers FB-96). Start at the home folder; breadcrumbs, one level up, hidden folders behind a switch; folders that are already projects are marked, and those that cannot be one (the home or root folder, inside or above a project) say why. Only folder names are sent, never files or contents, only to a signed-in device and only on request; nothing is logged but a code; links that lead elsewhere are shown by their real path. To decide in the design: whether a phone may browse the Mac's folders, or only a device paired on this machine.
