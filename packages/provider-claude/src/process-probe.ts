@@ -10,9 +10,9 @@ import {
   systemClock,
   systemTimers,
   type Timers,
-} from "@agent-hub/core/internal/domain/clock";
-import type { Logger } from "@agent-hub/core/internal/log";
+} from "@agent-hub/platform/clock";
 import { isAlive as platformIsAlive } from "@agent-hub/platform/lifecycle";
+import type { Logger } from "@agent-hub/platform/log";
 import {
   createProcessTable,
   type ProcessRow,

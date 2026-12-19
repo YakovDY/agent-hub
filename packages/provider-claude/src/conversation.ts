@@ -46,8 +46,8 @@ import {
   flatItems,
   type MappedMessage,
 } from "@agent-hub/core/internal/domain/transcript";
-import type { Logger } from "@agent-hub/core/internal/log";
 import type { SessionRecord } from "@agent-hub/core/internal/store/sessions";
+import type { Logger } from "@agent-hub/platform/log";
 
 /** Claude Code session ids and agent ids: plain tokens only (never a path). */
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;

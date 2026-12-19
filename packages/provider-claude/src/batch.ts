@@ -11,9 +11,9 @@
  */
 import { toTime } from "@agent-hub/contract";
 import { type EventData, EventSchemas, PROVIDER_V2_LIMITS } from "@agent-hub/contract/provider/v2";
-import type { Stamp } from "@agent-hub/core/internal/domain/clock";
-import type { Logger } from "@agent-hub/core/internal/log";
 import type { SessionRecord } from "@agent-hub/core/internal/store/sessions";
+import type { Stamp } from "@agent-hub/platform/clock";
+import type { Logger } from "@agent-hub/platform/log";
 import type { z } from "zod";
 import type { Change } from "./sessions.ts";
 

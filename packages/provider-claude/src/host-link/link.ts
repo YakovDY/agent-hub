@@ -27,9 +27,9 @@ import {
   type ReadyFrame,
 } from "@agent-hub/contract/host";
 import type { CommandResult, HostCommand } from "@agent-hub/core/internal/api/steer-ports";
-import { type Clock, stampOf, systemClock } from "@agent-hub/core/internal/domain/clock";
-import type { Logger } from "@agent-hub/core/internal/log";
+import { type Clock, stampOf, systemClock } from "@agent-hub/platform/clock";
 import { ipc as defaultIpc, type Ipc } from "@agent-hub/platform/ipc";
+import type { Logger } from "@agent-hub/platform/log";
 import { isAlive as defaultIsAlive } from "../process-probe.ts";
 import type { HostSignal } from "../signals.ts";
 

@@ -5,9 +5,9 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Timers } from "@agent-hub/core/internal/domain/clock";
 import { Membership } from "@agent-hub/core/internal/domain/membership";
 import { createLogger } from "@agent-hub/core/internal/log";
+import type { Timers } from "@agent-hub/platform/clock";
 import { describe, expect, it, vi } from "vitest";
 import type { RegistrySignal } from "../signals.ts";
 import {

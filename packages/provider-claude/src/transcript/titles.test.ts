@@ -1,4 +1,4 @@
-import type { Stamp } from "@agent-hub/core/internal/domain/clock";
+import type { Stamp } from "@agent-hub/platform/clock";
 import { describe, expect, it } from "vitest";
 import type { TitleSignal } from "../signals.ts";
 import { readSessionTitles, type SessionTitles, TitleRefresher } from "./titles.ts";

@@ -1,6 +1,6 @@
 import type { SessionContext } from "@agent-hub/contract";
 import type { ContextFrame } from "@agent-hub/contract/host";
-import type { Logger } from "@agent-hub/core/internal/log";
+import type { Logger } from "@agent-hub/platform/log";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ClaudeContexts } from "./service.ts";
 

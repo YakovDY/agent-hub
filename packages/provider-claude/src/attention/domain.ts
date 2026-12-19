@@ -50,12 +50,12 @@ import {
 } from "@agent-hub/core/internal/domain/attention/requests";
 import type { AnswerLedger } from "@agent-hub/core/internal/domain/metrics/answers";
 import type { EventBus } from "@agent-hub/core/internal/events/bus";
-import type { Logger } from "@agent-hub/core/internal/log";
 import { mapProviderError } from "@agent-hub/core/internal/providers/gateway";
 import { ProviderCallError } from "@agent-hub/core/internal/providers/runtime/runtime";
 import type { ReconcilePoll } from "@agent-hub/core/internal/reconcile";
 import { type AttentionRow, getAttentionByToolUse } from "@agent-hub/core/internal/store/attention";
 import type { Db } from "@agent-hub/core/internal/store/db";
+import type { Logger } from "@agent-hub/platform/log";
 import { ulid } from "ulid";
 import type { Responder } from "../control/approval-responder.ts";
 import type { PluginRoute } from "../control/message-router.ts";
