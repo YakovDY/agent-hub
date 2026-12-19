@@ -586,13 +586,15 @@ interface AgentLine {
 
 /** A delivered file as the chat shows it; `expired` is the plugin's view at read time. */
 function attachmentOf(file: DeliveredAttachment): ConversationAttachment {
-  const expired = Date.parse(file.expiresAt) <= Date.now();
+  const expires = Date.parse(file.expiresAt);
+  const expired = expires <= Date.now();
   return {
     uploadId: file.uploadId,
     name: file.name,
     kind: file.kind,
     bytes: file.bytes,
-    expiresAt: file.expiresAt,
+    // Re-formatted: the chat's time has milliseconds, whatever form the hub delivered.
+    expiresAt: new Date(expires).toISOString(),
     expired,
     preview: file.kind === "image" && !expired,
   };

@@ -748,7 +748,7 @@ describe.skipIf(!ENABLED)(
       const log = async () => {
         const answer = await r.client.http(
           "GET",
-          "/api/v1/sessions/reference:s1/watchdog?limit=100",
+          `/api/v1/sessions/${encodeURIComponent("reference:s1")}/watchdog?limit=100`,
         );
         expect(answer.status).toBe(200);
         return WatchdogLogPage.parse(answer.body).items;
@@ -1019,9 +1019,9 @@ describe.skipIf(!ENABLED)(
 
         const page = await r.client.http(
           "GET",
-          "/api/v1/sessions/reference:s1/conversation?limit=100",
+          `/api/v1/sessions/${encodeURIComponent("reference:s1")}/conversation?limit=100`,
         );
-        expect(page.status).toBe(200);
+        expect(page.status, JSON.stringify(page.body)).toBe(200);
         const item = ConversationPage.parse(page.body).items.find(
           (i) => i.kind === "user_text" && i.text === "read the file",
         );
