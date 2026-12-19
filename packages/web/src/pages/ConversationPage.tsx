@@ -547,7 +547,12 @@ export function ConversationItems({
   return (
     <>
       {hasEarlier && (
-        <button type="button" disabled={loadingEarlier} onClick={onLoadEarlier}>
+        <button
+          type="button"
+          className="load-earlier"
+          disabled={loadingEarlier}
+          onClick={onLoadEarlier}
+        >
           {loadingEarlier ? t("common.loading") : t("conversation.loadEarlier")}
         </button>
       )}

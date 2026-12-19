@@ -2122,6 +2122,11 @@ a.row-action:hover {
   gap: var(--space-3);
 }
 
+/* In line with the messages below it, not in the panel's corner. */
+.load-earlier {
+  margin: var(--space-3) var(--space-3) 0;
+}
+
 .conversation > li {
   min-width: 0;
 }
