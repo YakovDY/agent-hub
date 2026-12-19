@@ -23,6 +23,7 @@ export const E2E_FILES = [
   "metrics",
   "outlive",
   "providers",
+  "providers-mixed",
   "push",
   "question",
   "recovery",
@@ -87,7 +88,7 @@ export const RULES: readonly Rule[] = [
       `^(${CORE}(domain/(uploads|upload-files|attachments)|api/upload-routes|store/uploads)|${CLAUDE}transcript/attachments)`,
     ),
     gate: ["E02"],
-    files: ["uploads", "conversation", "launch", "providers"],
+    files: ["uploads", "conversation", "launch", "providers", "providers-mixed"],
   },
   // Hooks and ingress.
   {
@@ -115,7 +116,15 @@ export const RULES: readonly Rule[] = [
       `^(${CLAUDE}attention/|${CLAUDE}control/approval-responder|${CORE}api/attention-|${CORE}store/attention)`,
     ),
     gate: ["E03"],
-    files: ["attention", "held-hook", "question", "restart-attention", "tty-hold", "providers"],
+    files: [
+      "attention",
+      "held-hook",
+      "question",
+      "restart-attention",
+      "tty-hold",
+      "providers",
+      "providers-mixed",
+    ],
   },
   // Subagent watchdog.
   {
@@ -123,7 +132,7 @@ export const RULES: readonly Rule[] = [
     match: new RegExp(`^(${CLAUDE}watchdog/|${CORE}domain/watchdog/|${CORE}api/watchdog-)`),
     gate: ["E04"],
     // FB-49 P12: `domain/watchdog/` also watches the subagents of other plugins.
-    files: ["watchdog", "subagents", "providers"],
+    files: ["watchdog", "subagents", "providers", "providers-mixed"],
   },
   // FB-49 P12: the consumer of every plugin's attention, subagent and turn events, the turn
   // ledger and the control gateway also serve Claude's messages, launches and interrupts, so
@@ -135,21 +144,30 @@ export const RULES: readonly Rule[] = [
     files: E2E_FILES,
   },
   // FB-49 provider plugins: the runtime, the gateway, the worker entry, the v2 contract and the
-  // reference plugin. The providers e2e starts no real `claude`.
+  // reference plugin. The providers e2e starts no real `claude`; providers-mixed does (Claude and
+  // the reference plugin side by side, FB-49 P12-P14 mixed paths).
   {
     name: "provider runtime, v2 contract and reference plugin",
     match: new RegExp(
       `^(${CORE}providers/(runtime/(markers|v1-adapter)|gateway|usage|plugin-worker)|${CORE}api/(usage-routes|session-context-route)|${CLAUDE}(usage|context)/|packages/contract/src/provider/|examples/provider-reference/|e2e/src/providers\\.e2e)`,
     ),
     gate: NONE,
-    files: ["providers"],
+    files: ["providers", "providers-mixed"],
   },
   // The generic attention domain: plugins feed it, the attention suites notice it.
   {
     name: "generic attention domain",
     match: new RegExp(`^${CORE}domain/attention`),
     gate: ["E03"],
-    files: ["providers", "attention", "held-hook", "question", "restart-attention", "tty-hold"],
+    files: [
+      "providers",
+      "providers-mixed",
+      "attention",
+      "held-hook",
+      "question",
+      "restart-attention",
+      "tty-hold",
+    ],
   },
   // Session host, launch, continue, messaging, Swttch.
   {
@@ -177,7 +195,8 @@ export const RULES: readonly Rule[] = [
       `^(${CLAUDE}(transcript/|conversation|read-ops)|${CORE}domain/(conversation|history|transcript)|${CORE}api/(conversation|history)-)`,
     ),
     gate: ["E02"],
-    files: ["conversation", "history", "subagents"],
+    // providers-mixed lists Claude's history beside a plugin's.
+    files: ["conversation", "history", "subagents", "providers-mixed"],
   },
   // Roster reducer, sessions, polling.
   {
@@ -186,7 +205,7 @@ export const RULES: readonly Rule[] = [
       `^(${CLAUDE}(roster|sessions|sink|signals|process-probe|agents-poller/|index)|${CORE}domain/(roster|membership|projects|activity)|${CORE}api/(snapshot-route|census))`,
     ),
     gate: ["E01", "E04"],
-    files: ["roster", "history", "recovery", "metrics", "swttch"],
+    files: ["roster", "history", "recovery", "metrics", "swttch", "providers-mixed"],
   },
   // Skill and command listing.
   {
