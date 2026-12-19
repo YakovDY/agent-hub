@@ -3,7 +3,7 @@
  * dir): hello and welcome, session upserts and their memory-only view, negotiation, restart
  * policy, ping health, op calls with the error map, flood, storage limits and event validation.
  */
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ProviderInfo } from "@agent-hub/contract";
@@ -615,5 +615,92 @@ describe("ProviderRuntime with v2 workers", { timeout: 30_000 }, () => {
     expect(() =>
       r.note("nobody", "conversation.watch", { sessionId: "s1", on: false }),
     ).not.toThrow();
+  });
+
+  describe("workers resync after the Mac wakes (FB-49 P13)", () => {
+    const traceOf = (name: string) => {
+      const file = join(dir, `${name}.trace`);
+      return existsSync(file)
+        ? readFileSync(file, "utf8")
+            .split("\n")
+            .filter(Boolean)
+            .map((line) => JSON.parse(line) as { trigger: string; budgetMs: number })
+        : [];
+    };
+    const tracing = (name: string, reconcile: string) =>
+      plugin(
+        name,
+        `{ manifest: manifest("demo"), ops: { start: () => ({}), reconcile: ${reconcile} } }`,
+        `import { appendFileSync } from "node:fs";\nconst TRACE = ${JSON.stringify(join(dir, `${name}.trace`))};`,
+      );
+    const failures = () => lines.filter((l) => l.event === "provider_worker_reconcile_failed");
+    /** An info-level recorder: the failure of a worker's resync is logged at info. */
+    const infoLog = () => ({
+      debug() {},
+      info: (event: string, fields?: Record<string, unknown>) =>
+        lines.push({ level: "info", event, fields: fields ?? {} }),
+      warn: (event: string, fields?: Record<string, unknown>) =>
+        lines.push({ level: "warn", event, fields: fields ?? {} }),
+      error: (event: string, fields?: Record<string, unknown>) =>
+        lines.push({ level: "error", event, fields: fields ?? {} }),
+      stderrOnly() {},
+    });
+
+    it("sends reconcile on wake with the same budget, never on start, and never waits for the answer", async () => {
+      const hang = tracing(
+        "hang",
+        `(args) => { appendFileSync(TRACE, JSON.stringify(args) + "\\n"); return new Promise(() => {}); }`,
+      );
+      const r = run([hang], { log: infoLog() as never });
+      await until("on", () => stateOf() === "on");
+      const started = Date.now();
+      // A worker that never answers neither delays the core's reconcile nor changes its poll.
+      await expect(r.reconcile("start", 4000)).resolves.toBe("skipped");
+      await expect(r.reconcile("wake", 4000)).resolves.toBe("skipped");
+      expect(Date.now() - started).toBeLessThan(1500);
+      await until("the worker saw it", () => traceOf("hang").length === 1);
+      expect(traceOf("hang")).toEqual([{ trigger: "wake", budgetMs: 4000 }]);
+      expect(stateOf()).toBe("on");
+    });
+
+    it("a worker without the op, one that throws and one that times out are logged by code, not restarted", async () => {
+      const none = plugin("none", `{ manifest: manifest("none"), ops: { start: () => ({}) } }`);
+      const boom = plugin(
+        "boom",
+        `{ manifest: manifest("boom"), ops: { start: () => ({}), reconcile: () => { throw new Err("internal"); } } }`,
+      );
+      const slow = plugin(
+        "slow",
+        `{ manifest: manifest("slow"), ops: { start: () => ({}), reconcile: () => new Promise(() => {}) } }`,
+      );
+      const r = run([none, boom, slow], { log: infoLog() as never });
+      await until("all on", () => r.info().every((p) => p.state === "on") && r.info().length === 3);
+      await expect(r.reconcile("wake", 20)).resolves.toBe("skipped");
+      await until("three failures", () => failures().length === 3, 4000);
+      const byProvider = Object.fromEntries(failures().map((l) => [l.fields.provider, l.fields]));
+      expect(byProvider).toEqual({
+        none: { provider: "none", code: "unknown_op" },
+        boom: { provider: "boom", code: "internal" },
+        slow: { provider: "slow", code: "timeout" },
+      });
+      // Nobody restarted, switched off or counted as a crash.
+      expect(r.info().map((p) => p.state)).toEqual(["on", "on", "on"]);
+      expect(
+        lines.filter((l) => l.event === "provider_off" || l.event === "provider_restarting"),
+      ).toEqual([]);
+      expect(offs).toEqual([]);
+    });
+
+    it("a worker that is off gets nothing", async () => {
+      const bad = plugin("bad", `{ manifest: { id: "x!" }, ops: {} }`);
+      const r = run([bad], { log: infoLog() as never });
+      await until(
+        "off",
+        () => offs.length + lines.filter((l) => l.event === "provider_off").length > 0,
+      );
+      await expect(r.reconcile("wake", 50)).resolves.toBe("skipped");
+      await sleep(100);
+      expect(failures()).toEqual([]);
+    });
   });
 });

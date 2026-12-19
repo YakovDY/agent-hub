@@ -509,6 +509,7 @@ export class ProviderRuntime {
     trigger: "start" | "wake",
     budgetMs: number,
   ): Promise<"ok" | "failed" | "skipped"> {
+    if (trigger === "wake") this.reconcileWorkers(budgetMs);
     const polls = await Promise.all(
       this.entries
         .filter((entry) => entry.transport === "inline" && !entry.off && entry.id !== null)
@@ -532,6 +533,41 @@ export class ProviderRuntime {
     );
     if (polls.includes("failed")) return "failed";
     return polls.includes("ok") ? "ok" : "skipped";
+  }
+
+  /**
+   * FB-49 P13: after the Mac wakes, every worker that is welcomed and not off gets the same
+   * `reconcile` op so it re-reads its own sources. Fire and forget: the core's reconcile never
+   * waits for a worker and never folds its answer (Claude's attention settles from the inline
+   * poll). A worker that lacks the op, fails or runs past the budget is logged by code and
+   * nothing else: no restart, no crash count (an op timeout is not a missed ping). Not sent on
+   * `start`: a worker sends its picture after `welcome`. A v1 plugin has no ops.
+   */
+  private reconcileWorkers(budgetMs: number): void {
+    for (const entry of this.entries) {
+      if (
+        entry.transport !== "worker" ||
+        entry.protocol !== 2 ||
+        entry.off ||
+        entry.id === null ||
+        entry.awaitingHello ||
+        (entry.state !== "on" && entry.state !== "starting")
+      ) {
+        continue;
+      }
+      const provider = entry.id;
+      void this.callEntry(
+        entry,
+        "reconcile",
+        { trigger: "wake", budgetMs },
+        budgetMs + RECONCILE_SLACK_MS,
+      ).catch((error: unknown) => {
+        this.log.info("provider_worker_reconcile_failed", {
+          provider,
+          code: error instanceof ProviderCallError ? error.code : "internal",
+        });
+      });
+    }
   }
 
   /** After the API binds: `start` for every first-party plugin. */

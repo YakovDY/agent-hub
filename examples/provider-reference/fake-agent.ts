@@ -248,6 +248,11 @@ function handle(socket: Socket, request: Record<string, unknown>): Record<string
       return { ok: true, model: sess.model, effort: sess.effort };
     case "answer": {
       // A request the agent does not hold (answered at its terminal, or never asked) is unknown.
+      const held = asks.get(String(request.key));
+      // An answer for other content than the agent holds now (its `rev` moved on): not delivered.
+      if (held && typeof held.rev === "string" && request.rev !== held.rev) {
+        return { ok: true, known: true, stale: true };
+      }
       const known = asks.delete(String(request.key));
       if (known) {
         broadcast({ ev: "ask_done", key: request.key, by: "hub", behavior: request.behavior });

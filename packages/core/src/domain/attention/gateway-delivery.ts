@@ -22,7 +22,7 @@ export function deliveryOfValue(value: OpValue<"attention.answer">): DeliveryOut
 }
 
 export function gatewayDelivery(gateway: () => DeliveryGateway): AttentionDelivery {
-  return async (provider, key, input) => {
+  return async (provider, key, input, rev) => {
     try {
       const value = await gateway().call({ provider }, "attention.answer", {
         key,
@@ -30,6 +30,7 @@ export function gatewayDelivery(gateway: () => DeliveryGateway): AttentionDelive
         ...(input.message !== undefined ? { message: input.message } : {}),
         ...(input.answers !== undefined ? { answers: input.answers } : {}),
         ...(input.suggestionId !== undefined ? { suggestionId: input.suggestionId } : {}),
+        ...(rev !== null && rev !== undefined ? { rev } : {}),
       });
       return deliveryOfValue(value);
     } catch (error) {

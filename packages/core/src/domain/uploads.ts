@@ -11,6 +11,7 @@ import { createHash } from "node:crypto";
 import { constants, mkdirSync, realpathSync, statfsSync } from "node:fs";
 import {
   chmod,
+  link,
   lstat,
   mkdir,
   type open,
@@ -266,6 +267,18 @@ export class UploadService {
     return join(this.root, folder, `${ulidOf(row.id)}-${row.safeName}`);
   }
 
+  /** The staged name of a row: where a launch's file lay, and where a linked file keeps a name. */
+  private stagedPathOf(row: UploadRow): string {
+    return join(this.root, STAGED, `${ulidOf(row.id)}-${row.safeName}`);
+  }
+
+  /** Removes every name of a row's file (a linked one has two: the session's and the staged one). */
+  private async removeNames(row: UploadRow): Promise<boolean> {
+    const first = await removeFile(this.pathOf(row));
+    const second = row.sessionId === null ? false : await removeFile(this.stagedPathOf(row));
+    return first || second;
+  }
+
   /** The folder a session's uploads live in (the host's `additionalDirectories`, S2). */
   sessionDir(sessionId: string): string {
     const folder = uploadFolderOf(sessionId);
@@ -477,8 +490,15 @@ export class UploadService {
     if (!row) throw new UploadError("upload_not_found");
     if (row.deletedAt !== null) return;
     if (row.sentAt !== null) throw new UploadError("upload_sent");
-    await removeFile(this.pathOf(row));
-    markUploadDeleted(this.db, id, this.now());
+    // A message or launch holds the id (its path may already be with an agent): not removable.
+    // Holding it here also refuses a launch or message that starts while the file goes.
+    this.reserve([id]);
+    try {
+      await this.removeNames(row);
+      markUploadDeleted(this.db, id, this.now());
+    } finally {
+      this.unreserve([id]);
+    }
     this.log.info("upload_removed", {
       uploadId: id,
       sessionId: row.sessionId,
@@ -533,13 +553,71 @@ export class UploadService {
     const row = this.get(id);
     if (!row || row.sessionId !== sessionId || row.sentAt !== null || row.deletedAt !== null)
       return;
-    const staged = join(this.root, STAGED, `${ulidOf(row.id)}-${row.safeName}`);
+    const staged = this.stagedPathOf(row);
+    const stagedThere = await stat(staged).then(
+      () => true,
+      () => false,
+    );
     try {
-      await rename(this.pathOf(row), staged);
+      // A linked file still has its staged name (the same inode: a rename would do nothing).
+      if (stagedThere) await removeFile(this.pathOf(row));
+      else await rename(this.pathOf(row), staged);
     } catch (error) {
       if (errnoOf(error) !== "ENOENT") throw error;
     }
     unbindUploadSession(this.db, id, sessionId);
+  }
+
+  /**
+   * FB-49 P13: binds a staged upload to the session a plugin's launch just made, WITHOUT moving
+   * the staged name (the plugin already got that path): the file is hard-linked into the
+   * session's folder and the row says so. One row, one inode, so the quota counts it once. Both
+   * names go with the row (`removeNames`, the sweep). Throws `UploadError`, or a file error.
+   */
+  async bindLinked(id: string, sessionId: string): Promise<UploadRow> {
+    const folder = uploadFolderOf(sessionId);
+    if (folder === null) throw new UploadError("bad_request");
+    const row = this.get(id);
+    if (!row || row.deletedAt !== null) throw new UploadError("upload_not_found");
+    if (row.sessionId === sessionId) return row;
+    if (row.sessionId !== null) throw new UploadError("upload_bound_elsewhere");
+    await this.ensureDir(folder);
+    const target = join(this.root, folder, `${ulidOf(row.id)}-${row.safeName}`);
+    try {
+      await link(this.stagedPathOf(row), target);
+    } catch (error) {
+      if (errnoOf(error) === "ENOENT") throw new UploadError("upload_expired");
+      if (errnoOf(error) !== "EEXIST") throw error;
+    }
+    if (!bindUploadSession(this.db, id, sessionId)) {
+      await removeFile(target).catch(() => undefined);
+      throw new UploadError("upload_bound_elsewhere");
+    }
+    this.log.info("upload_bound", { uploadId: id, sessionId, outcome: "linked" });
+    return { ...row, sessionId };
+  }
+
+  /**
+   * FB-49 P13: a plugin's launch took these staged uploads: link each into the new session's
+   * folder and bind it, then mark them all sent with `messageId`. A link or bind that fails is
+   * logged by code only and never fails the launch; the file stays usable at its staged path.
+   */
+  async adoptLaunched(ids: readonly string[], sessionId: string, messageId: string): Promise<void> {
+    for (const id of ids) {
+      try {
+        await this.bindLinked(id, sessionId);
+      } catch (error) {
+        this.log.warn("upload_link_failed", {
+          code: error instanceof UploadError ? error.code : errnoOf(error),
+        });
+      }
+    }
+    try {
+      this.markSent(ids, messageId);
+    } catch (error) {
+      // The launch took: a store failure here must not fail it (a retry would start a second session).
+      this.log.warn("upload_mark_sent_failed", { code: errnoOf(error) });
+    }
   }
 
   /** Records the message that carried the uploads (S2); they can no longer be removed. */
@@ -624,7 +702,7 @@ export class UploadService {
     for (const row of liveUploads(this.db)) {
       if (row.expiresAt > now) continue;
       await guarded("expire", async () => {
-        await removeFile(this.pathOf(row));
+        await this.removeNames(row);
         markUploadDeleted(this.db, row.id, now);
         result.expired += 1;
       });
