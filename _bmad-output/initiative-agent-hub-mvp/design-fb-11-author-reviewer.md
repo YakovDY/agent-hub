@@ -1,6 +1,6 @@
 ---
 title: 'FB-11 design: author → reviewer pairing, diff only'
-status: draft, awaiting the user's answers
+status: closed by the user, not built, 2026-12-19 (docs/decisions.md)
 created: '2026-12-16'
 backlog: 'docs/backlog.md FB-11 (idea from pixel-office, after the MVP)'
 binds: 'AGENTS.md Policy and Conventions; spine AD-12, AD-18, AD-20; E02 launcher; FB-62 uploads; FB-49 AD-100, AD-104, AD-111, AD-112, AD-113'

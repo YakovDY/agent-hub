@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ApiError, NetworkError } from "../api/client.ts";
 import { formatDayHeading } from "../i18n/format.ts";
 import { t } from "../i18n/uk.ts";
-import { effectiveProviders } from "../providers/capabilities.ts";
+import { agentNameShown, effectiveProviders, providerOf } from "../providers/capabilities.ts";
 import { BARE_INFO, FULL_INFO } from "../testing/provider-fixtures.ts";
 import { restoreAndOpen, runRestoreAction } from "./continueFailure.ts";
 import {
@@ -270,6 +270,15 @@ describe("several agents in the history (FB-49 P14)", () => {
     expect(html).toContain('<span class="tag agent-tag">Claude Code</span>');
     expect(withProviders(rows, effectiveProviders([claude]))).not.toContain("agent-tag");
     expect(withProviders(rows, undefined)).not.toContain("agent-tag");
+  });
+
+  it("one rule names the agent for history rows and request cards", () => {
+    expect(agentNameShown(many, providerOf(many, { provider: "ref" }))).toBe("Reference");
+    expect(agentNameShown(many, providerOf(many, undefined))).toBe("Claude Code");
+    const one = effectiveProviders([claude]);
+    expect(agentNameShown(one, providerOf(one, undefined))).toBeUndefined();
+    expect(agentNameShown(undefined, providerOf(one, undefined))).toBeUndefined();
+    expect(rowAgent(many, item("ref:s1", { provider: "ref" })).name).toBe("Reference");
   });
 
   it("offers continue only for an agent that declares it", () => {

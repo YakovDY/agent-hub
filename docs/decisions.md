@@ -2,6 +2,66 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-19 — FB-11 and FB-10 are not built
+
+- **FB-11, author to reviewer pairing (user):** dropped. It came from pixel-office, where an agent is a bare session that does exactly one given task and therefore needs a reviewer. The user's agents work with BMad skills that already contain checks and reviews by specialised subagents in the project's context. Quality rules stay with the project and the user; the hub does not add a second mechanism.
+- **FB-10, menu-bar icon:** not built. The user took it for existing, and most of it is: the count on the installed app's icon, the count in the tab title, and system notifications that lead to the request. The user would agree to a Swift app if it made updating the hub easier; it would not, it would be one more thing to update. Updating is FB-64.
+
+## 2026-12-19 — FB-83: the user's answers
+
+All projects of the other machine appear, new ones automatically; the same project has the same colour on both machines; agents run in native Windows **and** in WSL, so the PC is two machines with two installations and separate ports; no hub page or push on the PC itself; a pause for a few days of use after the first stage (R1 to R4 and the label). Details: section 9 of `design-fb-83-several-cores.md`.
+
+## 2026-12-19 — The agent's name on request cards
+
+- **Rule.** While more than one agent provider is on, a permission or question card names its agent with the quiet `tag agent-tag` of the history rows (full card: in the header before the kind chip; pinned card: in the meta line after the kind chip). With one agent (or no `providers`) nothing changes. One rule for both: `agentNameShown` in `providers/capabilities.ts`, now used by `rowAgent` (history) and `AttentionRequest` (which feeds `AttentionCard` on the attention page, the phone's request page and the pinned card). Side effect: the card's provider is now found by the session id's prefix when the session is not in the roster.
+- **Status.** Accepted by the user 2026-12-19 and merged.
+
+## 2026-12-19 — One scrollbar in the open tools panel
+
+- **Before:** with "Інструменти" open and "Мої повідомлення" listed, `.conversation-nav` (shared `overflow-y: auto`), `.conversation-nav-open` (`max-height: 50vh; overflow-y: auto`) and the composer's `.panel-foot` (squeezed to 96-123 px of 148) each scrolled.
+- **Now** (`packages/web/src/styles.css`): the panel `.conversation-nav-open` is the only scroller (no `50vh`); `.conversation-nav` is a flex column that clips (`overflow: hidden`) and is capped at `max(160px, calc(67% - 150px))` of the conversation panel, so about a third stays for the chat; the search field is already sticky inside the panel and the toggle sits above it. While the tools are open the composer keeps its height (`flex-shrink: 0`, except with a pinned request card). Measured at 700, 900 and 1200 px: the chat keeps 35% of the panel; the phone layout (own rules in `phone/phone.css`, unchanged) also has one scroller.
+- **Not covered:** a pinned request card plus open tools on a very short window can still squeeze the chat. Unit test `tools-panel-scroll.test.ts` pins the rules.
+- **Status.** Accepted by the user 2026-12-19 and merged.
+
+## 2026-12-19 — The reason line under the message field shows words, not the code
+
+- **Rule** (`steerReasonText` in `packages/web/src/command-text.ts`; used by the conversation page and the meadow's bubbles). When there are words for the reason (the provider's `steer_reason.<code>` or the generic table), the line shows only the words: "Сесія не працює". When only the generic "Хаб не може керувати цією сесією" is left, the code stays, because it is then the only clue. Failures of a command the user just gave (`steerFailureText`) keep the code.
+- **Changed assertions** (they pinned the code on purpose, `continue.test.tsx` since 2026-12-02): `pages/continue.test.tsx`, `pages/LaunchPage.test.tsx` (the steer-reason table) and `meadow/Bubbles.test.tsx` now expect the words and no `(code)`; new `command-text.test.ts` pins the three cases.
+- **Status.** Accepted by the user 2026-12-19 and merged.
+
+## 2026-12-19 — FB-49 cleanup: migration 0026 drops `hosts` and `meta.hook_field_census`
+
+- **Status:** merged 2026-12-19, after the user accepted FB-49: from schema 26 on there is no easy way back to a build older than P4b-3 (see below). Closes the "owed after the acceptance" item of the P4b-3 entry (2026-12-18).
+- **Migration 0026** (`packages/core/migrations/0026-fb49-drop-hosts.sql`, forward-only): `DROP TABLE IF EXISTS hosts` (its index goes with it) and `DELETE FROM meta WHERE key = 'hook_field_census'`. The tests that kept the frozen table (`E01_TABLES`, boot, retention, outlive) were updated; no production code read the table or the key since P4b-3 (`store/hosts.ts` is already gone), so nothing else was removed.
+- **Copy before drop is guaranteed by the runner's order, not by 0026:** `applyMigrations` (`packages/core/src/store/migrate.ts`) runs the files in version order, each in its own `BEGIN IMMEDIATE ... COMMIT` that also sets `user_version`, and 0025 is plain SQL (`INSERT ... SELECT` from `hosts` and `meta`); no code copies anything after the migrations. So 0026 cannot start before 0025 has committed, also in one start from schema 24. 0026 deliberately does not copy again: since 0025 the plugin owns the keys and deletes a host key when its host ends, and the frozen rows (never closed after 0025) would bring dead hosts back. A start that stops between 25 and 26 leaves `user_version` 25 with the table intact; the next start runs 0026 only. A failing 0026 rolls back whole. A second start runs nothing. Tests (`migrate.test.ts`, "0026 ..."): from 24 with data, from 25 with data (provider_state kept as the plugin left it), from 25 empty, from scratch, twice, interrupted between 25 and 26, an older build refusing; `outlive-e2e` puts a schema-24 store with open `hosts` rows back under a killed core and checks the running hosts relink after 0025 + 0026.
+- **An older build with schema 26:** `openStore` reads `user_version` before it writes anything (no WAL switch, no backup) and throws `StoreTooNewError`; `main.ts` logs `store_too_new {userVersion: 26, highestMigration}` and exits 78. The store's bytes stay unchanged (tested by hash). It never half-starts.
+- **Backups exist already, nothing new was built:** before every migration the core writes `~/.agent-hub/backup/hub-pre-<NNNN>.db` (`applyMigrations`). The 0026 copy is `hub-pre-0026.db` (schema 25, with `hosts`, the census row and the plugin keys, taken at the moment of the upgrade; an older file of that name is replaced by a later migration run). `hub-pre-0025.db` is the schema-24 copy.
+- **Tried on a copy of the user's database (2026-12-19):** 15 ms, `integrity_check` ok, only the `hosts` table and the one `meta` row gone; a second start changed nothing; the build before it refused the new file and left its bytes unchanged; `hub-pre-0026.db` opened again with the older build.
+- **The way back (loses everything the hub recorded after the upgrade):** (1) build the older tree and stop the core (`launchctl bootout gui/$(id -u)/local.agent-hub.core`; start it again at the end with `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.agent-hub.core.plist`). (2) Keep the current database aside: `mv ~/.agent-hub/hub.db ~/.agent-hub/hub.db.schema26; rm -f ~/.agent-hub/hub.db-wal ~/.agent-hub/hub.db-shm`. (3) Restore: `cp ~/.agent-hub/backup/hub-pre-0026.db ~/.agent-hub/hub.db` (schema 25; a build of P4b-3 or later starts on it as it is). (4) Only for a build older than P4b-3, which needs the `hosts` table and expects schema 24: `sqlite3 ~/.agent-hub/hub.db 'PRAGMA user_version = 24;'` (the old build then keeps the frozen rows; the plugin keys are ignored). (5) Start the core. A build of P4b-3 on the schema 26 database needs no restore if only `PRAGMA user_version = 25` is set (it does not read the table), but a pre-P4b-3 build cannot be run on schema 26 without the restore, because the table is gone.
+- **Risk:** the restore drops the sessions, attention and settings changed after the upgrade; to keep them one would have to rebuild `hosts` by hand from the `host/<id>` keys, which was not built. The copy in `hub-pre-0026.db` is the only table copy once a later migration replaces it, so keep it for some weeks.
+
+## 2026-12-19 — FB-93: the conversation before a context compaction
+
+Accepted by the user 2026-12-19 and merged.
+
+- **Cause.** A `compact_boundary` row has `parentUuid: null` and names the row before it in `logicalParentUuid`; the SDK's `getSessionMessages` follows only `parentUuid`, so everything before the last compaction was unreachable. The SDK also strips `subtype` from the boundary's message, so it read as an anonymous `system_notice`.
+- **Reuse of the FB-52 way** (`transcript/stitch.ts`). The reader gets a scope: `recent` (default, every live path: first page, `after`, the watcher) and `all`. `all` hands the rows before each boundary back to the SDK through the in-memory `sessionStore`, one segment per compaction (so the SDK's own filtering and chain walk apply), joined with the boundary row itself, which is the divider: the web shows a `compact_boundary` notice as a quiet "Контекст стиснуто" with its time; the long summary stays folded as before. Messages the SDK already returns after the boundary (`preservedSegment`) are removed from the earlier part by uuid, so each message appears once; they stay after the divider (where the SDK and Claude's context have them), not at their original time. A gap (FB-52) and compactions in one file work; a damaged or missing `logicalParentUuid` or an unreadable file gives today's answer.
+- **Cost on live paths.** `recent` never reads the earlier part: no segment read, and the rows are parsed only from the last boundary line (a gap after a compaction no longer parses the whole file). Per whole read the only addition is looking up the boundary row (tail of the file first). The first message of a `recent` read carries `earlier: true` (a boundary whose logical parent is in the file); the page then offers an `olderCursor` at the start of the recent part. No cache was needed: see the numbers.
+- **On demand.** `before` = the first item of the recent part (or an item before it) reads `all` and pages it; the outline and search always read `all`; `after` reads `all` only when its anchor is not in the recent part (a compaction under an open page), so ids and cursors held before a compaction stay valid. Item ids are `uuid:block`, unchanged.
+- **Not changed.** Other providers, subagent traces, sessions without a compaction, the contract (`subtype` is open).
+- **Measured** (`scripts/bench/fb93-compaction.ts`; generated transcript, invented text, 20.7 MB, 7004 rows, compactions after 1500 and 3000 turns so the recent part has ~1000 rows; fresh process per run, three runs, times in ms, peak RSS in MB with ~135 MB baseline after the SDK import; before = master at d64b97a0):
+
+  | operation | before | after |
+  |---|---|---|
+  | first page (200 items) | 35-37 ms, 199 MB | 31-34 ms, 196-198 MB |
+  | live `after` (one new row, with the first page read before it) | 14-15 ms, 241-245 MB | 15-16 ms, 236-239 MB |
+  | first older page across the last compaction | unreachable | 81-85 ms, 378-509 MB |
+  | outline (no query) | 39-40 ms, 501 entries (recent part only) | 87-92 ms, 1000 entries, more |
+  | search ("question 7") | 35-36 ms, 0 found | 84-88 ms, 111 found |
+
+  Nothing is near 1 s and the live paths are not slower than noise. The older page and the outline read the whole file and re-parse it each time; if a real transcript turns out much heavier, the cheapest remedy is to cache the parsed rows before the last boundary per session (bounded, dropped when the file is replaced or shrinks).
+
+
 ## 2026-12-19 — FB-49 leftover: clock, logger type and activity leave the core's internal list
 
 - **Moved.** `domain/clock` (`Stamp`, `Clock`, `Timers`, `systemClock`, `systemTimers`, `stampOf`) to `@agent-hub/platform/clock`; the `Logger`, `LogFields` and `LogLevel` types to `@agent-hub/platform/log` (types only, node-free); `domain/activity` (`activityKindOf`, `deriveActivity`, `ActivityValue`; it depends only on contract types) to `@agent-hub/contract`. The old core paths (`domain/clock.ts`, `domain/activity.ts`, `log.ts`) are thin re-exports, so no other core file changed. `createLogger` and the log writer stay in the core; `provider-claude` non-test files no longer import `domain/clock`, `log` or `domain/activity` from the core (its tests still take `createLogger` from `core/internal/log`, which the ratchet does not count). Logic, names and logged fields unchanged.

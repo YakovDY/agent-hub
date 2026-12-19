@@ -547,6 +547,10 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
+.phone .load-earlier {
+  margin-inline: 0;
+}
+
 .phone .conversation > li {
   min-width: 0;
 }

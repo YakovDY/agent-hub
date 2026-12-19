@@ -84,6 +84,18 @@ export function providerOf(
 }
 
 /**
+ * The agent's name to show next to a session or request: only while more than one agent provider
+ * is on (with one agent a name is noise), else undefined. An absent `providers` is one agent.
+ */
+export function agentNameShown(
+  providers: readonly WebProvider[] | undefined,
+  provider: WebProvider,
+): string | undefined {
+  if (providers === undefined) return undefined;
+  return providers.filter((p) => p.state === "on").length > 1 ? provider.name : undefined;
+}
+
+/**
  * The provider id a session id names: the part before the first `:` (the core prefixes every
  * plugin's ids), else the default provider's (its ids carry no prefix).
  */

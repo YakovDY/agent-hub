@@ -42,7 +42,14 @@ import {
   QUESTION_TOOL,
   type QuestionSource,
 } from "./question.ts";
-import { locateTranscript, type SegmentStore, stitchOrphans } from "./stitch.ts";
+import {
+  locateTranscript,
+  markBoundaries,
+  readTranscriptText,
+  type SegmentStore,
+  type StitchScope,
+  stitchOrphans,
+} from "./stitch.ts";
 
 export { type ConversationReader, flatItems, type MappedMessage };
 
@@ -737,34 +744,43 @@ export function createSdkConversationReader(
     sessionId: string,
     dir: string,
     offset: number,
-  ): Promise<readonly unknown[]> {
+    scope: StitchScope,
+  ): Promise<{ messages: readonly unknown[]; earlier: boolean }> {
     const whole = offset === 0 || stitched.has(sessionId);
     const raw = await sdk.getSessionMessages(sessionId, {
       dir,
       includeSystemMessages: true,
       ...(!whole && offset > 0 ? { offset } : {}),
     });
-    if (!whole) return raw;
-    const all = await stitchOrphans(
+    if (!whole) return { messages: raw, earlier: false };
+    const text = await readTranscriptText(locateTranscript(transcriptRoot, sessionId, dir));
+    const joined = await stitchOrphans(
       raw,
-      locateTranscript(transcriptRoot, sessionId, dir),
+      text,
       (sessionStore: SegmentStore) =>
         sdk.getSessionMessages(sessionId, { dir, includeSystemMessages: true, sessionStore }),
+      scope,
     );
-    if (all !== raw) {
+    if (joined !== raw) {
       if (stitched.size >= 256) stitched.clear();
       stitched.add(sessionId);
     } else {
       stitched.delete(sessionId);
     }
-    return offset > 0 ? all.slice(offset) : all;
+    const { messages, earlier } = markBoundaries(joined, text);
+    return { messages: offset > 0 ? messages.slice(offset) : messages, earlier };
   }
 
   return {
     async read(sessionId, dir, options = {}) {
       checkDir(dir);
       const offset = options.offset ?? 0;
-      const messages = await readMessages(sessionId, dir, offset);
+      const { messages, earlier } = await readMessages(
+        sessionId,
+        dir,
+        offset,
+        options.scope ?? "recent",
+      );
       const hubOrigin = hubOf(sessionId);
       const uploads = readerOptions.uploads;
       const base: MapOptions = {
@@ -784,14 +800,17 @@ export function createSdkConversationReader(
             }
           : {}),
       };
-      const mapped = mapMessages(messages, base);
-      if (!unresolvedLinks(mapped)) return census(mapped);
-      return census(
-        mapMessages(messages, {
+      let mapped = mapMessages(messages, base);
+      if (unresolvedLinks(mapped)) {
+        mapped = mapMessages(messages, {
           ...base,
           subagentsByToolUse: await subagentsByToolUse(sessionId, dir),
-        }),
-      );
+        });
+      }
+      const head = mapped[0];
+      if (earlier && offset === 0 && head !== undefined && options.scope !== "all")
+        head.earlier = true;
+      return census(mapped);
     },
     async listSubagents(sessionId, dir) {
       checkDir(dir);

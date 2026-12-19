@@ -578,3 +578,13 @@ describe("answerAtCode of a plugin (FB-49 P12)", () => {
     expect(withCode).toBe(without);
   });
 });
+
+describe("the agent's name on a request card (several agents)", () => {
+  it("shows the quiet agent tag, full and pinned, only when a name is given", () => {
+    const tag = '<span class="tag agent-tag">Reference</span>';
+    expect(card({ agentName: "Reference" })).toContain(tag);
+    expect(card({ agentName: "Reference", variant: "pinned" })).toContain(tag);
+    expect(card()).not.toContain("agent-tag");
+    expect(card({ agentName: "" })).not.toContain("agent-tag");
+  });
+});

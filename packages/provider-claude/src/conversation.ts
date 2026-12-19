@@ -253,10 +253,20 @@ export class ClaudeConversation {
     return { sessionId, projectId: found.projectId, dir: found.dir, live: false };
   }
 
-  /** Every message of the session, mapped; `TranscriptUnavailable` when the SDK throws. */
-  async readAll(located: LocatedSession): Promise<MappedMessage[]> {
+  /**
+   * Every message of the session, mapped; `TranscriptUnavailable` when the SDK throws. Scope
+   * `recent` (default) is what the live paths read: the part after the last context compaction
+   * (FB-93), whose first message carries `earlier` when a part before it exists. `all` also
+   * reads that earlier part (on demand: older pages across a compaction, the outline, search).
+   */
+  async readAll(
+    located: LocatedSession,
+    scope: "recent" | "all" = "recent",
+  ): Promise<MappedMessage[]> {
     return this.timed(located.sessionId, null, () =>
-      this.options.reader.read(located.sessionId, located.dir),
+      scope === "all"
+        ? this.options.reader.read(located.sessionId, located.dir, { scope })
+        : this.options.reader.read(located.sessionId, located.dir),
     );
   }
 
@@ -271,11 +281,33 @@ export class ClaudeConversation {
     if (mapped.length === 0 && !located.live) throw new TranscriptUnavailable();
     const items = flatItems(mapped);
     this.remember(located.sessionId, mapped);
+    const earlier = mapped[0]?.earlier === true;
+    if (request.before !== null && earlier) {
+      // The cursor is the first item of the recent part, or an item before it: read through
+      // the compaction (FB-93). The recent part never comes through here again.
+      const itemId = decodeItemCursor(request.before);
+      if (items.findIndex((item) => item.itemId === itemId) <= 0) {
+        const full = flatItems(await this.readAll(located, "all"));
+        return {
+          sessionId,
+          agentId: null,
+          live: located.live,
+          ...pageItems(full, request),
+          headItemId: null,
+        };
+      }
+    }
+    const paged = pageItems(items, request);
+    const first = paged.items[0];
+    // The recent part starts at a compaction: "load earlier" goes on past it.
+    if (earlier && paged.olderCursor === null && first) {
+      paged.olderCursor = encodeItemCursor(first.itemId);
+    }
     return {
       sessionId,
       agentId: null,
       live: located.live,
-      ...pageItems(items, request),
+      ...paged,
       headItemId: request.before === null ? (items.at(-1)?.itemId ?? null) : null,
     };
   }
@@ -312,9 +344,16 @@ export class ClaudeConversation {
       head = fresh.at(-1)?.itemId ?? known.itemId;
     } else {
       const items = flatItems(mapped);
-      const index = items.findIndex((item) => item.itemId === after);
+      let index = items.findIndex((item) => item.itemId === after);
       head = items.at(-1)?.itemId ?? null;
-      if (index >= 0) fresh = items.slice(index + 1);
+      if (index >= 0) {
+        fresh = items.slice(index + 1);
+      } else if (mapped[0]?.earlier === true) {
+        // The anchor may sit before a compaction that happened under an open page (FB-93).
+        const full = flatItems(await this.readAll(located, "all"));
+        index = full.findIndex((item) => item.itemId === after);
+        if (index >= 0) fresh = full.slice(index + 1);
+      }
     }
     this.remember(sessionId, mapped, offset, head);
     const cap = Math.min(limit, CONVERSATION_PAGE_LIMIT.max);
@@ -376,7 +415,7 @@ export class ClaudeConversation {
   /** The outline (or the matches of `query`) over the whole transcript; nothing is kept. */
   async outline(sessionId: string, query: string | null): Promise<ConversationOutline> {
     const located = await this.locate(sessionId);
-    const mapped = await this.readAll(located);
+    const mapped = await this.readAll(located, "all");
     if (mapped.length === 0 && !located.live) throw new TranscriptUnavailable();
     return outlineItems(flatItems(mapped), sessionId, query);
   }
