@@ -134,7 +134,7 @@ node packages/cli/bin/agent-hub.mjs install --yes
 node packages/cli/bin/agent-hub.mjs pair
 ```
 
-У плані має бути адреса з портом `47810`. Адресу від `pair` відкрий у браузері Windows. Додай проєкт (шлях Linux, наприклад `/home/.../shop`) і запусти сесію.
+У плані має бути адреса з портом `47810`. Адресу від `pair` відкрий у браузері Windows. Додай проєкт і запусти сесію. Шлях вводь так, як його бачить Linux: `/home/<користувач>/projects/shop` або `~/projects/shop`, а не `\\wsl$\Ubuntu\...`. Точний шлях покаже команда `pwd` у теці проєкту.
 
 ### 2.5. Перевірки
 

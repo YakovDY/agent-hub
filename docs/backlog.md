@@ -97,6 +97,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-93 | The chat shows only what came after the last context compaction; everything earlier is unreachable, and nothing says so | Claude plugin transcript reading (beside the FB-52 stitching), conversation view and outline | Built and accepted by the user 2026-12-19 |
 | FB-94 | Finish moving Claude out of the core: the Claude plugin uses the same protocol as any other plugin | Core (`claude-seam.ts`, `main.ts`, `config*.ts`, history, attention, watchdog), `packages/provider-claude`, `session-host`, web legacy texts | Agreed by the user 2026-12-19; after FB-49 is accepted, before a public release or the first real second agent |
 | FB-95 | An agent that is not signed in, or asks to trust a new folder, is not shown as such | Claude plugin (host frames, sessions), provider contract, web chat, row and launch form | Accepted by the user 2026-12-19: to build next, before FB-94; starts when the user says to go on after the open questions |
+| FB-96 | Registering a project: a path in the wrong form gets only "Ядро не може прийняти ці дані (bad_request)" | Web project form (Settings), `projects.register` refusal, `docs` guide for WSL | Feedback 2026-12-19 from the first WSL install; waits for the user's word |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -737,3 +738,7 @@ The user asked how the hub shows an agent's request to sign in, and Claude Code'
 - Not probed: a login that expires in the middle of a session, PhpStorm, the other error kinds (`billing_error`, `account_on_hold`).
 
 Accepted by the user 2026-12-19, all parts: (1) the plugin passes the kind of the error on; the session row and the chat say "Claude Code не ввійшов в акаунт" with what to do (run `claude` in a terminal, then `/login`), and a push goes out once; (2) the launch form warns before a launch when the account is known to be signed out; (3) the first launch in a folder Claude Code does not trust yet asks once in the hub. Signing in from the hub itself is left out: it needs a browser on the Mac. Tests: the empty-profile probe is cheap and can become an e2e.
+
+## FB-96 — A clear answer to a project path in the wrong form (2026-12-19)
+
+On the hub inside WSL the user typed the project's folder the way Windows shows it (`\\wsl$\Ubuntu\home\...`, then without the prefix) and got "Ядро не може прийняти ці дані (bad_request)" each time, with no hint of what is expected. Wanted: the form says which form of path this core takes (by the core's OS), recognises a `\\wsl$\<distro>\...` or `\\wsl.localhost\<distro>\...` path on a WSL core and offers the Linux path, and names the reason in words. The placeholder `~/Projects/my-project` should fit the core's OS too. A folder picker served by the core would remove the question altogether; to be weighed then.
