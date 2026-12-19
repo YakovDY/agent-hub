@@ -357,6 +357,18 @@ describe("hub origin and the unrecognized census (AD-46)", () => {
     expect(flags).toEqual([true, true, true, true, undefined, undefined]);
   });
 
+  it("marks a user text whose record says another agent sent it (FB-3 follow-up), no other kind", () => {
+    const list = [
+      typed("p1", "report one", { origin: { kind: "peer", from: "s1" } }),
+      typed("p2", "typed by a person", { origin: { kind: "human" } }),
+      typed("p3", "from a channel", { origin: { kind: "channel", server: "x" } }),
+      typed("p4", "no marker"),
+      typed("p5", "task note", { origin: { kind: "task-notification" } }),
+    ];
+    const flags = flatItems(mapMessages(list)).map((item) => item.peer);
+    expect(flags).toEqual([true, undefined, undefined, undefined, undefined]);
+  });
+
   it("falls back to the old origins when the lookup throws, and counts unrecognized shapes", async () => {
     const sdk = new FakeConversationSdk();
     sdk.set(SESSION, [typed("u1", "hi"), { type: "mystery", subtype: "new_kind", uuid: "m1" }], []);

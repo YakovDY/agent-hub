@@ -108,7 +108,7 @@ export function classifyItem(item: ConversationItem, questions?: QuestionIndex):
         ? "hidden"
         : "action";
     case "user_text": {
-      if (item.statusAsk === true) return "hidden";
+      if (item.statusAsk === true || item.peer === true) return "hidden";
       const text = item.text ?? "";
       const tag = injectedTag(text);
       if (tag !== null) return HIDDEN_TAGS.has(tag) ? "hidden" : "action";

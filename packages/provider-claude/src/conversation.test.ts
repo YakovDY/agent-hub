@@ -254,6 +254,28 @@ describe("read ops: conversation and history", () => {
     expect(found.entries.map((e) => e.itemId)).toEqual(["a1:0"]);
   });
 
+  it("leaves what another agent sent out of the outline and search (FB-3 follow-up)", async () => {
+    const intro = "Another Claude session sent a message:";
+    const user = (n: number, text: string, extra: Partial<ConversationItem> = {}) => ({
+      uuid: `x${n}`,
+      blocks: 1,
+      items: [{ ...item(`x${n}:0`, "user_text", n, text), origin: "elsewhere" as const, ...extra }],
+    });
+    const read = ops([
+      user(0, "question zeta"),
+      user(1, `${intro}\n<agent-message from="a1">zeta report</agent-message>`),
+      user(2, '<agent-message from="a1">zeta midturn</agent-message>'),
+      user(3, "zeta marked, no tag", { peer: true }),
+      user(4, 'typed zeta, why is <agent-message from="a1"> shown?'),
+      user(5, `zeta ${intro}\n<agent-message from="a1">typed`),
+      user(6, "zeta from a person, other origin", { origin: "hub" }),
+    ]);
+    const all = await read["conversation.outline"]({ sessionId: S });
+    expect(all.entries.map((e) => e.itemId)).toEqual(["x0:0", "x4:0", "x5:0", "x6:0"]);
+    const found = await read["conversation.outline"]({ sessionId: S, q: "zeta" });
+    expect(found.entries.map((e) => e.itemId).sort()).toEqual(["x0:0", "x4:0", "x5:0", "x6:0"]);
+  });
+
   it("lists non-live sessions newest first with a keyset cursor and the title fallback", async () => {
     const read = ops([]);
     const first = await read["history.list"]({ projectRoot: "/p", limit: 2 });

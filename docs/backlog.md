@@ -6,7 +6,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 |---|---|---|---|
 | FB-1 | Ukrainian interface | All web client strings | Accepted by the user 2026-12-07 |
 | FB-2 | Attention list stays empty for PhpStorm prompts | E03 stories 3.2 and 3.3 (already planned) | E03 story 3.2 is approved and built |
-| FB-3 | Group tool calls and results in the conversation ("Actions"); hide injected messages | E02 conversation view (web) | Accepted by the user 2026-12-06; follow-up 2026-12-18 (subagent reports show as "Ви" again): diagnosed, waits for the user's "continue" |
+| FB-3 | Group tool calls and results in the conversation ("Actions"); hide injected messages | E02 conversation view (web) | Accepted by the user 2026-12-06; follow-up 2026-12-18 (subagent reports show as "Ви" again): built 2026-12-19, awaiting the user's look |
 | FB-4 | Full Markdown in the conversation (tables and the rest) | E02 renderer (AD-48) | Accepted by the user 2026-12-07 |
 | FB-5 | Readable session titles | E01 roster titles (AD-25 title precedence), E02 history | Built 2026-12-07; accepted by the user 2026-12-07 |
 | FB-6 | Hide HTML comments in rendered Markdown | E02 renderer (AD-48), artifact Markdown view | Accepted by the user 2026-12-07 |
@@ -111,10 +111,11 @@ The conversation shows every `Tool · Bash`, `Tool · Read` and `Result` item on
 
 2026-12-05: the user named the group "Actions" and asked to hide `<agent-message from="…">` texts, which other agents send into a session and the user never typed. Built: see `docs/decisions.md` (2026-12-05, FB-3) and `_bmad-output/initiative-agent-hub-mvp/plan-fb-3-actions-group.md`.
 
-**Follow-up 2026-12-18 (not built): subagent reports are visible again.** From the user: subagents' answers show in the chat signed "Ви", and the navigation through the user's messages stops on them. Decision (the user): keep to FB-3 and hide them; no "Субагент" label.
+**Follow-up 2026-12-18 (built 2026-12-19): subagent reports are visible again.** From the user: subagents' answers show in the chat signed "Ви", and the navigation through the user's messages stops on them. Decision (the user): keep to FB-3 and hide them; no "Субагент" label.
 - Cause: a report that starts a turn now opens with the line "Another Claude session sent a message:" before `<agent-message`, so `injectedTag` (`packages/contract/src/v1/conversation-text.ts`) does not match; the web shows it as the user's message, and `isOutlineItem` (`packages/provider-claude/src/conversation.ts`) puts it in the outline behind the navigation, "My messages" and search. A report delivered in the middle of a turn still opens with the tag and is hidden.
 - Fix: hide by the record's own marker, not by wording that can change again: `origin.kind: "peer"`, which the SDK's `getSessionMessages` returns (checked on a hub session, 2026-12-18). The text rule, extended with the new first line, stays as the fallback for records without `origin`. Hidden in the view (desktop and `/m/`) and left out of the outline, as FB-3 does for every message another agent sends; the agent's own answer to the report stays.
 - Tests: both delivery forms are hidden and not in the outline; a message the user typed that quotes `<agent-message` stays visible.
+- Built 2026-12-19: see `docs/decisions.md` (2026-12-19, FB-3 follow-up).
 
 ## FB-4 — Markdown like Claude's default (2026-12-02)
 

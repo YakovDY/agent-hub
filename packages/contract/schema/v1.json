@@ -2318,6 +2318,9 @@
               "statusAsk": {
                 "type": "boolean"
               },
+              "peer": {
+                "type": "boolean"
+              },
               "attachments": {
                 "type": "array",
                 "items": {
@@ -2752,6 +2755,9 @@
           "type": "string"
         },
         "statusAsk": {
+          "type": "boolean"
+        },
+        "peer": {
           "type": "boolean"
         },
         "attachments": {
@@ -3297,6 +3303,9 @@
                 "type": "string"
               },
               "statusAsk": {
+                "type": "boolean"
+              },
+              "peer": {
                 "type": "boolean"
               },
               "attachments": {
