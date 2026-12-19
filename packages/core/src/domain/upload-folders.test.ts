@@ -4,7 +4,7 @@
  */
 import { existsSync, readdirSync, rmSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSandbox, type Sandbox } from "../../test/support/sandbox.ts";
 import { createLogger } from "../log.ts";
 import { type Db, openStore } from "../store/db.ts";
@@ -245,5 +245,55 @@ describe("files of a plugin's launch: linked, not moved (FB-49 P13)", () => {
     await expect(uploads.bindLinked(a.uploadId, "")).rejects.toThrow(UploadError);
     await uploads.adoptLaunched([a.uploadId], "", "msg_2");
     expect(uploads.get(a.uploadId)?.sentAt).not.toBeNull();
+  });
+
+  it("a removal is refused while a launch or message holds the id, and holds it itself while it runs (FB-49 P13)", async () => {
+    await setup();
+    const a = await stage(uploads);
+    const row = uploads.get(a.uploadId) as never;
+    const path = uploads.pathOf(row);
+    // A launch is pending: the plugin holds the path; the file stays and can still be bound and sent.
+    uploads.reserve([a.uploadId]);
+    await expect(uploads.remove(a.uploadId)).rejects.toMatchObject({ code: "upload_sent" });
+    expect(existsSync(path)).toBe(true);
+    expect(uploads.get(a.uploadId)?.deletedAt).toBeNull();
+    await uploads.adoptLaunched([a.uploadId], "reference:s1", "msg_1");
+    uploads.unreserve([a.uploadId]);
+    expect(uploads.get(a.uploadId)).toMatchObject({
+      sessionId: "reference:s1",
+      messageId: "msg_1",
+    });
+    expect(existsSync(path)).toBe(true);
+    await expect(uploads.remove(a.uploadId)).rejects.toMatchObject({ code: "upload_sent" });
+
+    // A launch or message that starts during a removal is refused.
+    const b = await stage(uploads, "b.png");
+    const removing = uploads.remove(b.uploadId);
+    expect(() => uploads.reserve([b.uploadId])).toThrow(UploadError);
+    await removing;
+    expect(uploads.get(b.uploadId)?.deletedAt).not.toBeNull();
+    // The reservation is released afterwards.
+    expect(() => uploads.reserve([b.uploadId])).not.toThrow();
+    uploads.unreserve([b.uploadId]);
+
+    // A failed launch leaves the file staged: it can be removed again.
+    const c = await stage(uploads, "c.png");
+    uploads.reserve([c.uploadId]);
+    uploads.unreserve([c.uploadId]);
+    await uploads.remove(c.uploadId);
+    expect(uploads.get(c.uploadId)?.deletedAt).not.toBeNull();
+  });
+
+  it("a store failure while marking sent does not fail the adoption and is logged by code (FB-49 P13)", async () => {
+    await setup();
+    const a = await stage(uploads);
+    const spy = vi.spyOn(uploads, "markSent").mockImplementation(() => {
+      throw new Error("disk I/O error, secret-name.png");
+    });
+    await expect(
+      uploads.adoptLaunched([a.uploadId], "reference:s1", "msg_3"),
+    ).resolves.toBeUndefined();
+    spy.mockRestore();
+    expect(uploads.get(a.uploadId)?.sessionId).toBe("reference:s1");
   });
 });

@@ -490,8 +490,15 @@ export class UploadService {
     if (!row) throw new UploadError("upload_not_found");
     if (row.deletedAt !== null) return;
     if (row.sentAt !== null) throw new UploadError("upload_sent");
-    await this.removeNames(row);
-    markUploadDeleted(this.db, id, this.now());
+    // A message or launch holds the id (its path may already be with an agent): not removable.
+    // Holding it here also refuses a launch or message that starts while the file goes.
+    this.reserve([id]);
+    try {
+      await this.removeNames(row);
+      markUploadDeleted(this.db, id, this.now());
+    } finally {
+      this.unreserve([id]);
+    }
     this.log.info("upload_removed", {
       uploadId: id,
       sessionId: row.sessionId,
@@ -605,7 +612,12 @@ export class UploadService {
         });
       }
     }
-    this.markSent(ids, messageId);
+    try {
+      this.markSent(ids, messageId);
+    } catch (error) {
+      // The launch took: a store failure here must not fail it (a retry would start a second session).
+      this.log.warn("upload_mark_sent_failed", { code: errnoOf(error) });
+    }
   }
 
   /** Records the message that carried the uploads (S2); they can no longer be removed. */

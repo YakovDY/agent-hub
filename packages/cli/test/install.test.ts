@@ -7,6 +7,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  chmodSync,
   copyFileSync,
   existsSync,
   lstatSync,
@@ -98,6 +99,8 @@ gated.describe("agent-hub install and uninstall", { timeout: 120_000 }, () => {
   function writeSettings(text: string, mode = 0o644): void {
     mkdirSync(dirname(t.settings), { recursive: true });
     writeFileSync(t.settings, text, { mode });
+    // The umask would otherwise trim the mode: the fixture's mode must not depend on it.
+    chmodSync(t.settings, mode);
   }
   function settingsJson(): Record<string, unknown> & { hooks: Record<string, unknown[]> } {
     return JSON.parse(readFileSync(t.settings, "utf8"));
