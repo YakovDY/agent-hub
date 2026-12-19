@@ -2,6 +2,15 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-19 — The Claude plugin raises `no-hooks` on evidence of a missed hook
+
+- **Amends the "Notices." entry** ("`no_hooks` stays derived by the web"): with `providers` in the snapshot the Claude plugin emits the notice `no-hooks` (tone `warn`) itself. The web's old rule ("any live session sent no hook for 10 minutes") stays only in the legacy copy for a core without providers; it fired for every idle session during a break.
+- **Rule** (`packages/provider-claude/src/hook-gap.ts`, fed by `ClaudeSessions`). Evidence is a live session this core process saw go from not busy to busy through the poll (`claude agents --json`), with no admitted hook of that session from 60 s before that poll until 10 minutes after it. A turn start always sends `UserPromptSubmit`, so a long tool inside a turn with its hook is no evidence. Sessions started before the hooks were installed count (a true finding).
+- **Measured on Claude Code 2.1.353** (terminal session, every hook recorded): `/model` and `/help` show `waiting` ("dialog open") for as long as the menu is open with no hook; `/context` shows `busy` for about 2 polls (under 2 s) with no hook; shell mode `!sleep 8` shows `busy` for the whole command with only a `Stop` hook. So only the raw status `busy` counts, and it must stay `busy` in every successful poll for 60 s (and at least 3 samples; the busy poll cadence is 4 s) after the poll that opened the wait; a `waiting`, idle or missing row before that cancels it. Later the turn may end: the wait stands.
+- **Not evidence:** a session busy when the core started or when first seen (it needs an earlier idle poll of this process); one that became busy through a hook; one that ended, was removed or is not live; a hub-hosted session (its hooks may take another path); a session inside an ignored folder (its hooks are dropped on purpose; sessions of unregistered projects are never stored); the time the Mac slept (`reconcile` with trigger `wake` restarts the waits and the idle-poll requirement; evidence found earlier stays).
+- **Notice life.** Active with the first evidencing session; cleared by an admitted hook of an evidencing session or when none is live. Emitted on change only, and again as active in `start` if it became active before that op, like `poll_failing`. State is in memory; no timer: it is evaluated on each successful poll. Dismissal is the web's generic notice-toast key (`notice:<provider>:<code>`), same as `poll_failing`. The texts say "a session is working but sends no hooks" and point to `agent-hub doctor` (the repo does not say a session started before the install needs a restart: `spikes/hook-probe` found hooks added to settings picked up by a running session); the legacy copy and its test keep the old wording, and `claude-catalogue.test.tsx` pins the two apart for these two codes only.
+- **Not covered:** a hook rejected for a bad token (401) of a session the poll lists is not told apart from a missing hook; it is a true finding. A poll that flickers busy for a session whose turn really sent no hook cannot be told from a missed hook; the 60 s look-back and the hook grace keep the common races out.
+
 ## 2026-12-19 — Claude Code 2.1.353 supported
 
 Maintenance story, same procedure as 2.1.352.
@@ -9,6 +18,7 @@ Maintenance story, same procedure as 2.1.352.
 - **2.1.353 added to `packages/provider-claude/src/supported-versions.json`** after recording `packages/core/fixtures/claude-2.1.353/` with `e2e/src/record-fixtures.ts` (`ANTHROPIC_MODEL=haiku`) and `can-use-tool.json` with gate group E03 in record mode (11/11). `packages/cli/test/doctor.test.ts` expectations list 2.1.353. `subagent-meta.json` was not recorded; the doctor `subagents.trace` warning stays.
 - **No drift against 2.1.352:** the key paths with value types of all five fixture files are identical, and the same hook events were not observed (`PermissionDenied`, `StopFailure`, `SubagentStart`, `SubagentStop`, `Notification(idle_prompt)`).
 - **Answers to questions (FB-85):** the wordings the hub parses are still in the 2.1.353 binary. "The user asked for more questions" is now put together from parts; the parser matches only that beginning, so it still holds. Found by searching the binary, not by a recorded session.
+
 
 ## 2026-12-19 — FB-3 follow-up: messages from other agents hidden by the record's marker
 

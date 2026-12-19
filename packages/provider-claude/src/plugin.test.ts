@@ -30,6 +30,8 @@ describe("provider-claude plugin", () => {
       ...option.choices.flatMap((c) => [c.labelCode, ...(c.helpCode ? [c.helpCode] : [])]),
       "poll_failing",
       "poll_failing.body",
+      "no-hooks",
+      "no-hooks.body",
     ];
     expect(codes.filter((code) => !Object.hasOwn(manifest.texts, code))).toEqual([]);
   });

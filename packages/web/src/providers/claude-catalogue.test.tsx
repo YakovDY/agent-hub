@@ -29,6 +29,12 @@ const RENAMED: Record<string, string> = {
   "agents-poll-failing.body": "poll_failing.body",
 };
 
+/**
+ * The plugin words `no-hooks` for its own rule (`hook-gap.ts`: a session turned busy with no hook);
+ * the legacy copy keeps the old "no hook for 10 minutes" wording of the web's derived rule.
+ */
+const PLUGIN_OWN = new Set(["no-hooks", "no-hooks.body"]);
+
 function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
@@ -59,7 +65,15 @@ describe("the Claude plugin's text catalogue", () => {
     const renamed = Object.fromEntries(
       Object.entries(LEGACY_CLAUDE.texts).map(([code, text]) => [RENAMED[code] ?? code, text]),
     );
-    expect(CLAUDE_TEXTS).toEqual(renamed);
+    const own = Object.fromEntries(Object.entries(CLAUDE_TEXTS).filter(([c]) => PLUGIN_OWN.has(c)));
+    expect(Object.keys(own).sort()).toEqual([...PLUGIN_OWN].sort());
+    for (const text of Object.values(own)) {
+      expect(text.uk?.length ?? 0).toBeLessThanOrEqual(160);
+      expect(text.en?.length ?? 0).toBeLessThanOrEqual(160);
+    }
+    const shared = (all: Record<string, unknown>) =>
+      Object.fromEntries(Object.entries(all).filter(([code]) => !PLUGIN_OWN.has(code)));
+    expect(shared(CLAUDE_TEXTS)).toEqual(shared(renamed));
   });
 
   it("has every code the web looks up, and a text under every looked-up prefix", () => {

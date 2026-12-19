@@ -49,6 +49,7 @@ import { TakeOver } from "./control/take-over.ts";
 import type { ControlSide } from "./control-ops.ts";
 import { ClaudeConversation } from "./conversation.ts";
 import { defaultTranscriptRoot } from "./conversation-watch.ts";
+import type { HookGapWatch } from "./hook-gap.ts";
 import { HookCensus } from "./hook-ingress/census.ts";
 import { HeldHooks } from "./hook-ingress/held.ts";
 import { boundPort, startHookIngress } from "./hook-ingress/ingress.ts";
@@ -171,6 +172,8 @@ export interface ClaudePluginEvents {
   contextHostEnded(sessionId: string): void;
   /** FB-49 P11: the transcript tail's reading (null: none usable); estimate for host-less sessions. */
   contextRead(sessionId: string, reading: ContextReading | null): void;
+  /** The `no-hooks` rule's state (`hook-gap.ts`); absent in tests that need none. */
+  hookGap?: HookGapWatch;
 }
 
 export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEvents): ClaudePhases {
@@ -238,6 +241,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
       log,
       // The attention domain is created below (AD-55 row P5′).
       hasOpenQuestion: (sessionId) => attentionRef?.hasOpenQuestion(sessionId) ?? false,
+      ...(events.hookGap ? { hookGap: events.hookGap } : {}),
     });
     // The plugin's own stored sessions arrive as `sessions.seed`; the open host records (plugin
     // storage) keep their sessions held by a (not yet linked) host (E02 story 3). The corrections
