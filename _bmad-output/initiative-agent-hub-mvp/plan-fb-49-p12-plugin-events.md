@@ -3,21 +3,39 @@ title: 'FB-49 P12: attention, subagents and turns of any plugin'
 type: feature
 ticket: ''
 created: '2026-12-19'
-status: in-progress
+status: built
 baseline_revision: '53d055ed34a674bce06fcd8fb17a53359daae39a'
 route: full
 route_source: pinned
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
   - '{project-root}/AGENTS.md'
   - '{project-root}/docs/providers.md'
 warnings: [oversized, multiple-goals]
-deferred: []
+deferred:
+  - summary: >-
+      attention.answer names only the key, so an answer under way can reach new content under a reused key.
+    evidence: |-
+      Needs a plugin that breaks the documented key rule. Closing it takes an additive op field (a content hash) that the plugin checks.
+    location: packages/contract/src/provider/v2.ts
+    severity: low
+  - summary: >-
+      Files attached to a launch are neither bound to the session nor marked sent for plugins other than Claude.
+    evidence: |-
+      The session id is known only after the launch, and binding moves the file whose path the plugin already got.
+    location: packages/core/src/api/steer-control.ts
+    severity: medium
+  - summary: >-
+      Worker plugins never get the reconcile op, so nothing asks them to resync after the Mac wakes.
+    evidence: |-
+      ProviderRuntime.reconcile calls inline plugins only. Predates P12.
+    location: packages/core/src/providers/runtime/runtime.ts
+    severity: medium
 ---
 
 <intent-contract>
@@ -87,25 +105,25 @@ deferred: []
 **Execution** (commit after each milestone; messages end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`):
 
 M1, attention:
-- [ ] `packages/contract/src/provider/v2.ts` -- bound the strings and arrays of the attention, subagent and turn events (design notes) -- the plugin author sees the same limits as the core.
-- [ ] `packages/contract/src/v1/attention.ts`, `AttentionCard.tsx` -- optional `answerAtCode` on the summary, worded from the provider's texts before `answerAt`; regenerate the schema with `npm run contract:check`.
-- [ ] `packages/core/src/domain/attention/requests.ts` -- several producers.
-- [ ] `packages/core/src/domain/attention/plugin-producer.ts` (+ test) -- the generic producer.
-- [ ] `packages/core/src/store/attention.ts` -- find a row by session and plugin key; end other providers' rows left open at boot.
-- [ ] `packages/core/src/providers/plugin-events.ts` (+ test), `main.ts` -- the one consumer, wired.
+- [x] `packages/contract/src/provider/v2.ts` -- bound the strings and arrays of the attention, subagent and turn events (design notes) -- the plugin author sees the same limits as the core.
+- [x] `packages/contract/src/v1/attention.ts`, `AttentionCard.tsx` -- optional `answerAtCode` on the summary, worded from the provider's texts before `answerAt`; regenerate the schema with `npm run contract:check`.
+- [x] `packages/core/src/domain/attention/requests.ts` -- several producers.
+- [x] `packages/core/src/domain/attention/plugin-producer.ts` (+ test) -- the generic producer.
+- [x] `packages/core/src/store/attention.ts` -- find a row by session and plugin key; end other providers' rows left open at boot.
+- [x] `packages/core/src/providers/plugin-events.ts` (+ test), `main.ts` -- the one consumer, wired.
 
 M2, subagents:
-- [ ] `packages/core/src/domain/watchdog/watchdog.ts` -- options `owns`, `steer`, `watches` with today's behaviour as default; `packages/provider-claude` passes `owns`.
-- [ ] `packages/core/src/domain/watchdog/plugin-subagents.ts` (+ test), `plugin-events.ts`, `main.ts` -- signs half and the composite `WatchdogApi` routed by the session's provider.
+- [x] `packages/core/src/domain/watchdog/watchdog.ts` -- options `owns`, `steer`, `watches` with today's behaviour as default; `packages/provider-claude` passes `owns`.
+- [x] `packages/core/src/domain/watchdog/plugin-subagents.ts` (+ test), `plugin-events.ts`, `main.ts` -- signs half and the composite `WatchdogApi` routed by the session's provider.
 
 M3, turns and ledger:
-- [ ] `packages/core/src/domain/plugin-turns.ts` (+ test), `packages/core/src/api/steer-control.ts` (+ tests), `plugin-events.ts`, `main.ts`.
+- [x] `packages/core/src/domain/plugin-turns.ts` (+ test), `packages/core/src/api/steer-control.ts` (+ tests), `plugin-events.ts`, `main.ts`.
 
 M4, reference plugin, e2e, docs:
-- [ ] `examples/provider-reference/*` -- requests kept in the agent until answered and re-sent on `watch`; suggestions, questions, `gone` for an unknown key; background workers with signs; `turn` events with the prompt hash; attachments given to the agent beside the text and shown in the conversation.
-- [ ] `e2e/src/providers.e2e.test.ts` -- every `it.todo` becomes a real step; also crash with an open request and reopen, and a core restart. Update the file header.
-- [ ] `e2e/src/select-map.ts` (+ its test) -- the new files and `domain/watchdog/` also select `providers`.
-- [ ] `docs/providers.md`, `docs/decisions.md` (entry at the top, 2026-12-19) -- correct what differs.
+- [x] `examples/provider-reference/*` -- requests kept in the agent until answered and re-sent on `watch`; suggestions, questions, `gone` for an unknown key; background workers with signs; `turn` events with the prompt hash; attachments given to the agent beside the text and shown in the conversation.
+- [x] `e2e/src/providers.e2e.test.ts` -- every `it.todo` becomes a real step; also crash with an open request and reopen, and a core restart. Update the file header.
+- [x] `e2e/src/select-map.ts` (+ its test) -- the new files and `domain/watchdog/` also select `providers`.
+- [x] `docs/providers.md`, `docs/decisions.md` (entry at the top, 2026-12-19) -- correct what differs.
 
 **Acceptance Criteria:**
 - Given the reference plugin in a dev core, when its agent asks for permission, then `GET /api/v1/attention` lists it, the session's `attentionCount` is 1, and an answer through the API reaches the agent.
@@ -133,11 +151,31 @@ Part B, reference plugin and e2e (files under `examples/` and `e2e/`): the M4 ta
 
 ## Review Triage Log
 
+### 2026-12-19 — Review pass
+- verdicts: 7 findings — high 1, medium 4, low 2, false 0, maybe-false 0
+- findings:
+  - `[high]` `[patch]` Changed content reopened under the old id when a `toolUseId` was given — true: the fallback by tool call ignored the hash, so an answer to the old card could approve unseen content. Both lookups now need an equal hash; otherwise a new id opens without the tool-use id. Test added.
+  - `[medium]` `[patch]` A request re-sent while an answer is in flight was lost when the delivery failed — `reaffirm` drops the held resolution. Test added.
+  - `[medium]` `[patch]` `answerable` changes were dropped during an answer — applied at once. Test added.
+  - `[medium]` `[patch]` An idle `cpu` sample used up the second of a real sign — idle samples skip the limit. Test added.
+  - `[low]` `[patch]` Withdrawing only `watchdog` left subagents silent or flagged — their clock restarts. Test added.
+  - `[medium]` `[patch]` A turn without a hash inherited the previous origin — its origin is set at the start. Test added.
+  - `[low]` `[patch]` `e2e:changed` did not select `providers` for `store/attention` and uploads — added to both rules.
+
+### 2026-12-19 — Follow-up pass on the fixes (after the high finding)
+- verdicts: 5 findings — high 0, medium 2, low 3, false 0, maybe-false 0
+- findings:
+  - `[low]` `[reject]` An answer crossing a reused key on the wire reaches the new content — real only for a plugin that breaks the key rule, and the op carries only the key. The rule in `docs/providers.md` now says why. Closing it needs a field in the op, which no plugin would check yet.
+  - `[medium]` `[patch]` The hub-message mark never expired — valid for 60 s, as the hash. Test added.
+  - `[medium]` `[patch]` A short turn without a hash that ends before the op's result, and a launch, were `elsewhere` — the origin is set at the start. Test added.
+  - `[low]` `[patch]` A failed ask cleared another message's mark, and an ask counted differently with and without a hash — a send clears only its own mark, and an ask sets one too.
+  - `[low]` `[reject]` `answerable: false` sent during a successful answer labels that metric row with the provider id instead of `host` — the weekly read never uses the label.
+
 ## Design Notes
 
 **Store.** `attach(producer)` stays and names the in-process producer: the key-taking methods without a provider act for it, so Claude's code does not change. `connect(producer)` adds one for another provider and returns a port with the same methods bound to it. A request carries its provider; the key index is per provider; delivery, `answerAt`, `released`, `settle` and `reconciled` go to the request's own producer; `projectForgotten` to all. New optional producer hooks: `vet(row, detail, input)` (a refusal before the claim) and `answerAtCode(row)`. `open` takes `reopenId` for a resolved row. A tool-use id already used by another open request of the session is stored as null.
 
-**Attention producer.** Channel `host` when answerable, else `none`; `source` is the provider id; wire `answerAt` falls back to `host`. Content hash = SHA-256 over session, agent, kind, tool and detail. Reopen candidates: the row with the same session and key when the hash is equal, else the resolved row of the same tool call. `by: elsewhere` gives `answered_elsewhere`; `by: gone` gives `gone` by `interrupt`. `inputText` is cut at `ATTENTION_INPUT_TEXT_BYTES` on a character boundary. A suggestion scope outside the v1 enum is `other`. The plugin reports the session's `waiting` state itself.
+**Attention producer.** Channel `host` when answerable, else `none`; `source` is the provider id; wire `answerAt` falls back to `host`. Content hash = SHA-256 over session, agent, kind, tool and detail. Reopen candidates: the row with the same session and key when the hash is equal, else the resolved row of the same tool call with an equal hash. `by: elsewhere` gives `answered_elsewhere`; `by: gone` gives `gone` by `interrupt`. `inputText` is cut at `ATTENTION_INPUT_TEXT_BYTES` on a character boundary. A suggestion scope outside the v1 enum is `other`. The plugin reports the session's `waiting` state itself.
 
 **Bounds.** key, agentId, toolUseId 200; toolName and openTool 256; agentType 128; at most 20 suggestions (label 300, subject 1000), 10 questions with 20 options (question text and descriptions 4000, header and labels 300); `promptHash` 64 lower-case hex. 100 open requests per plugin; 200 unfinished subagents per session and 1000 per plugin.
 
@@ -156,3 +194,14 @@ Run independent checks at the same time; never two heavy suites at once.
 - `npm run typecheck`, `npx biome check .`, `npm run contract:check` (together) -- expected: exit 0, schema change additive
 - `npm test` -- expected: all green
 - `npm run e2e:changed -- --since master` (after the commit, under the machine-wide lock) -- expected: all selected suites green
+
+## Auto Run Result
+
+Status: built
+
+- **Summary:** every v2 plugin's attention, subagent and turn events reach the hub through one consumer; Claude keeps its own producers. The reference plugin uses all of it and no `it.todo` is left in `providers.e2e.test.ts`.
+- **Files:** new in `packages/core/src`: `providers/plugin-events.ts`, `domain/attention/plugin-producer.ts`, `domain/watchdog/plugin-subagents.ts`, `domain/plugin-turns.ts`; changed: the request store, the watchdog options, the control port's ledger, upload folders, `main.ts`, the v2 contract's limits, the reference plugin, e2e, the select map and docs.
+- **Review:** 7 findings (1 high, 4 medium, 2 low), all patched; a follow-up on the fixes found 5 (2 medium, 3 low): 3 patched, 2 rejected with reasons in the log.
+- **Follow-up review recommendation:** false. The follow-up pass patched no high finding.
+- **Verification:** build, typecheck, biome and contract:check pass. `npm test`: 4338 passed, 117 skipped, 0 failed at 88be8619. Providers e2e: 46 of 46 at 9123527c, before the last three code commits; not run again after them. `e2e:changed` was stopped at the coordinator's request a few seconds after it started; the coordinator runs the full gate on the merged branch.
+- **Residual risks:** the deferred items above; the review fixes have unit tests but no e2e run on this branch.
