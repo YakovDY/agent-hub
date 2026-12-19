@@ -4,6 +4,7 @@
  * check about a plugin's own signals and install lives in the plugin's setup module
  * (`<package>/setup`, `diagnose`).
  */
+import type { ServiceKind } from "@agent-hub/platform/service";
 import { type Check, checkFrom } from "./report.ts";
 
 /** Titles of the checks the CLI owns, by id. */
@@ -12,6 +13,7 @@ export const TITLES = {
   "install.launchagent": "LaunchAgent is loaded",
   "install.node": "Plist node path exists",
   "install.meta": "/api/meta answers",
+  "install.acl": "State dir and secret files are private to the user",
   "remote.tailscale": "Tailscale CLI and state",
   "remote.serve": "Tailscale serve maps only the API port",
   "remote.funnel": "Tailscale Funnel is off",
@@ -48,25 +50,90 @@ export function pushDeliveryCheck(health: unknown): Check {
 
 /** What doctor found about the service install (gathered only when the manifest is valid). */
 export interface ServiceFacts {
+  /** The manager's `status().loaded` (launchd: `launchctl print` succeeded). */
   launchctlPrintOk: boolean;
-  /** Null when the plist or its `ProgramArguments` could not be read. */
+  /** Null when the plist, unit or task file or the program in it could not be read. */
   nodePathExists: boolean | null;
   metaOk: boolean;
 }
 
-const SERVICE_CHECKS = [
-  ["install.launchagent", TITLES["install.launchagent"]],
-  ["install.node", TITLES["install.node"]],
-  ["install.meta", TITLES["install.meta"]],
-] as const;
+/** The ids stay the same on every OS (reports and plugins name them); the words follow the kind. */
+const SERVICE_IDS = ["install.launchagent", "install.node", "install.meta"] as const;
+
+interface ServiceWords {
+  loadedTitle: string;
+  nodeTitle: string;
+  loadedFail: string;
+  loadedPass: string;
+  nodeUnreadable: string;
+  nodeMissing: string;
+  nodePass: string;
+}
+
+/** launchd's words are the historical ones and must not change (the macOS report is a contract). */
+const SERVICE_WORDS: Record<ServiceKind, ServiceWords> = {
+  launchd: {
+    loadedTitle: TITLES["install.launchagent"],
+    nodeTitle: TITLES["install.node"],
+    loadedFail: "launchctl print failed: the LaunchAgent is not loaded",
+    loadedPass: "launchctl print succeeded",
+    nodeUnreadable: "the plist's ProgramArguments cannot be read",
+    nodeMissing: "the node in the plist's ProgramArguments does not exist",
+    nodePass: "the node in the plist exists",
+  },
+  "systemd-user": {
+    loadedTitle: "systemd user unit is loaded",
+    nodeTitle: "Unit node path exists",
+    loadedFail:
+      "systemctl --user show failed or the unit agent-hub-core is not loaded; fix: agent-hub install --yes",
+    loadedPass: "systemctl --user show: the unit is loaded",
+    nodeUnreadable: "the unit's ExecStart cannot be read",
+    nodeMissing: "the node in the unit's ExecStart does not exist; fix: agent-hub install --yes",
+    nodePass: "the node in the unit exists",
+  },
+  "task-scheduler": {
+    loadedTitle: "Scheduled task is registered",
+    nodeTitle: "Task node path exists",
+    loadedFail:
+      "the logon task agent-hub-core is not registered, or PowerShell could not ask (Get-ScheduledTask); fix: agent-hub install --yes",
+    loadedPass: "Get-ScheduledTask: the logon task is registered",
+    nodeUnreadable: "the task file's action cannot be read",
+    nodeMissing: "the node in the task's action does not exist; fix: agent-hub install --yes",
+    nodePass: "the node in the task exists",
+  },
+  "wsl-task": {
+    loadedTitle: "Scheduled task is registered",
+    nodeTitle: "Task node path exists",
+    loadedFail:
+      "the Windows logon task for this distro is not registered, or PowerShell could not ask (powershell.exe from WSL); fix: agent-hub install --yes",
+    loadedPass: "Get-ScheduledTask: the logon task for this distro is registered",
+    nodeUnreadable: "the task file's action cannot be read",
+    nodeMissing: "the node in the task's action does not exist; fix: agent-hub install --yes",
+    nodePass: "the node in the task exists",
+  },
+};
+
+function serviceTitles(kind: ServiceKind): [string, string, string] {
+  const words = SERVICE_WORDS[kind];
+  return [words.loadedTitle, words.nodeTitle, TITLES["install.meta"]];
+}
 
 /**
  * The service install checks. `facts` null (no valid manifest: a dev or e2e home) warns each as
- * "not installed in this home"; `"skip"` (fixture mode) skips each.
+ * "not installed in this home"; `"skip"` (fixture mode) skips each. `kind` picks the words
+ * (default launchd, whose output is byte-for-byte the historical one).
  */
-export function serviceChecks(facts: ServiceFacts | null | "skip"): Check[] {
+export function serviceChecks(
+  facts: ServiceFacts | null | "skip",
+  kind: ServiceKind = "launchd",
+): Check[] {
+  const titles = serviceTitles(kind);
+  const rows: Array<readonly [string, string]> = SERVICE_IDS.map((id, i) => [
+    id,
+    titles[i] as string,
+  ]);
   if (facts === "skip") {
-    return SERVICE_CHECKS.map(([id, title]) => ({
+    return rows.map(([id, title]) => ({
       id,
       title,
       status: "skip" as const,
@@ -74,26 +141,29 @@ export function serviceChecks(facts: ServiceFacts | null | "skip"): Check[] {
     }));
   }
   if (facts === null) {
-    return SERVICE_CHECKS.map(([id, title]) =>
+    return rows.map(([id, title]) =>
       checkFrom(id, title, { warns: ["not installed in this home"] }),
     );
   }
-  const [agent, node, meta] = SERVICE_CHECKS;
+  const words = SERVICE_WORDS[kind];
+  const [agent, node, meta] = rows as [
+    readonly [string, string],
+    readonly [string, string],
+    readonly [string, string],
+  ];
   return [
     checkFrom(agent[0], agent[1], {
-      fails: facts.launchctlPrintOk
-        ? []
-        : ["launchctl print failed: the LaunchAgent is not loaded"],
-      passes: ["launchctl print succeeded"],
+      fails: facts.launchctlPrintOk ? [] : [words.loadedFail],
+      passes: [words.loadedPass],
     }),
     checkFrom(node[0], node[1], {
       fails:
         facts.nodePathExists === null
-          ? ["the plist's ProgramArguments cannot be read"]
+          ? [words.nodeUnreadable]
           : facts.nodePathExists
             ? []
-            : ["the node in the plist's ProgramArguments does not exist"],
-      passes: ["the node in the plist exists"],
+            : [words.nodeMissing],
+      passes: [words.nodePass],
     }),
     checkFrom(meta[0], meta[1], {
       fails: facts.metaOk ? [] : ["/api/meta did not answer"],

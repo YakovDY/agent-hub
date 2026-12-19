@@ -180,7 +180,7 @@ function run(
     execFile(
       bin,
       args,
-      { timeout: timeoutMs, maxBuffer: AGENTS_MAX_BUFFER, windowsHide: true },
+      { timeout: timeoutMs, maxBuffer: AGENTS_MAX_BUFFER, windowsHide: true, shell: false },
       (error, stdout) => {
         if (!error) {
           done({ ok: true, stdout: String(stdout) });
@@ -315,6 +315,7 @@ export async function readInstallFacts(
     blockProblems: problems,
     holdProblems: hold,
     shimExecutable: form.kind === "node" ? isFile(paths.nodeShim) : isExecutable(paths.shim),
+    ...(form.kind === "node" ? { shimIsNodeScript: true } : {}),
     mcp: {
       serverExpected: manifest.mcpServerAdded,
       allowRuleExpected: manifest.allowRuleAdded,

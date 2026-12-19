@@ -11,17 +11,22 @@
  */
 import { join } from "node:path";
 import { isSetupCannotRun, SetupCannotRunError } from "@agent-hub/contract/provider/setup";
+import { winAcl } from "@agent-hub/platform/acl";
+import type { ServiceKind } from "@agent-hub/platform/service";
+import { aclCheck } from "../doctor/acl.ts";
 import { pushDeliveryCheck, serviceChecks, skipped } from "../doctor/checks.ts";
 import {
   findTailscale,
   REMOTE_IDS,
   type RemoteExec,
+  type RemoteRole,
   remoteChecks,
   remoteExec,
 } from "../doctor/remote.ts";
 import { buildReport, type Check, type DoctorReport, formatReport } from "../doctor/report.ts";
-import { readCensus, readServiceFacts, readStatus } from "../doctor/sources.ts";
+import { readCensus, readServiceFacts, readServiceKind, readStatus } from "../doctor/sources.ts";
 import {
+  hostPlatform,
   InstallConfigError,
   type InstallContext,
   installPaths,
@@ -41,6 +46,17 @@ export const DOCTOR_USAGE = `Usage: agent-hub doctor [--json] [--fixture <dir>]
 interface DoctorFlags {
   json: boolean;
   fixture: string | null;
+}
+
+/** `%SystemRoot%\\System32\\netstat.exe`, by full path so no folder earlier on PATH can stand in. */
+function netstatPath(env: NodeJS.ProcessEnv): string {
+  const key = Object.keys(env).find((k) => k.toLowerCase() === "systemroot");
+  return `${(key === undefined ? undefined : env[key]) || "C:\\Windows"}\\System32\\netstat.exe`;
+}
+
+/** The service kind whose words the checks use; macOS is launchd without asking anything. */
+async function serviceKindFor(ctx: InstallContext): Promise<ServiceKind> {
+  return hostPlatform(ctx) === "darwin" ? "launchd" : readServiceKind(ctx, installPaths(ctx));
 }
 
 function parseFlags(args: readonly string[]): DoctorFlags | string {
@@ -100,7 +116,11 @@ async function fixtureReport(ctx: InstallContext, dir: string): Promise<DoctorRe
   for (const run of runs) {
     checks.push(...(await run.setup.diagnose(run.context, { mode: "fixture", fixtureDir: dir })));
   }
-  checks.push(skipped("push.delivery", "fixture mode"), ...serviceChecks("skip"));
+  checks.push(
+    skipped("push.delivery", "fixture mode"),
+    ...serviceChecks("skip", await serviceKindFor(ctx)),
+    ...(hostPlatform(ctx) === "win32" ? [skipped("install.acl", "fixture mode")] : []),
+  );
   return buildReport("fixture", [
     ...ordered(checks, runs[0]?.setup.reportLayout ?? []),
     ...REMOTE_IDS.map((id) => skipped(id, "fixture mode")),
@@ -122,13 +142,20 @@ async function liveReport(ctx: InstallContext): Promise<DoctorReport> {
       runs.map((run) => run.setup.diagnose(run.context, { mode: "live", census, status })),
     )
   ).flat();
+  const os = hostPlatform(ctx);
   checks.push(
     census.ok ? pushDeliveryCheck(status?.health) : skipped("push.delivery", "core not reachable"),
-    ...serviceChecks(service),
+    ...serviceChecks(service, await serviceKindFor(ctx)),
+    // Windows only: POSIX modes are set by the installer and the core, and not part of this report.
+    ...(os === "win32" ? [aclCheck(ctx.acl ?? winAcl, paths)] : []),
   );
   const tailscaleBin = findTailscale(ctx);
-  const exec: RemoteExec = (role, args) =>
-    remoteExec(role, role === "tailscale" ? (tailscaleBin ?? "") : ctx.lsof, args);
+  const tools: Record<RemoteRole, string> = {
+    tailscale: tailscaleBin ?? "",
+    lsof: ctx.lsof,
+    netstat: ctx.netstat ?? netstatPath(ctx.env),
+  };
+  const exec: RemoteExec = (role, args) => remoteExec(role, tools[role], args);
   return buildReport("live", [
     ...ordered(checks, runs[0]?.setup.reportLayout ?? []),
     ...(await remoteChecks({
@@ -139,6 +166,7 @@ async function liveReport(ctx: InstallContext): Promise<DoctorReport> {
       corePid: status?.pid ?? null,
       remoteOrigin: readRemoteOrigin(paths),
       projectNames: census.ok ? (census.census.projectNames ?? []) : [],
+      platform: os,
     })),
   ]);
 }

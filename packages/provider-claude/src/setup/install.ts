@@ -26,7 +26,7 @@ import {
   SetupStepError,
 } from "@agent-hub/contract/provider/setup";
 import { type HookForm, hookForm } from "./hook-form.ts";
-import { type ClaudePaths, claudeInputs, claudePaths, mcpEnv } from "./inputs.ts";
+import { type ClaudePaths, claudeInputs, claudePaths, mcpEnv, resolveClaudeBin } from "./inputs.ts";
 import { mcpAdd, mcpAddArgs, SHARE_ALLOW_RULE } from "./mcp.ts";
 import type { ClaudeState } from "./preflight.ts";
 import {
@@ -273,7 +273,11 @@ export async function claudeInstall(
     io.out("MCP server: agent-hub is already registered for this checkout.\n");
     return;
   }
-  const added = await mcpAdd(mcpEnv(ctx), state.claudeBin ?? "claude");
+  const bin = state.claudeBin ?? resolveClaudeBin(ctx);
+  if (bin === null) {
+    throw new SetupStepError("MCP server", "claude was not found (set claudeBin in config.json)");
+  }
+  const added = await mcpAdd(mcpEnv(ctx), bin);
   if (!added.ok) {
     throw new SetupStepError(
       "MCP server",

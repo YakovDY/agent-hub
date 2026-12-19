@@ -26,17 +26,37 @@ export interface ClaudeResult {
   stderr: string;
 }
 
-/** Runs `claudeBin args…` with `ctx.env`; never throws. */
+/**
+ * Runs `claudeBin args…` with `ctx.env`; never throws. `claudeBin` is the resolved executable
+ * (`resolveClaudeBin`: on Windows a real `.exe`, an npm `.cmd` shim already unwrapped), run
+ * directly: `shell` stays off, so no argument is ever read by `cmd.exe` or `sh`. A `.cmd` or
+ * `.bat` that reaches here is refused (Node cannot start one without a shell).
+ */
 export function runClaude(
   ctx: McpEnv,
   claudeBin: string,
   args: readonly string[],
 ): Promise<ClaudeResult> {
   return new Promise((done) => {
+    if (/\.(cmd|bat)$/i.test(claudeBin)) {
+      done({
+        ok: false,
+        code: "SHIM",
+        stdout: "",
+        stderr: `${claudeBin} is a .cmd shim; set claudeBin to claude.exe`,
+      });
+      return;
+    }
     execFile(
       claudeBin,
       [...args],
-      { env: ctx.env as NodeJS.ProcessEnv, timeout: CLAUDE_TIMEOUT_MS, maxBuffer: 1024 * 1024 },
+      {
+        env: ctx.env as NodeJS.ProcessEnv,
+        timeout: CLAUDE_TIMEOUT_MS,
+        maxBuffer: 1024 * 1024,
+        shell: false,
+        windowsHide: true,
+      },
       (error, stdout, stderr) => {
         done({
           ok: !error,

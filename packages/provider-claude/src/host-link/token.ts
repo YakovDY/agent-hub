@@ -3,8 +3,10 @@
  * it in `hello`; each session host reads it from the path in its spec, so the token never
  * appears in argv or env. A core with no valid token creates one.
  */
+
 import { randomBytes } from "node:crypto";
-import { chmodSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { fileGuard } from "@agent-hub/platform/fs";
 
 const TOKEN = /^([A-Za-z0-9_-]{43})\r?\n?$/;
 
@@ -23,13 +25,15 @@ export function ensureHostToken(path: string): string {
   }
   const existing = text === null ? null : parseHostToken(text);
   if (existing !== null) {
-    chmodSync(path, 0o600);
+    fileGuard.secureFileSync(path);
     return existing;
   }
   const token = randomBytes(32).toString("base64url");
   const tmp = `${path}.${process.pid}.tmp`;
+  // win32: the file gets its own private list before the secret is in it (no-op elsewhere).
+  fileGuard.prepareSecretSync(tmp);
   writeFileSync(tmp, `${token}\n`, { mode: 0o600 });
-  chmodSync(tmp, 0o600);
+  fileGuard.secureFileSync(tmp);
   renameSync(tmp, path);
   return token;
 }
