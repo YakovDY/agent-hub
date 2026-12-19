@@ -4,7 +4,7 @@ Where work stopped and how the next session resumes. Delete this file once its i
 
 ## Morning list, 2026-12-19 (start here)
 
-Everything below is in `master` and runs on the user's hub; nothing is in `main` (after the acceptance). Details per item are in the run log further down.
+Everything below is in `master` and runs on the user's hub; `main` follows after the full gate of the accepted state. Details per item are in the run log further down.
 
 **To check, about 10 minutes in the hub:**
 1. A chat where subagents reported: no reports signed "Ви"; the navigation through your messages skips them.
@@ -14,13 +14,9 @@ Everything below is in `master` and runs on the user's hub; nothing is in `main`
 5. Continue a session from Історія: the header says "активна" by itself.
 6. GitHub → Actions, the run of the last push: macOS and Linux must be green, Windows may be red.
 
-**To decide:**
-1. FB-49: accept it? Then merge the cleanup migration (schema 26, branch `worktree-agent-aeef320d97b3f157a`, **not merged**: after it the way back to an older build is the backup, steps in that branch's `docs/decisions.md`; tried on a copy of the user's database) and `master` into `main`.
-2. FB-93: show the conversation before a context compaction? Recommended: yes. Built on the branch `worktree-agent-a8a1e0b385a329124` (cd1f0394), **not merged**; on "yes" merge it, build, restart the core. Checked on this session's own compacted transcript: 1963 items instead of 380, none lost or doubled, 24 entries in the navigation instead of 0, the recent part as fast as before (about 70 ms), the whole about 200 ms. `npm test` 4459; `e2e:changed` gate E02 11/11 and vitest e2e 4 files / 10. Reviewed by the orchestrator and tried in a real browser with an invented session (desktop, phone, dark): no jump when the earlier part loads, "Мої повідомлення", the arrows and search reach messages that are not loaded yet. Pictures: `~/Library/Logs/agent-hub-overnight/fb93/shots/`.
-   - **Both accepted:** merge the branch `ready-after-acceptance` (e306c6c8), which holds FB-93 and the migration together, fully verified: `npm test` 4465, gate 54/54, full vitest e2e 35 files / 180. Brought up to `master` of 08:05 since (a web-only fix; `npm test` green again, no e2e affected). Then build, restart the core, doctor.
-3. Three chat details, all recommended, built on the branch `chat-details` (one commit each, **not merged**): `84204a0f` no code in "Сесія не працює (not_live)"; `59c4ee03` one scrollbar in "Інструменти"; `a57d0e30` the agent's name on request cards when several agents are connected. `npm test` 4460, no e2e run. Pictures before and after: `~/Library/Logs/agent-hub-overnight/ui-details/shots/`. Merging them with `ready-after-acceptance` conflicts only in `docs/decisions.md` (keep both sides).
-4. FB-83: five questions in section 9 of `design-fb-83-several-cores.md`.
-5. FB-10 and FB-11: the open questions in their drafts.
+**Decided by the user 2026-12-19:** FB-49 accepted, FB-93 and the three chat details accepted (all merged, with the cleanup migration, schema 26), FB-95 accepted and next to build, FB-94 agreed after it.
+
+**To decide:** the five questions of FB-83 (asked in the chat 2026-12-19, section 9 of `design-fb-83-several-cores.md`); the open questions of the FB-10 and FB-11 drafts.
 
 **Needs the Windows PC, about 30 minutes:** steps 1 to 9 of `plan-fb-82-x9-service.md`, then 11, 12 and 17 of `plan-fb-82-x10-doctor.md` (both in `_bmad-output/research-fb82-cross-platform-core/`).
 
