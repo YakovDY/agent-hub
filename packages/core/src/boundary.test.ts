@@ -113,6 +113,7 @@ const KNOWN_NAMES = new Set([
   "config.ts",
   "domain/artifacts.ts",
   "domain/conversation.ts",
+  "domain/history.ts",
   "domain/roster-sink.ts",
   "main.ts",
   "providers/claude-seam.ts",

@@ -75,7 +75,10 @@ export interface LocatedSession {
 }
 
 /** Who a gateway call goes to: the provider of a roster session, or a named provider. */
-export type GatewayTarget = { sessionId: string } | { provider: string };
+export type GatewayTarget =
+  | { sessionId: string }
+  | { provider: string }
+  | { provider: string; sessionId: string };
 
 /** The part of the provider gateway the service uses (domain code never imports `providers/`). */
 export interface ConversationGateway {
@@ -186,7 +189,12 @@ export class ConversationService {
       }
       return { sessionId, projectId: record.projectId, dir: record.cwd, live: record.live };
     }
-    if (!ID_PATTERN.test(sessionId)) throw new SessionNotFound();
+    // FB-49 P14: a session only another provider's history lists.
+    const plugin = record ? null : (this.options.history.providerOfId?.(sessionId) ?? null);
+    if (plugin === null && !ID_PATTERN.test(sessionId)) throw new SessionNotFound();
+    if (plugin !== null && this.options.hasConversation?.(plugin) === false) {
+      throw new TranscriptUnavailable();
+    }
     if (record && this.options.project(record.projectId) !== null) {
       return { sessionId, projectId: record.projectId, dir: record.cwd, live: record.live };
     }
@@ -201,9 +209,14 @@ export class ConversationService {
     return { sessionId, projectId: found.projectId, dir: found.dir, live: false };
   }
 
-  /** The session's provider: its roster record's, else Claude (the history's only source). */
+  /**
+   * The session's provider: its roster record's, else the other provider whose history lists it
+   * (by id prefix, P14), else Claude (the history's first source).
+   */
   private target(sessionId: string): GatewayTarget {
-    return this.options.session(sessionId) ? { sessionId } : { provider: CLAUDE_PROVIDER };
+    if (this.options.session(sessionId)) return { sessionId };
+    const plugin = this.options.history.providerOfId?.(sessionId) ?? null;
+    return plugin === null ? { provider: CLAUDE_PROVIDER } : { provider: plugin, sessionId };
   }
 
   private async call<O extends "conversation.page" | "conversation.outline">(

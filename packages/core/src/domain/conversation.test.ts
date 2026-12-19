@@ -119,6 +119,36 @@ describe("ConversationService on the gateway", () => {
     );
   });
 
+  it("reads a session only another provider's history lists from that provider (P14)", async () => {
+    const fake = plugin([item("i0", 0)]);
+    const svc = new ConversationService({
+      gateway: fake.gateway as never,
+      session: () => undefined,
+      project: () => ({ projectId: "prj", rootPath: "/p" }),
+      projects: () => [{ projectId: "prj", rootPath: "/p" }],
+      history: {
+        locate: async () => ({ projectId: "prj", dir: "/p/sub" }),
+        providerOfId: (id: string) => (id.startsWith("ref:") ? "ref" : null),
+      } as never,
+      hasConversation: (provider) => provider === "ref",
+    });
+    await expect(svc.locate("ref:h1")).resolves.toMatchObject({ dir: "/p/sub", live: false });
+    await svc.page("ref:h1", { before: null, limit: 5 });
+    expect(fake.calls[0]?.target).toEqual({ provider: "ref", sessionId: "ref:h1" });
+    const without = new ConversationService({
+      gateway: fake.gateway as never,
+      session: () => undefined,
+      project: () => ({ projectId: "prj", rootPath: "/p" }),
+      projects: () => [],
+      history: {
+        locate: async () => ({ projectId: "prj", dir: "/p" }),
+        providerOfId: () => "ref",
+      } as never,
+      hasConversation: () => false,
+    });
+    await expect(without.locate("ref:h1")).rejects.toBeInstanceOf(TranscriptUnavailable);
+  });
+
   it("maps plugin failures to the domain's errors", async () => {
     const fake = plugin([item("i0", 0)]);
     const svc = service(fake.gateway as never);

@@ -2,6 +2,16 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-19 — FB-49 P14: history and project lists of any plugin
+
+- **History merges every source.** `ProjectHistory` keeps Claude's reader, dirs, cache and health exactly as they were and adds `history.list` of each other connected provider that declares `history` (own 30 s cache and shared read per project and provider, dropped when the provider is not `on`). Bounds: 10 pages, 2000 entries, 20 s per plugin read; a seen cursor or an empty page ends it; an early stop on `historyDays` only while pages arrive newest first. The keyset cursor, sort and filters work over the merged list unchanged.
+- **Failures.** A plugin that fails or is slow is logged (id and code) and left out; it is never `history_unavailable`. Claude's failure stays `history_unavailable` when no plugin answered; with a plugin answering, the plugins' list is shown without Claude's and `health.history` still says failing (smallest honest behaviour: the user keeps what can be shown, the health badge says what is missing).
+- **Identity.** An entry is kept only when the core's id for it carries the provider's prefix and maps back to the plugin's own id; an unprefixed plugin is therefore never listed (it could shadow Claude's ids). `cwd` outside the root or in an ignored folder is dropped as for Claude. `SessionHistoryItem.provider` was already in the contract; it is set on every item (Claude's too) while another history provider is connected, since the web reads an absent one as the first provider of its list; with Claude alone the wire is unchanged.
+- **Open and continue.** A session only a plugin's history knows is found by its id prefix (`ProjectHistory.providerOfId`, `ProviderGateway.providerByPrefix`): its conversation is read from that provider and `sessions.continue` goes to it as `{provider, sessionId}` gateway target (new variant: the id must be the provider's own, else 404), with that provider's message ledger. A provider without `continue` is refused by the gateway (422) and the web shows no continue action.
+- **Project lists.** `?provider=<id>` on `/projects/:id/commands` and `/models`; no core cache sits in between (the plugins cache per cwd themselves).
+- **Web.** The history list shows a small agent tag per row only while more than one provider is connected (the session list has no such mark; the tag is the plugin's own name). The phone history is the same page.
+- **Not done.** The legacy plugin-channel `setModel` still reads Claude's model list.
+
 ## 2026-12-19 — FB-49 P12: Attention, subagents and turns of any plugin
 
 - **What was wrong.** Provider API v2 and `docs/providers.md` described `attention.*`, `subagent.*` and `turn.*` as working, but the core dropped them for every plugin except Claude. Now one consumer (`providers/plugin-events.ts`) takes them for every v2 plugin without a producer of its own in process. Claude keeps its producers unchanged.

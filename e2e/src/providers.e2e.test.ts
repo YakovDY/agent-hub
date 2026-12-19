@@ -1451,6 +1451,83 @@ describe.skipIf(!ENABLED)(
         const emptyCommands = await get(`/api/v1/projects/${project}/commands`);
         expect(emptyCommands.body).toMatchObject({ source: "none", commands: [] });
       });
+
+      it("answers the project's commands and models of the provider named in `?provider=` (P14)", async () => {
+        const project = (await r.snapshot()).projects[0]?.projectId;
+        const commands = await get(`/api/v1/projects/${project}/commands?provider=reference`);
+        expect(commands.status).toBe(200);
+        expect(
+          (commands.body as { commands: Array<{ name: string }> }).commands.map((c) => c.name),
+        ).toEqual(["review", "clear"]);
+        const models = await get(`/api/v1/projects/${project}/models?provider=reference`);
+        expect(models.status).toBe(200);
+        expect((models.body as { models: unknown[] }).models.length).toBeGreaterThan(0);
+        // A provider that is not connected, or never was: the empty answers, never Claude's list.
+        for (const other of ["claude", "ghost"]) {
+          expect(
+            (await get(`/api/v1/projects/${project}/commands?provider=${other}`)).body,
+          ).toMatchObject({ source: "none", commands: [] });
+          expect(
+            (await get(`/api/v1/projects/${project}/models?provider=${other}`)).body,
+          ).toMatchObject({ source: "none", models: [] });
+        }
+        expect((await get(`/api/v1/projects/${project}/models?provider=Bad_Id`)).status).toBe(400);
+      });
+    });
+
+    describe("history of a plugin's sessions (P14)", () => {
+      let r: Rig;
+      const get = (path: string) => r.client.http("GET", path);
+      beforeAll(async () => {
+        r = await rig("history-plugin", referenceOnly);
+        await until("on", async () => (await r.provider("reference"))?.state === "on");
+      });
+      afterAll(async () => {
+        await r?.dispose();
+      });
+
+      it("lists a plugin's session in the project history, opens it and continues it (P14)", async () => {
+        await r.agent.emit({
+          ev: "session",
+          id: "h1",
+          cwd: r.root,
+          title: "from history",
+          status: "gone",
+        });
+        await r.agent.script("script.line", { session: "h1", role: "user", text: "old question" });
+        const project = (await r.snapshot()).projects[0]?.projectId;
+        const items = await until("history item", async () => {
+          const answer = await get(`/api/v1/projects/${project}/history`);
+          expect(answer.status).toBe(200);
+          const list = (answer.body as { items: Array<{ sessionId: string }> }).items;
+          return list.some((item) => item.sessionId === "reference:h1") ? list : null;
+        });
+        expect(items.find((item) => item.sessionId === "reference:h1")).toMatchObject({
+          provider: "reference",
+          state: "asleep",
+          title: "from history",
+        });
+        const opened = await get("/api/v1/sessions/reference:h1/conversation");
+        expect(opened.status).toBe(200);
+        expect(JSON.stringify(opened.body)).toContain("old question");
+        const continued = await r.client.command("sessions.continue", {
+          sessionId: "reference:h1",
+          text: "back again",
+        });
+        expect(continued.status, JSON.stringify(continued.body)).toBe(200);
+        const inbox = (await r.agent.script("script.inbox")).inbox as Array<
+          Record<string, unknown>
+        >;
+        expect(inbox).toContainEqual(
+          expect.objectContaining({ cmd: "continue", text: "back again" }),
+        );
+        // Live now: it leaves the history.
+        await until("left the history", async () => {
+          const answer = await get(`/api/v1/projects/${project}/history`);
+          const list = (answer.body as { items: Array<{ sessionId: string }> }).items;
+          return list.some((item) => item.sessionId === "reference:h1") ? null : true;
+        });
+      });
     });
 
     describe("a crashing plugin", () => {

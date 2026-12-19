@@ -1,0 +1,306 @@
+import type { OpArgs, OpValue } from "@agent-hub/contract/provider/v2";
+import { beforeEach, describe, expect, it } from "vitest";
+import { FakeTranscriptReader } from "../../test/support/transcript.ts";
+import { ApiError } from "../api/errors.ts";
+import { createLogger } from "../log.ts";
+import {
+  type HistoryPlugins,
+  HistoryUnavailable,
+  PLUGIN_MAX_ITEMS,
+  PLUGIN_MAX_PAGES,
+  ProjectHistory,
+} from "./history.ts";
+
+const DAY = 24 * 3_600_000;
+const ROOT = "/tmp/ah-p14/proj";
+const NOW = Date.UTC(2026, 11, 19, 12, 0, 0);
+
+type Listed = OpValue<"history.list">;
+type Row = Listed["items"][number];
+
+function row(id: string, ageMs: number, extra: Partial<Row> = {}): Row {
+  return {
+    sessionId: id,
+    cwd: ROOT,
+    title: `T ${id}`,
+    state: "asleep",
+    lastActivityAt: new Date(NOW - ageMs).toISOString() as Row["lastActivityAt"],
+    createdAt: null,
+    gitBranch: null,
+    ...extra,
+  };
+}
+
+function claudeEntry(id: string, ageMs: number) {
+  return {
+    sessionId: id,
+    title: `C ${id}`,
+    customTitle: `C ${id}`,
+    summary: null,
+    lastModified: NOW - ageMs,
+    createdAt: null,
+    gitBranch: null,
+    cwd: ROOT,
+  };
+}
+
+interface Rig {
+  history: ProjectHistory;
+  reader: FakeTranscriptReader;
+  /** Pages each provider answers, by cursor ("" is the first page); a function may throw or hang. */
+  pages: Map<string, (args: OpArgs<"history.list">) => Promise<Listed>>;
+  connected: string[];
+  calls: Array<{ provider: string; cursor: string | undefined }>;
+  logs: string[];
+  clock: { now: number };
+  ids(): Promise<string[]>;
+}
+
+function setup(options: { readMs?: number; unprefixed?: string[] } = {}): Rig {
+  const reader = new FakeTranscriptReader();
+  const pages = new Map<string, (args: OpArgs<"history.list">) => Promise<Listed>>();
+  const connected = ["ref"];
+  const calls: Rig["calls"] = [];
+  const logs: string[] = [];
+  const clock = { now: NOW };
+  const unprefixed = new Set(options.unprefixed ?? []);
+  const plugins: HistoryPlugins = {
+    providers: () => [...connected],
+    list: (provider, args) => {
+      calls.push({ provider, cursor: args.cursor });
+      const answer = pages.get(provider);
+      if (!answer) return Promise.resolve({ items: [], nextCursor: null });
+      return answer(args);
+    },
+    coreId: (provider, own) => (unprefixed.has(provider) ? own : `${provider}:${own}`),
+    ownId: (provider, id) =>
+      unprefixed.has(provider)
+        ? id
+        : id.startsWith(`${provider}:`)
+          ? id.slice(provider.length + 1)
+          : null,
+  };
+  const history = new ProjectHistory({
+    reader,
+    project: (projectId) =>
+      projectId === "prj_A" ? { projectId, rootPath: ROOT, ignoredFolders: ["ignored"] } : null,
+    knownCwds: () => [],
+    session: () => undefined,
+    historyMs: 90 * DAY,
+    onHealth: () => {},
+    log: createLogger({ dir: null, mirrorToStderr: true, stderr: (l) => logs.push(l) }),
+    clock: () => clock.now,
+    plugins,
+    ...(options.readMs === undefined ? {} : { pluginReadMs: options.readMs }),
+  });
+  const rig: Rig = {
+    history,
+    reader,
+    pages,
+    connected,
+    calls,
+    logs,
+    clock,
+    async ids() {
+      const result = await history.read("prj_A", { limit: 200, cursor: null, now: clock.now });
+      if (result === "project_not_found") throw new Error("not found");
+      return result.items.map((item) => item.sessionId);
+    },
+  };
+  return rig;
+}
+
+const once = (items: Row[]) => async () => ({ items, nextCursor: null });
+
+describe("history of other providers (FB-49 P14)", () => {
+  let r: Rig;
+  beforeEach(() => {
+    r = setup();
+  });
+
+  it("merges Claude's and a plugin's sessions newest first, each naming its provider", async () => {
+    r.reader.set(ROOT, [claudeEntry("c1", 2000), claudeEntry("c2", 6000)]);
+    r.pages.set("ref", once([row("p1", 1000), row("p2", 4000)]));
+    const result = await r.history.read("prj_A", { limit: 50, cursor: null, now: NOW });
+    if (result === "project_not_found") throw new Error("no");
+    expect(result.items.map((i) => [i.sessionId, i.provider])).toEqual([
+      ["ref:p1", "ref"],
+      ["c1", "claude"],
+      ["ref:p2", "ref"],
+      ["c2", "claude"],
+    ]);
+    expect(result.items[0]).toMatchObject({ projectId: "prj_A", state: "asleep", title: "T p1" });
+  });
+
+  it("pages over the merge with the keyset cursor", async () => {
+    r.reader.set(ROOT, [claudeEntry("c1", 2000)]);
+    r.pages.set("ref", once([row("p1", 1000), row("p2", 3000)]));
+    const first = await r.history.read("prj_A", { limit: 2, cursor: null, now: NOW });
+    if (first === "project_not_found") throw new Error("no");
+    expect(first.items.map((i) => i.sessionId)).toEqual(["ref:p1", "c1"]);
+    const second = await r.history.read("prj_A", { limit: 2, cursor: first.nextCursor, now: NOW });
+    if (second === "project_not_found") throw new Error("no");
+    expect(second.items.map((i) => i.sessionId)).toEqual(["ref:p2"]);
+    expect(second.nextCursor).toBeNull();
+  });
+
+  it("follows nextCursor to the end of the plugin's list", async () => {
+    r.pages.set("ref", async (args) =>
+      args.cursor === undefined
+        ? { items: [row("a", 1000)], nextCursor: "n1" }
+        : { items: [row("b", 2000)], nextCursor: null },
+    );
+    expect(await r.ids()).toEqual(["ref:a", "ref:b"]);
+    expect(r.calls.map((c) => c.cursor)).toEqual([undefined, "n1"]);
+  });
+
+  it("stops at an endless or repeating cursor and at the page bound", async () => {
+    let n = 0;
+    r.pages.set("ref", async () => {
+      n += 1;
+      return { items: [row(`s${n}`, n * 1000)], nextCursor: `c${n}` };
+    });
+    expect((await r.ids()).length).toBe(PLUGIN_MAX_PAGES);
+    r = setup();
+    r.pages.set("ref", async () => ({ items: [row("same", 1000)], nextCursor: "again" }));
+    expect(await r.ids()).toEqual(["ref:same"]);
+    expect(r.calls.length).toBe(2);
+  });
+
+  it("stops at the item bound", async () => {
+    let n = 0;
+    r.pages.set("ref", async () => {
+      const items = Array.from({ length: 200 }, () => {
+        n += 1;
+        return row(`s${n}`, n * 10);
+      });
+      return { items, nextCursor: `c${n}` };
+    });
+    await r.ids();
+    expect(r.calls.length).toBe(PLUGIN_MAX_ITEMS / 200);
+  });
+
+  it("stops early once a newest-first page reaches back past historyDays", async () => {
+    r.pages.set("ref", async (args) =>
+      args.cursor === undefined
+        ? { items: [row("a", 1000), row("old", 100 * DAY)], nextCursor: "n1" }
+        : { items: [row("never", 200 * DAY)], nextCursor: null },
+    );
+    expect(await r.ids()).toEqual(["ref:a"]);
+    expect(r.calls.length).toBe(1);
+  });
+
+  it("keeps reading when the plugin's order is not newest first", async () => {
+    r.pages.set("ref", async (args) =>
+      args.cursor === undefined
+        ? { items: [row("old", 100 * DAY), row("new", 1000)], nextCursor: "n1" }
+        : { items: [row("late", 2000)], nextCursor: null },
+    );
+    expect(await r.ids()).toEqual(["ref:new", "ref:late"]);
+  });
+
+  it("drops entries that are not the provider's own, outside the root or in an ignored folder", async () => {
+    r.pages.set(
+      "ref",
+      once([
+        row("ok", 1000),
+        row("sub", 1500, { cwd: `${ROOT}/sub` }),
+        row("out", 2000, { cwd: "/tmp/ah-p14/other" }),
+        row("hidden", 3000, { cwd: `${ROOT}/ignored/x` }),
+        row("badtime", 4000, { lastActivityAt: "not a time" as Row["lastActivityAt"] }),
+      ]),
+    );
+    expect(await r.ids()).toEqual(["ref:ok", "ref:sub"]);
+  });
+
+  it("never lets a plugin without its own prefix shadow another provider's id", async () => {
+    r = setup({ unprefixed: ["ref"] });
+    r.reader.set(ROOT, [claudeEntry("shared", 2000)]);
+    r.pages.set("ref", once([row("shared", 1000), row("other", 1500)]));
+    expect(await r.ids()).toEqual(["shared"]);
+  });
+
+  it("a failing plugin leaves Claude's history, logs its id and a code only", async () => {
+    r.reader.set(ROOT, [claudeEntry("c1", 2000)]);
+    r.pages.set("ref", async () => {
+      throw new ApiError(502, "channel_failed", "secret title text");
+    });
+    expect(await r.ids()).toEqual(["c1"]);
+    const log = r.logs.join("\n");
+    expect(log).toContain("history_plugin_failed");
+    expect(log).toContain("ref");
+    expect(log).toContain("channel_failed");
+    expect(log).not.toContain("secret");
+  });
+
+  it("a slow plugin is cut off at the deadline and does not hold the others back", async () => {
+    r = setup({ readMs: 30 });
+    r.reader.set(ROOT, [claudeEntry("c1", 2000)]);
+    r.connected.push("slow");
+    r.pages.set("ref", once([row("p1", 1000)]));
+    r.pages.set("slow", () => new Promise<Listed>(() => {}));
+    expect(await r.ids()).toEqual(["ref:p1", "c1"]);
+    expect(r.logs.join("\n")).toContain("timeout");
+  });
+
+  it("Claude's failure keeps its history_unavailable alone, and shows the plugins' history beside them", async () => {
+    r.reader.failWith = new Error("boom");
+    r.pages.set("ref", once([row("p1", 1000)]));
+    expect(await r.ids()).toEqual(["ref:p1"]);
+    r.pages.set("ref", async () => {
+      throw new Error("down");
+    });
+    r.clock.now += HOUR_PAST_CACHE;
+    await expect(r.ids()).rejects.toBeInstanceOf(HistoryUnavailable);
+  });
+
+  it("a plugin's failure alone is never history_unavailable", async () => {
+    r.reader.set(ROOT, []);
+    r.pages.set("ref", async () => {
+      throw new Error("down");
+    });
+    expect(await r.ids()).toEqual([]);
+  });
+
+  it("caches per project and provider for 30 s and drops a provider that goes away", async () => {
+    r.pages.set("ref", once([row("p1", 1000)]));
+    await r.ids();
+    await r.ids();
+    expect(r.calls.length).toBe(1);
+    r.history.forgetProvider("ref");
+    await r.ids();
+    expect(r.calls.length).toBe(2);
+    r.clock.now += HOUR_PAST_CACHE;
+    await r.ids();
+    expect(r.calls.length).toBe(3);
+  });
+
+  it("shares one read between concurrent requests", async () => {
+    r.pages.set("ref", once([row("p1", 1000)]));
+    await Promise.all([r.ids(), r.ids(), r.ids()]);
+    expect(r.calls.length).toBe(1);
+  });
+
+  it("shows nothing of a provider that disconnected, even while its cache lives", async () => {
+    r.pages.set("ref", once([row("p1", 1000)]));
+    expect(await r.ids()).toEqual(["ref:p1"]);
+    r.connected.length = 0;
+    expect(await r.ids()).toEqual([]);
+  });
+
+  it("locates a plugin's session by its prefix, in the plugin's list only", async () => {
+    r.reader.set(ROOT, [claudeEntry("c1", 2000)]);
+    r.pages.set("ref", once([row("p1", 1000, { cwd: `${ROOT}/sub` })]));
+    const project = { projectId: "prj_A", rootPath: ROOT };
+    expect(r.history.providerOfId("ref:p1")).toBe("ref");
+    expect(r.history.providerOfId("c1")).toBeNull();
+    expect(await r.history.locate("ref:p1", [project])).toEqual({
+      projectId: "prj_A",
+      dir: `${ROOT}/sub`,
+    });
+    expect(await r.history.locate("ref:nope", [project])).toBeNull();
+    expect(await r.history.locate("c1", [project])).toEqual({ projectId: "prj_A", dir: ROOT });
+  });
+});
+
+const HOUR_PAST_CACHE = 3_600_000;

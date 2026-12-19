@@ -161,6 +161,74 @@ describe("gatewayControl: launch and continue", () => {
   });
 });
 
+describe("gatewayControl: continuing a session only a history knows (FB-49 P14)", () => {
+  const launchOptions = {
+    gateway: { call: vi.fn() },
+    uploads: {} as never,
+    launch: { pick: vi.fn(async () => "claude") },
+    rootOf: (id: string) => (id === "p1" ? "/proj" : null),
+  };
+
+  it("goes to the provider the id names, with that provider's ledger", async () => {
+    const call = vi.fn(async () => ({ sessionId: "ref:h1" }));
+    const ledger = {
+      begin: vi.fn(() => ({ t: 1 })),
+      commit: vi.fn(),
+      abort: vi.fn(),
+      interrupt: vi.fn(),
+    };
+    const port = gatewayControl({
+      ...launchOptions,
+      gateway: {
+        call,
+        providerOf: () => null,
+        providerByPrefix: (id: string) => (id.startsWith("ref:") ? "ref" : null),
+      } as never,
+      ledger: (provider) => (provider === "ref" ? (ledger as never) : null),
+    });
+    await expect(port.continue({ sessionId: "ref:h1", text: "t" })).resolves.toMatchObject({
+      ok: true,
+      sessionId: "ref:h1",
+    });
+    expect(call).toHaveBeenLastCalledWith(
+      { provider: "ref", sessionId: "ref:h1" },
+      "session.continue",
+      expect.objectContaining({ sessionId: "ref:h1", text: "t" }),
+    );
+    expect(ledger.begin).toHaveBeenCalledWith("continue", "t", "ref:h1");
+    expect(ledger.commit).toHaveBeenCalled();
+  });
+
+  it("falls back to Claude for an id no other provider owns, and refuses a provider without continue", async () => {
+    const call = vi.fn(async () => ({ sessionId: "old" }));
+    const port = gatewayControl({
+      ...launchOptions,
+      gateway: { call, providerOf: () => null, providerByPrefix: () => null } as never,
+    });
+    await port.continue({ sessionId: "old", text: "t" });
+    expect(call).toHaveBeenLastCalledWith(
+      { provider: "claude" },
+      "session.continue",
+      expect.anything(),
+    );
+    const refusing = gatewayControl({
+      ...launchOptions,
+      gateway: {
+        call: async () => {
+          throw new ApiError(422, ErrorCodes.unsupported, "no", { reason: "capability_absent" });
+        },
+        providerOf: () => null,
+        providerByPrefix: () => "ref",
+      } as never,
+    });
+    await expect(refusing.continue({ sessionId: "ref:h1", text: "t" })).resolves.toMatchObject({
+      ok: false,
+      status: 422,
+      code: ErrorCodes.unsupported,
+    });
+  });
+});
+
 describe("mapProviderError: refused hardening", () => {
   it("never lets a plugin send an auth code or an odd status", () => {
     for (const details of [

@@ -520,10 +520,13 @@ async function boot(): Promise<Running> {
       commitChanges(commitSink, { kind: "providerOff", at }, changes);
       pluginEvents.providerOff(provider);
       pluginEvents.sessionsCommitted(provider, changes);
+      projectHistory?.forgetProvider(provider);
     },
     onProviderUpdated: (provider) => {
       bus.publish(EventTypes.providerUpdated, { provider });
       pluginEvents.providerUpdated(provider.id, provider.capabilities);
+      // FB-49 P14: a provider that is not on has no history to show; what it listed is dropped.
+      if (provider.state !== "on") projectHistory?.forgetProvider(provider.id);
       // A provider that is on again has lost its watch notes: send them again.
       if (provider.state === "on") {
         conversationHub?.rewatch(
@@ -800,6 +803,20 @@ async function boot(): Promise<Running> {
     memoryTitle: (sessionId) => claude.memoryTitle(sessionId),
     historyMs,
     onHealth: (ok) => claude.historyHealth(ok),
+    // FB-49 P14: the history of every other connected provider that declares it.
+    plugins: {
+      providers: () =>
+        runtime
+          .info()
+          .filter(
+            (info) =>
+              info.id !== CLAUDE_PROVIDER_ID && info.state === "on" && info.capabilities.history,
+          )
+          .map((info) => info.id),
+      list: (provider, args) => gateway.call({ provider }, "history.list", args),
+      coreId: (provider, ownId) => runtime.coreSessionId(provider, ownId),
+      ownId: (provider, coreId) => runtime.ownSessionId(provider, coreId),
+    },
     log,
   });
 

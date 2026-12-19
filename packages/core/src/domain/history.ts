@@ -14,9 +14,24 @@
  *    rest is sorted by `lastActivityAt` desc, then `sessionId`, and paged by a keyset cursor
  *    (`base64url(JSON {t, id})`).
  *
+ * FB-49 P14: every other connected provider that declares `history` adds its own source
+ * (`history.list {projectRoot, cursor, limit}`), paged by `nextCursor` up to `PLUGIN_MAX_PAGES`
+ * pages and `PLUGIN_MAX_ITEMS` entries, and stopped early once a newest-first page reaches back
+ * past `historyDays`. Each (project, provider) pair has its own 30 s cache and shared read; a
+ * provider that disconnects loses it (`forgetProvider`). Ids are the core's prefixed ids; an entry
+ * whose id is not the provider's own, whose `cwd` lies outside the root or in an ignored folder
+ * is dropped. A failing or slow plugin is logged (id and code) and its history is left out; it
+ * never hides the other sources and never becomes `history_unavailable`. Claude's own failure is
+ * `history_unavailable` only when no plugin source answered (Claude is then the only history
+ * left to show, or none), else the plugins' history is shown without it and `health.history`
+ * reports the failure.
+ *
  * Logs carry ids and counts only: no titles, paths or SDK messages.
  */
 import { type SessionHistoryItem, toTime } from "@agent-hub/contract";
+import { CLAUDE_PROVIDER } from "@agent-hub/contract/provider";
+import type { OpArgs, OpValue } from "@agent-hub/contract/provider/v2";
+import { ApiError } from "../api/errors.ts";
 import type { Logger } from "../log.ts";
 import type { SessionRecord } from "../store/sessions.ts";
 import { isInIgnoredFolder, isUnder, relativeCwdOf } from "./membership.ts";
@@ -24,6 +39,26 @@ import type { HistoryEntry, TranscriptReader } from "./transcript.ts";
 
 /** How long a project's merged SDK list is reused. */
 export const HISTORY_CACHE_MS = 30_000;
+
+/** Pages of one plugin's `history.list` the hub follows per read. */
+export const PLUGIN_MAX_PAGES = 10;
+/** Entries of one plugin the hub keeps per read. */
+export const PLUGIN_MAX_ITEMS = 2000;
+/** `limit` the hub asks a plugin page for. */
+const PLUGIN_PAGE = 200;
+/** All pages of one plugin read must end within this. */
+export const PLUGIN_READ_MS = 20_000;
+
+/** The other providers' history source (the core's wiring over the provider gateway). */
+export interface HistoryPlugins {
+  /** Connected providers other than Claude that declare `history`. */
+  providers(): string[];
+  list(provider: string, args: OpArgs<"history.list">): Promise<OpValue<"history.list">>;
+  /** The core's id of the provider's own session id. */
+  coreId(provider: string, ownId: string): string;
+  /** The provider's own id of a core id; null when the id is not this provider's. */
+  ownId(provider: string, coreId: string): string | null;
+}
 
 /** The SDK read failed: 503 `history_unavailable`. */
 export class HistoryUnavailable extends Error {
@@ -93,6 +128,10 @@ export interface ProjectHistoryOptions {
   /** Clock of the cache (tests inject one). */
   clock?: () => number;
   cacheMs?: number;
+  /** FB-49 P14: the history of the other providers; absent means Claude's only. */
+  plugins?: HistoryPlugins;
+  /** Overall deadline of one plugin's read (tests inject a short one). */
+  pluginReadMs?: number;
 }
 
 export interface HistoryPage {
@@ -104,6 +143,10 @@ interface Merged {
   entry: HistoryEntry;
   /** The dir whose listing returned the entry. */
   dir: string;
+  /** The entry's provider; absent means Claude. */
+  provider?: string;
+  /** A plugin entry's own state (Claude's is derived from the hub's record). */
+  state?: "asleep" | "ended";
 }
 
 interface Cached {
@@ -116,6 +159,12 @@ export class ProjectHistory {
   private readonly options: ProjectHistoryOptions;
   private readonly cache = new Map<string, Cached>();
   private readonly inFlight = new Map<string, { dirsKey: string; promise: Promise<Merged[]> }>();
+  /** FB-49 P14: per `project \0 provider`; a provider's entries are dropped when it goes away. */
+  private readonly pluginCache = new Map<string, Cached>();
+  private readonly pluginInFlight = new Map<
+    string,
+    { dirsKey: string; promise: Promise<Merged[]> }
+  >();
 
   constructor(options: ProjectHistoryOptions) {
     this.options = options;
@@ -132,7 +181,7 @@ export class ProjectHistory {
     const project = this.options.project(projectId);
     if (!project) return "project_not_found";
     const after = request.cursor === null ? null : decodeCursor(request.cursor);
-    const merged = await this.merged(project);
+    const merged = await this.allMerged(project);
     const items = this.join(project, merged, request.now);
     const start =
       after === null
@@ -164,10 +213,12 @@ export class ProjectHistory {
     projects: readonly HistoryProject[],
   ): Promise<{ projectId: string; dir: string } | null> {
     let failed = false;
+    const plugin = this.providerOfId(sessionId);
     for (const project of projects) {
       let merged: Merged[];
       try {
-        merged = await this.merged(project);
+        merged =
+          plugin === null ? await this.merged(project) : await this.pluginMerged(project, plugin);
       } catch {
         failed = true;
         continue;
@@ -183,6 +234,197 @@ export class ProjectHistory {
     }
     if (failed) throw new HistoryUnavailable();
     return null;
+  }
+
+  /**
+   * The connected plugin (not Claude) whose own session id `sessionId` is, by its prefix; null
+   * for a Claude id or an id of no connected history provider.
+   */
+  providerOfId(sessionId: string): string | null {
+    const plugins = this.options.plugins;
+    if (!plugins) return null;
+    for (const provider of plugins.providers()) {
+      if (sessionId.startsWith(`${provider}:`) && plugins.ownId(provider, sessionId) !== null) {
+        return provider;
+      }
+    }
+    return null;
+  }
+
+  /** A provider went away: its kept entries and reads are dropped. */
+  forgetProvider(provider: string): void {
+    for (const key of [...this.pluginCache.keys()]) {
+      if (key.endsWith(`\u0000${provider}`)) this.pluginCache.delete(key);
+    }
+    for (const key of [...this.pluginInFlight.keys()]) {
+      if (key.endsWith(`\u0000${provider}`)) this.pluginInFlight.delete(key);
+    }
+  }
+
+  /** Claude's merge, plus every other history provider's; see the header for failures. */
+  private async allMerged(project: HistoryProject): Promise<Merged[]> {
+    const providers = this.options.plugins?.providers() ?? [];
+    if (providers.length === 0) return this.merged(project);
+    const [claude, ...others] = await Promise.allSettled([
+      this.merged(project),
+      ...providers.map((provider) => this.pluginMerged(project, provider)),
+    ]);
+    const lists = others.flatMap((one) => (one.status === "fulfilled" ? [one.value] : []));
+    if (claude?.status === "rejected" && lists.length === 0) throw claude.reason;
+    return [...(claude?.status === "fulfilled" ? claude.value : []), ...lists.flat()];
+  }
+
+  /** One plugin's cached (or shared, or fresh) entries of a project; rejects when it fails. */
+  private pluginMerged(project: HistoryProject, provider: string): Promise<Merged[]> {
+    const key = `${project.projectId}\u0000${provider}`;
+    const dirsKey = JSON.stringify([project.rootPath, project.ignoredFolders ?? []]);
+    const now = (this.options.clock ?? Date.now)();
+    const cached = this.pluginCache.get(key);
+    if (cached && cached.dirsKey === dirsKey && now < cached.expiresAt) {
+      return Promise.resolve(cached.merged);
+    }
+    const running = this.pluginInFlight.get(key);
+    if (running && running.dirsKey === dirsKey) return running.promise;
+    const promise: Promise<Merged[]> = this.readPlugin(project, provider).then(
+      (merged) => {
+        // A provider forgotten while the read ran is not cached again.
+        if (this.pluginInFlight.get(key)?.promise === promise) {
+          this.pluginCache.set(key, {
+            dirsKey,
+            expiresAt:
+              (this.options.clock ?? Date.now)() + (this.options.cacheMs ?? HISTORY_CACHE_MS),
+            merged,
+          });
+        }
+        return merged;
+      },
+      (error: unknown) => {
+        this.pluginCache.delete(key);
+        this.options.log?.warn("history_plugin_failed", {
+          projectId: project.projectId,
+          provider,
+          code: errorCode(error),
+        });
+        throw error;
+      },
+    );
+    const settle = () => {
+      if (this.pluginInFlight.get(key)?.promise === promise) this.pluginInFlight.delete(key);
+    };
+    promise.then(settle, settle);
+    this.pluginInFlight.set(key, { dirsKey, promise });
+    return promise;
+  }
+
+  private async readPlugin(project: HistoryProject, provider: string): Promise<Merged[]> {
+    const plugins = this.options.plugins;
+    if (!plugins) return [];
+    let timer: NodeJS.Timeout | undefined;
+    const deadline = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(
+        () => reject(new Error("timeout")),
+        this.options.pluginReadMs ?? PLUGIN_READ_MS,
+      );
+      timer.unref();
+    });
+    try {
+      return await Promise.race([this.pagePlugin(project, provider, plugins), deadline]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async pagePlugin(
+    project: HistoryProject,
+    provider: string,
+    plugins: HistoryPlugins,
+  ): Promise<Merged[]> {
+    const cutoff = (this.options.clock ?? Date.now)() - this.options.historyMs;
+    const byId = new Map<string, Merged>();
+    const cursors = new Set<string>();
+    let cursor: string | undefined;
+    let pages = 0;
+    let seen = 0;
+    let newestFirst = true;
+    let previous = Number.POSITIVE_INFINITY;
+    for (;;) {
+      const page = await plugins.list(provider, {
+        projectRoot: project.rootPath,
+        ...(cursor === undefined ? {} : { cursor }),
+        limit: PLUGIN_PAGE,
+      });
+      pages += 1;
+      seen += page.items.length;
+      let last = Number.POSITIVE_INFINITY;
+      for (const item of page.items) {
+        const t = Date.parse(item.lastActivityAt);
+        if (Number.isFinite(t)) {
+          if (t > previous) newestFirst = false;
+          previous = t;
+          last = t;
+        }
+        const entry = this.pluginEntry(project, provider, plugins, item);
+        if (entry === null) continue;
+        const seenEntry = byId.get(entry.entry.sessionId);
+        if (!seenEntry || entry.entry.lastModified > seenEntry.entry.lastModified) {
+          byId.set(entry.entry.sessionId, entry);
+        }
+      }
+      const next = page.nextCursor;
+      if (next === null || next === "" || cursors.has(next) || page.items.length === 0) break;
+      cursors.add(next);
+      if (pages >= PLUGIN_MAX_PAGES || seen >= PLUGIN_MAX_ITEMS) break;
+      // Newest first so far, and this page already reaches past `historyDays`: nothing newer follows.
+      if (newestFirst && last < cutoff) break;
+      cursor = next;
+    }
+    const merged = [...byId.values()];
+    this.options.log?.info("history_plugin_read", {
+      projectId: project.projectId,
+      provider,
+      pages,
+      listed: seen,
+      items: merged.length,
+    });
+    return merged;
+  }
+
+  /** A plugin's entry as the hub's, or null when it is not this provider's own or not in the project. */
+  private pluginEntry(
+    project: HistoryProject,
+    provider: string,
+    plugins: HistoryPlugins,
+    item: OpValue<"history.list">["items"][number],
+  ): Merged | null {
+    const id = plugins.coreId(provider, item.sessionId);
+    // A plugin never lists a session of another provider (nor an unprefixed id of its own).
+    if (!id.startsWith(`${provider}:`) || plugins.ownId(provider, id) !== item.sessionId) {
+      return null;
+    }
+    if (!isUnder(item.cwd, project.rootPath)) return null;
+    if (
+      isInIgnoredFolder(relativeCwdOf(project.rootPath, item.cwd), project.ignoredFolders ?? [])
+    ) {
+      return null;
+    }
+    const t = Date.parse(item.lastActivityAt);
+    if (!Number.isFinite(t)) return null;
+    const created = item.createdAt === null ? null : Date.parse(item.createdAt);
+    return {
+      entry: {
+        sessionId: id,
+        title: item.title,
+        customTitle: null,
+        summary: item.title,
+        lastModified: t,
+        createdAt: created === null || Number.isNaN(created) ? null : created,
+        gitBranch: item.gitBranch,
+        cwd: item.cwd,
+      },
+      dir: item.cwd,
+      provider,
+      state: item.state,
+    };
   }
 
   /** Root first, then each stored `cwd` under it, without duplicates. */
@@ -267,7 +509,10 @@ export class ProjectHistory {
   private join(project: HistoryProject, merged: Merged[], now: number): SessionHistoryItem[] {
     const cutoff = now - this.options.historyMs;
     const items: Array<{ t: number; item: SessionHistoryItem }> = [];
-    for (const { entry, dir } of merged) {
+    // With another history provider connected every item names its provider (an absent one is
+    // read by the web as the first provider of the list); with Claude alone the wire is unchanged.
+    const named = (this.options.plugins?.providers().length ?? 0) > 0;
+    for (const { entry, dir, provider, state } of merged) {
       const record = this.options.session(entry.sessionId);
       // Known to the hub under another project: it belongs to that project's history.
       if (record && record.projectId !== project.projectId) continue;
@@ -290,13 +535,14 @@ export class ProjectHistory {
             record?.title ??
             entry.summary,
           relativeCwd: record ? record.relativeCwd : relativeOf(project.rootPath, entry, dir),
-          state: record?.state === "ended" ? "ended" : "asleep",
+          state: (record ? record.state : state) === "ended" ? "ended" : "asleep",
           removed: record ? record.removedAt !== null : false,
           ...(record?.live ? { live: true } : {}),
           lastActivityAt: toTime(t),
           createdAt: entry.createdAt === null ? null : toTime(entry.createdAt),
           origin: record ? record.origin : null,
           gitBranch: entry.gitBranch,
+          ...(named || provider !== undefined ? { provider: provider ?? CLAUDE_PROVIDER } : {}),
         },
       });
     }
@@ -307,6 +553,12 @@ export class ProjectHistory {
     );
     return items.map(({ item }) => item);
   }
+}
+
+/** A failure's code for the log: the API's, else `timeout` or `internal`. */
+function errorCode(error: unknown): string {
+  if (error instanceof ApiError) return error.code;
+  return error instanceof Error && error.message === "timeout" ? "timeout" : "internal";
 }
 
 /**

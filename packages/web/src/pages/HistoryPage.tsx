@@ -12,9 +12,11 @@ import { formatDateTime, formatDayHeading, formatDayMonth, formatTime } from "..
 import { openLabel, t } from "../i18n/uk.ts";
 import {
   BARE_PROVIDER,
+  can,
   historyProviders,
   LEGACY_PROVIDER,
   launchProviders,
+  providerOf,
   providerText,
   type WebProvider,
 } from "../providers/capabilities.ts";
@@ -244,7 +246,10 @@ function HistoryRow({
   onContinue,
   onRestore,
   sessionHref,
+  agentName,
 }: {
+  /** FB-49 P14: the row's agent, shown only while several agents are connected. */
+  agentName?: string | undefined;
   item: SessionHistoryItem;
   sessionHref: (sessionId: string) => string;
   now: number;
@@ -284,6 +289,9 @@ function HistoryRow({
       />
       <span className="session-meta">
         <span className={`state-chip state-${item.state}`}>{openLabel("state", item.state)}</span>
+        {agentName !== undefined && agentName !== "" && (
+          <span className="tag agent-tag">{agentName}</span>
+        )}
         {item.removed && <span className="tag removed">{t("history.removed")}</span>}
         {item.live === true && (
           <span className="tag" title={t("history.stillRunsHint")}>
@@ -342,8 +350,14 @@ export function HistoryList({
   onContinue,
   onRestore,
   projectName,
+  providers,
   sessionHref = sessionPath,
 }: {
+  /**
+   * FB-49 P14: the connected providers. With more than one, each row names its agent; a row of a
+   * provider without `continue` offers no continue. Absent: one agent, nothing shown, as before.
+   */
+  providers?: readonly WebProvider[];
   /** FB-81: where a row links (the phone's `/m/s/:id`). */
   sessionHref?: (sessionId: string) => string;
   items: readonly SessionHistoryItem[];
@@ -392,9 +406,18 @@ export function HistoryList({
                 projectName={projectName}
                 continuing={continuing === item.sessionId}
                 onToggleContinue={(open) => setContinuing(open ? item.sessionId : null)}
-                onContinue={onContinue}
+                onContinue={
+                  providers === undefined || can(providerOf(providers, item), "continue")
+                    ? onContinue
+                    : undefined
+                }
                 onRestore={onRestore}
                 sessionHref={sessionHref}
+                agentName={
+                  providers !== undefined && providers.filter((p) => p.state === "on").length > 1
+                    ? providerOf(providers, item).name
+                    : undefined
+                }
               />
             ))}
           </ul>
@@ -625,6 +648,7 @@ export function HistoryPage({
         <HistoryList
           items={shown}
           projectName={project?.name}
+          providers={providers}
           sessionHref={sessionHref}
           now={now}
           hasMore={hasMore}
