@@ -269,6 +269,15 @@ export class PluginAttention implements AttentionProducer {
     }
   }
 
+  /** The plugin withdrew a kind of attention: its open requests of that kind end `gone`. */
+  kindGone(kind: "permission" | "question", resolvedBy: "reconcile"): void {
+    for (const key of this.port.keys()) {
+      if (this.port.row(key)?.kind === kind) {
+        this.port.resolve(key, { state: "gone", resolvedBy });
+      }
+    }
+  }
+
   /** The plugin crashed or is off: everything it holds ends `gone` (`session_end`). */
   allGone(resolvedBy: "session_end" | "reconcile"): void {
     for (const key of this.port.keys()) this.port.resolve(key, { state: "gone", resolvedBy });

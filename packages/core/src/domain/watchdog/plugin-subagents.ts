@@ -80,6 +80,7 @@ export class PluginSubagents {
     }
     const batch = port.begin(now, clock.mono());
     let changed = false;
+    let reopened = false;
     if (t === undefined) {
       t = port.track(batch, {
         sessionId,
@@ -97,6 +98,7 @@ export class PluginSubagents {
       if (t.row.state === "finished") {
         port.reopen(batch, t, { activity: true });
         changed = true;
+        reopened = true;
       }
       if (data.agentType !== undefined && data.agentType !== t.row.agentType) {
         t.row.agentType = data.agentType;
@@ -111,7 +113,9 @@ export class PluginSubagents {
         changed = true;
       }
       if (data.openTool !== undefined && this.applyTool(batch, t, data.openTool)) changed = true;
-      if (changed) port.sign(batch, t);
+      // A reopen restarts the clock: no automatic ask for the first silence after it.
+      if (reopened) port.restartClock(batch, t);
+      else if (changed) port.sign(batch, t);
     }
     port.end(batch, { evaluate: true });
   }
@@ -127,6 +131,7 @@ export class PluginSubagents {
     if (current !== null) this.options.port.closeTool(batch, t, t.row.openToolUseId ?? "");
     if (name !== null) this.options.port.openTool(batch, t, toolId(name), name);
     this.options.port.syncOpenTool(t);
+    this.options.port.setActivity(batch, t, "working", name);
     return true;
   }
 
@@ -168,12 +173,41 @@ export class PluginSubagents {
     port.end(batch, { evaluate: true });
   }
 
+  /**
+   * A live session of the plugin changed in the roster: a client that dropped its subagents when
+   * the session left gets them again (`added`), else the parent's `ask` is re-published.
+   */
+  sessionLive(sessionId: string, added: boolean): void {
+    const { port, clock } = this.options;
+    if (added) {
+      port.republish(sessionId);
+      return;
+    }
+    const batch = port.begin(clock.wall(), clock.mono());
+    port.askChanged(batch, sessionId);
+    port.end(batch, { evaluate: false });
+  }
+
   /** A session is not live any more (or the plugin is off): its running subagents end `session_gone`. */
   sessionGone(sessionId: string): void {
     const { port, clock } = this.options;
     if (!port.of(sessionId).some((t) => t.row.state !== "finished")) return;
     const batch = port.begin(clock.wall(), clock.mono());
     port.endSession(batch, sessionId);
+    port.end(batch, { evaluate: false });
+  }
+
+  /** The plugin withdrew `subagents`: its running subagents end `reconciled`. */
+  providerGone(provider: string): void {
+    const { port, clock } = this.options;
+    const running = port.running().filter((t) => this.providerOf(t.row.sessionId) === provider);
+    if (running.length === 0) return;
+    const batch = port.begin(clock.wall(), clock.mono());
+    for (const t of running) {
+      port.finish(batch, t, "reconciled");
+      batch.dirty.add(t);
+      batch.sessions.add(t.row.sessionId);
+    }
     port.end(batch, { evaluate: false });
   }
 

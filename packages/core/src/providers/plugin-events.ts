@@ -36,6 +36,7 @@ export interface PluginEventsOptions {
 /** What `sessionsCommitted` reads of a roster change. */
 export type CommittedChange = {
   kind: string;
+  event?: string;
   record?: { sessionId: string; live: boolean };
   sessionId?: string;
 };
@@ -168,7 +169,13 @@ export class PluginEvents {
     if (this.options.hasOwnProducer(provider)) return;
     for (const change of changes) {
       const sessionId = change.record?.sessionId;
-      if (change.kind !== "session" || sessionId === undefined || change.record?.live) continue;
+      if (change.kind !== "session" || sessionId === undefined) continue;
+      if (change.record?.live) {
+        this.guard(provider, "session_live", () =>
+          this.options.subagents.sessionLive(sessionId, change.event === "added"),
+        );
+        continue;
+      }
       this.guard(provider, "session_end", () => {
         this.attention.get(provider)?.sessionGone(sessionId);
         this.options.subagents.sessionGone(sessionId);
@@ -185,8 +192,16 @@ export class PluginEvents {
 
   /** A plugin's capabilities changed: the requests of a withdrawn `attention` end `gone`. */
   providerUpdated(provider: string, caps: ProviderCapabilities): void {
-    if (this.options.hasOwnProducer(provider) || caps.attention !== undefined) return;
-    this.guard(provider, "capabilities", () => this.attention.get(provider)?.allGone("reconcile"));
+    if (this.options.hasOwnProducer(provider)) return;
+    this.guard(provider, "capabilities", () => {
+      const producer = this.attention.get(provider);
+      if (producer !== undefined) {
+        for (const kind of ["permission", "question"] as const) {
+          if (caps.attention?.[kind] !== true) producer.kindGone(kind, "reconcile");
+        }
+      }
+      if (caps.subagents === undefined) this.options.subagents.providerGone(provider);
+    });
   }
 
   private guard(provider: string, ev: string, run: () => void): void {

@@ -98,9 +98,14 @@ export class PluginTurns {
   private readonly lastStart = new Map<string, number>();
   /** Per session: the last turn ended and none started since (the ask rule). */
   private readonly turnEnded = new Map<string, true>();
+  /** Per session: the `at` of its last counted `turn.ended` (survives `sessionGone`). */
+  private readonly lastEnd = new Map<string, number>();
+  /** Wall time this core started: an end before it, with no memory, is a replay. */
+  private readonly bootAt: number;
 
   constructor(options: PluginTurnsOptions) {
     this.options = options;
+    this.bootAt = this.now();
   }
 
   private now(): number {
@@ -114,10 +119,12 @@ export class PluginTurns {
     return { turnEnded: this.turnEnded.has(sessionId), openAgentCall: false };
   }
 
-  /** The session is not live any more: its turn memory goes. */
+  /**
+   * The session is not live any more: the ask rule's flag goes. The last counted start and end
+   * stay, so a resync after a crash does not count the same turn again.
+   */
   sessionGone(sessionId: string): void {
     this.turnEnded.delete(sessionId);
-    this.lastStart.delete(sessionId);
   }
 
   // --- events ----------------------------------------------------------------------------
@@ -133,6 +140,10 @@ export class PluginTurns {
     const parsed = Date.parse(atIso);
     if (Number.isNaN(parsed)) return;
     const at = Math.min(parsed, now);
+    if (now - at > TURN_MAX_AGE_MS) {
+      this.options.drop(provider, "turn.started", "too_old");
+      return;
+    }
     const last = this.lastStart.get(sessionId);
     if (last !== undefined && at <= last) return;
     remember(this.lastStart, sessionId, at);
@@ -162,10 +173,15 @@ export class PluginTurns {
       this.options.drop(provider, "turn.ended", "too_old");
       return;
     }
-    const last = entry.record.lastTurnEndAt;
-    if (last !== null && at <= last) return;
-    this.options.setTurnEnd(provider, sessionId, at);
-    this.options.answers.turnEnd(sessionId, entry.record.projectId, at);
+    const known = this.lastEnd.get(sessionId);
+    // No memory of the session and an end from before this core started: a replay after a
+    // restart. It moves the mark below but is not counted.
+    const counted = known === undefined ? at >= this.bootAt : at > known;
+    const mark = entry.record.lastTurnEndAt;
+    if (mark === null || at > mark) this.options.setTurnEnd(provider, sessionId, at);
+    if (known !== undefined && at <= known) return;
+    remember(this.lastEnd, sessionId, Math.max(at, known ?? at));
+    if (counted) this.options.answers.turnEnd(sessionId, entry.record.projectId, at);
     remember(this.turnEnded, sessionId, true);
   }
 
