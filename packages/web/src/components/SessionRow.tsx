@@ -68,9 +68,12 @@ export function orderSessions(sessions: readonly Session[]): Session[] {
   );
 }
 
-/** `"<project name> · <first 8 of the id>"` for a session without a title, else the id prefix. */
+/**
+ * `"<project name> · <first 8 of the id>"` for a session without a title, else the id prefix.
+ * The id is the agent's own: a plugin's provider prefix (`<provider>:`) is left out.
+ */
 export function fallbackLabel(sessionId: string, projectName?: string): string {
-  const short = sessionId.slice(0, 8);
+  const short = sessionId.slice(sessionId.indexOf(":") + 1).slice(0, 8);
   return projectName ? `${projectName} · ${short}` : short;
 }
 

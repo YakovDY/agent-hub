@@ -7,6 +7,7 @@ import { t } from "../i18n/uk.ts";
 import { type HealthBannerProps, healthToasts, hooksSilent, remoteToast } from "./HealthBanner.tsx";
 import {
   canRemove,
+  fallbackLabel,
   orderSessions,
   relativeSince,
   removeFailureText,
@@ -367,6 +368,13 @@ describe("healthToasts", () => {
     expect(hooksSilent({ ...health, lastHookAt: at(-30 * MIN) }, live, T, NOW + 9 * MIN)).toBe(
       false,
     );
+  });
+});
+
+describe("fallbackLabel", () => {
+  it("shows the agent's own id, without a plugin's provider prefix", () => {
+    expect(fallbackLabel("reference:a1b2c3d4-e5f6")).toBe("a1b2c3d4");
+    expect(fallbackLabel("a1b2c3d4-e5f6", "Shop")).toBe("Shop · a1b2c3d4");
   });
 });
 

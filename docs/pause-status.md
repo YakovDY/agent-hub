@@ -11,14 +11,17 @@ Everything below is in `master` and runs on the user's hub; nothing is in `main`
 2. Permission and question cards, the subagent line, launching, continuing from Історія: as before (desktop and phone).
 3. Launch a session with a file and leave the page at once: the agent can read the file.
 4. The evening batch of 2026-12-18: questions as cards in the chat, slamming a slime, a removed session that still runs is in Історія with "Повернути в список".
-5. GitHub → Actions, the run of the last push: macOS and Linux must be green, Windows may be red.
+5. Continue a session from Історія: the header says "активна" by itself.
+6. GitHub → Actions, the run of the last push: macOS and Linux must be green, Windows may be red.
 
 **To decide:**
-1. FB-49: accept it? Then the cleanup migration follows and the merge into `main`.
+1. FB-49: accept it? Then merge the cleanup migration (schema 26, branch `worktree-agent-aeef320d97b3f157a`, **not merged**: after it the way back to an older build is the backup, steps in that branch's `docs/decisions.md`; tried on a copy of the user's database) and `master` into `main`.
 2. FB-93: show the conversation before a context compaction? Recommended: yes. Built on the branch `worktree-agent-a8a1e0b385a329124` (cd1f0394), **not merged**; on "yes" merge it, build, restart the core. Checked on this session's own compacted transcript: 1963 items instead of 380, none lost or doubled, 24 entries in the navigation instead of 0, the recent part as fast as before (about 70 ms), the whole about 200 ms. `npm test` 4459; `e2e:changed` gate E02 11/11 and vitest e2e 4 files / 10. Reviewed by the orchestrator and tried in a real browser with an invented session (desktop, phone, dark): no jump when the earlier part loads, "Мої повідомлення", the arrows and search reach messages that are not loaded yet. Pictures: `~/Library/Logs/agent-hub-overnight/fb93/shots/`.
+   - **Both accepted:** merge the branch `ready-after-acceptance` (51213da9), which holds FB-93 and the migration together, fully verified: `npm test` 4465, gate 54/54, full vitest e2e 35 files / 180. Then build, restart the core, doctor.
 3. Two old details of the chat, both recommended: drop the code in "Сесія не працює (not_live)" under the message field; one scrollbar instead of two when "Інструменти" is open in a low window.
-4. FB-83: five questions in section 9 of `design-fb-83-several-cores.md`.
-5. FB-10 and FB-11: the open questions in their drafts.
+4. Request cards do not name their agent, only the session and the project. Recommended: name it when more than one agent is connected.
+5. FB-83: five questions in section 9 of `design-fb-83-several-cores.md`.
+6. FB-10 and FB-11: the open questions in their drafts.
 
 **Needs the Windows PC, about 30 minutes:** steps 1 to 9 of `plan-fb-82-x9-service.md`, then 11, 12 and 17 of `plan-fb-82-x10-doctor.md` (both in `_bmad-output/research-fb82-cross-platform-core/`).
 
@@ -28,6 +31,7 @@ Everything below is in `master` and runs on the user's hub; nothing is in `main`
 
 - Guard: `scripts/overnight/overnight.py start "2026-12-18 09:00"` (caffeinate, 5 h floor 30%); weekly cap for this run **40%** (12% at start, 19:59); STOP flag `~/Library/Logs/agent-hub-overnight/STOP`; usage log `~/Library/Logs/agent-hub-overnight/usage-poll.log`. Nothing merges into `main` (after the user's acceptance).
 - Plan: FB-49 P6 rest → P4b-2a → P4b-2b → P4b-3 → P8 → P10 → P11 → epic gate (full `npm run e2e` + full vitest e2e); in parallel FB-82 X1 → X2, X3, X4, X5; plus the Claude text catalogue bug (below, "To check").
+- **2026-12-19 08:10: the two-agent screens checked in a real browser, one fix merged.** History, request cards, conversation, launch page and session lists with Claude (a stub) and the reference plugin, desktop and phone: nothing high or medium; answers and continues reach the right agent. Fixed, for Claude too: the header kept "неактивна" after a session was continued from the history until the page was reloaded; it now follows the session list (seen in the browser: about 0.5 s). `npm test` 4450. Pictures: `~/Library/Logs/agent-hub-overnight/two-agents/shots/`.
 - **2026-12-19 07:23: the current master is green on Linux** (container run `night-master-1219`, 7601bb68): the static checks, `npm test` 4427, `providers.e2e` 50. Also merged: a fix of the rare failure in `session-host/test/host.test.ts` (the test removed a folder a second host still used).
 - **2026-12-19 06:55: last merge of the night.** New `e2e/src/providers-mixed.e2e.test.ts`: Claude and the reference plugin connected to one core (history, lists, requests, continue, switching the plugin off); it found no defect. FB-49 leftover: the clock, the logger type and the activity rule moved out of the core (`@agent-hub/platform`, the contract); the Claude plugin's list of core imports went from 32 to 29. Full verification: `npm test` 4447 passed, gate 54/54, full vitest e2e 35 passed files / 180 passed, first run. This push runs the CI.
 - **2026-12-19 06:30: the missing-hooks notice and Claude Code 2.1.353 merged.** Notice: the hub says "Хуки Claude Code не доходять" when a session outside the hub works for a minute or more and no hook of it arrives within 10 minutes; before, the Claude plugin never raised it. A probe on a real terminal session showed that open menus and `/context` send no hooks, so they do not count. Known limit: a shell command typed with `!` that runs longer than 10 minutes would raise it until the next hook. 2.1.353: fixtures identical in structure to 2.1.352. `npm test` 4446, gate 54/54, vitest e2e 25 files / 118.
