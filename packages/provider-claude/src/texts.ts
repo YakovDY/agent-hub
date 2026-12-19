@@ -131,11 +131,11 @@ export const CLAUDE_TEXTS: TextCatalogue = {
     uk: "Ядро не може прочитати `claude agents --json`; стани можуть бути застарілими.",
     en: "The core cannot read `claude agents --json`; states may be out of date.",
   },
-  "no-hooks": { uk: "Хуків немає вже 10 хвилин", en: "No hooks for 10 minutes" },
-  // One word shorter than the old banner ("жодного хука" -> "хуків"): a catalogue text is
-  // at most 160 characters.
+  "no-hooks": { uk: "Хуки Claude Code не доходять", en: "Claude Code hooks are not arriving" },
+  // A catalogue text is at most 160 characters. The legacy copy in the web keeps the old
+  // wording ("no hook for 10 minutes"); the rule here is `hook-gap.ts`.
   "no-hooks.body": {
-    uk: "Сесії активні, але ядро не отримало хуків; стани беруться лише з опитування й можуть запізнюватися. Перевірте, чи команда `agent-hub install` налаштувала хуки.",
-    en: "Sessions are active but the core got no hooks; states come from polling only and may lag. Check that `agent-hub install` set the hooks up.",
+    uk: "Сесія працює, а хуків від неї немає, тож її стан може запізнюватися. Перевірте `agent-hub doctor`.",
+    en: "A session is working but sends no hooks, so its state may lag. Check `agent-hub doctor`.",
   },
 };

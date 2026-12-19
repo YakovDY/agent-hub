@@ -94,6 +94,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-90 | A removed session that still runs (its host or CLI lives) is in neither the sidebar nor the history; it needs a way back | web history list, core history join (`history.ts` skips live records), a "return to the list" action clearing `removedAt` | Built 2026-12-18 ("Повернути в список" in the history and in the chat, `sessions.restore`); awaiting the user's acceptance |
 | FB-91 | The usage battery sits in the composer row and crowds the model chip; it shows the weekly limit instead of the session's | chat header (`ConversationTitle`), `UsageIndicator`, composer row CSS, `usage/snapshot.ts` | Built 2026-12-18; awaiting the user's look |
 | FB-92 | The think bulb animation looks jerky on repeat: split it into an unlit eye-sweep loop while thinking and a lit, happy exit when thinking ends | web meadow art (`art/variants.ts` `think.2`, new `think-out` row), `model/wait.ts`, `model/scene.ts`, `engine.ts` | Built 2026-12-18; awaiting the user's look |
+| FB-93 | The chat shows only what came after the last context compaction; everything earlier is unreachable, and nothing says so | Claude plugin transcript reading (beside the FB-52 stitching), conversation view and outline | Found by the orchestrator 2026-12-19; not built, waits for the user's word |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -711,3 +712,9 @@ User (screenshot at about 390 px): the battery in the composer's bottom row leav
 ## FB-92 — Think bulb: loop while thinking, lit exit when it ends (2026-12-18)
 
 The "thinking" animation with the light bulb (`think` variant 2 "Лампочка") ran eyes, then bulb on and joy, then eyes again in one 8-frame loop, which looks jerky when it repeats. Wanted: while the agent thinks the slime moves its eyes from side to side with the bulb unlit; right after thinking ends the animation switches, the bulb lights and the slime is happy. Built from the frames that already existed (no new art elements): `think.2` is now the unlit loop and the new once-only row `think-out` holds the lit part. Details and the exit rules are in `docs/decisions.md` (2026-12-18, FB-92).
+
+## FB-93 — The conversation before a context compaction (2026-12-19)
+
+Found by the orchestrator while checking the FB-3 follow-up on a hub session that had been compacted: the page read returns 234 items that start at the compaction summary, with no older cursor, and the outline has no message the user typed before it. Cause (checked 2026-12-19 on the transcript file, structure only): the `compact_boundary` row has `parentUuid: null` and names the row before it in `logicalParentUuid`, which is in the file; the Agent SDK's `getSessionMessages` follows only `parentUuid`, so it stops there, as it did at the gap of FB-52. In that session 5929 of 6878 rows, with every message the user typed, are hidden. Neither the chat nor the documents say that a part is missing.
+
+Proposal: show the earlier part too, with a divider "Контекст стиснуто" between the parts, loaded only on "Завантажити раніші", and let "Мої повідомлення" and search cover the whole session. The FB-52 stitching already hands earlier rows back to the SDK and could be extended to a compaction. Cost: reading and parsing the whole 18 MB file took 0.08 s in Python; time and memory through the SDK are still to be measured. The smallest step, if the full one is too costly: one line at the top saying that the earlier part is not shown.
