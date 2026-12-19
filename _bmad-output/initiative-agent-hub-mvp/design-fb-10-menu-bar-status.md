@@ -1,6 +1,6 @@
 ---
 title: 'FB-10 design: menu-bar status icon'
-status: draft, awaiting the user's answers
+status: not built, 2026-12-19 (docs/decisions.md)
 created: '2026-12-16'
 backlog: 'docs/backlog.md FB-10 (idea from pixel-office, after the MVP)'
 binds: 'spine AD-1, AD-6, AD-11, AD-12, AD-13, AD-18, AD-23; E01 AD-29; FB-49 AD-100; FB-44 decision (2026-12-10)'

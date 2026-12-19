@@ -13,8 +13,8 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-7 | A session answered in two places forks and PhpStorm stops showing it | E02 session host / plugin route (AD-37…AD-40); researched in `spikes/fb7-probe` | Both stories built and accepted by the user 2026-12-07 (holder; "Continue in hub" through Swttch `release`); Swttch 0.39.4 added to `supported-versions.json` |
 | FB-8 | Missed state update: PhpStorm reply leaves the session `idle` in the hub | E01 roster (hooks H1–H17, poll) — a bug | Fixed 2026-12-03 (`docs/decisions.md`, "HL6 amended", FB-8) |
 | FB-9 | Subagent status shown only for the selected session | E04 sidebar (story 4.1 web) | Accepted by the user 2026-12-06 (E04 story 4.3) |
-| FB-10 | Menu-bar status icon (idea from pixel-office) | New desktop surface outside the PWA | After the MVP |
-| FB-11 | Author → reviewer pairing between sessions, diff only (idea from pixel-office) | New capability; never passes transcripts between sessions (AGENTS.md) | After the MVP |
+| FB-10 | Menu-bar status icon (idea from pixel-office) | New desktop surface outside the PWA | Not built (2026-12-19): the installed app's icon badge, the tab title and the system notifications already do this job, and a menu-bar icon would not make updating easier, the user's condition for it. Updating is FB-64 |
+| FB-11 | Author → reviewer pairing between sessions, diff only (idea from pixel-office) | New capability; never passes transcripts between sessions (AGENTS.md) | Closed by the user 2026-12-19: not built. Reviews belong to the agents' own workflow (BMad skills, project rules) and to the user |
 | FB-12 | Tool → character-state mapping for the meadow (idea from pixel-office) | E05 Meadow view | Done in E05 (status → animation map, AD-86); epic accepted 2026-12-10 |
 | FB-14 | Meadow requirements from the user | E05 Meadow view | Done in E05 (all picks wired, story 5); epic accepted 2026-12-10 |
 | FB-15 | Plugin interface for other kinds of agents, Claude moved behind it | Core: adapters and roster; brief in `_bmad-output/initiative-agent-hub-mvp/brief-agent-providers.md` | Accepted by the user 2026-12-07 |

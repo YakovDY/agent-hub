@@ -2,6 +2,11 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-19 — FB-11 and FB-10 are not built
+
+- **FB-11, author to reviewer pairing (user):** dropped. It came from pixel-office, where an agent is a bare session that does exactly one given task and therefore needs a reviewer. The user's agents work with BMad skills that already contain checks and reviews by specialised subagents in the project's context. Quality rules stay with the project and the user; the hub does not add a second mechanism.
+- **FB-10, menu-bar icon:** not built. The user took it for existing, and most of it is: the count on the installed app's icon, the count in the tab title, and system notifications that lead to the request. The user would agree to a Swift app if it made updating the hub easier; it would not, it would be one more thing to update. Updating is FB-64.
+
 ## 2026-12-19 — FB-83: the user's answers
 
 All projects of the other machine appear, new ones automatically; the same project has the same colour on both machines; agents run in native Windows **and** in WSL, so the PC is two machines with two installations and separate ports; no hub page or push on the PC itself; a pause for a few days of use after the first stage (R1 to R4 and the label). Details: section 9 of `design-fb-83-several-cores.md`.

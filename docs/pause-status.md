@@ -18,7 +18,7 @@ Everything below is in `master` and runs on the user's hub; `main` follows after
 
 **FB-83 answered 2026-12-19** (section 9 of its design; Windows and WSL both).
 
-**To decide:** the open questions of the FB-10 and FB-11 drafts (asked in the chat 2026-12-19).
+**FB-10 and FB-11 are not built** (2026-12-19, `docs/decisions.md`). No open design questions are left; FB-64 (updates) waits for the user's go to plan it.
 
 **Needs the Windows PC, about 30 minutes:** steps 1 to 9 of `plan-fb-82-x9-service.md`, then 11, 12 and 17 of `plan-fb-82-x10-doctor.md` (both in `_bmad-output/research-fb82-cross-platform-core/`). Since the FB-83 answers also the WSL steps of both lists (step 10 of the first).
 
