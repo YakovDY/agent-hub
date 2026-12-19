@@ -14,6 +14,18 @@ afterEach(async () => {
   for (const target of hosts.splice(0)) await target.dispose();
 });
 
+/**
+ * The host reports settings once the SDK initialised. A client that connects after that gets no
+ * `settings` frame (its `ready` already carries model and effort, and the command list is
+ * replayed), so "initialised" is a `settings` or a `commands` frame, whichever comes first.
+ */
+async function initialised(client: HostClient) {
+  const first = await client.waitFor((f) => f.t === "settings" || f.t === "commands");
+  if (first.t === "settings") return first;
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  return client.frames.find((f) => f.t === "settings") ?? first;
+}
+
 async function open(spec: Record<string, unknown> = {}) {
   const h = await startHost({ spec });
   hosts.push(h);
@@ -26,14 +38,19 @@ async function open(spec: Record<string, unknown> = {}) {
 describe("session host model and effort (FB-72)", { timeout: 60_000 }, () => {
   it("reports the launch model and effort in `settings` after the SDK initialised", async () => {
     const { client } = await open({ model: "sonnet", effort: "high" });
-    const frame = await client.waitFor((f) => f.t === "settings");
-    expect(frame.model).toBe("sonnet");
-    expect(frame.effort).toBe("high");
+    const frame = await initialised(client);
+    if (frame.t === "settings") {
+      expect(frame.model).toBe("sonnet");
+      expect(frame.effort).toBe("high");
+    }
+    const ready = client.frames.find((f) => f.t === "ready");
+    expect(ready?.model).toBe("sonnet");
+    expect(ready?.effort).toBe("high");
   });
 
   it("set_model applies, acks the applied values and sends a settings frame", async () => {
     const { client } = await open({ model: "sonnet" });
-    await client.waitFor((f) => f.t === "settings");
+    await initialised(client);
     const before = client.frames.length;
     const ack = await client.command({ t: "set_model", id: "m1", model: "haiku" });
     expect(ack.ok).toBe(true);
@@ -48,7 +65,7 @@ describe("session host model and effort (FB-72)", { timeout: 60_000 }, () => {
 
   it("set_model of an unknown model acks bad_frame and keeps the model", async () => {
     const { client } = await open({ model: "sonnet" });
-    await client.waitFor((f) => f.t === "settings");
+    await initialised(client);
     const ack = await client.command({ t: "set_model", id: "m1", model: "bad-model" });
     expect(ack.ok).toBe(false);
     expect(ack.code).toBe("bad_frame");
@@ -59,7 +76,7 @@ describe("session host model and effort (FB-72)", { timeout: 60_000 }, () => {
 
   it("set_effort applies the level and reports it", async () => {
     const { client } = await open({ model: "sonnet", effort: "high" });
-    await client.waitFor((f) => f.t === "settings");
+    await initialised(client);
     const ack = await client.command({ t: "set_effort", id: "e1", level: "low" });
     expect(ack.ok).toBe(true);
     expect((ack.detail as { effort: string }).effort).toBe("low");
@@ -67,7 +84,7 @@ describe("session host model and effort (FB-72)", { timeout: 60_000 }, () => {
 
   it("works mid-turn without interrupting it", async () => {
     const { client } = await open({ model: "sonnet" });
-    await client.waitFor((f) => f.t === "settings");
+    await initialised(client);
     await client.command({ t: "message", id: "m0", text: "work [[slow]]", msgId: "msg_1" });
     await client.waitFor((f) => f.t === "turn" && f.phase === "started");
     const ack = await client.command({ t: "set_model", id: "m1", model: "haiku" });

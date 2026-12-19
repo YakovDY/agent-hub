@@ -250,6 +250,11 @@ describe("pipes: handshake", () => {
     servers.push(squatter);
     await new Promise<void>((resolve) => squatter.listen({ path: dialIn(address) }, resolve));
     expect((await ready(ipc, address, TOKEN)).error?.code).toBe("EPEERAUTH");
+    // The client and the squatter share this event loop: epoll (Linux) can deliver the squatter's
+    // read after the client has failed, kqueue (macOS) before it. Wait for the nonce, then give
+    // a second chunk (the proof, were it ever sent) a moment to arrive before counting.
+    await until(() => received.length >= 1);
+    await new Promise((resolve) => setTimeout(resolve, 50));
     expect(received).toHaveLength(1);
     expect(received[0]).toMatch(/^AHP1 [A-Za-z0-9_-]{43}\n$/);
     const quiet = ipc.newPipeName("host");

@@ -1,6 +1,7 @@
 # FB-82 X4: build, typecheck, lint, contract check and unit tests on macOS, Windows and Linux.
 # Runs only on a push to master and by hand. No secrets, no real `claude`, no session content:
-# the unit tests use fakes. Windows and Linux are non-blocking (continue-on-error) until X11.
+# the unit tests use fakes. Windows is non-blocking (continue-on-error) until its X11 half; Linux blocks since X11 (the same
+# steps ran green twice in a row in a node:26 container, scripts/linux-ci/run.sh).
 name: CI
 
 on:
@@ -28,7 +29,7 @@ jobs:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ matrix.timeout }}
-    # Only macOS blocks; Windows and Linux report without failing the run until X11.
+    # macOS and Linux block; Windows reports without failing the run until its X11 half.
     continue-on-error: ${{ !matrix.blocking }}
     strategy:
       fail-fast: false
@@ -36,7 +37,7 @@ jobs:
         include:
           - { name: macOS, os: macos-latest, blocking: true, timeout: 20 }
           - { name: Windows, os: windows-latest, blocking: false, timeout: 25 }
-          - { name: Linux, os: ubuntu-latest, blocking: false, timeout: 20 }
+          - { name: Linux, os: ubuntu-latest, blocking: true, timeout: 20 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,6 +52,12 @@ jobs:
       - run: npx biome check .
       - run: npm run contract:check
       - run: npm test
+      # X11: the vitest e2e files that need no real `claude` (reference plugin, fake agent).
+      - name: e2e without a real claude (Linux)
+        if: ${{ runner.os == 'Linux' }}
+        env:
+          AGENT_HUB_E2E: "1"
+        run: npx vitest run e2e/src/providers.e2e.test.ts
       # X5: what one ProcessTable snapshot costs on Windows (wall ms, PowerShell helper CPU ms).
       # Informational: the numbers are in the log; a failure here does not fail the job.
       - name: Windows process probe cost (X5)

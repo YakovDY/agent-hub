@@ -32,6 +32,7 @@ import { type DevCore, startDevCore } from "./support/dev-core.ts";
 import { hookSettings } from "./support/hook-settings.ts";
 import { type EventStream, HubClient } from "./support/hub-client.ts";
 import { claudeBin, e2eDir, FIXTURES_ROOT, SANDBOX_ROOT } from "./support/paths.ts";
+import { processCwd, processEnvText } from "./support/proc-info.ts";
 
 const ENABLED = process.env.AGENT_HUB_E2E === "1";
 const CODEWORD = "OSPREY-31";
@@ -223,15 +224,10 @@ describe.skipIf(!ENABLED)(
 
       // The host's CLI runs at the project root with a clean env (its pid is the session pid).
       const pid = (await snapshotSession(sessionId))?.pid as number;
-      const cwd = execFileSync("lsof", ["-a", "-p", String(pid), "-d", "cwd", "-Fn"], {
-        encoding: "utf8",
-      });
-      expect(cwd).toContain(`n${project}`);
-      const env = execFileSync("ps", ["eww", "-o", "command=", "-p", String(pid)], {
-        encoding: "utf8",
-      });
+      expect(processCwd(pid)).toBe(project);
+      const env = processEnvText(pid);
       expect(env).not.toMatch(
-        /\b(CLAUDE_CODE_SESSION_ID|CLAUDE_CODE_MESSAGING_SOCKET|CLAUDECODE|AGENT_HUB_[A-Z_]+)=/,
+        /(^|\s)(CLAUDE_CODE_SESSION_ID|CLAUDE_CODE_MESSAGING_SOCKET|CLAUDECODE|AGENT_HUB_[A-Z_]+)=/,
       );
 
       // P1′: later polls (every 2 s) keep the origin and the title.

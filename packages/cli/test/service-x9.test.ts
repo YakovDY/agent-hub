@@ -8,7 +8,7 @@ import { join } from "node:path";
 import type { ProviderSetup } from "@agent-hub/contract/provider/setup";
 import type { ToolResult, ToolRunner } from "@agent-hub/platform/service";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { macOnly } from "../../../test-support/platform.ts";
+import { posixOnly } from "../../../test-support/platform.ts";
 import {
   BASE_API,
   type CoreProcess,
@@ -39,7 +39,7 @@ import {
   writeConfig,
 } from "./install-support.ts";
 
-const gated = macOnly("launchctl stub, plist and shell stubs");
+const gated = posixOnly("launchctl stub, plist and shell stubs");
 const SID = "S-1-5-21-1-2-3-1001";
 
 function recorder(

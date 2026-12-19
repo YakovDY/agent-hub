@@ -26,7 +26,7 @@ import { HOST_PROTOCOL_VERSION } from "@agent-hub/contract/host";
 import { readEvents } from "@agent-hub/provider-claude/setup/settings-block";
 import { readEventFields } from "@agent-hub/provider-claude/setup/sources";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { macOnly } from "../../../test-support/platform.ts";
+import { posixOnly } from "../../../test-support/platform.ts";
 import { serviceChecks } from "../src/doctor/checks.ts";
 import { type DoctorReport, formatReport } from "../src/doctor/report.ts";
 import { plistNodePath } from "../src/doctor/sources.ts";
@@ -43,7 +43,10 @@ import {
   writeConfig,
 } from "./install-support.ts";
 
-const gated = macOnly("launchctl stub, shell claude stub and macOS paths");
+/** Swttch (PhpStorm sharing) is macOS-only (U5): doctor has its check on macOS only. */
+const SWTTCH = process.platform === "darwin";
+const SWTTCH_CHECKS = SWTTCH ? ["swttch.capabilities"] : [];
+const gated = posixOnly("launchctl stub, shell claude stub and macOS paths");
 
 const ALL_ACTIONS = ["interrupt", "send_message", "answer_tool", "activity", "set_model"];
 const ROW = {
@@ -258,7 +261,7 @@ gated.describe("agent-hub doctor (live)", { timeout: 60_000 }, () => {
       "agents.live",
       "agents.census",
       "hooks.fields",
-      "swttch.capabilities",
+      ...SWTTCH_CHECKS,
       "history.sdk",
       "subagents.trace",
       "permission.prompt",
@@ -333,7 +336,9 @@ gated.describe("agent-hub doctor (live)", { timeout: 60_000 }, () => {
     await startAdmin();
     const { report } = await doctorJson(ctx);
     const details = detailsOf(report, "versions").join(" ");
-    expect(details).toContain("swttch 0.39.4");
+    // Swttch (PhpStorm sharing) is macOS-only (U5): elsewhere doctor does not look for it.
+    if (SWTTCH) expect(details).toContain("swttch 0.39.4");
+    else expect(details).not.toContain("swttch");
     expect(details).not.toContain("unknown");
   });
 
@@ -359,7 +364,7 @@ gated.describe("agent-hub doctor (live)", { timeout: 60_000 }, () => {
     expect(first.code).toBe(1);
     expect(detailsOf(first.report, "versions")).toEqual([
       "claude 2.1.400 is not in supported-versions.json (2.1.333, 2.1.334, 2.1.335, 2.1.337, 2.1.339, 2.1.341, 2.1.346, 2.1.347, 2.1.348, 2.1.351, 2.1.352)",
-      "swttch version unknown",
+      ...(SWTTCH ? ["swttch version unknown"] : []),
     ]);
     expect(detailsOf(first.report, "agents.live")).toEqual([
       "unknown kind value sdk",
@@ -378,9 +383,11 @@ gated.describe("agent-hub doctor (live)", { timeout: 60_000 }, () => {
         "StopFailure: not observed",
       ]),
     );
-    expect(detailsOf(first.report, "swttch.capabilities")).toEqual([
-      "answer_tool missing (needed by E03)",
-    ]);
+    if (SWTTCH) {
+      expect(detailsOf(first.report, "swttch.capabilities")).toEqual([
+        "answer_tool missing (needed by E03)",
+      ]);
+    }
 
     writeConfig(t, { claudeBin: writeClaude(t, "2.1.333", [ROW, noCwd]) });
     body = census();
@@ -441,7 +448,7 @@ gated.describe("agent-hub doctor (live)", { timeout: 60_000 }, () => {
     for (const id of [
       "agents.census",
       "hooks.fields",
-      "swttch.capabilities",
+      ...SWTTCH_CHECKS,
       "history.sdk",
       "subagents.trace",
       "conversation.census",
@@ -583,7 +590,7 @@ gated.describe("agent-hub doctor --fixture", { timeout: 30_000 }, () => {
       "versions",
       "agents.fixture",
       "hooks.fields",
-      "swttch.capabilities",
+      ...SWTTCH_CHECKS,
       "history.sdk",
       "subagents.trace",
       "permission.prompt",
@@ -612,9 +619,10 @@ gated.describe("agent-hub doctor --fixture", { timeout: 30_000 }, () => {
     expect(statusOf(report, "sdk.version")).toBe("pass");
     expect(statusOf(report, "agents.fixture")).toBe("pass");
     expect(statusOf(report, "history.sdk")).toBe("pass");
-    expect(statusOf(report, "swttch.capabilities")).toBe("pass");
+    if (SWTTCH) expect(statusOf(report, "swttch.capabilities")).toBe("pass");
     // Swttch 0.39.1 reports no version (OQ-E01-5).
-    expect(detailsOf(report, "versions")).toEqual(["swttch version unknown"]);
+    if (SWTTCH) expect(detailsOf(report, "versions")).toEqual(["swttch version unknown"]);
+    else expect(detailsOf(report, "versions").join(" ")).not.toContain("swttch");
     expect(report.checks.slice(-13).map((c) => c.status)).toEqual(Array(13).fill("skip"));
   });
 
