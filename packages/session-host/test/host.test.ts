@@ -54,7 +54,11 @@ async function idle(target: TestHost): Promise<HostClient> {
 
 afterEach(async () => {
   for (const client of clients.splice(0)) await client.close().catch(() => {});
-  for (const target of hosts.splice(0)) await target.dispose();
+  // Hosts may share one folder (`same`): all of them end before any folder is removed, or a live
+  // one still writes into the folder being deleted (ENOTEMPTY).
+  const ending = hosts.splice(0);
+  await Promise.all(ending.map((target) => target.kill()));
+  for (const target of ending) await target.dispose();
 });
 
 describe("session host", { timeout: 60_000 }, () => {
