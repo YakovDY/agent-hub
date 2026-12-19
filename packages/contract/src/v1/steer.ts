@@ -162,6 +162,12 @@ export const ConversationItem = z.object({
    * view leaves it out, the agent's answer stays. Absent otherwise.
    */
   statusAsk: z.boolean().optional(),
+  /**
+   * `user_text` that another agent sent into the session (the record's own marker, Claude's
+   * `origin.kind: "peer"`; FB-3): the hub's own conversation view and outline leave it out, the
+   * agent's answer stays. Absent otherwise and for providers without the marker.
+   */
+  peer: z.boolean().optional(),
   /** `user_text` the hub sent with files (FB-62): the attachments its block named. */
   attachments: z.array(ConversationAttachment).optional(),
   /**

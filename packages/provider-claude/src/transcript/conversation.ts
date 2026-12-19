@@ -514,13 +514,19 @@ function mapOne(
               options.subagentsByToolUse,
             ),
           );
+    // FB-3: the record's own marker (`origin.kind: "peer"`, which `getSessionMessages` returns
+    // although its type does not declare it) says another agent wrote the text.
+    const peer = type === "user" && isObject(source.origin) && source.origin.kind === "peer";
+    const marked = peer
+      ? items.map((item) => (item.kind === "user_text" ? { ...item, peer: true } : item))
+      : items;
     return {
       uuid,
       blocks: blocks.length,
       items:
         type === "user" && topLevel && options.attachments
-          ? foldAttachments(items, options.attachments)
-          : items,
+          ? foldAttachments(marked, options.attachments)
+          : marked,
     };
   }
   return {

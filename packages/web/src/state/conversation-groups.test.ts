@@ -39,6 +39,25 @@ describe("classifyItem", () => {
     }
   });
 
+  it("hides what another agent sent (FB-3 follow-up): the marker, or the report's first line", () => {
+    const report =
+      'Another Claude session sent a message:\n<agent-message from="a1">x</agent-message>';
+    const marked = item("m", { kind: "user_text", text: "plain words, no tag", peer: true });
+    expect(classifyItem(marked)).toBe("hidden");
+    expect(classifyItem(user("r", report))).toBe("hidden");
+    const answer = item("ans", { text: "Thanks, noted." });
+    expect(
+      groupItems([user("u0", "hi"), marked, user("r", report), answer]).map((g) => g.type),
+    ).toEqual(["item", "item"]);
+    // Typed by a person: quotes the tag, or has the sentence elsewhere.
+    expect(classifyItem(user("t1", 'why is <agent-message from="a1"> shown?'))).toBe("message");
+    expect(classifyItem(user("t2", `see: ${report}`))).toBe("message");
+    // Another origin kind carries no `peer` mark: a person's text stays.
+    expect(classifyItem(item("h", { kind: "user_text", text: "hi", origin: "elsewhere" }))).toBe(
+      "message",
+    );
+  });
+
   it("hides the hub's status asks (FB-87) but keeps the agent's answer", () => {
     const ask = item("ask", {
       kind: "user_text",

@@ -14,4 +14,18 @@ describe("injectedTag", () => {
     expect(injectedTag("<command-names>x")).toBeNull();
     expect(injectedTag("<div>x</div>")).toBeNull();
   });
+
+  it("names a report that starts a turn (FB-3 follow-up), only in its exact form", () => {
+    const intro = "Another Claude session sent a message:";
+    expect(injectedTag(`${intro}\n<agent-message from="x">hi</agent-message>`)).toBe(
+      "agent-message",
+    );
+    expect(injectedTag(`  ${intro}\r\n<agent-message from="x">hi`)).toBe("agent-message");
+    // Typed by a person: the sentence elsewhere, a quoted tag, or other words on the first line.
+    expect(injectedTag(`I got this: ${intro}\n<agent-message from="x">`)).toBeNull();
+    expect(injectedTag(`${intro} and more\n<agent-message from="x">`)).toBeNull();
+    expect(injectedTag(`${intro}\nwhat is <agent-message from="x">?`)).toBeNull();
+    expect(injectedTag(`${intro}`)).toBeNull();
+    expect(injectedTag('why does <agent-message from="x"> show up?')).toBeNull();
+  });
 });

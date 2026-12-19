@@ -25,7 +25,15 @@ export const COMPACTION_SUMMARY_PREFIX =
 
 const INJECTED_TEXT = new RegExp(`^<(${INJECTED_TAGS.join("|")})[\\s>/]`);
 
+/**
+ * A report that starts a turn opens with this line before the tag (FB-3 follow-up). The rule is
+ * the fallback for records without `origin.kind: "peer"`: the line exactly, then the tag.
+ */
+const PEER_INTRO = /^Another Claude session sent a message:\r?\n[ \t]*<agent-message[\s>/]/;
+
 /** The injected tag the (trimmed) text opens with, or null for text a person wrote. */
 export function injectedTag(text: string): string | null {
-  return INJECTED_TEXT.exec(text.trimStart())?.[1] ?? null;
+  const trimmed = text.trimStart();
+  if (PEER_INTRO.test(trimmed)) return "agent-message";
+  return INJECTED_TEXT.exec(trimmed)?.[1] ?? null;
 }
