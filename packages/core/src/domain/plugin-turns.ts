@@ -18,11 +18,11 @@
  */
 import { createHash } from "node:crypto";
 import type { Clock } from "./clock.ts";
-import {
-  type AnswerChannel,
-  type AnswerLedger,
-  type HubMessageKind,
-  type PendingAnswer,
+import type {
+  AnswerChannel,
+  AnswerLedger,
+  HubMessageKind,
+  PendingAnswer,
 } from "./metrics/answers.ts";
 import type { Roster } from "./roster.ts";
 
@@ -175,8 +175,7 @@ export class PluginTurns {
     if (list === undefined) return null;
     return (
       list.find(
-        (launch) =>
-          launch.entry === null && launch.sha === sha && firstSeenAt >= launch.startedAt,
+        (launch) => launch.entry === null && launch.sha === sha && firstSeenAt >= launch.startedAt,
       ) ?? null
     );
   }

@@ -17,10 +17,10 @@ import {
 } from "../domain/attachments.ts";
 import type { HubMessageKind } from "../domain/metrics/answers.ts";
 import type { MessageLedger } from "../domain/plugin-turns.ts";
-import type { UploadRow } from "../store/uploads.ts";
 import { UploadError, type UploadService } from "../domain/uploads.ts";
 import type { GatewayTarget } from "../providers/gateway.ts";
 import type { LaunchService } from "../providers/launch.ts";
+import type { UploadRow } from "../store/uploads.ts";
 import { ApiError } from "./errors.ts";
 import {
   type ContinueInput,

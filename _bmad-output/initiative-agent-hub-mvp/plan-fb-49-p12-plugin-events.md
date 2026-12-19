@@ -116,6 +116,19 @@ M4, reference plugin, e2e, docs:
 
 ## Implementation Notes
 
+**2026-12-19 03:45, after the usage limit.** Commit 4316cc03 holds the first implementer's work; it typechecks. Written: the contract bounds, `requests.ts` (several producers), `plugin-producer.ts`, `plugin-subagents.ts`, `plugin-turns.ts`, `plugin-events.ts`, the store functions, the `steer-control.ts` ledger, `main.ts`, the web text. Missing: every test, most of the reference plugin, e2e, the select map, docs.
+
+Part A, core (files under `packages/`), corrections found when judging the work against this plan:
+- A1 `plugin-turns.ts` `ended`: it compares with `record.lastTurnEndAt`, which the roster already moved when the plugin's idle upsert arrived first, so a real turn is lost by a race of milliseconds. Keep the last counted end per session in its own bounded memory and count when `at` is newer than that. Call `setTurnEnd` only when `at` is newer than the record's. With no memory of the session, an `at` before this core started moves the mark but is not counted (a replay after a restart). `sessionGone` must not drop `lastStart` or the last counted end (a resync after a crash would count again), only `turnEnded`.
+- A2 `started`: drop one older than 24 h, as `ended` does.
+- A3 `plugin-subagents.ts`: a reopen uses `restartClock`, not `sign` (no automatic ask for the first silence after it). An opened or closed tool also calls `setActivity` (working, the tool or null), also at first sight.
+- A4 `plugin-events.ts` `sessionsCommitted`: for a live session, `republish` when its change is `added`, else `askChanged`, as `signs.ts` `observe` does.
+- A5 `providerUpdated`: attention is withdrawn per kind (`permission`, `question`); when `subagents` is withdrawn the plugin's running subagents end `reconciled`.
+- A6 uploads of a session id with a provider prefix: check that `UploadService.bind` and `sessionDir` accept `reference:s1` safely on every OS (a colon is not allowed in a Windows file name); keep the folder of a UUID session as it is.
+- A7 unit tests for every row of the matrix: `plugin-producer.test.ts`, `plugin-subagents.test.ts`, `plugin-turns.test.ts`, `plugin-events.test.ts`, new cases in `requests.test.ts`, `steer-control.test.ts`, `watchdog.test.ts`, the contract's `provider-v2.test.ts` and `AttentionCard.test.tsx`. Include both races: a session that ends while an answer is in flight (held, 409), and two providers with the same key.
+
+Part B, reference plugin and e2e (files under `examples/` and `e2e/`): the M4 tasks except docs.
+
 ## Plan Change Log
 
 ## Review Triage Log

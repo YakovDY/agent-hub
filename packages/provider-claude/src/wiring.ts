@@ -15,12 +15,12 @@
  */
 import { existsSync } from "node:fs";
 import { EventTypes, toTime } from "@agent-hub/contract";
-import { CLAUDE_PROVIDER } from "@agent-hub/contract/provider";
 import {
   type ContextFrame,
   HOST_PROTOCOL_VERSION,
   type RateLimitFrame,
 } from "@agent-hub/contract/host";
+import { CLAUDE_PROVIDER } from "@agent-hub/contract/provider";
 import {
   type EventData,
   type OpArgs,

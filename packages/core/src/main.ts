@@ -31,19 +31,19 @@ import { readCoreInfo } from "./core-info.ts";
 import { ArtifactService } from "./domain/artifacts.ts";
 import { gatewayDelivery } from "./domain/attention/gateway-delivery.ts";
 import { AttentionRequests } from "./domain/attention/requests.ts";
-import { PluginTurns } from "./domain/plugin-turns.ts";
 import { stampOf, systemClock } from "./domain/clock.ts";
 import { ConversationService, SessionNotFound } from "./domain/conversation.ts";
 import { ConversationHub } from "./domain/conversation-hub.ts";
 import { ProjectHistory } from "./domain/history.ts";
 import { FLUSH_INTERVAL_MS, type MeasuredSignal, Metrics } from "./domain/metrics/index.ts";
+import { PluginTurns } from "./domain/plugin-turns.ts";
 import { Roster } from "./domain/roster.ts";
 import { commitChanges } from "./domain/roster-sink.ts";
 import { SessionSettings } from "./domain/session-settings.ts";
 import { runSleepSweep, SLEEP_SWEEP_INTERVAL_MS } from "./domain/sleep-sweep.ts";
 import { UploadService } from "./domain/uploads.ts";
 import { PluginSubagents, routedWatchdog } from "./domain/watchdog/plugin-subagents.ts";
-import { subagentKey, SubagentWatchdog } from "./domain/watchdog/watchdog.ts";
+import { SubagentWatchdog, subagentKey } from "./domain/watchdog/watchdog.ts";
 import { EventBus } from "./events/bus.ts";
 import { ExitCode } from "./exit-codes.ts";
 import { CORE_PROCESS_TITLE, checkLock, type LockInfo, removeLock, writeLock } from "./lock.ts";
@@ -63,8 +63,8 @@ import { UsageService } from "./providers/usage.ts";
 import { Reconciler } from "./reconcile.ts";
 import { RemoteMonitor } from "./remote-check.ts";
 import { type HomePaths, homePaths, readSettings, SettingsError } from "./settings.ts";
-import { type Db, openStore, StoreTooNewError, setMeta } from "./store/db.ts";
 import { endForeignOpenAttention } from "./store/attention.ts";
+import { type Db, openStore, StoreTooNewError, setMeta } from "./store/db.ts";
 import { getDevice, toWireDevice } from "./store/devices.ts";
 import { MigrationError } from "./store/migrate.ts";
 import { getProject, listProjects } from "./store/projects.ts";
@@ -652,7 +652,8 @@ async function boot(): Promise<Running> {
   const watchdogApi = routedWatchdog({
     primary: claude.watchdog,
     plugins: pluginWatchdog,
-    isPrimary: (sessionId) => (gateway.providerOf(sessionId) ?? CLAUDE_PROVIDER_ID) === CLAUDE_PROVIDER_ID,
+    isPrimary: (sessionId) =>
+      (gateway.providerOf(sessionId) ?? CLAUDE_PROVIDER_ID) === CLAUDE_PROVIDER_ID,
   });
   roster.setSubagentCounter((sessionId) => watchdogApi.counts(sessionId));
   /** Releases the hook port on a boot failure after `prepare`. */
@@ -853,7 +854,8 @@ async function boot(): Promise<Running> {
     launch: launchService,
     rootOf: (projectId) => getProject(db, projectId)?.rootPath ?? null,
     // FB-49 P12: the in-process provider keeps its own ledger; any other plugin's is the core's.
-    ledger: (provider) => (provider === CLAUDE_PROVIDER_ID ? null : pluginTurns.ledgerFor(provider)),
+    ledger: (provider) =>
+      provider === CLAUDE_PROVIDER_ID ? null : pluginTurns.ledgerFor(provider),
   });
   controlRef = control;
   let apiPort = config.apiPort;

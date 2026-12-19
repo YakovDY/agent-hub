@@ -304,10 +304,14 @@ export class AttentionRequests implements AttentionService {
     return {
       provider,
       open: (input) => this.open({ ...input, provider }),
-      setChannel: (key, channel) => this.reqOf(provider, key) && this.setChannelOf(provider, key, channel),
+      setChannel: (key, channel) =>
+        this.reqOf(provider, key) && this.setChannelOf(provider, key, channel),
       refresh: (key) => {
         const req = this.reqOf(provider, key);
-        if (req) this.options.bus.publish(EventTypes.attentionUpdated, { attention: this.summary(req.row) });
+        if (req)
+          this.options.bus.publish(EventTypes.attentionUpdated, {
+            attention: this.summary(req.row),
+          });
       },
       resolve: (key, held) => {
         const req = this.reqOf(provider, key);
