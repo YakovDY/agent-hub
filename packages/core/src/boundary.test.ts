@@ -131,7 +131,6 @@ const KNOWN_CLAUDE_IMPORTS = new Set([
   "api/census",
   "api/steer-control",
   "api/steer-ports",
-  "domain/artifacts",
   "domain/attachments",
   "domain/attention/answers",
   "domain/attention/gateway-delivery",
@@ -152,11 +151,9 @@ const KNOWN_CLAUDE_IMPORTS = new Set([
   "providers/claude-seam",
   "providers/gateway",
   "providers/runtime/runtime",
-  "reconcile",
   "store/attention",
   "store/db",
   "store/projects",
-  "store/sessions",
 ]);
 
 /** Core modules that must never be imported again by the Claude package, listed or not. */

@@ -340,6 +340,12 @@ export {
   WeeklyMetrics,
 } from "./metrics.ts";
 export { absolutePath, baseNameAnyOs, isAbsoluteAnyOs, isWindowsDrivePath } from "./paths.ts";
+export type {
+  ReconcilePoll,
+  ReconcileTrigger,
+  SessionRecord,
+  ShareFields,
+} from "./plugin-shapes.ts";
 export { EffortLevel, ProjectModel, ProjectModels } from "./project-models.ts";
 export {
   Color,

@@ -21,6 +21,7 @@ import type {
   AttentionChannel,
   AttentionDetail,
   AttentionSummary,
+  ReconcilePoll,
   Session,
 } from "@agent-hub/contract";
 import { ErrorCodes } from "@agent-hub/contract";
@@ -52,7 +53,6 @@ import type { AnswerLedger } from "@agent-hub/core/internal/domain/metrics/answe
 import type { EventBus } from "@agent-hub/core/internal/events/bus";
 import { mapProviderError } from "@agent-hub/core/internal/providers/gateway";
 import { ProviderCallError } from "@agent-hub/core/internal/providers/runtime/runtime";
-import type { ReconcilePoll } from "@agent-hub/core/internal/reconcile";
 import { type AttentionRow, getAttentionByToolUse } from "@agent-hub/core/internal/store/attention";
 import type { Db } from "@agent-hub/core/internal/store/db";
 import type { Logger } from "@agent-hub/platform/log";

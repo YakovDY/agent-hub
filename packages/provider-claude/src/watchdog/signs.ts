@@ -19,13 +19,13 @@
  * attributed by start time to its own open tool.
  */
 
+import type { SessionRecord } from "@agent-hub/contract";
 import type {
   ParentFacts,
   SubagentPort,
   Tracked,
   WatchdogBatch,
 } from "@agent-hub/core/internal/domain/watchdog/watchdog";
-import type { SessionRecord } from "@agent-hub/core/internal/store/sessions";
 import type { Clock } from "@agent-hub/platform/clock";
 import type { Logger } from "@agent-hub/platform/log";
 import { AGENT_TOOL_NAMES } from "../hook-ingress/meta.ts";

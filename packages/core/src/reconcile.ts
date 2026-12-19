@@ -13,13 +13,14 @@
  *
  * Budget uses the monotonic clock; `reconciledAt` is wall time (display only).
  */
+import type { ReconcilePoll, ReconcileTrigger } from "@agent-hub/contract";
 import type { Clock, Stamp } from "./domain/clock.ts";
 import { stampOf } from "./domain/clock.ts";
 import type { EventBus } from "./events/bus.ts";
 import type { Logger } from "./log.ts";
 
-export type ReconcileTrigger = "start" | "wake";
-export type ReconcilePoll = "ok" | "failed" | "skipped";
+/** Moved to `@agent-hub/contract` (the Claude plugin imports them there); kept as a re-export. */
+export type { ReconcilePoll, ReconcileTrigger };
 
 export const RECONCILE_BUDGET_MS = 5000;
 

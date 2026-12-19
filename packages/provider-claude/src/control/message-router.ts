@@ -6,9 +6,10 @@
  * `steerOf` is published on every session (the roster's wire form); `route` decides a
  * command's channel or rejection. Pure: no I/O.
  */
+
+import type { SessionRecord } from "@agent-hub/contract";
 import { ErrorCodes, type SteerCapabilities } from "@agent-hub/contract";
 import { hostTakesSettings } from "@agent-hub/contract/host";
-import type { SessionRecord } from "@agent-hub/core/internal/store/sessions";
 
 /** What the roster knows about a session's host (memory only). */
 export interface HostView {
