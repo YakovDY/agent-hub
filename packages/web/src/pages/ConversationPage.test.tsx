@@ -24,6 +24,7 @@ import {
   ConversationStatus,
   ConversationStatusDetails,
   conversationFailureText,
+  headerStatus,
   PinnedRequests,
   questionsLive,
   RestoreNotice,
@@ -655,6 +656,31 @@ describe("leftRoster (FB-90)", () => {
     expect(leftRoster(true, true)).toBe(false);
     expect(leftRoster(false, false)).toBe(false);
     expect(leftRoster(false, true)).toBe(false);
+  });
+});
+
+describe("headerStatus", () => {
+  const page = {
+    live: false,
+    stream: { status: "active" as const, reason: null },
+    truncated: false,
+  };
+  const word = (rosterSession: { live: boolean } | undefined, live: boolean) =>
+    renderToStaticMarkup(
+      <ConversationStatus
+        state={headerStatus(rosterSession, { ...page, live })}
+        onReload={() => {}}
+        inline
+        short
+      />,
+    );
+  it("follows the roster after a continue or a stop, without a reload of the page", () => {
+    expect(word({ live: true }, false)).toContain(">активна");
+    expect(word({ live: false }, true)).toContain(">неактивна");
+  });
+  it("keeps the page's word for a session the roster lacks", () => {
+    expect(word(undefined, true)).toContain(">активна");
+    expect(word(undefined, false)).toContain(">неактивна");
   });
 });
 
