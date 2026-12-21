@@ -2,6 +2,15 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-21 — FB-98 and FB-64 built: bundles, installer, updates, following Claude Code
+
+- **One folder per version with its own Node, no links inside** (a zip cannot carry them and a Windows user may not make them): our packages lie as real folders in `node_modules/@agent-hub/`, where they already find each other as siblings. `current` points to the running version; every recorded path names `current`, session hosts their real version folder.
+- **The release is built from a clean worktree of the commit and signed with Ed25519** (`node:crypto`, two keys, the spare one shipped from the start); `publish` and every hub verify before use. The settings fingerprint (hook block, MCP entry, service definition) travels in the manifest and in `bundle.json`, and the installed one is recorded at install: a different one is always asked separately (the user's decision).
+- **The switch runs outside the core** (`agent-hub update-run`, detached like a session host) and always ends with a running core: the migration is tried on a copy first, the database is saved, a failing new version is returned from by itself with that copy when the schema moved; a killed run is only resumed, never started again. Found and fixed by three review passes and a rehearsal with a real systemd.
+- **Linux arm64 is a fourth platform**, so the rehearsal runs natively in Docker on this Mac.
+- **A new version whose core exits at once is found after the 150 s first-answer wait** (systemd keeps restarting it), not sooner; accepted for now.
+- **Claude Code versions:** a range (`minimum`, `testedUpTo`, `knownBad`) instead of an exact list, so a daily new version is a note, not a warning. Checked once on 2.1.354 (newer than tested): the no-model probes found no change in the shapes the hub reads.
+
 ## 2026-12-21 — FB-64 and FB-98: how the hub is delivered and updated (user's answers, not built)
 
 Plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-64-98-install-and-update.md`.
