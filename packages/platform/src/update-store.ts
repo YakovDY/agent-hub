@@ -131,12 +131,26 @@ export function restoreStore(copy: string, dest: string): void {
     syncFile(temp);
     fileGuard.fsyncDir(dirname(dest));
     const aside = `${dest}-wal.replaced`;
+    let moved = false;
     try {
       renameSync(`${dest}-wal`, aside);
+      moved = true;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
-    renameSync(temp, dest);
+    try {
+      renameSync(temp, dest);
+    } catch (error) {
+      // The newer store keeps its WAL when the copy could not be put in place.
+      if (moved) {
+        try {
+          renameSync(aside, `${dest}-wal`);
+        } catch {
+          // left as `-wal.replaced`: the next restore of the way back sees it
+        }
+      }
+      throw error;
+    }
     fileGuard.fsyncDir(dirname(dest));
     rmSync(`${dest}-shm`, { force: true });
     rmSync(aside, { force: true });

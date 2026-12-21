@@ -92,6 +92,8 @@ export interface RunDeps {
   copyStore(dest: string): Promise<number>;
   storeSchema(): number | null;
   restoreStore(copy: string): void;
+  /** True when a restore died between moving the WAL aside and the rename (`-wal.replaced`). */
+  walLeft(): boolean;
   removeFile(path: string): void;
   switchTo(version: string): void;
   /** `agent-hub install --yes` of `version` (its own CLI); true when it succeeded. */
@@ -134,6 +136,11 @@ async function waitUntil(
   }
 }
 
+function olderThanAnHour(at: unknown): boolean {
+  const time = typeof at === "string" ? Date.parse(at) : Number.NaN;
+  return Number.isFinite(time) && Date.now() - time > 3_600_000;
+}
+
 function tryCreate(path: string, content: string): boolean {
   try {
     writeFileSync(path, content, { flag: "wx", mode: 0o600 });
@@ -146,7 +153,7 @@ function tryCreate(path: string, content: string): boolean {
 
 /** True when the lock's holder is a live process (or cannot be told). */
 async function holderLives(deps: RunDeps, path: string): Promise<boolean> {
-  let holder: { pid?: unknown; startTime?: unknown } = {};
+  let holder: { pid?: unknown; startTime?: unknown; at?: unknown } = {};
   try {
     holder = JSON.parse(readFileSync(path, "utf8"));
   } catch {
@@ -157,6 +164,7 @@ async function holderLives(deps: RunDeps, path: string): Promise<boolean> {
     pid: holder.pid,
     startTime: typeof holder.startTime === "string" ? holder.startTime : null,
   });
+  if (state === "unknown" && holder.startTime == null && olderThanAnHour(holder.at)) return false;
   return state === "same" || state === "unknown";
 }
 
@@ -167,7 +175,11 @@ async function holderLives(deps: RunDeps, path: string): Promise<boolean> {
  */
 async function acquire(deps: RunDeps): Promise<boolean> {
   const path = lockPath(deps.stateDir);
-  const mine = JSON.stringify({ pid: deps.pid, startTime: await deps.startTimeOf(deps.pid) });
+  const mine = JSON.stringify({
+    pid: deps.pid,
+    startTime: await deps.startTimeOf(deps.pid),
+    at: deps.now().toISOString(),
+  });
   if (tryCreate(path, mine)) return true;
   if (await holderLives(deps, path)) return false;
   const guard = `${path}.takeover`;
@@ -204,11 +216,25 @@ class Run {
     this.opts = opts;
   }
 
+  /** The record of the copy, kept here too: a failing write of `update.json` loses nothing. */
+  private memBackup: { path: string; schema: number } | null = null;
+
   private edit(change: (run: UpdateRun) => void): void {
     editUpdateFile(this.deps.stateDir, (file) => {
       if (file.run !== null) change(file.run);
       return file;
     });
+  }
+
+  /** After the stop a record that cannot be written never stops a run: it is only logged. */
+  private editSoft(change: (run: UpdateRun) => void): void {
+    try {
+      this.edit(change);
+    } catch (error) {
+      this.deps.log(
+        `record not written: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   async begin(): Promise<void> {
@@ -230,7 +256,7 @@ class Run {
   /** Takes over a record that a killed run left. */
   async adopt(): Promise<void> {
     const startTime = await this.deps.startTimeOf(this.deps.pid);
-    this.edit((run) => {
+    this.editSoft((run) => {
       run.pid = this.deps.pid;
       run.pidStartedAt = startTime;
     });
@@ -238,17 +264,18 @@ class Run {
 
   step(step: UpdateStep): void {
     this.deps.log(`step ${step}`);
-    this.edit((run) => {
+    this.editSoft((run) => {
       run.step = step;
     });
   }
 
   backup(): { path: string; schema: number } | null {
-    return readUpdateFile(this.deps.stateDir).run?.backup ?? null;
+    return this.memBackup ?? readUpdateFile(this.deps.stateDir).run?.backup ?? null;
   }
 
   setBackup(backup: { path: string; schema: number }): void {
-    this.edit((run) => {
+    this.memBackup = backup;
+    this.editSoft((run) => {
       run.backup = backup;
     });
   }
@@ -271,23 +298,29 @@ class Run {
     };
     const backup = this.backup();
     const doomed: string[] = [];
-    editUpdateFile(deps.stateDir, (file): UpdateFile => {
-      let backups = file.backups;
-      if (result === "ok" && backup !== null) {
-        const consumed = opts.restoreBackup?.path;
-        backups = backups.filter((entry) => entry.path !== consumed);
-        if (consumed !== undefined) doomed.push(consumed);
-        backups = [
-          { version: opts.from, path: backup.path, schema: backup.schema, at: record.at },
-          ...backups,
-        ];
-        doomed.push(...backups.slice(2).map((entry) => entry.path));
-        backups = backups.slice(0, 2);
-      } else if (result === "rolled_back" && backup !== null) {
-        doomed.push(backup.path);
-      }
-      return { ...file, run: null, last: record, backups };
-    });
+    try {
+      editUpdateFile(deps.stateDir, (file): UpdateFile => {
+        let backups = file.backups;
+        if (result === "ok" && backup !== null) {
+          const consumed = opts.restoreBackup?.path;
+          backups = backups.filter((entry) => entry.path !== consumed);
+          if (consumed !== undefined) doomed.push(consumed);
+          backups = [
+            { version: opts.from, path: backup.path, schema: backup.schema, at: record.at },
+            ...backups,
+          ];
+          doomed.push(...backups.slice(2).map((entry) => entry.path));
+          backups = backups.slice(0, 2);
+        } else if (result === "rolled_back" && backup !== null) {
+          doomed.push(backup.path);
+        }
+        return { ...file, run: null, last: record, backups };
+      });
+    } catch (error) {
+      // The run's work is done: a record that cannot be written is logged; no copy is removed.
+      doomed.length = 0;
+      deps.log(`result not written: ${error instanceof Error ? error.message : String(error)}`);
+    }
     for (const path of doomed) {
       try {
         deps.removeFile(path);
@@ -355,13 +388,40 @@ async function watch(deps: RunDeps, version: string): Promise<string | null> {
   return (await deps.providersOn()) ? null : "providers";
 }
 
+/** How long the old core is tried to be started again, and the pause between two tries. */
+const START_RETRY_MS = 30_000;
+const START_PAUSE_MS = 5_000;
+
+/**
+ * Starts the old core, again for at least `START_RETRY_MS` until it answers. A false answer of
+ * the service tool is ignored (launchd's bootstrap fails on a job that is loaded already); the
+ * watch that follows decides.
+ */
+async function startOld(deps: RunDeps): Promise<void> {
+  const end = deps.mono() + START_RETRY_MS;
+  for (;;) {
+    try {
+      await deps.startCore();
+    } catch (error) {
+      deps.log(`start failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    if ((await deps.meta()) !== null || deps.mono() >= end) return;
+    await deps.sleep(START_PAUSE_MS);
+  }
+}
+
 /** The old version is to run again and the new one never took over: start it and watch it. */
 async function keepOld(deps: RunDeps, run: Run, reason: string): Promise<RunOutcome> {
   run.step("return");
   try {
-    // The core may be half-stopped or unloaded by the service tool: start it (a running one is
-    // a no-op) so that the hub is never left unloaded.
-    await deps.startCore();
+    // The core may be half-stopped or unloaded by the service tool: wait until it is gone or
+    // answers, then start it (a running one is a no-op) so that the hub is never left unloaded.
+    await waitUntil(
+      deps,
+      deps.times.stopMs,
+      async () => (await deps.coreGone()) || (await deps.meta()) !== null,
+    );
+    await startOld(deps);
     if ((await watch(deps, run.opts.from)) !== null) return run.finish("failed", "return");
   } catch (error) {
     deps.log(`return failed: ${error instanceof Error ? error.message : String(error)}`);
@@ -370,26 +430,37 @@ async function keepOld(deps: RunDeps, run: Run, reason: string): Promise<RunOutc
   return run.finish("failed", reason);
 }
 
+/** Never throws: the run is done, an old version that cannot be removed stays. */
+async function pruneSoft(deps: RunDeps, keep: readonly string[]): Promise<void> {
+  try {
+    await deps.prune(keep);
+  } catch (error) {
+    deps.log(`prune failed: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 /**
  * The way back; its own failure is `failed` with the code `return`. It always reaches the start
- * of the old core and the watch, whatever the settings step says: a settings step that failed is
- * reported in the result with what to run by hand.
+ * of the old core and the watch, whatever the settings step says (a settings step that failed is
+ * reported in the result with what to run by hand), and whether the core went away or not: only
+ * the database restore waits for a core that is really gone.
  */
 async function giveBack(deps: RunDeps, run: Run, reason: string): Promise<RunOutcome> {
   const { opts } = run;
   run.step("return");
   let settings: UpdateResult["settings"] = null;
   try {
-    await deps.stopCore();
-    if (!(await waitUntil(deps, deps.times.stopMs, () => deps.coreGone()))) {
-      // Still there: when it is the old version and nothing was switched, nothing was lost.
-      const alive = await deps.meta();
-      const untouched = alive?.coreVersion === opts.from && deps.currentVersion() === opts.from;
-      return run.finish("failed", untouched ? reason : "return");
+    try {
+      await deps.stopCore();
+    } catch (error) {
+      deps.log(`stop failed: ${error instanceof Error ? error.message : String(error)}`);
     }
+    const gone = await waitUntil(deps, deps.times.stopMs, () => deps.coreGone());
     if (deps.currentVersion() !== opts.from) deps.switchTo(opts.from);
     const backup = run.backup();
-    if (backup !== null && deps.storeSchema() !== backup.schema) deps.restoreStore(backup.path);
+    if (gone && backup !== null && (deps.storeSchema() !== backup.schema || deps.walLeft())) {
+      deps.restoreStore(backup.path);
+    }
     let started = false;
     if (opts.acceptSettings) {
       try {
@@ -399,7 +470,7 @@ async function giveBack(deps: RunDeps, run: Run, reason: string): Promise<RunOut
       }
       if (!started) settings = { failed: true, run: "agent-hub install" };
     }
-    if (!started && !(await deps.startCore())) return run.finish("failed", "return", settings);
+    if (!started) await startOld(deps);
     if ((await watch(deps, opts.from)) !== null) return run.finish("failed", "return", settings);
   } catch (error) {
     deps.log(`return failed: ${error instanceof Error ? error.message : String(error)}`);
@@ -411,14 +482,21 @@ async function giveBack(deps: RunDeps, run: Run, reason: string): Promise<RunOut
 async function forward(deps: RunDeps, run: Run): Promise<RunOutcome> {
   const { opts } = run;
   run.step("start");
-  if ((await deps.meta())?.coreVersion !== opts.to && !(await deps.startCore())) {
-    return giveBack(deps, run, "start");
+  if ((await deps.meta())?.coreVersion !== opts.to) {
+    let started = false;
+    try {
+      started = await deps.startCore();
+    } catch (error) {
+      deps.log(`start failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    if (!started) return giveBack(deps, run, "start");
   }
   run.step("watch");
   const problem = await watch(deps, opts.to);
   if (problem !== null) return giveBack(deps, run, problem);
-  await deps.prune([opts.to, opts.from]);
-  return run.finish("ok", null);
+  const outcome = run.finish("ok", null);
+  await pruneSoft(deps, [opts.to, opts.from]);
+  return outcome;
 }
 
 /** The reason for an error of the store module (`copy`, `copy_timeout`, `restore`), else `fallback`. */
@@ -457,45 +535,58 @@ export async function runUpdate(deps: RunDeps, opts: RunOptions): Promise<RunOut
         deps.removeFile(copy);
       }
     }
-    // 2. Stop: the core must really be gone before the store is copied.
+    // 2. Stop: the core must really be gone before the store is copied. The stop tool's own
+    // answer does not decide (systemd's may take 90 s, launchd's may fail on a gone job): the
+    // core being gone does.
     run.step("stop");
-    const stopped = await deps.stopCore();
-    if (!stopped || !(await waitUntil(deps, deps.times.stopMs, () => deps.coreGone()))) {
+    try {
+      await deps.stopCore();
+    } catch (error) {
+      deps.log(`stop failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    if (!(await waitUntil(deps, deps.times.stopMs, () => deps.coreGone()))) {
       return keepOld(deps, run, "stop");
     }
-    // 3. Backup.
-    run.step("backup");
-    const path = deps.backupPath(opts.from, opts.to);
-    // A copy already recorded for this run is never made again (it would overwrite the way back).
-    if (run.backup() === null) {
-      try {
-        run.setBackup({ path, schema: await deps.copyStore(path) });
-      } catch (error) {
-        return giveBack(deps, run, storeReason(error, "backup"));
-      }
-    }
-    // 4. Switch (a rollback also puts the older store back when its schema differs).
-    run.step("switch");
+    // From here on everything that goes wrong is the way back, which always reaches the start.
     try {
-      deps.switchTo(opts.to);
-      if (opts.restoreBackup && deps.storeSchema() !== opts.restoreBackup.schema) {
-        deps.restoreStore(opts.restoreBackup.path);
+      // 3. Backup.
+      run.step("backup");
+      const path = deps.backupPath(opts.from, opts.to);
+      // A copy already recorded for this run is never made again (it would overwrite the way back).
+      if (run.backup() === null) {
+        try {
+          run.setBackup({ path, schema: await deps.copyStore(path) });
+        } catch (error) {
+          return await giveBack(deps, run, storeReason(error, "backup"));
+        }
       }
+      // 4. Switch (a rollback also puts the older store back when its schema differs).
+      run.step("switch");
+      try {
+        deps.switchTo(opts.to);
+        if (opts.restoreBackup && deps.storeSchema() !== opts.restoreBackup.schema) {
+          deps.restoreStore(opts.restoreBackup.path);
+        }
+      } catch (error) {
+        return await giveBack(deps, run, storeReason(error, "switch"));
+      }
+      // 5. Settings: `install --yes` of the new version also starts the service.
+      if (opts.acceptSettings) {
+        run.step("settings");
+        if (!(await deps.install(opts.to))) return await giveBack(deps, run, "settings");
+        run.step("start");
+        run.step("watch");
+        const wrong = await watch(deps, opts.to);
+        if (wrong !== null) return await giveBack(deps, run, wrong);
+        const outcome = run.finish("ok", null);
+        await pruneSoft(deps, [opts.to, opts.from]);
+        return outcome;
+      }
+      return await forward(deps, run);
     } catch (error) {
-      return giveBack(deps, run, storeReason(error, "switch"));
+      deps.log(`run failed: ${error instanceof Error ? error.message : String(error)}`);
+      return await giveBack(deps, run, "return");
     }
-    // 5. Settings: `install --yes` of the new version also starts the service.
-    if (opts.acceptSettings) {
-      run.step("settings");
-      if (!(await deps.install(opts.to))) return giveBack(deps, run, "settings");
-      run.step("start");
-      run.step("watch");
-      const wrong = await watch(deps, opts.to);
-      if (wrong !== null) return giveBack(deps, run, wrong);
-      await deps.prune([opts.to, opts.from]);
-      return run.finish("ok", null);
-    }
-    return await forward(deps, run);
   } finally {
     release(deps);
   }

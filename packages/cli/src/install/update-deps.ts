@@ -100,6 +100,32 @@ export function withInstalledOffset(ctx: InstallContext): InstallContext {
     : { ...ctx, env: { ...ctx.env, AGENT_HUB_PORT_OFFSET: String(offset) } };
 }
 
+/**
+ * The version's own `core --check-store <copy>`: it opens the copy of the store, migrates it and
+ * closes it (no ports, no plugins). The schema of the copy, or a code (`migration`, …).
+ */
+export async function checkStoreOf(
+  ctx: InstallContext,
+  version: string,
+  copy: string,
+): Promise<{ schema: number } | { code: string }> {
+  if (ctx.layout.kind !== "bundle") return { code: "migration" };
+  const command = versionCommand(ctx.layout, version);
+  const result = await runWithEnv(ctx, command.node, [command.core, "--check-store", copy], 120_000);
+  const line = `${result.stdout}\n${result.stderr}`
+    .split("\n")
+    .map((text) => text.trim())
+    .find((text) => text.startsWith("{"));
+  let parsed: { schema?: unknown; code?: unknown } = {};
+  try {
+    parsed = line === undefined ? {} : JSON.parse(line);
+  } catch {
+    parsed = {};
+  }
+  if (result.ok && typeof parsed.schema === "number") return { schema: parsed.schema };
+  return { code: typeof parsed.code === "string" ? parsed.code : "migration" };
+}
+
 /** Free space the run wants beyond the new version itself: two copies of the store and some room. */
 const ROOM_BYTES = 50 * 1024 * 1024;
 
@@ -135,8 +161,16 @@ export async function buildRunDeps(ctx: InstallContext): Promise<RunDeps> {
     try {
       const lock = JSON.parse(readFileSync(join(paths.stateDir, "core.lock"), "utf8")) as {
         pid?: unknown;
+        startTime?: unknown;
       };
-      if (typeof lock.pid === "number" && isAlive(lock.pid)) return false;
+      // The pid together with its start time: a reused pid is not the core.
+      if (typeof lock.pid === "number" && isAlive(lock.pid)) {
+        const state = await identify({
+          pid: lock.pid,
+          startTime: typeof lock.startTime === "string" ? lock.startTime : null,
+        });
+        if (state === "same" || state === "unknown") return false;
+      }
     } catch {
       // no lock file: gone
     }
@@ -176,20 +210,7 @@ export async function buildRunDeps(ctx: InstallContext): Promise<RunDeps> {
     },
     async checkStore(to, copy) {
       if (parts.checkStore) return parts.checkStore(to, copy);
-      const command = versionCommand(layout, to);
-      const result = await run(command.node, [command.core, "--check-store", copy], 120_000);
-      const line = `${result.stdout}\n${result.stderr}`
-        .split("\n")
-        .map((text) => text.trim())
-        .find((text) => text.startsWith("{"));
-      let parsed: { schema?: unknown; code?: unknown } = {};
-      try {
-        parsed = line === undefined ? {} : JSON.parse(line);
-      } catch {
-        parsed = {};
-      }
-      if (result.ok && typeof parsed.schema === "number") return { schema: parsed.schema };
-      return { code: typeof parsed.code === "string" ? parsed.code : "migration" };
+      return checkStoreOf(configCtx, to, copy);
     },
     async stopCore() {
       return (await service.stop()).ok;
@@ -201,6 +222,7 @@ export async function buildRunDeps(ctx: InstallContext): Promise<RunDeps> {
     copyStore: (dest) => copyStore(db, dest),
     storeSchema: () => readStoreSchema(db),
     restoreStore: (copy) => restoreStore(copy, db),
+    walLeft: () => existsSync(`${db}-wal.replaced`),
     removeFile: (path) => rmSync(path, { force: true }),
     switchTo: (version) => switchCurrent(root, version),
     async dryRun(version) {
@@ -212,7 +234,7 @@ export async function buildRunDeps(ctx: InstallContext): Promise<RunDeps> {
     async install(version) {
       if (parts.install) return parts.install(version);
       const command = versionCommand(layout, version);
-      const result = await run(command.node, [command.cli, "install", "--yes"], 180_000);
+      const result = await run(command.node, [command.cli, "install", "--yes", "--no-wait"], 180_000);
       return result.ok;
     },
     meta: async () => {

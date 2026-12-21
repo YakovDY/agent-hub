@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { editUpdateFile, readUpdateFile } from "./update-file.ts";
+import { editUpdateFile, isRunAlive, readUpdateFile } from "./update-file.ts";
 import {
   DEFAULT_RUN_TIMES,
   type RunDeps,
@@ -42,6 +42,7 @@ function machine(options: { newSchema?: number; behaviour?: Record<string, unkno
     /** Answers `meta` should miss, by call number from now: a function of the poll's time. */
     silent: null as null | ((time: number) => boolean),
     dry: true,
+    walLeft: false,
     /** What `meta` answers is also decided by this hook, once per call. */
     onMeta: null as null | ((time: number) => void),
     holder: null as null | "same" | "gone",
@@ -104,6 +105,7 @@ function machine(options: { newSchema?: number; behaviour?: Record<string, unkno
       state.schema = 6;
       void copy;
     },
+    walLeft: () => state.walLeft,
     removeFile: () => {},
     switchTo: (v) => {
       calls.push(`switch ${v}`);
@@ -356,6 +358,144 @@ describe("a run that must not lose the way back", () => {
     const [first, second] = await Promise.all([runUpdate(a.deps, OPTS), runUpdate(b.deps, OPTS)]);
     expect([first.status, second.status].sort()).toEqual(["busy", "ok"]);
     expect(existsSync(join(dir, "update.lock.takeover"))).toBe(false);
+  });
+});
+
+describe("every path after the stop ends with a running core", () => {
+  const breakRecord = () => {
+    // The record cannot be written any more: a directory sits where the file was.
+    rmSync(join(dir, "update.json"), { recursive: true, force: true });
+    mkdirSync(join(dir, "update.json"));
+  };
+
+  it("goes on when update.json cannot be written after the stop", async () => {
+    const ok = machine();
+    const stop = ok.deps.stopCore;
+    ok.deps.stopCore = async () => {
+      breakRecord();
+      return stop();
+    };
+    expect(await runUpdate(ok.deps, OPTS)).toMatchObject({ status: "ok" });
+    expect(ok.state.running?.version).toBe("1.1.0");
+    rmSync(join(dir, "update.json"), { recursive: true });
+    const back = machine({ newSchema: 7, behaviour: { newCoreLoops: true } });
+    const stopBack = back.deps.stopCore;
+    back.deps.stopCore = async () => {
+      breakRecord();
+      return stopBack();
+    };
+    expect(await runUpdate(back.deps, OPTS)).toMatchObject({ status: "rolled_back" });
+    expect(back.state.running?.version).toBe("1.0.0");
+    // The copy kept in memory is still the way back for the database.
+    expect(back.calls, JSON.stringify(back.calls)).toContain("restore");
+  });
+
+  it("a throwing step after the stop is the way back, not an exception", async () => {
+    const m = machine();
+    m.deps.copyStore = async (dest) => {
+      if (dest.endsWith(".check")) return 6;
+      throw new Error("disk");
+    };
+    expect(await runUpdate(m.deps, OPTS)).toMatchObject({
+      status: "rolled_back",
+      reason: "backup",
+    });
+    const sw = machine();
+    sw.deps.switchTo = (v) => {
+      if (v === "1.1.0") throw new Error("link");
+      sw.state.current = v;
+    };
+    expect(await runUpdate(sw.deps, OPTS)).toMatchObject({ status: "rolled_back" });
+    expect(sw.state.running?.version).toBe("1.0.0");
+  });
+
+  it("the stop tool's answer does not decide, the core being gone does", async () => {
+    const m = machine();
+    m.deps.stopCore = async () => {
+      m.state.running = null;
+      return false;
+    };
+    expect(await runUpdate(m.deps, OPTS)).toMatchObject({ status: "ok" });
+    const throwing = machine();
+    throwing.deps.stopCore = async () => {
+      throwing.state.running = null;
+      throw new Error("tool");
+    };
+    expect(await runUpdate(throwing.deps, OPTS)).toMatchObject({ status: "ok" });
+  });
+
+  it("keeps trying to start the old core for 30 s when the core will not go", async () => {
+    const m = machine();
+    let tries = 0;
+    m.deps.coreGone = async () => false;
+    m.deps.stopCore = async () => {
+      m.state.running = null;
+      return false;
+    };
+    m.deps.startCore = async () => {
+      tries += 1;
+      if (tries >= 3) m.state.running = { version: "1.0.0", epoch: "e9" };
+      return false;
+    };
+    expect(await runUpdate(m.deps, OPTS)).toMatchObject({ status: "failed", reason: "stop" });
+    expect(tries).toBe(3);
+    expect(m.state.running?.version).toBe("1.0.0");
+  });
+
+  it("the return starts the old core even when the new one never went away, and skips only the restore", async () => {
+    const m = machine({ newSchema: 7, behaviour: { newCoreStarts: false } });
+    let asked = 0;
+    m.deps.coreGone = async () => {
+      asked += 1;
+      return asked === 1 || m.state.running === null;
+    };
+    // The core stays up after the stop of the way back: nothing answers "gone" there.
+    m.deps.startCore = async () => {
+      m.calls.push(`start ${m.state.current}`);
+      m.state.epochs += 1;
+      m.state.running = { version: m.state.current, epoch: `e${m.state.epochs}` };
+      return false;
+    };
+    const outcome = await runUpdate(m.deps, OPTS);
+    expect(outcome.status).toBe("rolled_back");
+    expect(m.state.current).toBe("1.0.0");
+    expect(m.state.running?.version).toBe("1.0.0");
+  });
+
+  it("restores the store when a restore died half way (the WAL was left aside)", async () => {
+    const m = machine({ newSchema: 6, behaviour: { newCoreStarts: false } });
+    m.state.walLeft = true;
+    await runUpdate(m.deps, OPTS);
+    expect(m.calls).toContain("restore");
+  });
+
+  it("a result is written before old versions are pruned, and a failing prune is only logged", async () => {
+    const m = machine();
+    m.deps.prune = async () => {
+      expect(readUpdateFile(dir).last).toMatchObject({ result: "ok" });
+      throw new Error("busy");
+    };
+    expect(await runUpdate(m.deps, OPTS)).toMatchObject({ status: "ok" });
+    expect(readUpdateFile(dir).run).toBeNull();
+  });
+
+  it("a lock or a record without a start time is dead once it is over an hour old", async () => {
+    const m = machine();
+    m.deps.identify = async () => "unknown";
+    const old = new Date(Date.now() - 2 * 3_600_000).toISOString();
+    writeFileSync(join(dir, "update.lock"), JSON.stringify({ pid: 1, startTime: null, at: old }));
+    expect(await runUpdate(m.deps, OPTS)).toMatchObject({ status: "ok" });
+    writeFileSync(
+      join(dir, "update.lock"),
+      JSON.stringify({ pid: 1, startTime: null, at: new Date().toISOString() }),
+    );
+    const again = machine();
+    again.deps.identify = async () => "unknown";
+    expect(await runUpdate(again.deps, OPTS)).toEqual({ status: "busy", reason: "update_busy" });
+    const fresh = { pid: 1, pidStartedAt: null, startedAt: new Date().toISOString() };
+    expect(await isRunAlive(fresh, async () => "unknown")).toBe(true);
+    expect(await isRunAlive({ ...fresh, startedAt: old }, async () => "unknown")).toBe(false);
+    expect(await isRunAlive({ ...fresh, pidStartedAt: "t" }, async () => "same")).toBe(true);
   });
 });
 

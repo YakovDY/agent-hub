@@ -38,13 +38,17 @@ export interface UpdateRun {
 /**
  * True while the process that wrote the run is alive. A pid that was reused (another start time)
  * is not it; when the start time was not recorded or cannot be read, a live pid counts as alive
- * (a run is never taken over from a process that may still be working).
+ * (a run is never taken over from a process that may still be working), unless the record is
+ * over an hour old.
  */
 export async function isRunAlive(
-  run: Pick<UpdateRun, "pid" | "pidStartedAt">,
+  run: Pick<UpdateRun, "pid" | "pidStartedAt"> & { startedAt?: string },
   identifyProcess: typeof identify = identify,
 ): Promise<boolean> {
   const state = await identifyProcess({ pid: run.pid, startTime: run.pidStartedAt });
+  // No start time was recorded and the run began over an hour ago: a reused pid, not the run.
+  const began = run.startedAt === undefined ? Number.NaN : Date.parse(run.startedAt);
+  if (state === "unknown" && !run.pidStartedAt && Date.now() - began > 3_600_000) return false;
   return state === "same" || state === "unknown";
 }
 

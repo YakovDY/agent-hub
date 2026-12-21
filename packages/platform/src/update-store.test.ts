@@ -1,4 +1,12 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -79,4 +87,19 @@ it("a copy has a time limit and a clear code, and never leaves a partial file", 
   expect(existsSync(out)).toBe(false);
   expect(await copyStore(live, out)).toBe(0);
   expect(readdirSync(join(dir, "backup"))).toEqual(["c.db"]);
+});
+
+it("a failed rename gives the WAL of the newer store back", async () => {
+  const live = join(dir, "hub.db");
+  const copy = join(dir, "copy.db");
+  const db = new DatabaseSync(copy);
+  db.exec("CREATE TABLE t (v TEXT)");
+  db.close();
+  // The store's place cannot take a file: the rename fails after the WAL was moved aside.
+  mkdirSync(join(live, "inner"), { recursive: true });
+  writeFileSync(`${live}-wal`, "newer writes");
+  expect(() => restoreStore(copy, live)).toThrow(UpdateStoreError);
+  expect(existsSync(`${live}-wal`)).toBe(true);
+  expect(existsSync(`${live}-wal.replaced`)).toBe(false);
+  expect(existsSync(`${live}.restoring`)).toBe(false);
 });

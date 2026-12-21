@@ -40,14 +40,18 @@ interface InstallFlags {
   dryRun: boolean;
   yes: boolean;
   rotateToken: boolean;
+  noWait: boolean;
 }
 
 function parseFlags(args: readonly string[]): InstallFlags | string {
-  const flags: InstallFlags = { dryRun: false, yes: false, rotateToken: false };
+  const flags: InstallFlags = { dryRun: false, yes: false, rotateToken: false, noWait: false };
   for (const arg of args) {
     if (arg === "--dry-run") flags.dryRun = true;
     else if (arg === "--yes" || arg === "-y") flags.yes = true;
     else if (arg === "--rotate-token") flags.rotateToken = true;
+    // Not in the help: an update run starts the service itself and watches it for minutes, so
+    // the install must not give up after its own short wait for /api/meta.
+    else if (arg === "--no-wait") flags.noWait = true;
     else return arg;
   }
   return flags;
@@ -160,6 +164,8 @@ export async function installCommand(
   args: readonly string[],
   io: Io,
   ctx: InstallContext,
+  /** Set to `wrote: true` at the first write: after it, "nothing changed" is no longer true. */
+  progress?: { wrote: boolean },
 ): Promise<Exit> {
   const flags = parseFlags(args);
   if (typeof flags === "string") {
@@ -227,6 +233,7 @@ export async function installCommand(
   if (!(await confirm(io, flags.yes, "install"))) return Exit.error;
 
   let step = "state dir";
+  if (progress) progress.wrote = true;
   try {
     // 4. State dir, config, link.
     const linkNote = prepareStateDir(ctx, paths);
@@ -305,6 +312,10 @@ export async function installCommand(
   }
 
   // 7. Verify.
+  if (flags.noWait) {
+    io.out("The service is installed; not waiting for the core (--no-wait).\n");
+    return Exit.ok;
+  }
   const meta = await waitForMeta(config.apiPort, ctx.metaTimeoutMs);
   if (!meta) {
     io.err(
