@@ -61,6 +61,16 @@ describe("checkProjectPath", () => {
   });
 });
 
+describe("path details", () => {
+  it("does not take a bare drive letter, a ~\\ path off Windows, or //x as a network path off Windows", () => {
+    expect(reason("windows", "C:")?.reason).toBe("projects.pathRelative");
+    expect(reason("linux", "~\\x")?.reason).toBe("projects.pathRelative");
+    expect(checkProjectPath("windows", "~\\x").ok).toBe(true);
+    expect(checkProjectPath("macos", "//home/x").ok).toBe(true);
+    expect(reason("macos", "\\\\srv\\x")?.reason).toBe("projects.pathWindowsOnMacos");
+  });
+});
+
 describe("pathFormKey and browserStartPath", () => {
   it("has a form line per known OS and none without one", () => {
     expect(pathFormKey("wsl")).toBe("projects.pathForm.wsl");
@@ -69,7 +79,7 @@ describe("pathFormKey and browserStartPath", () => {
 
   it("starts the browser at a typed full path, else at home", () => {
     expect(browserStartPath("macos", " /Users/me/p ")).toBe("/Users/me/p");
-    expect(browserStartPath("macos", "~/p")).toBeUndefined();
+    expect(browserStartPath("macos", "~/p")).toBe("~/p");
     expect(browserStartPath("macos", "relative")).toBeUndefined();
     expect(browserStartPath("macos", "")).toBeUndefined();
   });

@@ -611,6 +611,7 @@ export const messages = {
   "projects.auto": "Авто",
   "projects.registerForm": "Зареєструвати проєкт",
   "projects.directory": "Каталог (абсолютний шлях або ~/…)",
+  "projects.directoryShort": "Тека проєкту",
   "projects.pathPlaceholder": "~/Projects/my-project",
   "projects.pathPlaceholder.linux": "~/projects/my-project",
   "projects.pathPlaceholder.windows": "C:\\Projects\\my-project",
@@ -633,7 +634,7 @@ export const messages = {
   "projects.pathWslOnWindows":
     "Хаб працює у Windows, а ця тека в WSL. Для неї потрібен хаб, запущений у самому WSL.",
   "projects.pathUncOnWindows":
-    "Мережеві шляхи не підтримуються. Підключіть теку як диск і вкажіть шлях із літерою диска.",
+    "Мережеві теки не підтримуються. Виберіть теку на диску цього комп’ютера.",
   "projects.pathUse": (p: { path: string }) => `Використати ${p.path}`,
   "projects.pathRejected":
     "Ядро не прийняло цей шлях (bad_request). Перевірте, що він повний і записаний так, як описано під полем.",
@@ -660,6 +661,8 @@ export const messages = {
   "folders.status.inside_project": "усередині проєкту",
   "folders.status.contains_project": "містить проєкт",
   "folders.notChoosable": "Цю теку не можна зробити проєктом.",
+  "folders.notChoosableWhy": (p: { why: string }) => `Цю теку не можна зробити проєктом: ${p.why}.`,
+  "folders.drives": "Диски",
   "projects.nameOptional": "Назва (необов’язково)",
   "projects.namePlaceholder": "Назва каталогу",
   "projects.colour": "Колір",

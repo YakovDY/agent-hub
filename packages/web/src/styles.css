@@ -5313,16 +5313,21 @@ a.row-action:hover {
 
 .fb-crumb {
   height: auto;
-  min-height: var(--control-h-sm);
+  min-height: 0;
   max-width: 100%;
-  padding: 2px var(--space-2);
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: var(--accent-text);
   text-align: left;
   overflow-wrap: anywhere;
   font-size: var(--text-sm);
 }
 
 .fb-crumb[aria-current="location"] {
+  color: var(--text);
   font-weight: 600;
+  pointer-events: none;
 }
 
 .fb-tools,
@@ -5330,6 +5335,13 @@ a.row-action:hover {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+}
+
+.fb-tool {
+  min-height: 0;
+  height: auto;
+  padding: 2px var(--space-2);
+  font-size: var(--text-sm);
 }
 
 .fb-tool[aria-pressed="true"] {

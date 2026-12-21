@@ -14,7 +14,7 @@ export type PathCheck =
       suggestion?: { path: string; note?: PlainKey };
     };
 
-const DRIVE = /^[A-Za-z]:([\\/]|$)/;
+const DRIVE = /^[A-Za-z]:[\\/]/;
 const WSL_UNC = /^[\\/]{2}wsl(?:\$|\.localhost)[\\/]+[^\\/]+(.*)$/i;
 
 /** Quotes and spaces around a path copied "as path" are not part of it. */
@@ -39,7 +39,8 @@ export function checkProjectPath(os: CoreOs | null | undefined, text: string): P
   const path = cleanPath(text);
   if (path === "") return fail("projects.pathEmpty");
   const wsl = WSL_UNC.exec(path);
-  const isUnc = /^[\\/]{2}[^\\/]/.test(path);
+  // On Windows `//x` is a network path too; elsewhere only two backslashes are.
+  const isUnc = os === "windows" ? /^[\\/]{2}[^\\/]/.test(path) : /^\\\\[^\\]/.test(path);
   const isDrive = DRIVE.test(path);
 
   if (os === "windows") {
@@ -72,7 +73,7 @@ export function checkProjectPath(os: CoreOs | null | undefined, text: string): P
   }
 
   // Unknown OS (an older core) and the Unix kinds: absolute, or from the home folder.
-  if (path.startsWith("/") || path === "~" || /^~[\\/]/.test(path) || isDrive || isUnc) {
+  if (path.startsWith("/") || path === "~" || path.startsWith("~/") || isDrive || isUnc) {
     return { ok: true, path };
   }
   return fail("projects.pathRelative");
@@ -91,12 +92,11 @@ export function pathFormKey(os: CoreOs | null | undefined): PlainKey | null {
 }
 
 /**
- * Where the folder browser starts: the typed path when it is a full path of the core's own kind,
- * else the home folder (undefined).
+ * Where the folder browser starts: the typed path when it is a full path of the core's own kind
+ * (`~` and `~/x` included, the core's route takes them), else the home folder (undefined).
  */
 export function browserStartPath(os: CoreOs | null | undefined, text: string): string | undefined {
   const checked = checkProjectPath(os, text);
   if (!checked.ok) return undefined;
-  const { path } = checked;
-  return path.startsWith("~") ? undefined : path;
+  return checked.path;
 }

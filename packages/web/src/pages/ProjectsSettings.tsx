@@ -194,15 +194,19 @@ function RegisterForm({ shapes }: { shapes: boolean }) {
   const pathRef = useRef<HTMLInputElement>(null);
   const browseRef = useRef<HTMLButtonElement>(null);
   const formKey = pathFormKey(coreOs);
+  // The path the browser returned is used as it is (a folder name may end with a space).
+  const chosenRef = useRef<string | null>(null);
 
   function editPath(value: string) {
     setPath(value);
     setProblem(null);
+    chosenRef.current = null;
   }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    const checked = checkProjectPath(coreOs, path);
+    const checked: PathCheck =
+      path === chosenRef.current ? { ok: true, path } : checkProjectPath(coreOs, path);
     if (!checked.ok) {
       setError(null);
       setProblem(checked);
@@ -242,7 +246,9 @@ function RegisterForm({ shapes }: { shapes: boolean }) {
   return (
     <form className="form register" onSubmit={submit} aria-label={t("projects.registerForm")}>
       <div className="path-field">
-        <label htmlFor={pathId}>{t("projects.directory")}</label>
+        <label htmlFor={pathId}>
+          {formKey ? t("projects.directoryShort") : t("projects.directory")}
+        </label>
         <div className="inline">
           <input
             id={pathId}
@@ -304,6 +310,7 @@ function RegisterForm({ shapes }: { shapes: boolean }) {
           onChoose={(chosen) => {
             setBrowsing(false);
             editPath(chosen);
+            chosenRef.current = chosen;
             pathRef.current?.focus();
           }}
         />

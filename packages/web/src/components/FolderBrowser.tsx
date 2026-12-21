@@ -59,9 +59,11 @@ export function FolderBrowser({
   const rootRef = useRef<HTMLElement>(null);
   const listRef = useRef<HTMLElement>(null);
   const hiddenRef = useRef(false);
+  const requestedRef = useRef<string | undefined>(undefined);
 
   async function load(path: string | undefined, fallbackHome: boolean) {
     nextId.current += 1;
+    requestedRef.current = path;
     const id = nextId.current;
     dispatch({ type: "request", id });
     try {
@@ -91,7 +93,7 @@ export function FolderBrowser({
   function toggleHidden() {
     hiddenRef.current = !hiddenRef.current;
     dispatch({ type: "hidden", hidden: hiddenRef.current });
-    go(state.listing?.path);
+    go(requestedRef.current);
   }
 
   function onKeyDown(event: KeyboardEvent) {
@@ -127,7 +129,7 @@ export function FolderBrowser({
                   aria-current={index === here.crumbs.length - 1 ? "location" : undefined}
                   onClick={() => go(crumb.path)}
                 >
-                  {crumb.name}
+                  {crumb.name === "" ? t("folders.drives") : crumb.name}
                 </button>
               </li>
             ))}
@@ -170,12 +172,16 @@ export function FolderBrowser({
           <p className="muted">{t("folders.empty")}</p>
         )}
         {here !== null && here.folders.length > 0 && (
-          <ul className="fb-rows">
+          <ul className="fb-rows" key={here.path}>
             {here.folders.map((folder) => {
-              const word = statusWord(folder.status, folder.projectName);
+              const word = statusWord(folder.status, folder.projectName, folder.name);
               return (
-                <li key={folder.path}>
-                  <button type="button" className="fb-row" onClick={() => go(folder.path)}>
+                <li key={folder.name}>
+                  <button
+                    type="button"
+                    className="fb-row"
+                    onClick={(event) => event.detail <= 1 && go(folder.path)}
+                  >
                     <FolderIcon />
                     <span className="fb-name">{folder.name}</span>
                     {word && <span className="fb-word">{word}</span>}
@@ -189,8 +195,7 @@ export function FolderBrowser({
       </section>
       {here !== null && here.path !== "" && !choosable && (
         <p className="muted fb-note">
-          {t("folders.notChoosable")}
-          {hereWord ? ` (${hereWord})` : ""}
+          {hereWord ? t("folders.notChoosableWhy", { why: hereWord }) : t("folders.notChoosable")}
         </p>
       )}
       <div className="fb-actions">

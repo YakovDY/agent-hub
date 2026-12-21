@@ -75,12 +75,16 @@ export const FAILURE_TEXT: Record<BrowserFailure, PlainKey> = {
 };
 
 /** The quiet word at a folder that cannot be a project; none for an `ok` folder. */
-export function statusWord(status: FolderStatus, projectName?: string): string | null {
+export function statusWord(
+  status: FolderStatus,
+  projectName?: string,
+  folderName?: string,
+): string | null {
   switch (status) {
     case "ok":
       return null;
     case "project":
-      return projectName
+      return projectName && projectName !== folderName
         ? t("folders.projectNamed", { name: projectName })
         : t("folders.status.project");
     case "home":
