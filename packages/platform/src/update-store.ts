@@ -69,7 +69,7 @@ export async function copyStore(
       } catch {
         // closed already
       }
-      if (abandoned) rmSync(part, { force: true });
+      if (abandoned) removePart(part);
     });
     work.catch(() => {});
     const limit = new Promise<never>((_, fail) => {
@@ -90,11 +90,18 @@ export async function copyStore(
     }
     return schema;
   } catch (error) {
-    rmSync(part, { force: true });
+    removePart(part);
     if (error instanceof UpdateStoreError) throw error;
     throw new UpdateStoreError("copy", error instanceof Error ? error.message : String(error));
   } finally {
     clearTimeout(timer);
+  }
+}
+
+/** A half-made copy with the files SQLite keeps beside it. */
+function removePart(part: string): void {
+  for (const suffix of ["", "-journal", "-wal", "-shm"]) {
+    rmSync(`${part}${suffix}`, { force: true });
   }
 }
 

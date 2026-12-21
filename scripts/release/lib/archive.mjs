@@ -1,6 +1,7 @@
 /** Archives of one staged version: `.tar.gz` through the system `tar`, `.zip` through our writer. */
 import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
   createReadStream,
   createWriteStream,
   mkdtempSync,
@@ -26,7 +27,13 @@ function tarFlavour() {
  * from the files (the stage sets them to the commit time), the gzip header has no time.
  */
 export async function makeTarGz(stageRoot, version, outFile) {
-  const names = [version, ...walk(join(stageRoot, version)).map((i) => `${version}/${i.rel}`)];
+  const entries = walk(join(stageRoot, version));
+  // Modes must not depend on the umask of the machine that builds.
+  chmodSync(join(stageRoot, version), 0o755);
+  for (const { abs, stat } of entries) {
+    chmodSync(abs, stat.isDirectory() || stat.mode & 0o100 ? 0o755 : 0o644);
+  }
+  const names = [version, ...entries.map((i) => `${version}/${i.rel}`)];
   const tmp = mkdtempSync(join(tmpdir(), "rel-tar-"));
   try {
     const list = join(tmp, "list.txt");

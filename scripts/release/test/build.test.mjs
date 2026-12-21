@@ -108,10 +108,16 @@ describe("signed build from a clean worktree of the commit", () => {
     expect(git("worktree", "list").stdout.trim().split("\n")).toHaveLength(1);
   });
 
-  it("makes the same archives twice (reproducible)", async () => {
-    const a = await build();
-    const b = await build();
-    expect(b.manifest.files).toEqual(a.manifest.files);
+  it("makes the same archives twice (reproducible), whatever the umask", async () => {
+    const before = process.umask(0o022);
+    try {
+      const a = await build();
+      process.umask(0o077);
+      const b = await build();
+      expect(b.manifest.files).toEqual(a.manifest.files);
+    } finally {
+      process.umask(before);
+    }
   });
 
   it("holds one top folder with the right contents in both archive kinds", async () => {
