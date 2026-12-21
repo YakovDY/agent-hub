@@ -246,6 +246,13 @@ export const ConversationPage = z.object({
   live: z.boolean(),
   /** FB-90: the main conversation's session is removed from the hub's list (absent: not). */
   removed: z.boolean().optional(),
+  /**
+   * FB-101: where the session belongs and what the history lists it as, for the chat header of a
+   * session the hub's list lacks (opened from the history, by a link or after a reload). The
+   * main conversation and a subagent trace carry it; the title is the history list's (the hub's
+   * own name first), null when none is known. Absent from a plugin's own pages.
+   */
+  session: z.object({ projectId: z.string(), title: z.string().nullable() }).optional(),
   /** Some item on this page was cut to the item limits. */
   truncated: z.boolean(),
   /**

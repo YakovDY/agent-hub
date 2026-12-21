@@ -166,6 +166,20 @@ describe("project history", () => {
     expect(titles).toEqual({ a: "Mine", b: "H", c: null });
   });
 
+  it("FB-101: locate hands back the title the list shows, by the same order", async () => {
+    const project = { projectId: "prj_A", rootPath: ROOT };
+    h.reader.set(ROOT, [
+      entry("a", NOW - 1000, { customTitle: "Claude", title: "Claude" }),
+      entry("b", NOW - 2000, { customTitle: null, summary: "S", title: "S" }),
+      entry("c", NOW - 3000, { customTitle: null, summary: null, title: null }),
+    ]);
+    h.records.set("a", record("a", { hubTitle: "Mine" }));
+    h.memory.set("b", "H");
+    expect((await h.history.locate("a", [project]))?.title).toBe("Mine");
+    expect((await h.history.locate("b", [project]))?.title).toBe("H");
+    expect((await h.history.locate("c", [project]))?.title).toBeNull();
+  });
+
   it("the hub title (FB-57) tops every other history title", async () => {
     h.reader.set(ROOT, [entry("a", NOW - 1000, { customTitle: "Claude", title: "Claude" })]);
     h.records.set("a", record("a", { hubTitle: "Mine" }));

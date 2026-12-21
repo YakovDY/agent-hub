@@ -72,6 +72,8 @@ export interface LocatedSession {
   /** The session's own `cwd` under a registered root. */
   dir: string;
   live: boolean;
+  /** FB-101: the title the history list shows for the session, null when none is known. */
+  title?: string | null;
 }
 
 /** Who a gateway call goes to: the provider of a roster session, or a named provider. */
@@ -101,6 +103,8 @@ export interface ConversationServiceOptions {
   settingItems?: (sessionId: string) => ConversationItem[];
   /** Whether a provider serves conversations (capability); default: yes. */
   hasConversation?: (provider: string) => boolean;
+  /** FB-5: the launch or hook title the hub holds in memory (a stored session's title, FB-101). */
+  memoryTitle?: (sessionId: string) => string | null;
   log?: Logger;
 }
 
@@ -167,6 +171,11 @@ function domainError(error: unknown): unknown {
   }
 }
 
+/** FB-101: the page's `session` field: the project and the history's title of the located session. */
+function sessionInfo(located: LocatedSession): { projectId: string; title: string | null } {
+  return { projectId: located.projectId, title: located.title ?? null };
+}
+
 export class ConversationService {
   private readonly options: ConversationServiceOptions;
 
@@ -187,7 +196,13 @@ export class ConversationService {
       if (this.options.hasConversation?.(record.provider) === false) {
         throw new TranscriptUnavailable();
       }
-      return { sessionId, projectId: record.projectId, dir: record.cwd, live: record.live };
+      return {
+        sessionId,
+        projectId: record.projectId,
+        dir: record.cwd,
+        live: record.live,
+        title: this.recordTitle(record),
+      };
     }
     // FB-49 P14: a session only another provider's history lists.
     const plugin = record ? null : (this.options.history.providerOfId?.(sessionId) ?? null);
@@ -196,9 +211,15 @@ export class ConversationService {
       throw new TranscriptUnavailable();
     }
     if (record && this.options.project(record.projectId) !== null) {
-      return { sessionId, projectId: record.projectId, dir: record.cwd, live: record.live };
+      return {
+        sessionId,
+        projectId: record.projectId,
+        dir: record.cwd,
+        live: record.live,
+        title: this.recordTitle(record),
+      };
     }
-    let found: { projectId: string; dir: string } | null;
+    let found: { projectId: string; dir: string; title?: string | null } | null;
     try {
       found = await this.options.history.locate(sessionId, this.options.projects());
     } catch (error) {
@@ -206,7 +227,18 @@ export class ConversationService {
       throw error;
     }
     if (found === null) throw new SessionNotFound();
-    return { sessionId, projectId: found.projectId, dir: found.dir, live: false };
+    return {
+      sessionId,
+      projectId: found.projectId,
+      dir: found.dir,
+      live: false,
+      title: found.title ?? null,
+    };
+  }
+
+  /** The title of a stored session as the history list shows it (the hub's own name first). */
+  private recordTitle(record: SessionRecord): string | null {
+    return record.hubTitle ?? this.options.memoryTitle?.(record.sessionId) ?? record.title;
   }
 
   /**
@@ -214,7 +246,7 @@ export class ConversationService {
    * (no conversation capability needed). Throws `SessionNotFound` or `TranscriptUnavailable`.
    */
   async locateListed(sessionId: string): Promise<LocatedSession> {
-    let found: { projectId: string; dir: string } | null;
+    let found: { projectId: string; dir: string; title?: string | null } | null;
     try {
       found = await this.options.history.locate(sessionId, this.options.projects());
     } catch (error) {
@@ -222,7 +254,13 @@ export class ConversationService {
       throw error;
     }
     if (found === null) throw new SessionNotFound();
-    return { sessionId, projectId: found.projectId, dir: found.dir, live: false };
+    return {
+      sessionId,
+      projectId: found.projectId,
+      dir: found.dir,
+      live: false,
+      title: found.title ?? null,
+    };
   }
 
   /**
@@ -256,7 +294,7 @@ export class ConversationService {
 
   /** One page of the session's conversation, with the hub's setting records merged in. */
   async page(sessionId: string, request: PageRequest): Promise<ConversationPage> {
-    await this.locate(sessionId);
+    const located = await this.locate(sessionId);
     const cursor = request.before === null ? null : unwrapCursor(request.before);
     const limit = Math.min(
       CONVERSATION_PAGE_LIMIT.max,
@@ -289,6 +327,7 @@ export class ConversationService {
           : wrapCursor(page.olderCursor, firstAt ?? (Number.isFinite(upper) ? upper : null)),
       headItemId: page.headItemId,
       truncated: page.truncated,
+      session: sessionInfo(located),
     };
   }
 
@@ -329,7 +368,7 @@ export class ConversationService {
     agentId: string,
     request: PageRequest,
   ): Promise<ConversationPage> {
-    await this.locate(sessionId);
+    const located = await this.locate(sessionId);
     const cursor = request.before === null ? null : unwrapCursor(request.before);
     const limit = Math.min(
       CONVERSATION_PAGE_LIMIT.max,
@@ -350,6 +389,7 @@ export class ConversationService {
       olderCursor: page.olderCursor === null ? null : wrapCursor(page.olderCursor, null),
       headItemId: page.headItemId,
       truncated: page.truncated,
+      session: sessionInfo(located),
     };
   }
 }

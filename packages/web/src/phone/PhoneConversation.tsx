@@ -1,14 +1,14 @@
 import type { Session } from "@agent-hub/contract";
 import { useState } from "react";
 import { getSessionContext } from "../api/context.ts";
-import { getSessionCommands } from "../api/session-commands.ts";
+import { getComposerCommands } from "../api/session-commands.ts";
 import { continueSession, interruptSession, sendMessage, stopSession } from "../api/sessions.ts";
 import { events, usageStore, useRoster } from "../app-state.ts";
 import { session as authSession } from "../auth/session.ts";
 import { BackgroundTasks } from "../components/BackgroundTasks.tsx";
 import { ConversationTitle } from "../components/ConversationTitle.tsx";
+import { headerSource } from "../components/header-source.ts";
 import { RenameableHeading } from "../components/RenameForm.tsx";
-import { fallbackLabel, sessionLabel } from "../components/SessionRow.tsx";
 import { SessionWarning } from "../components/SessionWarning.tsx";
 import { TakeOverControl, useTakeOverRequest } from "../components/TakeOverControl.tsx";
 import { UsageIndicator } from "../components/UsageIndicator.tsx";
@@ -26,7 +26,7 @@ import {
   useConversation,
 } from "../pages/ConversationPage.tsx";
 import { useCloseOnRemoval, useRefreshStatusOnLeave } from "../pages/closeOnRemoval.ts";
-import { can, providerOfSession } from "../providers/capabilities.ts";
+import { can, providerOfSession, requestProviderId } from "../providers/capabilities.ts";
 import { useProviders } from "../providers/use-providers.ts";
 import { linkTo, sessionPath } from "../router.ts";
 import { useMarkSeen } from "../state/seen.ts";
@@ -102,11 +102,12 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
   const { store, state } = useConversation(sessionId, null);
   const rosterSession = sessions.find((s) => s.sessionId === sessionId);
   const provider = providerOfSession(useProviders(), rosterSession, sessionId);
-  const project = projects.find((p) => p.projectId === rosterSession?.projectId);
+  const {
+    project,
+    projectId: headerProjectId,
+    title,
+  } = headerSource(sessionId, rosterSession, state.session, projects);
   const projectName = project?.name;
-  const title = rosterSession
-    ? sessionLabel(rosterSession, projectName)
-    : fallbackLabel(sessionId, projectName);
   const controls = panelControls(null, rosterSession, state, can(provider, "continue"));
   const takeOverOpen = useTakeOverRequest(phoneSessionPath(sessionId));
   const [renaming, setRenaming] = useState(false);
@@ -168,7 +169,7 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
           state={state}
           sessionId={sessionId}
           agentId={null}
-          projectId={rosterSession?.projectId}
+          projectId={headerProjectId}
           rosterSession={rosterSession}
           provider={provider}
           navActions={
@@ -204,7 +205,16 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
             hideTerminalOnly={true}
             commands={{
               sessionId,
-              load: () => authSession.authed((token) => getSessionCommands(token, sessionId)),
+              load: () =>
+                authSession.authed((token) =>
+                  getComposerCommands(
+                    token,
+                    sessionId,
+                    rosterSession !== undefined,
+                    headerProjectId,
+                    requestProviderId(provider),
+                  ),
+                ),
               socket: events,
             }}
             onSend={(text, attachments) =>

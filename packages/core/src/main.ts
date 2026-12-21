@@ -837,6 +837,7 @@ async function boot(): Promise<Running> {
     history,
     settingItems: (sessionId) => sessionSettings.settingItems(sessionId),
     hasConversation: (provider) => runtime.capabilities(provider)?.conversation !== undefined,
+    memoryTitle: (sessionId) => claude.memoryTitle(sessionId),
     log,
   });
   // The continue guard (E02 story 4, AD-42): where a session lives, its uncached transcript

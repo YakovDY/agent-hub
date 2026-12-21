@@ -48,6 +48,8 @@ export interface ConversationState {
   live: boolean;
   /** FB-90: the hub's list does not hold the session (it was removed). */
   removed: boolean;
+  /** FB-101: the project and the history's title of the session, for a header without a roster row. */
+  session: { projectId: string; title: string | null } | null;
   truncated: boolean;
   phase: ConversationPhase;
   error: string | null;
@@ -64,6 +66,7 @@ function initial(deps: ConversationDeps): ConversationState {
     olderCursor: null,
     live: false,
     removed: false,
+    session: null,
     truncated: false,
     phase: "loading",
     error: null,
@@ -250,7 +253,7 @@ export class ConversationStore {
     try {
       const page = await this.deps.loadPage(null, 1);
       if (this.stopped) return;
-      this.set({ live: page.live, removed: page.removed === true });
+      this.set({ live: page.live, removed: page.removed === true, session: page.session ?? null });
     } catch {
       // The page keeps what it showed.
     }
@@ -288,6 +291,7 @@ export class ConversationStore {
         olderCursor: page.olderCursor,
         live: page.live,
         removed: page.removed === true,
+        session: page.session ?? null,
         truncated: page.truncated,
         phase: "ready",
         error: null,

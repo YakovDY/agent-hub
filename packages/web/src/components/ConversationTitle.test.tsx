@@ -92,4 +92,26 @@ describe("ConversationTitle", () => {
     expect(block(".conversation-crumb-tools")).toContain("align-items: center");
     expect(block(".conversation-crumb-tools")).toContain("height: 1.2em");
   });
+
+  it("FB-101: the tools box stays at the right with or without a project name", () => {
+    const html = renderToStaticMarkup(
+      <ConversationTitle
+        title="T"
+        usage={<button type="button">USAGE</button>}
+        status={<i>S</i>}
+      />,
+    );
+    expect(html).toContain("conversation-crumb-tools");
+    expect(html).not.toContain("conversation-crumb-name");
+    const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+    expect(css).toMatch(/\.conversation-crumb-tools \{[^}]*margin-left: auto/);
+  });
+
+  it("FB-101: both layouts take the header's project and title from the page data", () => {
+    for (const file of ["../pages/ConversationPage.tsx", "../phone/PhoneConversation.tsx"]) {
+      const source = readFileSync(new URL(file, import.meta.url), "utf8");
+      expect(source).toContain("headerSource(sessionId, rosterSession, state.session, projects)");
+      expect(source).toContain("getComposerCommands(");
+    }
+  });
 });

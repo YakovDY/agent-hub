@@ -4909,6 +4909,8 @@ a.row-action:hover {
 .conversation-crumb-tools {
   display: flex;
   flex: none;
+  /* FB-101: at the right with or without a project name (a lone child would fall to the left). */
+  margin-left: auto;
   /* FB-91: exactly one crumb line high (the crumb's size and line height), its items centred in
      it, so the battery and the status sit on the name's first line and never make it taller;
      a wrapped name keeps them at the top. */
