@@ -2,6 +2,16 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-21 — FB-96 and FB-97: the project's path and the folder browser
+
+Plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-96-97-project-path-and-folder-browser.md`.
+
+- **The hub shows its own folder view**, because a browser never gives a page a full path and the page may run on another machine. `GET /api/v1/folders` sends names of folders only, on request, to any paired device, the phone included (the user's decision 2026-12-21). The path is never logged.
+- **Each listing runs in a short-lived child process** (about 80 ms, at most two at a time, killed with the result or after 5 s). A file call that hangs (an unanswered macOS permission question, a dead network drive) keeps its thread for good; four of them would stop all async file work of the core.
+- **One source of truth for "can this be a project":** the statuses in the list come from the functions registration uses.
+- **Network folders on Windows are not offered** (`\\server\share` and drives mapped to one): registration does not take them.
+- **`Snapshot.core.os`** (`macos`, `windows`, `linux`, `wsl`) tells the client which form of path the core takes; the form checks the text before sending, names the reason and offers the right path (`\\wsl$\<distro>\home\...` to `/home/...`, `C:\...` to `/mnt/c/...` on WSL). FB-102 can use the same field.
+
 ## 2026-12-21 — FB-95: a signed-out agent and the trust of a new folder
 
 Plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-95-sign-in-and-trust.md`, probes `spikes/fb95-probe/README.md`.
