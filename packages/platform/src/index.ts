@@ -9,5 +9,7 @@ export * from "./os.ts";
 export * from "./paths.ts";
 export * from "./power.ts";
 export * from "./process.ts";
+export * from "./release-keys.ts";
+export * from "./release-manifest.ts";
 export * from "./service.ts";
 export * from "./tailscale.ts";

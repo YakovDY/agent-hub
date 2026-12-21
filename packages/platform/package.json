@@ -74,6 +74,16 @@
       "development": "./src/log.ts",
       "types": "./dist/log.d.ts",
       "default": "./dist/log.js"
+    },
+    "./release-keys": {
+      "development": "./src/release-keys.ts",
+      "types": "./dist/release-keys.d.ts",
+      "default": "./dist/release-keys.js"
+    },
+    "./release-manifest": {
+      "development": "./src/release-manifest.ts",
+      "types": "./dist/release-manifest.d.ts",
+      "default": "./dist/release-manifest.js"
     }
   }
 }
