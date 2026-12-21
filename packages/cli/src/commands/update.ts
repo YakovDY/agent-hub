@@ -90,7 +90,9 @@ export async function settingsDecision(
     `The hook and Claude Code settings entries that agent-hub writes outside its folder change in ${options.version}:\n${plan.stdout}`,
   );
   if (options.accept) return { accept: true };
-  if (options.yes || !io.isTty) {
+  // `--yes` answers the question about the update itself only; this one is asked in a terminal
+  // even then, and without a terminal it needs `--accept-settings`.
+  if (!io.isTty) {
     io.err(
       `agent-hub ${command}: --yes answers only the question about the ${command} itself. A change of settings is asked separately: run it in a terminal, or add --accept-settings. Nothing changed.\n`,
     );

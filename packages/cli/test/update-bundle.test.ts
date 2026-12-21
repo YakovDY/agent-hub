@@ -370,16 +370,36 @@ suite("agent-hub update, rollback and the run", { timeout: 180_000 }, () => {
     expect(installed).toEqual(["9.9.2"]);
   });
 
-  it("--yes answers only the update; a settings change needs --accept-settings", async () => {
+  it("--yes answers only the update; a settings change is asked in a terminal, else needs --accept-settings", async () => {
     settingsChanged();
     makeRelease("9.9.2");
-    const stopped = await cli(["update", "--from", release, "--yes"]);
+    const stopped = await cli(["update", "--from", release, "--yes"], fakeIo({ tty: false }));
     expect(stopped.code).toBe(1);
     expect(stopped.text).toContain("--accept-settings");
     expect(readCurrent(installRoot)?.version).toBe("9.9.1");
     expect(readUpdateFile(t.stateDir).last).toBeNull();
+    // A terminal asks the settings question although `--yes` answered the first one; "n" stops.
+    const declined = await cli(
+      ["update", "--from", release, "--yes"],
+      fakeIo({ tty: true, answers: ["n"] }),
+    );
+    expect(declined.code).toBe(1);
+    expect(declined.text).toContain("settings not accepted. Nothing changed.");
+    expect(readCurrent(installRoot)?.version).toBe("9.9.1");
     const done = await cli(["update", "--from", release, "--yes", "--accept-settings"]);
     expect(done.code, done.text).toBe(0);
+    expect(installed).toEqual(["9.9.2"]);
+  });
+
+  it("a terminal asks the settings question even with --yes, and its yes goes through", async () => {
+    settingsChanged();
+    makeRelease("9.9.2");
+    const asked = await cli(
+      ["update", "--from", release, "--yes"],
+      fakeIo({ tty: true, answers: ["y"] }),
+    );
+    expect(asked.code, asked.text).toBe(0);
+    expect(asked.text).toContain("settings entries that agent-hub writes outside its folder");
     expect(installed).toEqual(["9.9.2"]);
   });
 
@@ -403,7 +423,7 @@ suite("agent-hub update, rollback and the run", { timeout: 180_000 }, () => {
       join(installRoot, "versions", "9.9.1", "bundle.json"),
       JSON.stringify({ schema: 1, version: "9.9.1", settings: "d".repeat(64) }),
     );
-    const refused = await cli(["rollback", "--yes"]);
+    const refused = await cli(["rollback", "--yes"], fakeIo({ tty: false }));
     expect(refused.code).toBe(1);
     expect(refused.text).toContain("--accept-settings");
     expect(readCurrent(installRoot)?.version).toBe("9.9.2");
