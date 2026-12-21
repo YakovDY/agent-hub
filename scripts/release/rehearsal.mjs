@@ -628,9 +628,25 @@ async function runSteps(box, only, keepGoing) {
     ],
     ["h", "a checkout-like older install taken over", async () => "SKIPPED (optional; not tried)"],
     [
+      "i0",
+      "no leftovers of the runs, copies or installs",
+      async () => {
+        const found = box.ex(
+          `find ${STATE} ${ROOT} \\( -name '*.part*' -o -name 'update.lock*' -o -name '*-wal.replaced' -o -name '.install.*' -o -name '*.restoring' -o -name '*.check*' -o -name 'hub-update-*-wal' -o -name 'hub-update-*-shm' -o -name 'hub-setup-check*' \\) 2>/dev/null`,
+        ).out;
+        assert(found === "", `leftovers:\n${found}`);
+        const copies = box.ex(`ls ${STATE}/backup | grep -c '^hub-update-.*\\.db$'`).out;
+        assert(Number(copies) <= 2, `${copies} update copies kept (two at most)`);
+        return `none; ${copies} update copies in backup/`;
+      },
+    ],
+    [
       "i",
       "agent-hub uninstall --yes",
       async () => {
+        // Running session hosts keep the bundle and part of the state folder by design
+        // (`--stop-hosts` ends them); this step ends the host first, as the user would.
+        box.ex("pkill -TERM -f agent-hub-host; sleep 2; pgrep -f agent-hub-host || true");
         const r = box.ex("agent-hub uninstall --yes", { timeout: 180_000 });
         assert(r.code === 0, `exit ${r.code}\n${r.out.slice(-1200)}`);
         const left = box.ex(

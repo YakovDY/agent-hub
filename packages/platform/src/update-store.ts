@@ -84,6 +84,8 @@ export async function copyStore(
     renameSync(part, dest);
     fileGuard.fsyncDir(dirname(dest));
     const schema = readStoreSchema(dest);
+    // Reading a WAL store read-only leaves its empty `-wal` and `-shm` beside it for good.
+    removeStoreFiles(dest, ["-wal", "-shm"]);
     if (schema === null) {
       rmSync(dest, { force: true });
       throw new UpdateStoreError("copy", "the copy of the store cannot be read");
@@ -98,11 +100,17 @@ export async function copyStore(
   }
 }
 
+/** The files SQLite keeps beside a store; `""` is the store itself. */
+export function removeStoreFiles(
+  path: string,
+  suffixes: readonly string[] = ["", "-journal", "-wal", "-shm"],
+): void {
+  for (const suffix of suffixes) rmSync(`${path}${suffix}`, { force: true });
+}
+
 /** A half-made copy with the files SQLite keeps beside it. */
 function removePart(part: string): void {
-  for (const suffix of ["", "-journal", "-wal", "-shm"]) {
-    rmSync(`${part}${suffix}`, { force: true });
-  }
+  removeStoreFiles(part);
 }
 
 function syncFile(path: string): void {

@@ -12,7 +12,13 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { editUpdateFile, readUpdateFile, updateFilePath } from "./update-file.ts";
-import { copyStore, readStoreSchema, restoreStore, UpdateStoreError } from "./update-store.ts";
+import {
+  copyStore,
+  readStoreSchema,
+  removeStoreFiles,
+  restoreStore,
+  UpdateStoreError,
+} from "./update-store.ts";
 
 let dir: string;
 beforeEach(() => {
@@ -102,4 +108,18 @@ it("a failed rename gives the WAL of the newer store back", async () => {
   expect(existsSync(`${live}-wal`)).toBe(true);
   expect(existsSync(`${live}-wal.replaced`)).toBe(false);
   expect(existsSync(`${live}.restoring`)).toBe(false);
+});
+
+it("a copy of a WAL store leaves no -wal or -shm beside it, and removing a copy removes them too", async () => {
+  const live = join(dir, "hub.db");
+  const db = new DatabaseSync(live);
+  db.exec("PRAGMA journal_mode = WAL; CREATE TABLE t (v TEXT); INSERT INTO t VALUES ('a')");
+  const copy = join(dir, "backup", "copy.db");
+  await copyStore(live, copy);
+  db.close();
+  expect(readdirSync(join(dir, "backup"))).toEqual(["copy.db"]);
+  // Reading it later (a rollback does) brings the files back; the removal takes them along.
+  readStoreSchema(copy);
+  removeStoreFiles(copy);
+  expect(readdirSync(join(dir, "backup"))).toEqual([]);
 });

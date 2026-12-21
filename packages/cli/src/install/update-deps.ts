@@ -28,7 +28,12 @@ import {
 import { identify, isAlive, startTimeOf } from "@agent-hub/platform/lifecycle";
 import { runTool, type ToolResult } from "@agent-hub/platform/service";
 import { DEFAULT_RUN_TIMES, type RunDeps, type RunOptions } from "@agent-hub/platform/update-run";
-import { copyStore, readStoreSchema, restoreStore } from "@agent-hub/platform/update-store";
+import {
+  copyStore,
+  readStoreSchema,
+  removeStoreFiles,
+  restoreStore,
+} from "@agent-hub/platform/update-store";
 import {
   AdminResponseError,
   adminRequest,
@@ -228,7 +233,7 @@ export async function buildRunDeps(ctx: InstallContext): Promise<RunDeps> {
     storeSchema: () => readStoreSchema(db),
     restoreStore: (copy) => restoreStore(copy, db),
     walLeft: () => existsSync(`${db}-wal.replaced`),
-    removeFile: (path) => rmSync(path, { force: true }),
+    removeFile: (path) => removeStoreFiles(path),
     switchTo: (version) => switchCurrent(root, version),
     async dryRun(version) {
       if (parts.dryRun) return parts.dryRun(version);
