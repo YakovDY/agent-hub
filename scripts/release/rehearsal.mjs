@@ -145,7 +145,7 @@ async function buildBundles(T, log) {
       const dist = join(clone, "packages", name, "dist");
       if (existsSync(dist)) cpSync(dist, join(src, "packages", name, "dist"), { recursive: true });
     }
-    if (version === "0.1.2") addMigration(src);
+    if (version !== "0.1.1") addMigration(src);
     if (version === "0.1.3") patchCore(src, 0);
     if (version === "0.1.4") patchCore(src, 20_000);
   };
@@ -436,14 +436,14 @@ async function runSteps(box, only, keepGoing) {
       async () => {
         const first = box.meta();
         const r = box.ex(
-          `python3 - <<'E'\nimport json,os\np=os.path.expanduser('~/.agent-hub/config.json')\nc=json.load(open(p))\nc['updates']={'source':'http://127.0.0.1:8099','auto':False}\njson.dump(c,open(p,'w'),indent=2)\nE\nagent-hub restart`,
+          `python3 - <<'E'\nimport json,os\np=os.path.expanduser('~/.agent-hub/config.json')\nc=json.load(open(p))\nc['updates']={'source':'http://127.0.0.1:8099','auto':False}\nc['pollBusyMs']=c['pollIdleMs']=3600000\njson.dump(c,open(p,'w'),indent=2)\nE\nagent-hub restart`,
         );
         assert(r.code === 0, `restart: ${r.out}`);
         await until("a new epoch", 60_000, () => {
           const m = box.meta();
           return m && m.epoch !== first?.epoch ? m : null;
         });
-        return "updates.source http://127.0.0.1:8099 (python http.server), auto off";
+        return "updates.source http://127.0.0.1:8099 (python http.server), auto off, agents poll hourly (the stub lists no sessions)";
       },
     ],
     [
