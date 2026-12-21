@@ -18,7 +18,7 @@ Everything below is in `master` and runs on the user's hub; `main` equals `maste
 
 **Seen and confirmed by the user 2026-12-19:** FB-93 (the divider and the earlier part), one scrollbar in "Інструменти", no code in the reason line.
 
-**Paused by the user 2026-12-19:** do not start FB-95, the FB-64 plan or anything else until the user says so.
+**FB-95 started on the user's word 2026-12-21**, in a new session (weekly cap 85% used, session guard on); the handover is in its `docs/backlog.md` section. The order after it (FB-96 and FB-97, the plan of FB-64 with FB-98, FB-83 with FB-99, FB-94) is proposed, not confirmed: do not start any of them without the user's word.
 
 **2026-12-21: FB-100 (command autocomplete anywhere in the message) and FB-101 (header of a chat from Історія) built, merged and accepted by the user** (`npm test` 4506, gate 54/54, vitest e2e 26 files / 125; in `master`, not in `main`).
 
