@@ -4,5 +4,8 @@
  * until the keys are made.
  */
 // release-keys:begin
-export const RELEASE_PUBLIC_KEYS: readonly string[] = [];
+export const RELEASE_PUBLIC_KEYS: readonly string[] = [
+  "O0SSgVxJU8aQpneQ8Y3/AZRRKzgs2H6VJ8c8zUezGhM=",
+  "qfHYebHA1nrhqgMXS0oyWv9RuSmERBrYiMhvgOCkrsw=",
+];
 // release-keys:end
