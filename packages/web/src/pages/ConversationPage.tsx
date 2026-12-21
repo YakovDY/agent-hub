@@ -25,7 +25,7 @@ import {
 import { ApiError, NetworkError } from "../api/client.ts";
 import { getSessionContext } from "../api/context.ts";
 import { fetchConversation, fetchOutline, fetchSubagentConversation } from "../api/conversation.ts";
-import { getSessionCommands } from "../api/session-commands.ts";
+import { getComposerCommands } from "../api/session-commands.ts";
 import {
   continueSession,
   interruptSession,
@@ -66,6 +66,7 @@ import {
   settingLabel,
   settingOutlineEntries,
 } from "../components/composer-chip-model.ts";
+import { headerSource } from "../components/header-source.ts";
 import { Markdown } from "../components/Markdown.tsx";
 import { EFFORT_SCALE, glyphBarHeight } from "../components/model-effort-picker-model.ts";
 import {
@@ -76,7 +77,7 @@ import {
 import { QuestionCard } from "../components/QuestionCard.tsx";
 import { RenameableHeading } from "../components/RenameForm.tsx";
 import { SessionModelChip } from "../components/SessionModelChip.tsx";
-import { fallbackLabel, relativeSince, sessionLabel, useNow } from "../components/SessionRow.tsx";
+import { relativeSince, useNow } from "../components/SessionRow.tsx";
 import { SessionWarning } from "../components/SessionWarning.tsx";
 import {
   NO_MARK,
@@ -1326,11 +1327,12 @@ export function ConversationPanel({
   const hasWatchdog = can(provider, "subagents");
   // Without a conversation view the watchdog log is the only tab there is.
   const tab = !hasConversation && hasWatchdog ? "watchdog" : pickedTab;
-  const project = projects.find((p) => p.projectId === rosterSession?.projectId);
+  const {
+    project,
+    projectId: headerProjectId,
+    title,
+  } = headerSource(sessionId, rosterSession, state.session, projects);
   const projectName = project?.name;
-  const title = rosterSession
-    ? sessionLabel(rosterSession, projectName)
-    : fallbackLabel(sessionId, projectName);
   const fullTitle = `${title}${
     agentId !== null ? t("conversation.subagentHeading", { id: agentId.slice(0, 8) }) : ""
   }`;
@@ -1443,7 +1445,7 @@ export function ConversationPanel({
               sessionId={sessionId}
               agentId={agentId}
               statusInHeader={true}
-              projectId={rosterSession?.projectId}
+              projectId={headerProjectId}
               rosterSession={rosterSession}
               provider={provider}
               navStart={
@@ -1487,7 +1489,16 @@ export function ConversationPanel({
                 }
                 commands={{
                   sessionId,
-                  load: () => session.authed((token) => getSessionCommands(token, sessionId)),
+                  load: () =>
+                    session.authed((token) =>
+                      getComposerCommands(
+                        token,
+                        sessionId,
+                        rosterSession !== undefined,
+                        headerProjectId,
+                        requestProviderId(provider),
+                      ),
+                    ),
                   socket: events,
                 }}
                 onInterrupt={() => session.authed((token) => interruptSession(token, sessionId))}

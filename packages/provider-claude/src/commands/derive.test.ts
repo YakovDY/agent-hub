@@ -75,3 +75,33 @@ describe("deriveCommands", () => {
     expect("terminalOnly" in (deriveCommands(items, null)[0] ?? {})).toBe(false);
   });
 });
+
+describe("startOnly (FB-100)", () => {
+  const out = deriveCommands(
+    [
+      { name: "compact", description: "", builtin: true },
+      { name: "simplify", description: "", builtin: true },
+      { name: "init", description: "", builtin: true },
+      { name: "security-review", description: "", builtin: true },
+      { name: "brand-new-builtin", description: "", builtin: true },
+      { name: "compact-like", description: "", descriptionEnding: " (user)" },
+    ],
+    null,
+  );
+  const by = (n: string) => out.find((c) => c.name === n);
+
+  it("marks the CLI's own builtin commands only", () => {
+    expect(by("compact")?.startOnly).toBe(true);
+    expect(by("simplify")?.startOnly).toBeUndefined();
+    expect(by("init")?.startOnly).toBeUndefined();
+    expect(by("security-review")?.startOnly).toBeUndefined();
+    expect(by("brand-new-builtin")?.startOnly).toBeUndefined();
+  });
+
+  it("never marks a non-builtin that shares a name", () => {
+    expect(
+      deriveCommands([{ name: "model", description: "", descriptionEnding: " (user)" }], null)[0]
+        ?.startOnly,
+    ).toBeUndefined();
+  });
+});

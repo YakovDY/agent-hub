@@ -5,9 +5,16 @@ import {
   type SessionCommands,
   SessionCommandsChangedEventData,
 } from "@agent-hub/contract";
-import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { t } from "../i18n/uk.ts";
-import { commandQuery, insertedText, matchCommands, menuKey } from "./command-complete.ts";
+import {
+  applyCommand,
+  type CommandToken,
+  commandToken,
+  isAtMessageStart,
+  menuKey,
+  offeredCommands,
+} from "./command-complete.ts";
 import { CommandsLoader } from "./commands-loader.ts";
 
 /** Where a composer gets its session's commands (FB-24). */
@@ -132,10 +139,41 @@ export function CommandMenu({
 }
 
 /**
- * The composer's textarea. With a `source`, a message that starts with `/` (no whitespace yet)
- * opens a listbox of the session's matching commands (ARIA combobox and listbox pattern):
- * ↑/↓ move, Enter or Tab insert `/name ` , Esc closes, a click inserts. Without a `source` it is
- * a plain textarea.
+ * Replaces `token` with the chosen command. It goes through the browser's own edit command
+ * (`insertText` on the selected range) so native undo (Cmd/Ctrl+Z) brings the typed text back;
+ * where that is not available the text is set from React state and `false` is returned.
+ */
+function insertCommand(
+  area: HTMLTextAreaElement,
+  token: Pick<CommandToken, "start" | "end">,
+  command: SessionCommand,
+): { text: string; caret: number; native: boolean } {
+  const result = applyCommand(area.value, token, command);
+  const inserted = result.text.slice(
+    token.start,
+    result.text.length - (area.value.length - token.end),
+  );
+  area.focus();
+  area.setSelectionRange(token.start, token.end);
+  let native = false;
+  try {
+    native =
+      typeof document.execCommand === "function" &&
+      document.execCommand("insertText", false, inserted) &&
+      area.value === result.text;
+  } catch {
+    native = false;
+  }
+  return { ...result, native };
+}
+
+/**
+ * The composer's textarea. With a `source`, a command word at the caret (a `/` at the start of
+ * the text or after whitespace, no whitespace or second `/` up to the caret; FB-100) opens a
+ * listbox of the session's matching commands (ARIA combobox and listbox pattern): ↑/↓ move,
+ * Enter or Tab replace that word with `/name `, Esc closes it for that word, a click inserts.
+ * Away from the start of the message, commands that run only at the start are not offered.
+ * Without a `source` it is a plain textarea.
  */
 export function CommandTextarea({
   value,
@@ -160,20 +198,50 @@ export function CommandTextarea({
 }) {
   const listId = useId();
   const [active, setActive] = useState(initialActive);
-  const [dismissedFor, setDismissedFor] = useState<string | null>(null);
-  const query = source ? commandQuery(value) : null;
-  const wanted = query !== null && dismissedFor !== value;
-  const { commands, loading } = useSessionCommands(source, query !== null);
-  const matches = query === null ? [] : matchCommands(commands, query, hideTerminalOnly);
+  const [dismissedKey, setDismissedKey] = useState<string | null>(null);
+  const [sel, setSel] = useState({ start: -1, end: -1 });
+  const [focused, setFocused] = useState(false);
+  const area = useRef<HTMLTextAreaElement>(null);
+  const pendingCaret = useRef<number | null>(null);
+
+  const token = source && focused ? commandToken(value, sel.start, sel.end) : null;
+  const tokenKey = token ? `${token.start}:${value.slice(token.start, token.end)}` : null;
+  const wanted = token !== null && dismissedKey !== tokenKey;
+  const { commands, loading } = useSessionCommands(source, token !== null);
+  const matches = token
+    ? offeredCommands(commands, token.query, hideTerminalOnly, isAtMessageStart(value, token))
+    : [];
   const open = wanted && matches.length > 0;
   const index = Math.min(active, Math.max(matches.length - 1, 0));
   const optionId = (n: number) => `${listId}-${n}`;
-  const area = useRef<HTMLTextAreaElement>(null);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new query starts at the top
+  function syncSelection() {
+    const node = area.current;
+    if (!node) return;
+    setSel((prev) =>
+      prev.start === node.selectionStart && prev.end === node.selectionEnd
+        ? prev
+        : { start: node.selectionStart, end: node.selectionEnd },
+    );
+  }
+
+  // A value set from outside (a restored draft, a cleared composer, the fallback insert) moves
+  // the caret without an event: read it again, and place the caret a fallback insert asked for.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the text changes
+  useLayoutEffect(() => {
+    const node = area.current;
+    if (!node) return;
+    if (pendingCaret.current !== null) {
+      node.setSelectionRange(pendingCaret.current, pendingCaret.current);
+      pendingCaret.current = null;
+    }
+    syncSelection();
+  }, [value]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new word starts at the top
   useEffect(() => {
     setActive(0);
-  }, [query]);
+  }, [token?.start, token?.query]);
 
   useEffect(() => {
     if (!open) return;
@@ -182,10 +250,18 @@ export function CommandTextarea({
   });
 
   function pick(command: SessionCommand | undefined) {
-    if (!command) return;
-    onChange(insertedText(command));
-    setDismissedFor(null);
-    area.current?.focus();
+    const node = area.current;
+    if (!command || !node || !token) return;
+    const done = insertCommand(node, token, command);
+    if (done.native) {
+      // `insertText` already fired the input event; only the caret may differ (a space reused).
+      node.setSelectionRange(done.caret, done.caret);
+    } else {
+      pendingCaret.current = done.caret;
+      onChange(done.text);
+    }
+    setDismissedKey(null);
+    setSel({ start: done.caret, end: done.caret });
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -195,7 +271,7 @@ export function CommandTextarea({
     if (action === null) return;
     event.preventDefault();
     if (action.kind === "move") setActive(action.index);
-    else if (action.kind === "close") setDismissedFor(value);
+    else if (action.kind === "close") setDismissedKey(tokenKey);
     else pick(matches[action.index]);
   }
 
@@ -213,6 +289,14 @@ export function CommandTextarea({
         {...common}
         ref={area}
         onKeyDown={onKeyDown}
+        onKeyUp={syncSelection}
+        onClick={syncSelection}
+        onSelect={syncSelection}
+        onFocus={() => {
+          setFocused(true);
+          syncSelection();
+        }}
+        onBlur={() => setFocused(false)}
         // The ARIA 1.2 combobox pattern on the composer's own text field.
         role="combobox"
         aria-autocomplete="list"

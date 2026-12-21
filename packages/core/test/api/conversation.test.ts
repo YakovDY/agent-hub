@@ -164,6 +164,8 @@ describe("conversation routes", () => {
       {
         sessionId: HISTORY_ONLY,
         title: "Old",
+        customTitle: "Old",
+        summary: "Old",
         lastModified: api.clock.now - 60_000,
         createdAt: null,
         gitBranch: null,
@@ -175,6 +177,9 @@ describe("conversation routes", () => {
     expect(page.live).toBe(false);
     expect(page.items).toHaveLength(8);
     expect(api.conversationSdk.reads(HISTORY_ONLY).map((c) => c.dir)).toEqual([sub]);
+    // FB-101: the page names the project and the title the history list shows.
+    expect(page.session).toMatchObject({ title: "Old" });
+    expect(page.session?.projectId).toMatch(/^prj_/);
   });
 
   it("answers 404 for a session outside every registered root, without an SDK read", async () => {

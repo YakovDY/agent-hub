@@ -101,8 +101,8 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-97 | Registering a project: choose the folder in a folder browser, not only by typing its path | Core (a folder listing for the signed-in user), web project form (desktop and `/m/`) | From the user 2026-12-19; build together with FB-96, on the user's word |
 | FB-98 | A simple installation of the hub on every system: installer scripts or packages for macOS, Windows, WSL and Linux | Release bundle, `agent-hub install`, docs; planned together with FB-64 | From the user 2026-12-19; plan first, on the user's word |
 | FB-99 | Easy and quick pairing between cores | FB-83 stories R2 and R7 (replaces the CLI-only step of design section 3.2) | From the user 2026-12-19; part of FB-83 |
-| FB-100 | The command and skill autocomplete works only when the message is nothing but the command; it must pick up a `/` anywhere in the message | Web `components/command-complete.ts`, `CommandTextarea.tsx` (chat and launch form, desktop and `/m/`) | From the user 2026-12-21; on the user's word |
-| FB-101 | A chat opened from Історія draws the limit battery and the status at the left, unlike a live chat; the project name and the session title are missing too | Web `ConversationTitle`, `ConversationPage`, `PhoneConversation`, header styles; the history item's project and title | Bug from the user 2026-12-21 (a leftover of FB-91); on the user's word |
+| FB-100 | The command and skill autocomplete works only when the message is nothing but the command; it must pick up a `/` anywhere in the message | Web `components/command-complete.ts`, `CommandTextarea.tsx` (chat and launch form, desktop and `/m/`) | Built 2026-12-21; awaiting the user's look |
+| FB-101 | A chat opened from Історія draws the limit battery and the status at the left, unlike a live chat; the project name and the session title are missing too | Web `ConversationTitle`, `ConversationPage`, `PhoneConversation`, header styles; the history item's project and title | Built 2026-12-21; awaiting the user's look |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -781,6 +781,8 @@ To build:
 4. Enter and Tab belong to the menu only while it is open with a match, as today.
 Tests: the caret in the middle, two commands in one message, multi-line text, paths and URLs, IME, the phone, the launch form. A chat opened from Історія should offer the list as well (FB-24 noted that a session the roster lacks gets none; check whether that still holds).
 
+Built 2026-12-21: `commandToken` (word at the caret) and `applyCommand` replace the whole-text rules; `CommandTextarea` tracks the caret and inserts through `execCommand("insertText")` so undo works; the offered set comes from the new optional `SessionCommand.startOnly`, set by the Claude plugin for the CLI's own builtin commands. Spike result: bundled skills run anywhere, `/compact` and the other CLI commands only at the start. A chat opened from Історія gets the project's list (FB-101).
+
 ## FB-101 — The header of a chat from Історія differs from a live chat (2026-12-21)
 
 From the user, with a screenshot: in a chat opened from Історія the battery and "неактивна" stand at the left above the title, not at the right as in a live chat; they must look the same.
@@ -788,3 +790,5 @@ From the user, with a screenshot: in a chat opened from Історія the batte
 Cause (orchestrator, by the code): the page takes the project and the title only from the roster session (`rosterSession`). A session that is only in the history has none, so the header has no project name and the title falls back to the id (`f9ed277d` in the screenshot, although the history knows its name). FB-91 put the battery in the same line, which relies on `justify-content: space-between`: with a single child it falls to the left.
 
 To build: (1) the tools box always stays at the right (`margin-left: auto`), with or without a project name; (2) the header shows the project (mark, colour, name) and the session's title for a history session too, from the history data by session id, desktop and `/m/`; check whether the conversation route can answer them when the page is opened by a link. Tests: header with and without a project; screenshots of a live and a history chat side by side at 390 px and on the phone.
+
+Built 2026-12-21 (decisions.md, same date): the tools box has `margin-left: auto`; the conversation page carries `session: {projectId, title}` (stored record, else the history's merged list, the history list's title order), the web takes the roster's session first and the page's otherwise, desktop and `/m/`, a subagent trace too; the composer's commands come from the project's list for a session the roster lacks.

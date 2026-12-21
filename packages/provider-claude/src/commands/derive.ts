@@ -21,6 +21,47 @@ export function deriveCommandKind(item: HostSlashCommand): SessionCommandKind {
   return "other";
 }
 
+/**
+ * FB-100: Claude Code's own commands (not bundled skills) that it runs only at the start of a
+ * message; in the middle of a text the agent cannot act on them (spike 2026-12-21). `init` and
+ * `security-review` are prompt commands the agent can run as skills, so they are left out. An
+ * unknown builtin is not marked.
+ */
+export const START_ONLY_BUILTINS: ReadonlySet<string> = new Set([
+  "__remote-workflow",
+  "advisor",
+  "agents",
+  "auto-mode-setup",
+  "autocompact",
+  "clear",
+  "color",
+  "compact",
+  "config",
+  "context",
+  "effort",
+  "extra-usage",
+  "fast",
+  "focus",
+  "goal",
+  "heapdump",
+  "import",
+  "insights",
+  "list-agents",
+  "mcp",
+  "model",
+  "output-style",
+  "recap",
+  "reload-plugins",
+  "reload-skills",
+  "rename",
+  "skill-doctor",
+  "team-onboarding",
+  "ultrareview",
+  "usage",
+  "usage-credits",
+  "workflow-launch-exec",
+]);
+
 /** `description` without the label the SDK appended (when it still ends with it). */
 export function stripDescriptionEnding(description: string, ending: string | undefined): string {
   if (ending === undefined || ending.length === 0) return description.trim();
@@ -55,6 +96,7 @@ export function deriveCommands(
       command.argumentHint = item.argumentHint;
     }
     if (terminal !== null) command.terminalOnly = terminal.has(name) || terminal.has(item.name);
+    if (command.kind === "builtin" && START_ONLY_BUILTINS.has(name)) command.startOnly = true;
     out.push(command);
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));

@@ -3675,6 +3675,24 @@
         "removed": {
           "type": "boolean"
         },
+        "session": {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string"
+            },
+            "title": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "projectId",
+            "title"
+          ]
+        },
         "truncated": {
           "type": "boolean"
         },
@@ -8293,6 +8311,9 @@
         },
         "terminalOnly": {
           "type": "boolean"
+        },
+        "startOnly": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -8363,6 +8384,9 @@
                 ]
               },
               "terminalOnly": {
+                "type": "boolean"
+              },
+              "startOnly": {
                 "type": "boolean"
               }
             },

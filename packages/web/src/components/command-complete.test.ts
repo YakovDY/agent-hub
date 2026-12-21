@@ -2,11 +2,14 @@
 import type { SessionCommand } from "@agent-hub/contract";
 import { describe, expect, it } from "vitest";
 import {
-  commandQuery,
+  applyCommand,
+  commandToken,
   insertedText,
+  isAtMessageStart,
   MENU_MAX,
   matchCommands,
   menuKey,
+  offeredCommands,
 } from "./command-complete.ts";
 
 const c = (name: string, extra: Partial<SessionCommand> = {}): SessionCommand => ({
@@ -16,15 +19,103 @@ const c = (name: string, extra: Partial<SessionCommand> = {}): SessionCommand =>
   ...extra,
 });
 
-describe("commandQuery", () => {
-  it("applies to a leading slash with no whitespace yet", () => {
-    expect(commandQuery("/")).toBe("");
-    expect(commandQuery("/rev")).toBe("rev");
-    expect(commandQuery("/rev ")).toBeNull();
-    expect(commandQuery("/rev x")).toBeNull();
-    expect(commandQuery("/a\nb")).toBeNull();
-    expect(commandQuery("hello /rev")).toBeNull();
-    expect(commandQuery("")).toBeNull();
+const tok = (text: string, at = text.length, to = at) => commandToken(text, at, to);
+
+describe("commandToken", () => {
+  it("finds a command at the start, with the typed name up to the caret", () => {
+    expect(tok("/")).toEqual({ start: 0, end: 1, query: "" });
+    expect(tok("/rev")).toEqual({ start: 0, end: 4, query: "rev" });
+    expect(tok("")).toBeNull();
+  });
+
+  it("finds a command in the middle, at the end and after a new line", () => {
+    expect(tok("please /rev")).toEqual({ start: 7, end: 11, query: "rev" });
+    expect(tok("a\n/rev")).toEqual({ start: 2, end: 6, query: "rev" });
+    expect(tok("a /x b", 4)).toEqual({ start: 2, end: 4, query: "x" });
+  });
+
+  it("closes after whitespace, so the next word is not a command", () => {
+    expect(tok("/rev ")).toBeNull();
+    expect(tok("/rev x")).toBeNull();
+    expect(tok("/a\nb")).toBeNull();
+  });
+
+  it("takes the word under the caret and replaces it to its end", () => {
+    expect(tok("say /review now", 8)).toEqual({ start: 4, end: 11, query: "rev" });
+    expect(tok("/a /b", 5)).toEqual({ start: 3, end: 5, query: "b" });
+    expect(tok("/a /b", 2)).toEqual({ start: 0, end: 2, query: "a" });
+    expect(tok("/a /b", 4)).toEqual({ start: 3, end: 5, query: "" });
+    expect(tok("/a /b", 3)).toBeNull();
+  });
+
+  it("opens nothing for text with a slash inside a word, URLs and paths", () => {
+    expect(tok("і/або")).toBeNull();
+    expect(tok("see https://example.test/x")).toBeNull();
+    expect(tok("open /Users/x")).toBeNull();
+    expect(tok("open /Users", 11)).toEqual({ start: 5, end: 11, query: "Users" });
+    expect(tok("open /Users/x", 8)).toBeNull();
+    expect(tok("a/b")).toBeNull();
+  });
+
+  it("needs a collapsed selection", () => {
+    expect(tok("/rev", 1, 3)).toBeNull();
+    expect(commandToken("/rev", 9, 9)).toBeNull();
+  });
+});
+
+describe("isAtMessageStart", () => {
+  it("is true only with whitespace before the token", () => {
+    expect(isAtMessageStart("  \n/x", { start: 3 })).toBe(true);
+    expect(isAtMessageStart("a /x", { start: 2 })).toBe(false);
+  });
+});
+
+describe("offeredCommands", () => {
+  const list = [
+    c("compact", { startOnly: true }),
+    c("simplify"),
+    c("exit", { terminalOnly: true }),
+  ];
+  it("offers everything at the start of the message", () => {
+    expect(offeredCommands(list, "", false, true)).toHaveLength(3);
+  });
+  it("leaves out start-only and terminal-only ones elsewhere", () => {
+    expect(offeredCommands(list, "", false, false).map((x) => x.name)).toEqual(["simplify"]);
+  });
+  it("still hides terminal-only ones on the phone at the start", () => {
+    expect(offeredCommands(list, "", true, true).map((x) => x.name)).toEqual([
+      "compact",
+      "simplify",
+    ]);
+  });
+});
+
+describe("applyCommand", () => {
+  it("replaces only the token, keeps both sides, adds a space and puts the caret after it", () => {
+    const text = "please /re and then";
+    const token = commandToken(text, 10, 10);
+    if (!token) throw new Error("no token");
+    // The word ends at the space, so the existing space is reused.
+    expect(applyCommand(text, token, { name: "review" })).toEqual({
+      text: "please /review and then",
+      caret: 15,
+    });
+  });
+  it("adds one space at the end of the text and before a non-space tail", () => {
+    expect(applyCommand("a /r", { start: 2, end: 4 }, { name: "review" })).toEqual({
+      text: "a /review ",
+      caret: 10,
+    });
+    expect(applyCommand("/r)", { start: 0, end: 3 }, { name: "x" })).toEqual({
+      text: "/x ",
+      caret: 3,
+    });
+  });
+  it("does not skip a new line and keeps the caret after the name", () => {
+    expect(applyCommand("/r\nnext", { start: 0, end: 2 }, { name: "x" })).toEqual({
+      text: "/x\nnext",
+      caret: 2,
+    });
   });
 });
 
@@ -63,8 +154,8 @@ describe("matchCommands", () => {
 });
 
 describe("insertedText", () => {
-  it("keeps a trailing space so arguments can follow", () => {
-    expect(insertedText({ name: "review" })).toBe("/review ");
+  it("is the name with a slash", () => {
+    expect(insertedText({ name: "review" })).toBe("/review");
   });
 });
 
