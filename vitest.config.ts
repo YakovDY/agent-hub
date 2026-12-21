@@ -4,7 +4,14 @@ import { defineConfig } from "vitest/config";
 // e2e tests are tagged and skipped unless AGENT_HUB_E2E=1 (story 1.11).
 export default defineConfig({
   test: {
-    projects: ["packages/*", "e2e", "examples/*", "scripts/guard", "scripts/release", "scripts/install"],
+    projects: [
+      "packages/*",
+      "e2e",
+      "examples/*",
+      "scripts/guard",
+      "scripts/release",
+      "scripts/install",
+    ],
     passWithNoTests: true,
   },
 });
