@@ -11,6 +11,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SetupFlags, SetupPlan } from "@agent-hub/contract/provider/setup";
 import { explicitProviderConfig } from "@agent-hub/core/internal/config-defaults";
+import { currentProblem, readCurrent } from "@agent-hub/platform/layout";
 import type { ServiceManager, ServiceSpec } from "@agent-hub/platform/service";
 import { secureStateAcl } from "../install/acl.ts";
 import { writeAtomic } from "../install/atomic.ts";
@@ -22,7 +23,7 @@ import {
   installPaths,
 } from "../install/context.ts";
 import { linkPlanLine, makeLink } from "../install/link.ts";
-import { GENERIC_MANIFEST_KEYS, readManifest } from "../install/manifest.ts";
+import { GENERIC_MANIFEST_KEYS, readBundleSettings, readManifest } from "../install/manifest.ts";
 import { preflight, type SetupRun, servicePathBin } from "../install/preflight.ts";
 import { connectedSetups, setupContext } from "../install/providers.ts";
 import { buildService, serviceSpec, waitForMeta } from "../install/service.ts";
@@ -39,24 +40,29 @@ interface InstallFlags {
   dryRun: boolean;
   yes: boolean;
   rotateToken: boolean;
+  noWait: boolean;
 }
 
 function parseFlags(args: readonly string[]): InstallFlags | string {
-  const flags: InstallFlags = { dryRun: false, yes: false, rotateToken: false };
+  const flags: InstallFlags = { dryRun: false, yes: false, rotateToken: false, noWait: false };
   for (const arg of args) {
     if (arg === "--dry-run") flags.dryRun = true;
     else if (arg === "--yes" || arg === "-y") flags.yes = true;
     else if (arg === "--rotate-token") flags.rotateToken = true;
+    // Not in the help: an update run starts the service itself and watches it for minutes, so
+    // the install must not give up after its own short wait for /api/meta.
+    else if (arg === "--no-wait") flags.noWait = true;
     else return arg;
   }
   return flags;
 }
 
 function cliVersion(ctx: InstallContext): string {
+  if (ctx.layout.kind === "bundle") return ctx.layout.version;
   try {
-    const pkg = JSON.parse(
-      readFileSync(join(ctx.repoRoot, "packages", "cli", "package.json"), "utf8"),
-    ) as { version?: unknown };
+    const pkg = JSON.parse(readFileSync(join(ctx.packagesDir, "cli", "package.json"), "utf8")) as {
+      version?: unknown;
+    };
     return typeof pkg.version === "string" ? pkg.version : "unknown";
   } catch {
     return "unknown";
@@ -158,11 +164,23 @@ export async function installCommand(
   args: readonly string[],
   io: Io,
   ctx: InstallContext,
+  /** Set to `wrote: true` at the first write: after it, "nothing changed" is no longer true. */
+  progress?: { wrote: boolean },
 ): Promise<Exit> {
   const flags = parseFlags(args);
   if (typeof flags === "string") {
     io.err(`agent-hub install: unknown option "${flags}".\n${INSTALL_USAGE}`);
     return Exit.usage;
+  }
+  // A bundle installs only while `current` points at it: the recorded paths name `current`.
+  // A dry run may come from a version that is not current yet (the plan's paths are the same).
+  const notCurrent =
+    flags.dryRun && ctx.layout.kind === "bundle" && readCurrent(ctx.layout.installRoot) !== null
+      ? null
+      : currentProblem(ctx.layout);
+  if (notCurrent !== null) {
+    io.err(`agent-hub install: ${notCurrent}. Nothing changed.\n`);
+    return Exit.error;
   }
   const paths = installPaths(ctx);
 
@@ -215,6 +233,7 @@ export async function installCommand(
   if (!(await confirm(io, flags.yes, "install"))) return Exit.error;
 
   let step = "state dir";
+  if (progress) progress.wrote = true;
   try {
     // 4. State dir, config, link.
     const linkNote = prepareStateDir(ctx, paths);
@@ -238,11 +257,16 @@ export async function installCommand(
     const setups = [...new Set([...ranIds, ...idle])];
     const version = cliVersion(ctx);
     const installedAt = ctx.now().toISOString();
+    // A bundle records the fingerprint of the settings it wrote, so that `update` and `rollback`
+    // can tell whether another version changes them.
+    const bundleSettings =
+      ctx.layout.kind === "bundle" ? readBundleSettings(ctx.layout.root) : null;
     const writeManifest = () => {
       const manifest = {
         version,
         installedAt,
         ...fields,
+        ...(bundleSettings === null ? {} : { settings: bundleSettings }),
         setups,
         ...(service.kind === "launchd" ? { plistPath: service.path } : {}),
         label: service.label,
@@ -288,6 +312,10 @@ export async function installCommand(
   }
 
   // 7. Verify.
+  if (flags.noWait) {
+    io.out("The service is installed; not waiting for the core (--no-wait).\n");
+    return Exit.ok;
+  }
   const meta = await waitForMeta(config.apiPort, ctx.metaTimeoutMs);
   if (!meta) {
     io.err(

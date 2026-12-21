@@ -7,10 +7,12 @@ import { defineSetup } from "@agent-hub/contract/provider/setup";
 import { claudeDiagnose, REPORT_LAYOUT } from "./setup/diagnose.ts";
 import { claudeInstall, claudePlan } from "./setup/install.ts";
 import { claudePreflight } from "./setup/preflight.ts";
+import { claudeReadiness } from "./setup/readiness.ts";
 import { claudeUninstall, claudeUninstallPlan } from "./setup/uninstall.ts";
 
 export default defineSetup({
   id: "claude",
+  readiness: claudeReadiness,
   preflight: claudePreflight,
   plan: claudePlan,
   install: claudeInstall,

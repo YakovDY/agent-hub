@@ -27,8 +27,20 @@ const HINT = {
 const STALE_LEVEL = 1000;
 
 /** The connection notice as a toast (FB-25): none while the roster is live and current. */
-export function connectionToast(banner: BannerState): Toast | null {
+export function connectionToast(banner: BannerState, updating = false): Toast | null {
   if (banner === null) return null;
+  // FB-64: while the hub switches versions the lost link is expected: calmer words, same logic.
+  if (updating) {
+    return {
+      key: "connection",
+      tone: "info",
+      title: t("updates.connection.title"),
+      body: t("updates.connection.body"),
+      sticky: true,
+      level: 0,
+      attrs: { "data-banner": "updating" },
+    };
+  }
   return {
     key: "connection",
     tone: banner.kind === "connecting" || banner.kind === "resyncing" ? "info" : "warn",

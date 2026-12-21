@@ -12,7 +12,7 @@ For the user's own computers and a private repository now; the user makes the re
 
 ## Decisions
 
-1. **Bundle:** one folder per platform with the official Node, the compiled code and the production dependencies, about 60 MB to download. The Agent SDK's own `claude` (about 400 MB) is left out; the hub runs the installed one. First set: macOS arm64, Windows x64, Linux x64 (also WSL). Not SEA, pkg, Bun, npm global or Velopack (reasons in the research).
+1. **Bundle:** one folder per platform with the official Node, the compiled code and the production dependencies, about 60 MB to download. The Agent SDK's own `claude` (about 400 MB) is left out; the hub runs the installed one. First set: macOS arm64, Windows x64, Linux x64 (also WSL); Linux arm64 added 2026-12-21 (the rehearsal container runs it natively on the Mac; `publish` needs all four). `npm run release:rehearsal` (Docker, about 13 minutes, not in `npm test`) builds signed test bundles in a temporary clone and runs install, update, return, rollback, a killed run and uninstall against a real systemd. Not SEA, pkg, Bun, npm global or Velopack (reasons in the research).
 2. **Layout:** `versions/<version>/` and a `current` pointer (symlink; a junction on Windows) outside the state folder. The service, hooks and MCP entry name `current`; a running session host keeps its real version folder, so an update does not touch running agents. A folder goes only when no host runs from it; the current and the previous version stay.
 3. **Where bundles live:** GitHub Releases. The hub learns that it is out of date from one small signed file there, `manifest.json` of the latest release, read once a day over plain HTTPS: no token, no account, nothing about the user or the hub is sent. That is the only way in the product.
    While the repository is private this address does not answer without a sign-in, so for testing on the user's own computers there are two temporary ways: `--from <file>` with no network, or a read-only token for this one repository, given through an environment variable or a file only the user can read. The installer never asks for a token, the hub never shows, logs or copies one, and the code for it is removed when the repository becomes public.
@@ -82,3 +82,28 @@ FB-83 with FB-99 does not depend on this, but its stories R1 and R7 would reach 
 ### No token code at all
 
 The update source is an address or a folder (`updates.source` in the config, default: the latest GitHub release). While the repository is private, tests use a folder or a local server and the installer's `--from <folder>`. So no code for tokens is written, and none has to be removed later.
+
+### D4: update and return
+
+**Where things live.** The core holds the state and the schedule (bundle only; in a checkout updates are off and the page says so). The switch is done by a separate process, `agent-hub update-run`, started detached from the NEW version's folder like a session host, because the core it replaces must stop. State is a file, `<state dir>/update.json` (0600), not the database: the database may be put back.
+
+**States:** `off` (checkout), `current` (with the time of the last good check), `cannot_check` (since when; never shown as up to date), `downloading`, `ready` (version, notes, `settingsChanged`), `waiting` (a held approval or a launch in progress), `installing`, `failed` (code), `rolled_back` (from, to, reason).
+
+**Check:** 1 to 10 minutes after a start and then every 24 hours, and on request. `manifest.json` and `manifest.sig` from `updates.source` (default: the latest GitHub release over HTTPS; a folder or another address for tests). `openManifest` first, then: a version not higher than the running one is `current`; the platform's file is downloaded beside the versions with a size limit, checked, unpacked, renamed. Nothing about the user or the hub is sent. `updates.auto: false` turns the background part off.
+
+**Settings changed:** `bundle.json` carries the fingerprint of its version, the manifest that of the new one. Different: the page shows the plan text (`install --dry-run` of the new version, which for a dry run may be a version that is not current yet) and asks separately; only then the run applies `install --yes`.
+
+**The run** (`update-run`), one at a time (a lock file with pid and start time):
+1. Free space, the new folder valid, its Node starts.
+2. The new core opens a copy of the database, runs the migrations and closes it (`core --check-store <copy>`, no ports, no plugins).
+3. The core stops through the service manager; the database is copied to `backup/hub-update-<old>-to-<new>.db`; `current` moves; `install --yes` when the settings changed and were accepted; the core starts through the service.
+4. Healthy: `/api/meta` gives the new version within 30 s and the same `epoch` for 60 s, and the providers that are required are on (admin status).
+5. Otherwise: stop, `current` back, the database copy back when the schema version differs, `install --yes` of the old version when its settings had been changed, start, `rolled_back`. A failure of the return itself leaves `failed` with what to run by hand.
+6. A run that was killed is finished at the next core start or by `agent-hub update`: the state file says which step it reached.
+7. After success: versions other than the current, the previous and those with running session hosts are removed; update backups: the last two stay.
+
+**Commands and page:** `agent-hub update [--check] [--yes] [--from <folder>]`, `agent-hub rollback` (says what is lost when the schema differs and asks). API: `GET /api/v1/updates`, commands `updates.check`, `updates.install {version, acceptSettings}`, `updates.rollback`, event `updates.changed`. Settings card "Оновлення" on the desktop and the phone: version, last check, one button. After an update a tab that was open says that the page has to be reloaded and offers the button.
+
+### D5: following Claude Code
+
+`supported-versions.json` becomes `{"claude": {"minimum", "testedUpTo", "knownBad": []}, ...}`. Doctor: below the minimum or known bad fails, above `testedUpTo` is a note, not a warning. The skill `.claude/skills/hub-agent-drift/` for developers of the hub: reads the installed and the tested version, the changelog entries between them, runs the no-model probes (hook fields against fixtures, SDK start, settings block, account check, listing), reports what changed, proposes the change, records new fixtures, runs the plugin's e2e, raises `testedUpTo`.

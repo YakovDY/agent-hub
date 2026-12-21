@@ -159,6 +159,7 @@ export function setupContext(
     nodePath: ctx.nodePath,
     uid: ctx.uid,
     repoRoot: ctx.repoRoot,
+    packagesDir: ctx.packagesDir,
     now: ctx.now,
     userHome: paths.userHome,
     stateDir: paths.stateDir,

@@ -1,3 +1,5 @@
+import { DEFAULT_UPDATE_SOURCE } from "@agent-hub/platform/update-fetch";
+
 /**
  * FB-49 (AD-117): what the core knows about the default provider without touching its code. The
  * boundary test (AD-115, P6) allows this file to name Claude; nothing else in the core may.
@@ -78,3 +80,10 @@ export function explicitProviderConfig(raw: Record<string, unknown>): {
     changed: true,
   };
 }
+
+/**
+ * FB-64: where the hub looks for its own updates by default: the latest GitHub release of the
+ * repository, read over plain HTTPS with no sign-in (one constant, in the platform's fetch code).
+ * `updates.source` in `config.json` replaces it.
+ */
+export const UPDATE_SOURCE = DEFAULT_UPDATE_SOURCE;

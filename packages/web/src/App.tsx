@@ -10,6 +10,7 @@ import {
 import { healthToasts } from "./components/HealthBanner.tsx";
 import { useNow } from "./components/SessionRow.tsx";
 import { type Toast, ToastStack } from "./components/ToastStack.tsx";
+import { reloadToast, useStaleClient } from "./components/update-reload.tsx";
 import { desktopRoute, type SidebarKind } from "./desktop-route.ts";
 import { HubLayout } from "./HubLayout.tsx";
 import { t } from "./i18n/uk.ts";
@@ -35,6 +36,8 @@ import {
   useSearch,
 } from "./router.ts";
 import { splitByProject } from "./state/inactive.ts";
+import { updateInstalling, useUpdates } from "./state/updates.ts";
+import { reloadUpdates, startUpdates, stopUpdates } from "./updates-wiring.ts";
 import { useWideWindow } from "./wide.ts";
 
 // The artifact viewer (Markdown renderer included) loads on first use, like the conversation.
@@ -68,8 +71,12 @@ export function App() {
     sessions,
     health,
     coreStartedAt,
+    coreVersion,
+    epoch,
     providers,
   } = useRoster();
+  const updates = useUpdates();
+  const staleClient = useStaleClient(coreVersion);
   const settings = useMeadowSettings();
   const { sidebarWidth } = settings;
   const now = useNow(15_000);
@@ -100,6 +107,15 @@ export function App() {
     if (state.status === "ready") roster.start();
     if (state.status === "unpaired") roster.stop();
   }, [state.status]);
+
+  // FB-64 D4: the update state follows the session; a new core epoch reads it again.
+  useEffect(() => {
+    if (state.status === "ready") startUpdates();
+    if (state.status === "unpaired") stopUpdates();
+  }, [state.status]);
+  useEffect(() => {
+    if (state.status === "ready" && epoch !== null) reloadUpdates();
+  }, [epoch, state.status]);
 
   // The Dock badge and the document title follow the open request count (E03 AD-57).
   const openCount =
@@ -195,10 +211,12 @@ export function App() {
   // Page-level notices float above the page and never move it (FB-25).
   const toasts: Toast[] = [];
   if (state.status === "ready") {
-    const connection = connectionToast(banner);
+    const connection = connectionToast(banner, updateInstalling(updates));
     if (connection !== null) toasts.push(connection);
     else if (restored) toasts.push(restoredToast());
     toasts.push(...healthToasts({ health, sessions, coreStartedAt, now, providers }));
+    // FB-64: the hub was updated under this open page; it reloads only when the user says so.
+    if (staleClient) toasts.push(reloadToast(() => window.location.reload()));
   }
 
   // The way back to the phone layout shows on a phone-sized screen or a device paired as a phone.

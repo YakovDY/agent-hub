@@ -3,6 +3,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ConfigError, defaultClaudeBin, loadConfig, parseConfig } from "./config.ts";
+import { UPDATE_SOURCE } from "./config-defaults.ts";
 import { readSettings, SettingsError } from "./settings.ts";
 
 function failingKey(fn: () => unknown): string {
@@ -385,5 +386,21 @@ describe("X7: defaultClaudeBin", () => {
         resolveProgram: () => null,
       }),
     ).toBe("claude");
+  });
+});
+
+describe("updates config (FB-64)", () => {
+  it("defaults to automatic checks of the latest GitHub release", () => {
+    const { config, unknownKeys } = parseConfig({}, 0);
+    expect(config.updates).toEqual({ auto: true, source: UPDATE_SOURCE });
+    expect(UPDATE_SOURCE).toMatch(/^https:\/\/github\.com\/.+\/releases\/latest\/download$/);
+    expect(unknownKeys).toEqual([]);
+  });
+
+  it("takes a source and a switch, and names an unknown nested key", () => {
+    const loaded = parseConfig({ updates: { auto: false, source: "/tmp/releases", x: 1 } }, 0);
+    expect(loaded.config.updates).toEqual({ auto: false, source: "/tmp/releases" });
+    expect(loaded.unknownKeys).toEqual(["updates.x"]);
+    expect(() => parseConfig({ updates: { auto: "yes" } }, 0)).toThrow(/boolean/);
   });
 });

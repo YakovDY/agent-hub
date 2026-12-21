@@ -44,6 +44,7 @@ export const EventTypes = {
   providerUpdated: "provider.updated",
   // FB-49 (AD-113): data `{provider, usage}` (ProviderUsageData); sequenced, no content.
   providerUsage: "provider.usage",
+  updatesChanged: "updates.changed",
 } as const;
 export type EventType = (typeof EventTypes)[keyof typeof EventTypes];
 

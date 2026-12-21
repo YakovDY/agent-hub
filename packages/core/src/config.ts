@@ -4,7 +4,7 @@ import { isAbsolute, posix, win32 } from "node:path";
 import { RemoteOrigin, UPLOAD_LIMITS } from "@agent-hub/contract";
 import { resolveProgram } from "@agent-hub/platform/paths";
 import { z } from "zod";
-import { CLAUDE_LEGACY_KEYS, CLAUDE_PACKAGE } from "./config-defaults.ts";
+import { CLAUDE_LEGACY_KEYS, CLAUDE_PACKAGE, UPDATE_SOURCE } from "./config-defaults.ts";
 import { expandHome } from "./settings.ts";
 
 const port = z.number().int().min(0).max(65535);
@@ -26,6 +26,13 @@ const UploadsConfig = z.object({
     .positive()
     .max(UPLOAD_LIMITS.totalBytes)
     .default(UPLOAD_LIMITS.totalBytes),
+});
+
+/** FB-64: the hub's own update; `auto: false` turns the background check and download off. */
+const UpdatesConfig = z.object({
+  auto: z.boolean().default(true),
+  /** An address (https) or a folder holding `manifest.json`, `manifest.sig` and the bundles. */
+  source: z.string().min(1).max(2048).default(UPDATE_SOURCE),
 });
 
 /** FB-49 (AD-117): a provider is an absolute module path or a package name. */
@@ -64,6 +71,7 @@ export const ConfigFile = z.object({
     ttlHours: UPLOAD_LIMITS.ttlHours,
     maxTotalBytes: UPLOAD_LIMITS.totalBytes,
   }),
+  updates: UpdatesConfig.default({ auto: true, source: UPDATE_SOURCE }),
   allowedHosts: z.array(z.string().min(1)).default([]),
   // FB-49: `2` = the explicit form (providers as written); absent = legacy (Claude lifted in).
   configVersion: z.union([z.literal(1), z.literal(2)]).optional(),
@@ -153,7 +161,11 @@ export interface LoadedConfig {
   unknownKeys: string[];
 }
 
-const NESTED: Record<string, z.ZodObject> = { swttch: SwttchConfig, uploads: UploadsConfig };
+const NESTED: Record<string, z.ZodObject> = {
+  swttch: SwttchConfig,
+  uploads: UploadsConfig,
+  updates: UpdatesConfig,
+};
 
 function findUnknownKeys(raw: Record<string, unknown>): string[] {
   const unknown: string[] = [];

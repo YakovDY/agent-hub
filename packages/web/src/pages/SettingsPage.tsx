@@ -18,6 +18,7 @@ import { AlertsSwitch } from "../components/AlertsSwitch.tsx";
 import { AppearanceSettings } from "../components/AppearanceSettings.tsx";
 import { SettingsCard } from "../components/SettingsCard.tsx";
 import { Toggle } from "../components/Toggle.tsx";
+import { UpdatesCard } from "../components/UpdatesCard.tsx";
 import { formatDateTime, formatTimeSeconds } from "../i18n/format.ts";
 import { type PlainKey, t } from "../i18n/uk.ts";
 import { meadowSettings } from "../meadow-settings/store.ts";
@@ -302,6 +303,7 @@ export function SettingsPage() {
       <SettingsCard title={t("alerts.heading")}>
         <AlertsSwitch heading={false} />
       </SettingsCard>
+      <UpdatesCard />
       <SettingsCard title={t("settings.core")}>
         <p className="muted">
           {meta

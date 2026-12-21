@@ -25,6 +25,26 @@
       "types": "./dist/paths.d.ts",
       "default": "./dist/paths.js"
     },
+    "./layout": {
+      "development": "./src/layout.ts",
+      "types": "./dist/layout.d.ts",
+      "default": "./dist/layout.js"
+    },
+    "./update-fetch": {
+      "development": "./src/update-fetch.ts",
+      "types": "./dist/update-fetch.d.ts",
+      "default": "./dist/update-fetch.js"
+    },
+    "./update-run": {
+      "development": "./src/update-run.ts",
+      "types": "./dist/update-run.d.ts",
+      "default": "./dist/update-run.js"
+    },
+    "./update-store": {
+      "development": "./src/update-store.ts",
+      "types": "./dist/update-store.d.ts",
+      "default": "./dist/update-store.js"
+    },
     "./lifecycle": {
       "development": "./src/lifecycle.ts",
       "types": "./dist/lifecycle.d.ts",
@@ -69,6 +89,21 @@
       "development": "./src/log.ts",
       "types": "./dist/log.d.ts",
       "default": "./dist/log.js"
+    },
+    "./release-keys": {
+      "development": "./src/release-keys.ts",
+      "types": "./dist/release-keys.d.ts",
+      "default": "./dist/release-keys.js"
+    },
+    "./release-manifest": {
+      "development": "./src/release-manifest.ts",
+      "types": "./dist/release-manifest.d.ts",
+      "default": "./dist/release-manifest.js"
+    },
+    "./update-file": {
+      "development": "./src/update-file.ts",
+      "types": "./dist/update-file.d.ts",
+      "default": "./dist/update-file.js"
     }
   }
 }

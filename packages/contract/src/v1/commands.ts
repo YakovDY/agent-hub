@@ -8,6 +8,7 @@ import { UsageSnapshot } from "./providers.ts";
 import { FormFactor, PairingTarget, PushSubscriptionIn } from "./remote.ts";
 import { Session } from "./sessions.ts";
 import { MESSAGE_TEXT_MAX, PermissionMode, SendResult } from "./steer.ts";
+import { UpdateStatus } from "./updates.ts";
 import { UPLOAD_LIMITS, UploadId } from "./uploads.ts";
 
 /**
@@ -71,6 +72,9 @@ export const CommandNames = {
   sessionsContinue: "sessions.continue",
   sessionsSetModel: "sessions.setModel",
   providersRefreshUsage: "providers.refreshUsage",
+  updatesCheck: "updates.check",
+  updatesInstall: "updates.install",
+  updatesRollback: "updates.rollback",
   attentionAnswer: "attention.answer",
   subagentsAskStatus: "subagents.askStatus",
   subagentsMarkFalseAlarm: "subagents.markFalseAlarm",
@@ -459,3 +463,42 @@ export const ProvidersRefreshUsageAccepted = CommandAccepted(
   z.object({ usage: UsageSnapshot.nullable() }),
 );
 export type ProvidersRefreshUsageAccepted = z.infer<typeof ProvidersRefreshUsageAccepted>;
+
+/**
+ * FB-64 `updates.check`: looks for a newer version now. 422 `unsupported` in a checkout. Answers
+ * when the check itself is done; a download that follows goes on (state `downloading`, then
+ * `updates.changed`).
+ */
+export const UpdatesCheck = CommandBase;
+export type UpdatesCheck = z.infer<typeof UpdatesCheck>;
+export const UpdatesCheckAccepted = CommandAccepted(z.object({ updates: UpdateStatus }));
+export type UpdatesCheckAccepted = z.infer<typeof UpdatesCheckAccepted>;
+
+/**
+ * FB-64 `updates.install`: installs the version that is `ready` (`version` guards against another
+ * one having come meanwhile: 409 `update_changed`). 409 `update_settings_consent` when it changes
+ * settings and `acceptSettings` is not true. Accepted means it was taken: the core restarts, and
+ * the result is read from `GET /api/v1/updates` afterwards.
+ */
+export const UpdatesInstall = CommandBase.extend({
+  version: z.string().max(64),
+  acceptSettings: z.boolean().optional(),
+});
+export type UpdatesInstall = z.infer<typeof UpdatesInstall>;
+export const UpdatesInstallAccepted = CommandAccepted(z.object({ updates: UpdateStatus }));
+export type UpdatesInstallAccepted = z.infer<typeof UpdatesInstallAccepted>;
+
+/**
+ * FB-64 `updates.rollback`: back to the previous version. 409 `update_settings_consent` when
+ * `previous.settingsChanged` and no `acceptSettings`. 409 `update_data_loss` when that
+ * restores an older database and `acceptDataLoss` is not true.
+ */
+export const UpdatesRollback = CommandBase.extend({
+  version: z.string().max(64),
+  acceptDataLoss: z.boolean().optional(),
+  /** Needed (409 `update_settings_consent`) when `previous.settingsChanged` is true. */
+  acceptSettings: z.boolean().optional(),
+});
+export type UpdatesRollback = z.infer<typeof UpdatesRollback>;
+export const UpdatesRollbackAccepted = CommandAccepted(z.object({ updates: UpdateStatus }));
+export type UpdatesRollbackAccepted = z.infer<typeof UpdatesRollbackAccepted>;

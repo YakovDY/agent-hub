@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { detectServiceKind, type ShutdownAnswer, serviceManager } from "./service.ts";
-import { buildTaskXml, quoteArg, taskBytes } from "./service-task.ts";
+import { buildTaskXml, quoteArg, taskAction, taskBytes } from "./service-task.ts";
 import { depsOf, failure, recorder, type Script, specOf, tempDir } from "./service-test-support.ts";
 
 const SID = "S-1-5-21-1111-2222-3333-1001";
@@ -359,5 +359,25 @@ describe("task state, stop and uninstall edge cases", () => {
     expect(problem).toContain("wsl --shutdown");
     expect(problem).toContain("agent-hub uninstall");
     expect(problem).toContain("[boot] systemd=true");
+  });
+});
+
+describe("taskAction", () => {
+  const spec = specOf("/tmp/x");
+  const base = {
+    spec,
+    taskFile: "C:\\s\\t.xml",
+    runner: "C:\\r\\runner.js",
+    systemRoot: "C:\\Windows",
+  };
+  it("runs the core through conhost, or through wsl.exe for the WSL task", () => {
+    const native = taskAction({ ...base, wsl: null });
+    expect(native.command).toBe("C:\\Windows\\System32\\conhost.exe");
+    expect(native.args).toMatch(/^--headless .*runner\.js/);
+    const wsl = taskAction({
+      ...base,
+      wsl: { sys32Win: "C:\\Windows\\System32", distro: "Ubuntu 24", user: "me" },
+    });
+    expect(wsl.args).toContain('wsl.exe" -d "Ubuntu 24" -u me --exec');
   });
 });

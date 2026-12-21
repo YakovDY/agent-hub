@@ -1,0 +1,328 @@
+/**
+ * The real parts of an update run (FB-64 D4) for `agent-hub update-run`, `update` and `rollback`:
+ * the platform's `RunDeps` filled from the install context (the service manager the install
+ * recorded, the state dir, the version folders). Tests replace any part through
+ * `ctx.updateParts`.
+ */
+
+import { execFile } from "node:child_process";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  statfsSync,
+  statSync,
+} from "node:fs";
+import { join } from "node:path";
+import { AdminProviders } from "@agent-hub/contract";
+import {
+  type BundleLayout,
+  bundleNodeRelative,
+  listVersions,
+  readCurrent,
+  switchCurrent,
+  VERSIONS_NAME,
+} from "@agent-hub/platform/layout";
+import { identify, isAlive, startTimeOf } from "@agent-hub/platform/lifecycle";
+import { runTool, type ToolResult } from "@agent-hub/platform/service";
+import { DEFAULT_RUN_TIMES, type RunDeps, type RunOptions } from "@agent-hub/platform/update-run";
+import {
+  copyStore,
+  readStoreSchema,
+  removeStoreFiles,
+  restoreStore,
+} from "@agent-hub/platform/update-store";
+import {
+  AdminResponseError,
+  adminRequest,
+  adminSocketPath,
+  CoreUnreachableError,
+} from "../admin-client.ts";
+import { type InstallContext, installPaths, readInstallConfig } from "./context.ts";
+import { listHosts } from "./hosts.ts";
+import { readManifest } from "./manifest.ts";
+import { fetchMeta } from "./preflight.ts";
+import { buildService } from "./service.ts";
+
+/** The CLI of a version folder: `agent-hub.mjs`, run by that folder's own node. */
+export function versionCommand(
+  layout: BundleLayout,
+  version: string,
+): { node: string; cli: string; core: string; dir: string } {
+  const dir = join(layout.installRoot, VERSIONS_NAME, version);
+  const modules = join(dir, "node_modules", "@agent-hub");
+  return {
+    dir,
+    node: join(dir, bundleNodeRelative()),
+    cli: join(modules, "cli", "bin", "agent-hub.mjs"),
+    core: join(modules, "core", "dist", "main.js"),
+  };
+}
+
+/** Runs a program of a version folder with this context's environment (HOME, AGENT_HUB_HOME, …). */
+export function runWithEnv(
+  ctx: InstallContext,
+  command: string,
+  args: string[],
+  timeoutMs: number,
+): Promise<ToolResult> {
+  return new Promise((done) => {
+    try {
+      execFile(
+        command,
+        args,
+        {
+          timeout: timeoutMs,
+          windowsHide: true,
+          maxBuffer: 8 * 1024 * 1024,
+          env: { ...process.env, ...ctx.env },
+        },
+        (error, stdout, stderr) =>
+          done({
+            ok: !error,
+            code: error ? String((error as NodeJS.ErrnoException).code ?? "error") : "0",
+            stdout: String(stdout),
+            stderr: String(stderr).trim(),
+          }),
+      );
+    } catch (error) {
+      done({ ok: false, code: "error", stdout: "", stderr: String(error) });
+    }
+  });
+}
+
+/**
+ * The context with the port offset the install recorded in its manifest (when there is one), so
+ * that every child (`install --yes`, `install --dry-run`) works with the same ports as the
+ * running hub and not only with the offset of the terminal it was started from.
+ */
+export function withInstalledOffset(ctx: InstallContext): InstallContext {
+  const offset = readManifest(installPaths(ctx).manifest)?.service.portOffset;
+  return offset === undefined
+    ? ctx
+    : { ...ctx, env: { ...ctx.env, AGENT_HUB_PORT_OFFSET: String(offset) } };
+}
+
+/**
+ * The version's own `core --check-store <copy>`: it opens the copy of the store, migrates it and
+ * closes it (no ports, no plugins). The schema of the copy, or a code (`migration`, …).
+ */
+export async function checkStoreOf(
+  ctx: InstallContext,
+  version: string,
+  copy: string,
+): Promise<{ schema: number } | { code: string }> {
+  if (ctx.layout.kind !== "bundle") return { code: "migration" };
+  const command = versionCommand(ctx.layout, version);
+  const result = await runWithEnv(
+    ctx,
+    command.node,
+    [command.core, "--check-store", copy],
+    120_000,
+  );
+  const line = `${result.stdout}\n${result.stderr}`
+    .split("\n")
+    .map((text) => text.trim())
+    .find((text) => text.startsWith("{"));
+  let parsed: { schema?: unknown; code?: unknown } = {};
+  try {
+    parsed = line === undefined ? {} : JSON.parse(line);
+  } catch {
+    parsed = {};
+  }
+  if (result.ok && typeof parsed.schema === "number") return { schema: parsed.schema };
+  return { code: typeof parsed.code === "string" ? parsed.code : "migration" };
+}
+
+/** Free space the run wants beyond the new version itself: two copies of the store and some room. */
+const ROOM_BYTES = 50 * 1024 * 1024;
+
+export async function buildRunDeps(ctx: InstallContext): Promise<RunDeps> {
+  const layout = ctx.layout;
+  if (layout.kind !== "bundle") throw new Error("updates need a bundle install");
+  const parts = ctx.updateParts ?? {};
+  const paths = installPaths(ctx);
+  const manifest = readManifest(paths.manifest);
+  const configCtx = withInstalledOffset(ctx);
+  const { apiPort } = readInstallConfig(configCtx, paths);
+  const service = parts.service ?? (await buildService(ctx, paths, manifest));
+  const socketPath = adminSocketPath(ctx.env);
+  const root = layout.installRoot;
+  const db = join(paths.stateDir, "hub.db");
+  const logFile = join(paths.logsDir, "update-run.log");
+  const now = parts.now ?? (() => new Date());
+
+  const coreGone = async (): Promise<boolean> => {
+    try {
+      await adminRequest("GET", "/admin/v1/status", { socketPath, timeoutMs: 1500 });
+      return false;
+    } catch (error) {
+      if (error instanceof AdminResponseError) return false;
+      if (
+        !(error instanceof CoreUnreachableError) &&
+        (error as NodeJS.ErrnoException).code === undefined
+      ) {
+        return false;
+      }
+    }
+    if ((await fetchMeta(apiPort, 1000)) !== null) return false;
+    try {
+      const lock = JSON.parse(readFileSync(join(paths.stateDir, "core.lock"), "utf8")) as {
+        pid?: unknown;
+        startTime?: unknown;
+      };
+      // The pid together with its start time: a reused pid is not the core.
+      if (typeof lock.pid === "number" && isAlive(lock.pid)) {
+        const state = await identify({
+          pid: lock.pid,
+          startTime: typeof lock.startTime === "string" ? lock.startTime : null,
+        });
+        if (state === "same" || state === "unknown") return false;
+      }
+    } catch {
+      // no lock file: gone
+    }
+    return true;
+  };
+
+  const run = (command: string, args: string[], timeoutMs: number) =>
+    runWithEnv(configCtx, command, args, timeoutMs);
+
+  const deps: RunDeps = {
+    stateDir: paths.stateDir,
+    times: parts.times ?? DEFAULT_RUN_TIMES,
+    pid: process.pid,
+    now,
+    mono: parts.mono ?? (() => performance.now()),
+    sleep: parts.sleep ?? ((ms) => new Promise((done) => setTimeout(done, ms))),
+    startTimeOf,
+    identify: (record) => identify({ pid: record.pid, startTime: record.startTime }),
+    backupPath: (from, to) => join(paths.backupDir, `hub-update-${from}-to-${to}.db`),
+    currentVersion: () => readCurrent(root)?.version ?? null,
+    async prepare(to, back) {
+      // The new version, and the one to return to: each folder is there and its node starts.
+      for (const version of [to, back]) {
+        if (!listVersions(root).includes(version)) return "files";
+        const started = await run(versionCommand(layout, version).node, ["--version"], 10_000);
+        if (!started.ok) return "node";
+      }
+      try {
+        const stats = statfsSync(paths.stateDir);
+        const free = Number(stats.bavail) * Number(stats.bsize);
+        const size = existsSync(db) ? statSync(db).size : 0;
+        if (free < size * 2 + ROOM_BYTES) return "space";
+      } catch {
+        // cannot tell: the copy itself fails loudly when there is no room
+      }
+      return null;
+    },
+    async checkStore(to, copy) {
+      if (parts.checkStore) return parts.checkStore(to, copy);
+      return checkStoreOf(configCtx, to, copy);
+    },
+    async stopCore() {
+      return (await service.stop()).ok;
+    },
+    coreGone,
+    async startCore() {
+      return (await service.start()).ok;
+    },
+    copyStore: (dest) => copyStore(db, dest),
+    storeSchema: () => readStoreSchema(db),
+    restoreStore: (copy) => restoreStore(copy, db),
+    walLeft: () => existsSync(`${db}-wal.replaced`),
+    removeFile: (path) => removeStoreFiles(path),
+    switchTo: (version) => switchCurrent(root, version),
+    async dryRun(version) {
+      if (parts.dryRun) return parts.dryRun(version);
+      const command = versionCommand(layout, version);
+      const result = await run(command.node, [command.cli, "install", "--dry-run"], 120_000);
+      return result.ok;
+    },
+    async install(version) {
+      if (parts.install) return parts.install(version);
+      const command = versionCommand(layout, version);
+      const result = await run(
+        command.node,
+        [command.cli, "install", "--yes", "--no-wait"],
+        180_000,
+      );
+      return result.ok;
+    },
+    meta: async () => {
+      const meta = await fetchMeta(apiPort, 1500);
+      return meta === null ? null : { coreVersion: meta.coreVersion, epoch: meta.epoch };
+    },
+    async providersOn() {
+      try {
+        const answer = AdminProviders.parse(
+          await adminRequest("GET", "/admin/v1/providers", { socketPath, timeoutMs: 3000 }),
+        );
+        // The first entry is the required first-party provider.
+        return answer.providers.find((entry) => entry.index === 0)?.state === "on";
+      } catch {
+        return false;
+      }
+    },
+    prune(keep) {
+      return pruneVersions(ctx, layout, paths.hostsDir, keep, parts.hostVersions);
+    },
+    log(line) {
+      try {
+        mkdirSync(paths.logsDir, { recursive: true, mode: 0o700 });
+        appendFileSync(logFile, `${now().toISOString()} ${line}\n`, { mode: 0o600 });
+      } catch {
+        // a log that cannot be written never stops a run
+      }
+    },
+  };
+  return deps;
+}
+
+/**
+ * After a success: every version folder that is neither `keep` nor used by a running session
+ * host is removed. When the hosts cannot all be read, or the OS gives no command line, nothing is.
+ */
+async function pruneVersions(
+  ctx: InstallContext,
+  layout: BundleLayout,
+  hostsDir: string,
+  keep: readonly string[],
+  injected?: () => Promise<ReadonlySet<string> | null>,
+): Promise<void> {
+  const used = injected ? await injected() : await hostVersions(ctx, layout, hostsDir);
+  if (used === null) return;
+  for (const version of listVersions(layout.installRoot)) {
+    if (keep.includes(version) || used.has(version)) continue;
+    rmSync(join(layout.installRoot, VERSIONS_NAME, version), { recursive: true, force: true });
+  }
+}
+
+/** The versions the running session hosts run from (read from their command lines), or null. */
+async function hostVersions(
+  ctx: InstallContext,
+  layout: BundleLayout,
+  hostsDir: string,
+): Promise<ReadonlySet<string> | null> {
+  if (process.platform === "win32") return null;
+  const paths = installPaths(ctx);
+  const hosts = await listHosts(hostsDir, paths.hostToken, 0, {
+    ...(ctx.ipc ? { ipc: ctx.ipc } : {}),
+    hubDb: join(paths.stateDir, "hub.db"),
+  });
+  const used = new Set<string>();
+  const prefix = join(layout.installRoot, VERSIONS_NAME);
+  for (const host of hosts) {
+    if (host.pid === null) return null;
+    const out = await runTool("ps", ["-o", "args=", "-p", String(host.pid)], { timeoutMs: 3000 });
+    if (!out.ok) return null;
+    const at = out.stdout.indexOf(`${prefix}/`);
+    if (at < 0) return null;
+    used.add(out.stdout.slice(at + prefix.length + 1).split("/")[0] ?? "");
+  }
+  return used;
+}
+
+export type { RunOptions };

@@ -5,18 +5,20 @@
  */
 import { accessSync, constants, existsSync, readFileSync } from "node:fs";
 import { delimiter, isAbsolute, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import type { WinAcl } from "@agent-hub/platform/acl";
 import type { FileGuard } from "@agent-hub/platform/fs";
 import type { Ipc } from "@agent-hub/platform/ipc";
+import { detectLayout, type Layout, recordedPaths } from "@agent-hub/platform/layout";
 import { osKind } from "@agent-hub/platform/os";
 import {
   homeDir as platformHomeDir,
   stateDir as platformStateDir,
 } from "@agent-hub/platform/paths";
-import type { ServiceDeps } from "@agent-hub/platform/service";
+import type { ServiceDeps, ServiceManager } from "@agent-hub/platform/service";
 import { LAUNCHD_LABEL } from "@agent-hub/platform/service";
 import type { TailscaleDeps } from "@agent-hub/platform/tailscale";
+import type { UpdateFetchOptions } from "@agent-hub/platform/update-fetch";
+import type { RunTimes, StartRunOptions } from "@agent-hub/platform/update-run";
 import type { SetupLoader } from "./providers.ts";
 
 export { LAUNCHD_LABEL };
@@ -24,19 +26,58 @@ export { LAUNCHD_LABEL };
 const DEFAULT_API_PORT = 47800;
 const DEFAULT_HOOK_PORT = 47801;
 
+/** The outside world `agent-hub setup` touches; tests inject the parts they script. */
+export interface SetupHost {
+  /** Whether nothing listens on `port` on this machine's loopback. */
+  portFree(port: number): Promise<boolean>;
+  /** WSL: the text of Windows' `netstat -an` (3 s at most), or null when it cannot be had. */
+  windowsNetstat(): Promise<string | null>;
+  /** Opens `url` in the user's browser without a shell; false when no browser could be opened. */
+  openBrowser(url: string): Promise<boolean>;
+}
+
+/** The parts of an update run a test replaces (FB-64 D4); each one defaults to the real thing. */
+export interface UpdateParts {
+  service: ServiceManager;
+  times: RunTimes;
+  now: () => Date;
+  sleep: (ms: number) => Promise<void>;
+  /** The monotonic clock of the run's waits (ms). */
+  mono: () => number;
+  /** Public keys the manifest signature must match. */
+  keys: readonly string[];
+  fetch: UpdateFetchOptions;
+  /** Starts the run (default: a detached process of the new version's own node). */
+  start: (options: StartRunOptions) => Promise<void>;
+  /** The plan text of `agent-hub install --dry-run` of a version (default: its own CLI). */
+  plan: (version: string) => Promise<{ ok: boolean; stdout: string; stderr: string }>;
+  /** `agent-hub install --dry-run` of a version: true when its settings step would pass. */
+  dryRun: (version: string) => Promise<boolean>;
+  /** `agent-hub install --yes` of a version. */
+  install: (version: string) => Promise<boolean>;
+  /** Step 2 of a run: the new version opens a copy of the store (default: `core --check-store`). */
+  checkStore: (version: string, copy: string) => Promise<{ schema: number } | { code: string }>;
+  /** The versions running session hosts use, or null when that cannot be told. */
+  hostVersions: () => Promise<ReadonlySet<string> | null>;
+}
+
 export interface InstallContext {
   /** Environment the paths come from (`HOME`, `AGENT_HUB_HOME`, `AGENT_HUB_PORT_OFFSET`, `PATH`). */
   env: NodeJS.ProcessEnv;
   /** `process.version` of the node the LaunchAgent will run (e.g. `v26.13.0`). */
   nodeVersion: string;
-  /** Absolute node path written to the plist's `ProgramArguments`. */
+  /** Absolute node path written to the plist's `ProgramArguments` (a bundle: through `current`). */
   nodePath: string;
   uid: number;
-  /** The agent-hub checkout. */
+  /** Where this code lives (FB-98 D1): a checkout or a bundle. */
+  layout: Layout;
+  /** The folder that holds `node_modules`: the checkout, or a bundle's `current`. */
   repoRoot: string;
-  /** The built core the LaunchAgent runs: `<repo>/packages/core/dist/main.js`. */
+  /** The folder of the hub's packages: `<repo>/packages`, or a bundle's `current/node_modules/@agent-hub`. */
+  packagesDir: string;
+  /** The built core the LaunchAgent runs: `<packagesDir>/core/dist/main.js`. */
   coreMain: string;
-  /** Target of the `~/.local/bin/agent-hub` link: `<repo>/packages/cli/bin/agent-hub.mjs`. */
+  /** Target of the `~/.local/bin/agent-hub` link: `<packagesDir>/cli/bin/agent-hub.mjs` (a bundle: `agent-hub-bundle`). */
   cliBin: string;
   /** `process.platform` stand-in for the hook form (default: the real one). */
   platform?: string;
@@ -72,22 +113,40 @@ export interface InstallContext {
   metaTimeoutMs: number;
   /** FB-82 X8: the endpoints (default: the process's own); tests inject a win32 one. */
   ipc?: Ipc;
+  /** `agent-hub update`, `rollback` and `update-run`: replacements (tests). */
+  updateParts?: Partial<UpdateParts>;
+  /** `agent-hub setup`: replacements for the parts that touch the machine (tests). */
+  setupHost?: Partial<SetupHost>;
   /** `uninstall --stop-hosts`: SIGTERM a host this long after `stop` (default 10 s; tests). */
   hostStopGraceMs?: number;
 }
 
-/** The checkout this file belongs to (`packages/cli/{src,dist}/install/context.*`). */
-export const REPO_ROOT = fileURLToPath(new URL("../../../../", import.meta.url)).replace(/\/$/, "");
+/** Where this file lives: a checkout or a bundle's version folder (`packages/cli/{src,dist}/install/`). */
+export const LAYOUT = detectLayout(import.meta.url);
+/** The folder that holds `node_modules` (the checkout, or the bundle's real version folder). */
+export const REPO_ROOT = LAYOUT.root;
 
-export function defaultInstallContext(): InstallContext {
+export function defaultInstallContext(layout: Layout = LAYOUT): InstallContext {
+  const recorded = recordedPaths(layout, process.execPath);
   return {
     env: process.env,
     nodeVersion: process.version,
-    nodePath: process.execPath,
+    nodePath: recorded.nodePath,
     uid: process.getuid?.() ?? 0,
-    repoRoot: REPO_ROOT,
-    coreMain: join(REPO_ROOT, "packages", "core", "dist", "main.js"),
-    cliBin: join(REPO_ROOT, "packages", "cli", "bin", "agent-hub.mjs"),
+    layout,
+    repoRoot: recorded.repoRoot,
+    packagesDir: recorded.packagesDir,
+    coreMain: join(recorded.packagesDir, "core", "dist", "main.js"),
+    // A bundle's POSIX link runs a small sh launcher that finds the bundled node: the user's
+    // computer may have none on PATH. Windows runs `node <launcher>` from the `.cmd`.
+    cliBin: join(
+      recorded.packagesDir,
+      "cli",
+      "bin",
+      layout.kind === "bundle" && process.platform !== "win32"
+        ? "agent-hub-bundle"
+        : "agent-hub.mjs",
+    ),
     launchctl: "/bin/launchctl",
     tailscaleAppPath: "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
     lsof: "/usr/sbin/lsof",

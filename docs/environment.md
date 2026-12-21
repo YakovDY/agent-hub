@@ -38,6 +38,7 @@ Needs `npm run build` first (the dev core serves the built web client and the se
 | `packages/web/`, `packages/cli/`, `docs/`, `spikes/`, `_bmad*`, `*.md`, unit-test files, fixtures | none | none |
 | hook shim, `packages/provider-claude/src/hook-ingress/`, `e2e/src/support/hook-settings.ts` | E01, E03 | hooks, held-hook, attention, question, restart-attention, recovery, metrics, subagents, tty-hold, signed-out |
 | `core/src/domain/folders*.ts`, `api/folders-route.ts` (FB-97 folder browser) | none | none |
+| `core/src/domain/updates/`, `api/updates-routes.ts`, `check-store.ts` (FB-64 hub update) | none | none |
 | `provider-claude/src/account.ts`, `folder-trust.ts`, `core/src/providers/launch` (FB-95) | none | signed-out (no model request: an empty profile) |
 | `packages/provider-claude/src/attention/`, `control/approval-responder`, `api/attention-*` | E03 | attention, held-hook, question, restart-attention, tty-hold |
 | `packages/provider-claude/src/watchdog/`, `api/watchdog-*` | E04 | watchdog, subagents |

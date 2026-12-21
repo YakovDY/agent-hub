@@ -2,11 +2,15 @@ import { lazy, type ReactNode, Suspense, useEffect } from "react";
 import { events, roster, useRoster, useSession } from "../app-state.ts";
 import { session } from "../auth/session.ts";
 import { restoredToast, useRestored } from "../components/Banner.tsx";
+import { SettingsDot } from "../components/SettingsDot.tsx";
 import { type Toast, ToastStack } from "../components/ToastStack.tsx";
+import { reloadToast, useStaleClient } from "../components/update-reload.tsx";
 import { type PlainKey, t } from "../i18n/uk.ts";
 import { PairPage } from "../pages/PairPage.tsx";
 import { linkTo, navigate, usePath } from "../router.ts";
 import { splitByProject } from "../state/inactive.ts";
+import { updateInstalling, useUpdates } from "../state/updates.ts";
+import { reloadUpdates, startUpdates, stopUpdates } from "../updates-wiring.ts";
 import { LayoutSwitch } from "./LayoutSwitch.tsx";
 import { useLink, watchLink } from "./link-health.ts";
 import { PhoneAttention, PhoneRequestPage } from "./PhoneAttention.tsx";
@@ -60,6 +64,7 @@ export function PhoneTabs({
           aria-current={current === tab.kind ? "page" : undefined}
         >
           {tab.kind === "attention" ? `${t(tab.label)} (${attentionCount})` : t(tab.label)}
+          {tab.kind === "settings" && <SettingsDot />}
         </a>
       ))}
     </nav>
@@ -76,7 +81,18 @@ export function phoneTab(kind: PhoneRoute["kind"]): string {
 }
 
 /** The phone's link notice as a toast: an unreachable hub is an error, connecting is not. */
-export function linkToast(text: string, unreachable: boolean): Toast {
+export function linkToast(text: string, unreachable: boolean, updating = false): Toast {
+  // FB-64: while the hub switches versions the lost link is expected, not an error.
+  if (updating) {
+    return {
+      key: "link",
+      tone: "info",
+      title: t("updates.connection.title"),
+      body: t("updates.connection.body"),
+      sticky: true,
+      attrs: { "data-link": "updating" },
+    };
+  }
   return {
     key: "link",
     tone: unreachable ? "error" : "info",
@@ -89,7 +105,9 @@ export function linkToast(text: string, unreachable: boolean): Toast {
 /** The phone shell (`/m/…`): same session states as the desktop `App`, one column. */
 export function PhoneApp() {
   const state = useSession();
-  const { attention, projects } = useRoster();
+  const { attention, projects, coreVersion, epoch } = useRoster();
+  const updates = useUpdates();
+  const staleClient = useStaleClient(coreVersion);
   const link = useLink();
   const path = usePath();
   const route = parsePhonePath(path);
@@ -107,6 +125,15 @@ export function PhoneApp() {
   }, [state.status]);
 
   useEffect(() => watchLink({ socket: events }), []);
+
+  // FB-64 D4: the update state follows the session; a new core epoch reads it again.
+  useEffect(() => {
+    if (state.status === "ready") startUpdates();
+    if (state.status === "unpaired") stopUpdates();
+  }, [state.status]);
+  useEffect(() => {
+    if (state.status === "ready" && epoch !== null) reloadUpdates();
+  }, [epoch, state.status]);
 
   const open = splitByProject(
     attention.filter((a) => a.state === "open"),
@@ -200,8 +227,10 @@ export function PhoneApp() {
     link.banner !== t("link.catchingUp");
   const restored = useRestored(link.banner !== null, troubled);
   const toasts: Toast[] = [];
-  if (ready && link.banner !== null) toasts.push(linkToast(link.banner, troubled));
-  else if (ready && restored) toasts.push(restoredToast());
+  if (ready && link.banner !== null) {
+    toasts.push(linkToast(link.banner, troubled, updateInstalling(updates)));
+  } else if (ready && restored) toasts.push(restoredToast());
+  if (ready && staleClient) toasts.push(reloadToast(() => window.location.reload()));
   const tab = phoneTab(route.kind);
   return (
     <div className={route.kind === "session" ? "phone phone-fill" : "phone"}>

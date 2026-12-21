@@ -26,7 +26,12 @@ import {
 } from "./checks.ts";
 import { buildBlock } from "./settings-block.ts";
 
-const SUPPORTED = { claude: ["2.1.333"], swttch: ["0.39.1", "0.39.2"], sdk: ["0.3.333"] };
+const SDK_RANGE = { minimum: "0.3.333", testedUpTo: "0.3.333", knownBad: [] };
+const SUPPORTED = {
+  claude: { minimum: "2.1.333", testedUpTo: "2.1.353", knownBad: ["2.1.340"] },
+  swttch: { minimum: "0.39.1", testedUpTo: "0.39.2", knownBad: [] },
+  sdk: SDK_RANGE,
+};
 const ALL_ACTIONS = ["interrupt", "send_message", "answer_tool", "activity", "set_model"];
 const ROW = {
   pid: 4242,
@@ -56,24 +61,39 @@ describe("doctor checks (pure)", () => {
     expect(JSON.stringify(unknown).toLowerCase()).not.toContain("swttch");
   });
 
-  it("versions: supported pass; another version or an unknown one warns", () => {
+  it("versions: from the minimum up to the last tested pass; unknown warns", () => {
     expect(versionsCheck({ claude: "2.1.333", swttch: "0.39.1" }, SUPPORTED).status).toBe("pass");
-    expect(versionsCheck({ claude: "2.1.333", swttch: "0.39.2" }, SUPPORTED).status).toBe("pass");
-    const other = versionsCheck({ claude: "2.1.400", swttch: null }, SUPPORTED);
-    expect(other.status).toBe("warn");
-    expect(other.details).toEqual([
-      "claude 2.1.400 is not in supported-versions.json (2.1.333)",
-      "swttch version unknown",
+    expect(versionsCheck({ claude: "2.1.353", swttch: "0.39.2" }, SUPPORTED).status).toBe("pass");
+    const unknown = versionsCheck({ claude: "2.1.333", swttch: null }, SUPPORTED);
+    expect(unknown).toMatchObject({ status: "warn", details: ["swttch version unknown"] });
+  });
+
+  it("versions: newer than the last tested is a note, not a warning", () => {
+    const check = versionsCheck({ claude: "2.1.400", swttch: "0.39.4" }, SUPPORTED);
+    expect(check.status).toBe("pass");
+    expect(check.details).toEqual([
+      "claude 2.1.400 is newer than the last tested 2.1.353",
+      "swttch 0.39.4 is newer than the last tested 0.39.2",
     ]);
   });
 
-  it("versions: a swttch version of 0.39.4 is named, never reported unknown", () => {
-    const check = versionsCheck({ claude: "2.1.333", swttch: "0.39.4" }, SUPPORTED);
-    expect(check.status).toBe("warn");
-    expect(check.details).toEqual([
-      "swttch 0.39.4 is not in supported-versions.json (0.39.1, 0.39.2)",
+  it("versions: below the minimum or known bad fails for Claude and warns for Swttch", () => {
+    const low = versionsCheck({ claude: "2.1.332", swttch: "0.39.0" }, SUPPORTED);
+    expect(low.status).toBe("fail");
+    expect(low.details).toEqual([
+      "claude 2.1.332 is below the minimum 2.1.333 (supported-versions.json)",
+      "swttch 0.39.0 is below the minimum 0.39.1 (supported-versions.json)",
     ]);
-    expect(check.details.join(" ")).not.toContain("unknown");
+    expect(versionsCheck({ claude: "2.1.340" }, SUPPORTED)).toMatchObject({
+      status: "fail",
+      details: ["claude 2.1.340 is known to be bad (supported-versions.json)"],
+    });
+    const swttchOnly = versionsCheck({ claude: "2.1.333", swttch: "0.39.0" }, SUPPORTED);
+    expect(swttchOnly.status).toBe("warn");
+  });
+
+  it("versions: a version that does not compare warns", () => {
+    expect(versionsCheck({ claude: "2.1.x" }, SUPPORTED).status).toBe("warn");
   });
 
   it("agents rows: a missing required key fails naming it; unknown keys and values warn", () => {
@@ -359,15 +379,19 @@ describe("doctor checks (pure)", () => {
     });
   });
 
-  it("sdk.version: live fails when unreadable or unsupported; a fixture only warns", () => {
-    expect(sdkVersionCheck("0.3.333", ["0.3.333"], "live").status).toBe("pass");
-    expect(sdkVersionCheck("0.4.0", ["0.3.333"], "live")).toMatchObject({
-      status: "fail",
-      details: ["sdk 0.4.0 is not in supported-versions.json (0.3.333)"],
+  it("sdk.version: live fails when unreadable or too low; a fixture only warns; newer is a note", () => {
+    expect(sdkVersionCheck("0.3.333", SDK_RANGE, "live").status).toBe("pass");
+    expect(sdkVersionCheck("0.3.400", SDK_RANGE, "live")).toMatchObject({
+      status: "pass",
+      details: ["sdk 0.3.400 is newer than the last tested 0.3.333"],
     });
-    expect(sdkVersionCheck(null, ["0.3.333"], "live").status).toBe("fail");
-    expect(sdkVersionCheck("0.4.0", ["0.3.333"], "fixture").status).toBe("warn");
-    expect(sdkVersionCheck(null, ["0.3.333"], "fixture")).toMatchObject({
+    expect(sdkVersionCheck("0.3.100", SDK_RANGE, "live")).toMatchObject({
+      status: "fail",
+      details: ["sdk 0.3.100 is below the minimum 0.3.333 (supported-versions.json)"],
+    });
+    expect(sdkVersionCheck(null, SDK_RANGE, "live").status).toBe("fail");
+    expect(sdkVersionCheck("0.3.100", SDK_RANGE, "fixture").status).toBe("warn");
+    expect(sdkVersionCheck(null, SDK_RANGE, "fixture")).toMatchObject({
       status: "warn",
       details: ["not in fixture"],
     });

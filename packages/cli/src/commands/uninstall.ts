@@ -12,12 +12,18 @@
  * FB-49 P10 (AD-115): the Claude-specific restore lives in `@agent-hub/provider-claude/setup`.
  */
 
-import { existsSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, readdirSync, rmdirSync, rmSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { CLAUDE_PACKAGE } from "@agent-hub/core/internal/config-defaults";
 import { ipc as defaultIpc } from "@agent-hub/platform/ipc";
+import { installRoot, listVersions, readCurrent, removeCurrent } from "@agent-hub/platform/layout";
 import type { ServiceManager } from "@agent-hub/platform/service";
-import { type InstallContext, type InstallPaths, installPaths } from "../install/context.ts";
+import {
+  hostPlatform,
+  type InstallContext,
+  type InstallPaths,
+  installPaths,
+} from "../install/context.ts";
 import {
   type HostEntry,
   type HostSource,
@@ -122,6 +128,61 @@ function hostsPlan(hosts: readonly HostEntry[], flags: UninstallFlags): string[]
   ];
 }
 
+/** The command that removes leftover folders by hand (PowerShell and cmd both run it). */
+function removeFoldersCommand(paths: readonly string[]): string {
+  const list = paths.map((path) => `'${path.replaceAll("'", "''")}'`).join(",");
+  return `powershell -NoProfile -Command "Remove-Item -Recurse -Force ${list}"`;
+}
+
+/** The install root of the bundle layout, or of the default place when run from a checkout. */
+function bundleRoot(ctx: InstallContext): string | null {
+  if (ctx.layout.kind === "bundle") return ctx.layout.installRoot;
+  try {
+    return installRoot({ platform: hostPlatform(ctx), env: ctx.env });
+  } catch {
+    return null;
+  }
+}
+
+/** The version folders of the install root that are ours (a valid `bundle.json`). */
+function versionFolders(root: string): string[] {
+  return listVersions(root).map((name) => join(root, "versions", name));
+}
+
+/** The plan lines for a bundle's `current` and version folders; from a checkout, what stays. */
+function bundleLines(
+  ctx: InstallContext,
+  hosts: readonly HostEntry[],
+  flags: UninstallFlags,
+): string[] {
+  const root = bundleRoot(ctx);
+  if (root === null) return [];
+  const folders = versionFolders(root);
+  const pointer = readCurrent(root) !== null;
+  if (ctx.layout.kind !== "bundle") {
+    return folders.length === 0 && !pointer
+      ? []
+      : [
+          `Bundle install: ${root} stays (${folders.length} version folder(s)); remove it with its own agent-hub uninstall`,
+        ];
+  }
+  const current = join(root, "current");
+  if (hosts.length > 0 && !flags.stopHosts) {
+    return [
+      `Bundle: ${current} and ${folders.length} version folder(s) (leave: hub agents run from them)`,
+    ];
+  }
+  const lines = [`Bundle: ${current} (${pointer ? "remove" : "not our link: leave"})`];
+  if (hostPlatform(ctx) === "win32") {
+    lines.push(
+      `Bundle versions stay (this node.exe runs from one): ${removeFoldersCommand(folders)}`,
+    );
+  } else {
+    lines.push(...folders.map((folder) => `Bundle version: ${folder} (remove)`));
+  }
+  return lines;
+}
+
 function planText(
   ctx: InstallContext,
   paths: InstallPaths,
@@ -141,6 +202,7 @@ function planText(
     ...setupLines,
     `Link: ${paths.link} (${isOurLink(ctx, paths) ? "remove" : "not ours or absent: leave"})`,
     ...hostsPlan(hosts, flags),
+    ...bundleLines(ctx, hosts, flags),
     `State dir: ${paths.stateDir} (${
       stateProblem !== null
         ? `leave: ${stateProblem}`
@@ -258,7 +320,7 @@ export async function uninstallCommand(
   }
   if (stuck.length > 0) {
     io.err(
-      `agent-hub uninstall: the manifest and the state dir stay, so the setup above can be undone later (fix it, then run node ${ctx.cliBin} uninstall).\n`,
+      `agent-hub uninstall: the manifest and the state dir stay, so the setup above can be undone later (fix it, then run ${ctx.cliBin.endsWith(".mjs") ? `node ${ctx.cliBin}` : ctx.cliBin} uninstall).\n`,
     );
   }
 
@@ -312,6 +374,43 @@ export async function uninstallCommand(
           io.out(
             `Kept ${pipes(ctx) ? "hosts/, host.token, logs/ and hub.db*" : "hosts/, host.token and logs/"} in ${paths.stateDir}: ${running} hub agent(s) still run.\n`,
           );
+        }
+      }
+    }
+
+    // 6. A bundle's `current` and its version folders, last: this very process runs from them.
+    // Only what is ours (a link into versions/, folders with a valid bundle.json), never while a
+    // hub agent still runs from them; on Windows the running node.exe cannot be deleted, so the
+    // folders stay and the one command that removes them is printed. From a checkout nothing of
+    // a bundle is touched; the path that stays is named.
+    step = "bundle";
+    const root = bundleRoot(ctx);
+    if (root !== null && stuck.length === 0) {
+      const folders = versionFolders(root);
+      if (ctx.layout.kind !== "bundle") {
+        if (folders.length > 0) {
+          io.out(
+            `Left the bundle install in ${root}; remove it with its own agent-hub uninstall.\n`,
+          );
+        }
+      } else if (running > 0) {
+        io.out(
+          `Kept ${join(root, "current")} and ${join(root, "versions")}: ${running} hub agent(s) still run from them.\n`,
+        );
+      } else if (hostPlatform(ctx) === "win32") {
+        removeCurrent(root);
+        io.out(
+          `Left the version folders (this node.exe runs from one). Remove them with:\n  ${removeFoldersCommand(folders)}\n`,
+        );
+      } else {
+        removeCurrent(root);
+        for (const folder of folders) rmSync(folder, { recursive: true, force: true });
+        for (const dir of [join(root, "versions"), root]) {
+          try {
+            rmdirSync(dir);
+          } catch {
+            // Not empty (something else lives there): left alone.
+          }
         }
       }
     }

@@ -27,7 +27,7 @@ import {
 } from "@agent-hub/contract/provider/setup";
 import { type HookForm, hookForm } from "./hook-form.ts";
 import { type ClaudePaths, claudeInputs, claudePaths, mcpEnv, resolveClaudeBin } from "./inputs.ts";
-import { mcpAdd, mcpAddArgs, SHARE_ALLOW_RULE } from "./mcp.ts";
+import { mcpAdd, mcpAddArgs, mcpRemove, SHARE_ALLOW_RULE } from "./mcp.ts";
 import type { ClaudeState } from "./preflight.ts";
 import {
   applyAllowRule,
@@ -120,7 +120,11 @@ export function claudePlan(ctx: SetupContext, state: ClaudeState, flags: SetupFl
       "  every other key and hook stays unchanged",
       "",
       `MCP server (user scope): ${state.claudeBin ?? "claude"} ${mcpAddArgs(mcpEnv(ctx)).join(" ")} (${
-        state.mcp === "ours" ? "keep: already registered" : "add"
+        state.mcp === "ours"
+          ? "keep: already registered"
+          : state.mcp === "stale" || state.mcp === "dead"
+            ? "replace: registered at another place"
+            : "add"
       })`,
       "  claude writes its own config; the installer never edits ~/.claude.json",
       "",
@@ -237,7 +241,10 @@ function installSettings(
   // when settings.json changed since our last write (else uninstall would leave it behind).
   if (previous?.allowRuleAdded && (carried || ourRuleInPlace)) fields.allowRuleAdded = true;
   // The MCP server lives outside settings.json: also kept while `mcp get` still shows ours.
-  if (previous?.mcpServerAdded && (carried || state.mcp === "ours")) {
+  if (
+    previous?.mcpServerAdded &&
+    (carried || state.mcp === "ours" || state.mcp === "stale" || state.mcp === "dead")
+  ) {
     fields.mcpServerAdded = true;
   }
   return fields;
@@ -276,6 +283,15 @@ export async function claudeInstall(
   const bin = state.claudeBin ?? resolveClaudeBin(ctx);
   if (bin === null) {
     throw new SetupStepError("MCP server", "claude was not found (set claudeBin in config.json)");
+  }
+  if (state.mcp === "stale" || state.mcp === "dead") {
+    const removed = await mcpRemove(mcpEnv(ctx), bin);
+    if (!removed.ok) {
+      throw new SetupStepError(
+        "MCP server",
+        `claude mcp remove agent-hub (the entry at another place) exited ${removed.code}${removed.stderr ? `: ${removed.stderr}` : ""}`,
+      );
+    }
   }
   const added = await mcpAdd(mcpEnv(ctx), bin);
   if (!added.ok) {

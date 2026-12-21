@@ -12,8 +12,12 @@ import { installCommand } from "./commands/install.ts";
 import { pairCommand } from "./commands/pair.ts";
 import { remoteCommand } from "./commands/remote.ts";
 import { restartCommand } from "./commands/restart.ts";
+import { rollbackCommand } from "./commands/rollback.ts";
+import { setupCommand } from "./commands/setup.ts";
 import { statusCommand } from "./commands/status.ts";
 import { uninstallCommand } from "./commands/uninstall.ts";
+import { updateCommand } from "./commands/update.ts";
+import { updateRunCommand } from "./commands/update-run.ts";
 import { defaultInstallContext, type InstallContext } from "./install/context.ts";
 import { Exit, type Io, processIo } from "./io.ts";
 
@@ -22,6 +26,11 @@ const USAGE = `Usage: agent-hub <command>
 Commands:
   install    Set up the hook block, the service that starts the core and the state dir
              [--dry-run] [--yes] [--rotate-token]
+  setup      Set up a downloaded bundle: checks, ports, the install and the browser
+             [--yes] [--no-open]
+  update     Look for a newer version, download it and switch to it (a bundle install)
+             [--check] [--yes] [--from <folder>] [--to <version>]
+  rollback   Go back to the previous version [--yes]
   uninstall  Remove them and restore ~/.claude/settings.json [--yes] [--keep-data]
              [--stop-hosts] (hub agents keep running unless --stop-hosts)
   pair       Print a one-time code, URL and QR to pair a device (needs a terminal)
@@ -55,6 +64,10 @@ export async function run(
   if (command === "restart") return restartCommand(rest, io, ctx ?? defaultInstallContext());
   if (command === "remote") return remoteCommand(rest, io, ctx ?? defaultInstallContext());
   if (command === "install") return installCommand(rest, io, ctx ?? defaultInstallContext());
+  if (command === "setup") return setupCommand(rest, io, ctx ?? defaultInstallContext());
+  if (command === "update") return updateCommand(rest, io, ctx ?? defaultInstallContext());
+  if (command === "update-run") return updateRunCommand(rest, io, ctx ?? defaultInstallContext());
+  if (command === "rollback") return rollbackCommand(rest, io, ctx ?? defaultInstallContext());
   if (command === "uninstall") return uninstallCommand(rest, io, ctx ?? defaultInstallContext());
   if (command === "doctor") return doctorCommand(rest, io, ctx ?? defaultInstallContext());
   io.err(command === undefined ? USAGE : `agent-hub: unknown command "${command}".\n${USAGE}`);

@@ -9,6 +9,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { ErrorCodes } from "@agent-hub/contract";
+import { realPathOf } from "@agent-hub/platform/layout";
 import { FOLDERS_LIST_MS, type FolderResult } from "./folders.ts";
 import type { FolderRunRequest } from "./folders-run.ts";
 
@@ -91,7 +92,7 @@ export class FolderRunner {
     }
     let child: ChildProcess;
     try {
-      child = spawn(process.execPath, args, {
+      child = spawn(realPathOf(process.execPath), args, {
         env,
         stdio: ["pipe", "pipe", "ignore"],
         windowsHide: true,

@@ -13,17 +13,39 @@ import {
   AgentRow,
 } from "@agent-hub/contract";
 import { HOST_PROTOCOL_VERSION } from "@agent-hub/contract/host";
+import { compareVersions } from "@agent-hub/platform/release-manifest";
 import { flatItems, mapMessages } from "../transcript/conversation.ts";
 import { type Check, checkFrom } from "./check.ts";
 import { type HookForm, POSIX_FORM } from "./hook-form.ts";
 import type { McpState } from "./mcp.ts";
 import { buildBlock, type EventEntry, isAgentHubGroup, isJsonObject } from "./settings-block.ts";
 
+/** What is known of one tool's versions: a floor, the newest one the hub was tested with, and bad ones. */
+export interface VersionRange {
+  minimum: string;
+  testedUpTo: string;
+  knownBad: string[];
+}
+
 export interface SupportedVersions {
-  claude: string[];
-  swttch: string[];
+  claude: VersionRange;
+  swttch: VersionRange;
   /** The Agent SDK versions the hub's conversation mapping was recorded against. */
-  sdk: string[];
+  sdk: VersionRange;
+}
+
+type VersionVerdict = "unusable" | "tested" | "newer";
+
+/** Where `version` stands against `range`; null when it is not a comparable version. */
+function verdictOf(version: string, range: VersionRange): VersionVerdict | null {
+  try {
+    if (range.knownBad.includes(version) || compareVersions(version, range.minimum) < 0) {
+      return "unusable";
+    }
+    return compareVersions(version, range.testedUpTo) > 0 ? "newer" : "tested";
+  } catch {
+    return null;
+  }
 }
 
 /** One `events.json` entry as doctor reads it. */
@@ -167,18 +189,30 @@ export function versionsCheck(
   found: { claude: string | null; swttch?: string | null | undefined },
   supported: SupportedVersions,
 ): Check {
+  const fails: string[] = [];
   const warns: string[] = [];
   const passes: string[] = [];
-  const one = (name: string, version: string | null, list: string[]) => {
+  const one = (name: string, version: string | null, range: VersionRange, fatal: boolean) => {
+    const verdict = version === null ? null : verdictOf(version, range);
     if (version === null) warns.push(`${name} version unknown`);
-    else if (!list.includes(version)) {
-      warns.push(`${name} ${version} is not in supported-versions.json (${list.join(", ")})`);
+    else if (verdict === null)
+      warns.push(`${name} ${censusValue(version)} is not a comparable version`);
+    else if (verdict === "unusable") {
+      (fatal ? fails : warns).push(unusableText(name, version, range));
+    } else if (verdict === "newer") {
+      passes.push(`${name} ${version} is newer than the last tested ${range.testedUpTo}`);
     } else passes.push(`${name} ${version} is supported`);
   };
-  one("claude", found.claude, supported.claude);
-  if (found.swttch !== undefined) one("swttch", found.swttch, supported.swttch);
+  one("claude", found.claude, supported.claude, true);
+  if (found.swttch !== undefined) one("swttch", found.swttch, supported.swttch, false);
   const title = found.swttch === undefined ? "Claude Code version" : TITLES.versions;
-  return checkFrom("versions", title, { warns, passes });
+  return checkFrom("versions", title, { fails, warns, passes });
+}
+
+function unusableText(name: string, version: string, range: VersionRange): string {
+  return range.knownBad.includes(version)
+    ? `${name} ${censusValue(version)} is known to be bad (supported-versions.json)`
+    : `${name} ${censusValue(version)} is below the minimum ${range.minimum} (supported-versions.json)`;
 }
 
 /**
@@ -313,7 +347,9 @@ export function subagentTraceCheck(keySets: string[][] | null, source: "fixture"
 }
 
 /** The key names of the recorded `can_use_tool` requests, or why there are none to check. */
-export type CanUseToolRead = { ok: true; keySets: string[][] } | { ok: false; problem: string };
+export type CanUseToolRead =
+  | { ok: true; keySets: string[][]; fixtureVersion?: string }
+  | { ok: false; problem: string };
 
 /**
  * Keys the host reads on the CLI's `can_use_tool` control request (E03 AD-60): the tool, its
@@ -345,7 +381,9 @@ export function permissionPromptCheck(
   }
   return checkFrom("permission.prompt", title, {
     fails: [...new Set(fails)],
-    passes: [`${input.keySets.length} request(s) hold ${CAN_USE_TOOL_REQUIRED.join(", ")}`],
+    passes: [
+      `${input.keySets.length} request(s) hold ${CAN_USE_TOOL_REQUIRED.join(", ")}${fallbackNote(input.fixtureVersion)}`,
+    ],
   });
 }
 
@@ -436,7 +474,16 @@ export function historyCheck(input: HistoryInput | null): Check {
 }
 
 /** The messages of one recorded or live conversation read, or why there are none. */
-export type ConversationRead = { ok: true; messages: unknown[] } | { ok: false; problem: string };
+export type ConversationRead =
+  | { ok: true; messages: unknown[]; fixtureVersion?: string }
+  | { ok: false; problem: string };
+
+/** ` (recorded with Claude Code X, the newest recorded one not newer than the installed)` or nothing. */
+function fallbackNote(fixtureVersion: string | undefined): string {
+  return fixtureVersion === undefined
+    ? ""
+    : ` (recorded with Claude Code ${fixtureVersion}, the newest recording not newer than the installed one)`;
+}
 
 /** Keys the hub reads on every SDK user/assistant message. */
 export const MESSAGE_KEYS = [
@@ -502,7 +549,9 @@ export function conversationSdkCheck(
   }
   return checkFrom("conversation.sdk", title, {
     fails,
-    passes: [`${input.messages.length} message(s) hold the keys the mapper reads`],
+    passes: [
+      `${input.messages.length} message(s) hold the keys the mapper reads${fallbackNote(input.fixtureVersion)}`,
+    ],
   });
 }
 
@@ -545,23 +594,26 @@ export function hostProtocolCheck(reported: number | undefined): Check {
  */
 export function sdkVersionCheck(
   found: string | null,
-  supported: readonly string[],
+  supported: VersionRange,
   mode: "live" | "fixture",
 ): Check {
   const title = TITLES["sdk.version"];
   const problems: string[] = [];
+  const verdict = found === null ? null : verdictOf(found, supported);
   if (found === null) {
     problems.push(mode === "live" ? "installed SDK version cannot be read" : "not in fixture");
-  } else if (!supported.includes(found)) {
-    problems.push(
-      `sdk ${censusValue(found)} is not in supported-versions.json (${supported.join(", ")})`,
-    );
-  }
+  } else if (verdict === null) {
+    problems.push(`sdk ${censusValue(found)} is not a comparable version`);
+  } else if (verdict === "unusable") problems.push(unusableText("sdk", found, supported));
   const live = mode === "live";
   return checkFrom("sdk.version", title, {
     fails: live ? problems : [],
     warns: live ? [] : problems,
-    passes: [`sdk ${found} is supported`],
+    passes: [
+      verdict === "newer"
+        ? `sdk ${found} is newer than the last tested ${supported.testedUpTo}`
+        : `sdk ${found} is supported`,
+    ],
   });
 }
 
@@ -698,7 +750,13 @@ export function installChecks(
   }
   const [block, shim, mcp, hold] = INSTALL_CHECKS;
   const mcpFails: string[] = [];
-  if (facts.mcp.serverExpected && facts.mcp.serverState !== "ours") {
+  if (facts.mcp.serverExpected && facts.mcp.serverState === "dead") {
+    mcpFails.push("MCP server agent-hub is registered at another place; run agent-hub install");
+  } else if (
+    facts.mcp.serverExpected &&
+    facts.mcp.serverState !== "ours" &&
+    facts.mcp.serverState !== "stale"
+  ) {
     mcpFails.push(`MCP server agent-hub is ${facts.mcp.serverState ?? "unknown"}, not ours`);
   }
   if (facts.mcp.allowRuleExpected && facts.mcp.allowRulePresent !== true) {
