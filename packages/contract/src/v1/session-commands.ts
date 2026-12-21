@@ -20,6 +20,11 @@ export const SessionCommand = z.object({
   kind: SessionCommandKind,
   /** Needs the terminal UI; clients on the phone hide it. Absent when not known. */
   terminalOnly: z.boolean().optional(),
+  /**
+   * FB-100: the command runs only when the message starts with it; clients offer it nowhere
+   * else in a text. Absent when not known or not so.
+   */
+  startOnly: z.boolean().optional(),
 });
 export type SessionCommand = z.infer<typeof SessionCommand>;
 

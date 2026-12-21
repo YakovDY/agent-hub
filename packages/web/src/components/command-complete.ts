@@ -7,14 +7,55 @@ import type { SessionCommand } from "@agent-hub/contract";
 /** Most entries shown at once. */
 export const MENU_MAX = 50;
 
+/** A command token in a text: `start` is the `/`, `end` the end of its word. */
+export interface CommandToken {
+  start: number;
+  end: number;
+  /** The typed name up to the caret (after the `/`). */
+  query: string;
+}
+
 /**
- * The typed command name when the message is a `/` followed by no whitespace yet (so the user
- * is still choosing a command), else null.
+ * FB-100: the command word at the caret. A `/` at the start of the text or right after
+ * whitespace (new lines included), then no whitespace and no second `/` up to the caret. The
+ * token runs on to the end of that word (past the caret). Null for a range selection, a caret
+ * outside such a word, and "і/або", `https://…`, `/Users/x`.
  */
-export function commandQuery(text: string): string | null {
-  if (!text.startsWith("/")) return null;
-  const rest = text.slice(1);
-  return /\s/.test(rest) ? null : rest;
+export function commandToken(text: string, selStart: number, selEnd: number): CommandToken | null {
+  if (selStart !== selEnd || selStart < 0 || selStart > text.length) return null;
+  let i = selStart;
+  while (i > 0 && !/\s/.test(text.charAt(i - 1)) && text.charAt(i - 1) !== "/") i--;
+  if (i === 0 || text.charAt(i - 1) !== "/") return null;
+  const start = i - 1;
+  if (start > 0 && !/\s/.test(text.charAt(start - 1))) return null;
+  let end = selStart;
+  while (end < text.length && !/\s/.test(text.charAt(end))) {
+    // A second slash ends the word: `/Users/x` is a path, not a command.
+    if (text.charAt(end) === "/") return null;
+    end++;
+  }
+  return { start, end, query: text.slice(start + 1, selStart) };
+}
+
+/** True when only whitespace precedes the token: the message starts with the command. */
+export function isAtMessageStart(text: string, token: Pick<CommandToken, "start">): boolean {
+  return text.slice(0, token.start).trim() === "";
+}
+
+/**
+ * The commands matching `query` as `matchCommands` does, but away from the start of a message
+ * entries marked `startOnly` (and, always, `terminalOnly` ones on the phone) are left out.
+ */
+export function offeredCommands(
+  commands: readonly SessionCommand[],
+  query: string,
+  hideTerminalOnly: boolean,
+  atStart: boolean,
+): SessionCommand[] {
+  const pool = atStart
+    ? commands
+    : commands.filter((c) => c.startOnly !== true && c.terminalOnly !== true);
+  return matchCommands(pool, query, hideTerminalOnly);
 }
 
 /**
@@ -39,9 +80,26 @@ export function matchCommands(
   return [...prefix, ...inside].slice(0, MENU_MAX);
 }
 
-/** The message text after choosing a command: `/name` and a trailing space. */
+/** The text `/name` the token is replaced with (the space after it is added by `applyCommand`). */
 export function insertedText(command: Pick<SessionCommand, "name">): string {
-  return `/${command.name} `;
+  return `/${command.name}`;
+}
+
+/**
+ * The text and caret after choosing `command` for `token`: only the token is replaced, both
+ * sides stay, one space follows unless whitespace already does, and the caret lands after it.
+ */
+export function applyCommand(
+  text: string,
+  token: Pick<CommandToken, "start" | "end">,
+  command: Pick<SessionCommand, "name">,
+): { text: string; caret: number } {
+  const before = text.slice(0, token.start);
+  const after = text.slice(token.end);
+  const word = insertedText(command);
+  const gap = after === "" || !/^\s/.test(after) ? " " : "";
+  const caret = before.length + word.length + (gap === " " ? 1 : after.charAt(0) === " " ? 1 : 0);
+  return { text: before + word + gap + after, caret };
 }
 
 export type MenuAction =

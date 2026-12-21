@@ -8293,6 +8293,9 @@
         },
         "terminalOnly": {
           "type": "boolean"
+        },
+        "startOnly": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -8363,6 +8366,9 @@
                 ]
               },
               "terminalOnly": {
+                "type": "boolean"
+              },
+              "startOnly": {
                 "type": "boolean"
               }
             },

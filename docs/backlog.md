@@ -101,7 +101,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-97 | Registering a project: choose the folder in a folder browser, not only by typing its path | Core (a folder listing for the signed-in user), web project form (desktop and `/m/`) | From the user 2026-12-19; build together with FB-96, on the user's word |
 | FB-98 | A simple installation of the hub on every system: installer scripts or packages for macOS, Windows, WSL and Linux | Release bundle, `agent-hub install`, docs; planned together with FB-64 | From the user 2026-12-19; plan first, on the user's word |
 | FB-99 | Easy and quick pairing between cores | FB-83 stories R2 and R7 (replaces the CLI-only step of design section 3.2) | From the user 2026-12-19; part of FB-83 |
-| FB-100 | The command and skill autocomplete works only when the message is nothing but the command; it must pick up a `/` anywhere in the message | Web `components/command-complete.ts`, `CommandTextarea.tsx` (chat and launch form, desktop and `/m/`) | From the user 2026-12-21; on the user's word |
+| FB-100 | The command and skill autocomplete works only when the message is nothing but the command; it must pick up a `/` anywhere in the message | Web `components/command-complete.ts`, `CommandTextarea.tsx` (chat and launch form, desktop and `/m/`) | Built 2026-12-21; awaiting the user's look |
 | FB-101 | A chat opened from Історія draws the limit battery and the status at the left, unlike a live chat; the project name and the session title are missing too | Web `ConversationTitle`, `ConversationPage`, `PhoneConversation`, header styles; the history item's project and title | Bug from the user 2026-12-21 (a leftover of FB-91); on the user's word |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
@@ -780,6 +780,8 @@ To build:
 3. What is offered: at the start of the message everything, as today. Inside the text, skills and custom commands (`kind` other than `builtin`): Claude Code runs a built-in command such as `/compact` only when the message starts with it. Check with a spike which entries the agent really acts on inside a text, and whether bundled skills carry `kind: "builtin"`; the offered set belongs to the provider's data (FB-49), not to a rule about Claude in the web.
 4. Enter and Tab belong to the menu only while it is open with a match, as today.
 Tests: the caret in the middle, two commands in one message, multi-line text, paths and URLs, IME, the phone, the launch form. A chat opened from Історія should offer the list as well (FB-24 noted that a session the roster lacks gets none; check whether that still holds).
+
+Built 2026-12-21: `commandToken` (word at the caret) and `applyCommand` replace the whole-text rules; `CommandTextarea` tracks the caret and inserts through `execCommand("insertText")` so undo works; the offered set comes from the new optional `SessionCommand.startOnly`, set by the Claude plugin for the CLI's own builtin commands. Spike result: bundled skills run anywhere, `/compact` and the other CLI commands only at the start. The history chat's list is unchanged by this item (check it in the live look).
 
 ## FB-101 — The header of a chat from Історія differs from a live chat (2026-12-21)
 
