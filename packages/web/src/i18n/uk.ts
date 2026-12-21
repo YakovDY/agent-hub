@@ -629,7 +629,7 @@ export const messages = {
   "projects.pathMntSlower": "Робота в теці на диску Windows повільніша.",
   "projects.pathWslUnc":
     "Хаб уже працює в Linux, тож мережевий запис \\\\wsl$ не потрібен. Правильно так:",
-  "projects.pathBackslashUnix": "Шлях Linux записують зі скісною рискою вперед (/). Правильно так:",
+  "projects.pathBackslashUnix": "Шлях Linux записують із похилою рискою (/). Правильно так:",
   "projects.pathWslOnWindows":
     "Хаб працює у Windows, а ця тека в WSL. Для неї потрібен хаб, запущений у самому WSL.",
   "projects.pathUncOnWindows":
@@ -647,8 +647,8 @@ export const messages = {
   "folders.cancel": "Скасувати",
   "folders.list": "Теки",
   "folders.loading": "Завантаження…",
-  "folders.empty": "Тут немає теків.",
-  "folders.truncated": "Показано лише частину теків. Решту можна вказати шляхом у полі.",
+  "folders.empty": "Тут немає тек.",
+  "folders.truncated": "Показано лише частину тек. Решту можна вказати шляхом у полі.",
   "folders.unreadable":
     "Цю теку не вдалося прочитати. На macOS система могла запитати дозвіл на комп’ютері, де працює хаб: підтвердьте його там і спробуйте ще раз.",
   "folders.missing": "Такої теки немає або вона не є текою.",
