@@ -159,6 +159,43 @@ export function runnerArgs(spec: ServiceSpec, taskFile: string): string[] {
   ];
 }
 
+export interface TaskActionInput {
+  spec: ServiceSpec;
+  taskFile: string;
+  /** The service runner script the task starts. */
+  runner: string;
+  systemRoot: string;
+  /** Set for the WSL task: the Windows System32 folder, the distro and the Linux user. */
+  wsl: { sys32Win: string; distro: string; user: string } | null;
+}
+
+/** The command and arguments of the task's one action, native or through `wsl.exe`. */
+export function taskAction(input: TaskActionInput): { command: string; args: string } {
+  const { spec, taskFile, runner, wsl } = input;
+  const inner = [spec.nodePath, runner].map((word) => quoteArg(word, true));
+  const rest = runnerArgs(spec, taskFile).map((word) => quoteArg(word));
+  if (wsl === null) {
+    return {
+      command: win32.join(input.systemRoot, "System32", "conhost.exe"),
+      args: ["--headless", ...inner, ...rest].join(" "),
+    };
+  }
+  const sys = wsl.sys32Win;
+  return {
+    command: `${sys}\\conhost.exe`,
+    args: [
+      "--headless",
+      quoteArg(`${sys}\\wsl.exe`, true),
+      "-d",
+      quoteArg(wsl.distro),
+      ...(wsl.user === "" ? [] : ["-u", quoteArg(wsl.user)]),
+      "--exec",
+      ...inner,
+      ...rest,
+    ].join(" "),
+  };
+}
+
 /** Why the spec cannot go into a task definition, or null. */
 export function taskSpecProblem(spec: ServiceSpec): string | null {
   for (const [key, value] of Object.entries(spec)) {
@@ -222,29 +259,13 @@ export async function taskManager(
   });
 
   function action(spec: ServiceSpec): { command: string; args: string } {
-    const inner = [spec.nodePath, runner].map((word) => quoteArg(word, true));
-    const rest = runnerArgs(spec, path).map((word) => quoteArg(word));
-    if (!wsl) {
-      const root = deps.env.SystemRoot ?? deps.env.SYSTEMROOT ?? "C:\\Windows";
-      return {
-        command: win32.join(root, "System32", "conhost.exe"),
-        args: ["--headless", ...inner, ...rest].join(" "),
-      };
-    }
-    const sys = tools?.sys32Win ?? "C:\\Windows\\System32";
-    return {
-      command: `${sys}\\conhost.exe`,
-      args: [
-        "--headless",
-        quoteArg(`${sys}\\wsl.exe`, true),
-        "-d",
-        quoteArg(distro),
-        ...(user === "" ? [] : ["-u", quoteArg(user)]),
-        "--exec",
-        ...inner,
-        ...rest,
-      ].join(" "),
-    };
+    return taskAction({
+      spec,
+      taskFile: path,
+      runner,
+      systemRoot: deps.env.SystemRoot ?? deps.env.SYSTEMROOT ?? "C:\\Windows",
+      wsl: wsl ? { sys32Win: tools?.sys32Win ?? "C:\\Windows\\System32", distro, user } : null,
+    });
   }
 
   /**

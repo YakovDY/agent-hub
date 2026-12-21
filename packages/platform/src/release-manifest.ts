@@ -20,13 +20,18 @@ export interface ReleaseManifest {
   commit: string;
   createdAt: string;
   notes?: string;
+  /** Set on a build that is not signed (tests, smoke); the updater refuses it. */
+  unsigned?: boolean;
   /** SHA-256 of what `install` writes into Claude Code's settings, the service and the MCP entry. */
   settings: string;
   files: ManifestFile[];
 }
 
-const SEMVER =
-  /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+const NUM = "(?:0|[1-9]\\d*)";
+const PRE_ID = "(?:0|[1-9]\\d*|\\d*[A-Za-z-][0-9A-Za-z-]*)";
+const SEMVER = new RegExp(
+  `^(${NUM})\\.(${NUM})\\.(${NUM})(?:-(${PRE_ID}(?:\\.${PRE_ID})*))?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$`,
+);
 const PLATFORM = /^(darwin|win32|linux)-(x64|arm64)$/;
 const HEX64 = /^[0-9a-f]{64}$/;
 
@@ -64,7 +69,10 @@ export function compareVersions(a: string, b: string): number {
     if (p === q) continue;
     const pn = /^\d+$/.test(p);
     const qn = /^\d+$/.test(q);
-    if (pn && qn) return Number(p) < Number(q) ? -1 : 1;
+    if (pn && qn) {
+      const [bp, bq] = [BigInt(p), BigInt(q)];
+      return bp < bq ? -1 : 1;
+    }
     if (pn !== qn) return pn ? -1 : 1;
     return p < q ? -1 : 1;
   }
@@ -75,21 +83,25 @@ export function isNewerVersion(candidate: string, installed: string): boolean {
   return compareVersions(candidate, installed) > 0;
 }
 
+const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
+
+function fileNameOk(name: string): boolean {
+  return (
+    /^[A-Za-z0-9][A-Za-z0-9._+-]*$/.test(name) &&
+    !name.endsWith(".") &&
+    !RESERVED.test(name) &&
+    name !== "manifest.json" &&
+    name !== "manifest.sig"
+  );
+}
+
 function fileProblem(entry: unknown, index: number): string | null {
   const at = `files[${index}]`;
   if (typeof entry !== "object" || entry === null) return `${at} is not an object`;
   const f = entry as Record<string, unknown>;
   if (typeof f.platform !== "string" || !PLATFORM.test(f.platform)) return `${at}.platform`;
-  if (
-    typeof f.name !== "string" ||
-    f.name === "" ||
-    f.name === "." ||
-    f.name === ".." ||
-    /[/\\]/.test(f.name) ||
-    [...f.name].some((c) => c.charCodeAt(0) < 32)
-  ) {
+  if (typeof f.name !== "string" || !fileNameOk(f.name))
     return `${at}.name must be a plain file name`;
-  }
   if (typeof f.size !== "number" || !Number.isSafeInteger(f.size) || f.size <= 0) {
     return `${at}.size`;
   }
@@ -117,15 +129,20 @@ export function parseManifest(text: string | Uint8Array): ReleaseManifest {
   if (typeof m.commit !== "string" || !/^[0-9a-f]{7,64}$/.test(m.commit)) bad("commit");
   if (typeof m.createdAt !== "string" || Number.isNaN(Date.parse(m.createdAt))) bad("createdAt");
   if (m.notes !== undefined && typeof m.notes !== "string") bad("notes");
+  if (m.unsigned !== undefined && typeof m.unsigned !== "boolean") bad("unsigned");
   if (typeof m.settings !== "string" || !HEX64.test(m.settings)) bad("settings");
   if (!Array.isArray(m.files) || m.files.length === 0) bad("files");
   const seen = new Set<string>();
+  const names = new Set<string>();
   for (const [i, entry] of (m.files as unknown[]).entries()) {
     const problem = fileProblem(entry, i);
     if (problem !== null) bad(problem);
     const platform = (entry as ManifestFile).platform;
     if (seen.has(platform)) bad(`two files for ${platform}`);
     seen.add(platform);
+    const name = (entry as ManifestFile).name.toLowerCase();
+    if (names.has(name)) bad(`two files named ${name}`);
+    names.add(name);
   }
   return m as unknown as ReleaseManifest;
 }
@@ -190,4 +207,22 @@ export async function checkFile(
   if (size !== entry.size) return `size ${size}, expected ${entry.size}`;
   if (hash.digest("hex") !== entry.sha256) return "SHA-256 does not match";
   return null;
+}
+
+/**
+ * The one way in for the updater: checks the signature over exactly these bytes first, then
+ * parses. Throws when the signature does not match any key, the manifest is invalid or it is
+ * marked unsigned.
+ */
+export function openManifest(
+  bytes: Uint8Array,
+  signature: string,
+  keys: readonly string[],
+): ReleaseManifest {
+  if (!verifyManifestSignature(bytes, signature, keys)) {
+    throw new Error("manifest: the signature does not match a release key");
+  }
+  const manifest = parseManifest(bytes);
+  if (manifest.unsigned === true) throw new Error("manifest: marked unsigned");
+  return manifest;
 }

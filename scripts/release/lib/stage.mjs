@@ -65,9 +65,19 @@ export function productionProblems(modulesDir) {
   return problems;
 }
 
+/** Licences of every package under the folders, one entry per name and version. */
+function allLicenses(dirs) {
+  const seen = new Map();
+  for (const dir of dirs) {
+    for (const p of collectLicenses(dir)) seen.set(`${p.name}@${p.version}`, p);
+  }
+  return [...seen.values()].sort((a, b) => (a.name + a.version < b.name + b.version ? -1 : 1));
+}
+
 /**
  * Builds `<root>/<version>/` for `platform`. `depsDir` holds `node_modules` with the
- * production dependencies; `node` is `{binary, license, version}`.
+ * production dependencies; `node` is `{binary, license, version}`; `licenseDirs` are further
+ * `node_modules` folders whose packages are compiled in (the web client's), licences only.
  */
 export function stageVersion({
   repo,
@@ -79,6 +89,7 @@ export function stageVersion({
   node,
   mtimeMs,
   packages = BUNDLE_PACKAGES,
+  licenseDirs = [],
 }) {
   const out = join(root, version);
   rmSync(out, { recursive: true, force: true });
@@ -111,7 +122,7 @@ export function stageVersion({
   );
   writeFileSync(
     join(out, "THIRD-PARTY-LICENSES.txt"),
-    licensesText(collectLicenses(modules), node.license, node.version),
+    licensesText(allLicenses([modules, ...licenseDirs]), node.license, node.version),
   );
 
   for (const item of [{ abs: out }, ...walk(out)]) {

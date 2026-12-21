@@ -39,8 +39,21 @@ export async function settingsPlan(repo) {
     outLog: "@OUT_LOG@",
     errLog: "@ERR_LOG@",
   };
-  const runnerWords = [spec.nodePath, "@RUNNER@"].map((w) => task.quoteArg(w, true));
-  const rest = task.runnerArgs(spec, "@TASK_FILE@").map((w) => task.quoteArg(w));
+  const action = (wsl) =>
+    task.taskAction({
+      spec,
+      taskFile: "@TASK_FILE@",
+      runner: "@RUNNER@",
+      systemRoot: "@SYSTEMROOT@",
+      wsl: wsl ? { sys32Win: "@SYS32@", distro: "@DISTRO@", user: "@USER@" } : null,
+    });
+  const taskXml = (a) =>
+    task.buildTaskXml({
+      sid: "@SID@",
+      command: a.command,
+      args: a.args,
+      description: "agent-hub core",
+    });
   return {
     hooks: {
       posix: block.buildBlock(events, "@SHIM@", "@STATE@", form.POSIX_FORM),
@@ -51,12 +64,8 @@ export async function settingsPlan(repo) {
     service: {
       launchd: launchd.buildPlist(spec),
       systemd: systemd.buildUnit(spec),
-      task: task.buildTaskXml({
-        sid: "@SID@",
-        command: "@CONHOST@",
-        args: ["--headless", ...runnerWords, ...rest].join(" "),
-        description: "agent-hub core",
-      }),
+      task: { action: action(false), xml: taskXml(action(false)) },
+      wslTask: { action: action(true), xml: taskXml(action(true)) },
     },
   };
 }

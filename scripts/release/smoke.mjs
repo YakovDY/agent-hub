@@ -69,7 +69,27 @@ export async function smoke(source) {
         : join(root, "node", "bin", "node");
     const pkg = (name) => join(root, "node_modules", "@agent-hub", name);
 
+    const offset = await freeOffset();
+    const home = join(work, "state");
+    mkdirSync(home);
+    const userHome = join(work, "home");
+    mkdirSync(userHome);
+    // A clean environment: nothing of the caller's Claude, XDG, Node or hub settings leaks in.
+    const env = { ...process.env };
+    for (const key of Object.keys(env)) {
+      if (/^(AGENT_HUB_|XDG_)/.test(key) || key === "CLAUDE_CONFIG_DIR" || key === "NODE_OPTIONS") {
+        delete env[key];
+      }
+    }
+    Object.assign(env, {
+      AGENT_HUB_HOME: home,
+      AGENT_HUB_PORT_OFFSET: String(offset),
+      HOME: userHome,
+      USERPROFILE: userHome,
+    });
+
     const help = spawnSync(exe, [join(pkg("cli"), "bin", "agent-hub.mjs"), "--help"], {
+      env,
       encoding: "utf8",
       timeout: 30000,
     });
@@ -79,18 +99,6 @@ export async function smoke(source) {
       `exit ${help.status}`,
     );
 
-    const offset = await freeOffset();
-    const home = join(work, "state");
-    mkdirSync(home);
-    const userHome = join(work, "home");
-    mkdirSync(userHome);
-    const env = {
-      ...process.env,
-      AGENT_HUB_HOME: home,
-      AGENT_HUB_PORT_OFFSET: String(offset),
-      HOME: userHome,
-      USERPROFILE: userHome,
-    };
     core = spawn(exe, [join(pkg("core"), "dist", "main.js")], {
       env,
       stdio: ["ignore", "pipe", "pipe"],

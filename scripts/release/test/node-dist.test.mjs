@@ -41,7 +41,8 @@ describe("fetchNode", () => {
       cache,
       fetchImpl: () => Promise.reject(new Error("offline")),
     });
-    expect(again.binary).toBe(node.binary);
+    expect(readFileSync(again.binary, "utf8")).toBe("EXE");
+    expect(again.binary).not.toBe(node.binary);
   });
 
   it("refuses a download whose hash is not the pinned one, and keeps nothing", async () => {

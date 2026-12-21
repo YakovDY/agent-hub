@@ -8,6 +8,7 @@ import {
   compareVersions,
   fileForPlatform,
   isNewerVersion,
+  openManifest,
   parseManifest,
   parseVersion,
   verifyManifestSignature,
@@ -50,6 +51,13 @@ describe("versions", () => {
     expect(compareVersions("1.2.3-rc", "1.2.3-rc.1")).toBe(-1);
     expect(isNewerVersion("0.2.0", "0.1.9")).toBe(true);
     expect(isNewerVersion("0.1.9", "0.1.9")).toBe(false);
+  });
+  it("is strict: no leading zeros, big prerelease numbers compare exactly", () => {
+    expect(parseVersion("01.2.3")).toBeNull();
+    expect(parseVersion("1.2.3-01")).toBeNull();
+    expect(parseVersion("1.2.3-")).toBeNull();
+    expect(parseVersion("1.2.3-a..b")).toBeNull();
+    expect(compareVersions("1.0.0-99999999999999999999", "1.0.0-99999999999999999998")).toBe(1);
   });
   it("refuses what is not semver", () => {
     expect(parseVersion("1.2")).toBeNull();
@@ -177,5 +185,23 @@ describe("checkFile", () => {
     expect(await checkFile(file, { size: 6, sha256: sha })).toMatch(/size 5/);
     expect(await checkFile(file, { size: 5, sha256: HASH })).toMatch(/SHA-256/);
     expect(await checkFile(join(dir, "none"), { size: 5, sha256: sha })).toMatch(/ENOENT/);
+  });
+});
+
+describe("openManifest", () => {
+  const first = keyPair();
+  const bytes = Buffer.from(JSON.stringify(good()));
+  const sig = sign(null, bytes, first.privateKey).toString("base64");
+  it("verifies first, then parses", () => {
+    expect(openManifest(bytes, sig, [first.raw]).version).toBe("1.2.3");
+    expect(() => openManifest(bytes, sig, [keyPair().raw])).toThrow(/signature/);
+    const bad = Buffer.from("not json");
+    const badSig = sign(null, bad, first.privateKey).toString("base64");
+    expect(() => openManifest(bad, badSig, [first.raw])).toThrow(/not JSON/);
+  });
+  it("refuses a signed manifest that says it is unsigned", () => {
+    const u = Buffer.from(JSON.stringify({ ...good(), unsigned: true }));
+    const s = sign(null, u, first.privateKey).toString("base64");
+    expect(() => openManifest(u, s, [first.raw])).toThrow(/unsigned/);
   });
 });

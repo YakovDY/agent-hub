@@ -68,8 +68,9 @@ export function fakeDeps(extra = {}) {
   return { deps, m };
 }
 
-export function fakeNode(platform = "darwin-arm64") {
+export function fakeNode(platform = "darwin-arm64", options = {}) {
   const dir = tmp("rel-node-");
+  void options;
   put(join(dir, "node"), `node for ${platform}`, 0o755);
   put(join(dir, "LICENSE"), "Node licence");
   return { binary: join(dir, "node"), license: join(dir, "LICENSE"), version: "26.0.0" };

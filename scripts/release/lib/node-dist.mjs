@@ -5,12 +5,13 @@ import {
   createWriteStream,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
   renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -58,12 +59,12 @@ async function download(url, to, sha256, fetchImpl) {
 }
 
 /**
- * The binary and the LICENSE of one platform's Node: `{binary, license, version}` (files in the
- * cache). Hash checks happen on every use, not only after the download.
+ * The binary and the LICENSE of one platform's Node: `{binary, license, version}`, extracted into
+ * a new folder under `extractTo` (the caller removes it). The archive's hash is checked on every use.
  */
 export async function fetchNode(
   platform,
-  { pin = readNodePin(), cache = cacheDir(), fetchImpl = fetch } = {},
+  { pin = readNodePin(), cache = cacheDir(), fetchImpl = fetch, extractTo } = {},
 ) {
   const entry = pin.platforms[platform];
   if (!entry) throw new Error(`node.json has no ${platform}`);
@@ -78,41 +79,34 @@ export async function fetchNode(
       fetchImpl,
     );
   }
-  const dir = join(cache, `${entry.file}.extracted-${entry.sha256.slice(0, 12)}`);
+  // Always extracted from the archive just checked; nothing extracted is trusted from an earlier run.
+  const dir = mkdtempSync(join(extractTo ?? tmpdir(), "node-"));
   const exe = platform.startsWith("win32") ? "node.exe" : "node";
   const binary = join(dir, exe);
   const license = join(dir, "LICENSE");
-  if (!existsSync(binary) || !existsSync(license)) {
-    const tmp = `${dir}.tmp`;
-    rmSync(tmp, { recursive: true, force: true });
-    mkdirSync(tmp, { recursive: true });
-    const top = entry.file.replace(/\.(tar\.gz|zip)$/, "");
-    if (entry.file.endsWith(".zip")) {
-      const zip = readZip(readFileSync(archive));
-      for (const name of [exe, "LICENSE"]) {
-        const member = zip.get(`${top}/${name}`);
-        if (!member) throw new Error(`${entry.file}: no ${name}`);
-        writeFileSync(join(tmp, name), member.data());
-      }
-    } else {
-      run("tar", [
-        "-xzf",
-        archive,
-        "-C",
-        tmp,
-        "--strip-components=1",
-        `${top}/bin/node`,
-        `${top}/LICENSE`,
-      ]);
-      renameSync(join(tmp, "bin", "node"), join(tmp, "node"));
-      rmSync(join(tmp, "bin"), { recursive: true, force: true });
+  const top = entry.file.replace(/\.(tar\.gz|zip)$/, "");
+  if (entry.file.endsWith(".zip")) {
+    const zip = readZip(readFileSync(archive));
+    for (const name of [exe, "LICENSE"]) {
+      const member = zip.get(`${top}/${name}`);
+      if (!member) throw new Error(`${entry.file}: no ${name}`);
+      writeFileSync(join(dir, name), member.data());
     }
-    chmodSync(join(tmp, exe), 0o755);
-    if (process.platform === "darwin" && platform.startsWith("darwin")) {
-      run("codesign", ["--verify", join(tmp, exe)]);
-    }
-    rmSync(dir, { recursive: true, force: true });
-    renameSync(tmp, dir);
+  } else {
+    run("tar", [
+      "-xzf",
+      archive,
+      "-C",
+      dir,
+      "--strip-components=1",
+      `${top}/bin/node`,
+      `${top}/LICENSE`,
+    ]);
+    renameSync(join(dir, "bin", "node"), binary);
+    rmSync(join(dir, "bin"), { recursive: true, force: true });
   }
+  chmodSync(binary, 0o755);
+  if (process.platform === "darwin" && platform.startsWith("darwin"))
+    run("codesign", ["--verify", binary]);
   return { binary, license, version: pin.version };
 }

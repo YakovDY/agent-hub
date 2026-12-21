@@ -1,6 +1,14 @@
 /** Release signing keys: two Ed25519 pairs, the private halves in a folder only the user can read. */
 import { createPrivateKey, createPublicKey, generateKeyPairSync, sign } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  accessSync,
+  chmodSync,
+  constants,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,6 +30,11 @@ export const publicRaw = (privateKey) =>
 
 /** Makes both pairs (refuses when any key file exists) and returns the public halves. */
 export function makeKeys({ home = releaseHome(), keysFile = DEFAULT_KEYS_TS } = {}) {
+  const source = readFileSync(keysFile, "utf8");
+  if (!/\/\/ release-keys:begin\n[\s\S]*?\/\/ release-keys:end/.test(source)) {
+    throw new Error(`${keysFile} has no release-keys markers`);
+  }
+  accessSync(keysFile, constants.W_OK);
   mkdirSync(home, { recursive: true, mode: 0o700 });
   chmodSync(home, 0o700);
   for (const file of KEY_FILES) {
@@ -37,7 +50,6 @@ export function makeKeys({ home = releaseHome(), keysFile = DEFAULT_KEYS_TS } = 
     });
     publics.push(publicRaw(privateKey));
   }
-  const source = readFileSync(keysFile, "utf8");
   const list = `[\n${publics.map((k) => `  "${k}",`).join("\n")}\n]`;
   const next = source.replace(
     /(\/\/ release-keys:begin\n)[\s\S]*?(\/\/ release-keys:end)/,

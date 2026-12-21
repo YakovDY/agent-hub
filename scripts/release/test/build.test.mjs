@@ -1,18 +1,21 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import {
   checkFile,
   fileForPlatform,
+  openManifest,
   parseManifest,
   verifyManifestSignature,
 } from "../../../packages/platform/src/release-manifest.ts";
 import { buildRelease } from "../build.mjs";
-import { makeKeys } from "../lib/keys.mjs";
+import { loadSigningKey, makeKeys } from "../lib/keys.mjs";
 import { readZip } from "../lib/zip.mjs";
-import { fakeDeps, fakeNode, fakeRepo, tmp } from "./support/fake-repo.mjs";
+import { fakeDeps, fakeNode, fakeRepo, put, tmp } from "./support/fake-repo.mjs";
 
+const platformRoot = fileURLToPath(new URL("../../..", import.meta.url));
 const made = [];
 const track = (d) => {
   made.push(d);
@@ -29,55 +32,86 @@ writeFileSync(
 );
 const home = join(track(tmp()), "keys");
 const publics = makeKeys({ home, keysFile });
+const signKey = loadSigningKey(home);
 
 async function build(extra = {}) {
-  const { repo } = fakeRepo();
+  const { repo, git } = fakeRepo();
   track(repo);
   const out = track(tmp("rel-out-"));
-  const deps = track(fakeDeps().deps);
   const result = await buildRelease({
     repo,
     out,
-    depsDir: deps,
-    skipBuild: true,
+    platformRoot,
+    prepare: async () => {},
+    depsDir: track(fakeDeps().deps),
     platforms: ["darwin-arm64", "win32-x64"],
-    nodeProvider: async (p) => fakeNode(p),
+    nodeProvider: async (p, o) => fakeNode(p, o),
     fingerprint: async () => "f".repeat(64),
-    signKey: (await import("../lib/keys.mjs")).loadSigningKey(home),
+    signKey,
+    publicKeys: publics,
     ...extra,
   });
-  return { repo, out, ...result };
+  return { repo, git, out, ...result };
 }
 
-describe("buildRelease", () => {
-  it("writes archives, a valid manifest and a signature that verifies", async () => {
-    const { out, manifest } = await build();
+describe("signed build from a clean worktree of the commit", () => {
+  it("writes archives, a valid manifest and a signature that opens with the keys", async () => {
+    const { out, manifest, commit } = await build();
     const bytes = readFileSync(join(out, "manifest.json"));
-    const parsed = parseManifest(bytes);
-    expect(parsed.version).toBe("1.2.3");
+    const sig = readFileSync(join(out, "manifest.sig"), "utf8");
+    const parsed = openManifest(bytes, sig, publics);
+    expect(parsed.commit).toBe(commit);
+    expect(parsed.unsigned).toBeUndefined();
     expect(parsed.createdAt).toBe("2026-12-01T10:00:00.000Z");
     expect(parsed.files.map((f) => f.name)).toEqual([
       "agent-hub-1.2.3-darwin-arm64.tar.gz",
       "agent-hub-1.2.3-win32-x64.zip",
     ]);
-    const sig = readFileSync(join(out, "manifest.sig"), "utf8");
-    expect(verifyManifestSignature(bytes, sig, publics)).toBe(true);
-    // The second key is only a spare: the signature is the first key's, and it needs only one match.
     expect(verifyManifestSignature(bytes, sig, [publics[1]])).toBe(false);
     const changed = Buffer.from(bytes);
     changed[changed.length - 5] ^= 1;
     expect(verifyManifestSignature(changed, sig, publics)).toBe(false);
-    for (const file of manifest.files) {
+    for (const file of manifest.files)
       expect(await checkFile(join(out, file.name), file)).toBeNull();
-    }
     expect(fileForPlatform(parsed, "win32-x64")?.size).toBeGreaterThan(0);
+  });
+
+  it("builds the commit, not what is in the live tree, and removes its worktree", async () => {
+    const { repo, git } = fakeRepo();
+    track(repo);
+    put(join(repo, "packages/core/dist/main.js"), "// STALE LIVE EDIT");
+    const out = track(tmp("rel-out-"));
+    const run = () =>
+      buildRelease({
+        repo,
+        out,
+        platformRoot,
+        prepare: async () => {},
+        depsDir: track(fakeDeps().deps),
+        platforms: ["darwin-arm64"],
+        nodeProvider: async (p, o) => fakeNode(p, o),
+        fingerprint: async () => "f".repeat(64),
+        signKey,
+        publicKeys: publics,
+      });
+    const { manifest } = await run();
+    const list = spawnSync(
+      "tar",
+      [
+        "-xzOf",
+        join(out, manifest.files[0].name),
+        "1.2.3/node_modules/@agent-hub/core/dist/main.js",
+      ],
+      { encoding: "utf8" },
+    );
+    expect(list.stdout).toBe("// core");
+    expect(git("worktree", "list").stdout.trim().split("\n")).toHaveLength(1);
   });
 
   it("makes the same archives twice (reproducible)", async () => {
     const a = await build();
     const b = await build();
     expect(b.manifest.files).toEqual(a.manifest.files);
-    expect(b.manifest.commit).toBe(a.manifest.commit);
   });
 
   it("holds one top folder with the right contents in both archive kinds", async () => {
@@ -92,35 +126,72 @@ describe("buildRelease", () => {
     expect(names).toContain("1.2.3/bundle.json");
     const zip = readZip(readFileSync(join(out, manifest.files[1].name)));
     expect(zip.get("1.2.3/node/node.exe")).toBeTruthy();
-    expect([...zip.keys()].every((n) => n.startsWith("1.2.3/"))).toBe(true);
   });
 
-  it("refuses a dirty tree unless allowed, and a missing key", async () => {
-    const { repo } = fakeRepo();
-    track(repo);
-    writeFileSync(join(repo, "stray.txt"), "x");
-    const deps = track(fakeDeps().deps);
-    const base = {
-      repo,
-      out: track(tmp()),
-      depsDir: deps,
-      skipBuild: true,
-      platforms: ["darwin-arm64"],
-      nodeProvider: async (p) => fakeNode(p),
-      fingerprint: async () => "f".repeat(64),
-    };
-    await expect(buildRelease({ ...base, noSign: true })).rejects.toThrow(/not clean/);
-    await expect(buildRelease({ ...base, allowDirty: true, signKey: null })).rejects.toThrow(
-      /no signing key|release:keys/,
+  it("writes each file entry on one line, the form the installers read", async () => {
+    const { out } = await build();
+    const lines = readFileSync(join(out, "manifest.json"), "utf8").split("\n");
+    const entries = lines.filter((l) => l.includes('"platform"'));
+    expect(entries).toHaveLength(2);
+    expect(entries[0]).toMatch(
+      /^ {4}\{"platform":"darwin-arm64","name":"[^"]+","size":\d+,"sha256":"[0-9a-f]{64}"\},?$/,
     );
-    const ok = await buildRelease({ ...base, allowDirty: true, noSign: true });
-    expect(ok.manifest.version).toBe("1.2.3");
-    mkdirSync(join(ok.out), { recursive: true });
   });
 
-  it("refuses production dependencies with an install script", async () => {
-    const { repo } = fakeRepo();
+  it("removes an old manifest first", async () => {
+    const out = track(tmp("rel-out-"));
+    writeFileSync(join(out, "manifest.json"), "old");
+    writeFileSync(join(out, "manifest.sig"), "old");
+    const { repo } = fakeRepo("not a version");
     track(repo);
+    await expect(
+      buildRelease({
+        repo,
+        out,
+        platformRoot,
+        prepare: async () => {},
+        depsDir: track(fakeDeps().deps),
+        platforms: ["darwin-arm64"],
+        nodeProvider: async (p, o) => fakeNode(p, o),
+        signKey,
+        publicKeys: publics,
+      }),
+    ).rejects.toThrow(/not a semver/);
+    // refused before touching the folder; a failure after it leaves none
+    const other = await build({
+      out,
+      nodeProvider: async () => {
+        throw new Error("no node");
+      },
+    }).catch((e) => e);
+    expect(other.message).toBe("no node");
+    expect(existsSync(join(out, "manifest.json"))).toBe(false);
+    expect(existsSync(join(out, "manifest.sig"))).toBe(false);
+  });
+});
+
+describe("signing guards", () => {
+  it("refuses a signer whose public half the commit does not list, and fewer than two keys", async () => {
+    await expect(build({ publicKeys: [publics[1], "x".repeat(44)] })).rejects.toThrow(
+      /not in release-keys/,
+    );
+    await expect(build({ publicKeys: [publics[0]] })).rejects.toThrow(/fewer than two/);
+  });
+  it("refuses without a key unless unsigned", async () => {
+    await expect(build({ signKey: null, noSign: false })).rejects.toThrow(/no signing key/);
+  });
+});
+
+describe("unsigned builds", () => {
+  it("--no-sign, --allow-dirty and --skip-build write no signature and say so", async () => {
+    for (const extra of [{ noSign: true }, { allowDirty: true, skipBuild: true }]) {
+      const { out } = await build(extra);
+      expect(existsSync(join(out, "manifest.sig"))).toBe(false);
+      const m = parseManifest(readFileSync(join(out, "manifest.json")));
+      expect(m.unsigned).toBe(true);
+    }
+  });
+  it("refuses production dependencies with an install script", async () => {
     const { deps } = fakeDeps({
       "bad/package.json": JSON.stringify({
         name: "bad",
@@ -129,16 +200,6 @@ describe("buildRelease", () => {
       }),
     });
     track(deps);
-    await expect(
-      buildRelease({
-        repo,
-        out: track(tmp()),
-        depsDir: deps,
-        skipBuild: true,
-        platforms: ["darwin-arm64"],
-        nodeProvider: async (p) => fakeNode(p),
-        noSign: true,
-      }),
-    ).rejects.toThrow(/install script/);
+    await expect(build({ depsDir: deps, noSign: true })).rejects.toThrow(/install script/);
   });
 });

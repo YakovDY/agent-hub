@@ -1,4 +1,4 @@
-import { readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { verifyManifestSignature } from "../../../packages/platform/src/release-manifest.ts";
@@ -44,6 +44,13 @@ describe("release keys", () => {
     const sig = signBytes(bytes, loadSigningKey(home));
     expect(verifyManifestSignature(bytes, sig, [publics[0]])).toBe(true);
     expect(verifyManifestSignature(bytes, sig, [publics[1]])).toBe(false);
+  });
+  it("checks the source file before it makes any key", () => {
+    const fresh = join(base, "fresh");
+    const bad = join(base, "no-markers.ts");
+    writeFileSync(bad, "export const X = 1;\n");
+    expect(() => makeKeys({ home: fresh, keysFile: bad })).toThrow(/markers/);
+    expect(existsSync(fresh)).toBe(false);
   });
   it("finds no key in an empty home", () => {
     const empty = tmp();

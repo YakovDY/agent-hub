@@ -1,42 +1,67 @@
 #!/usr/bin/env node
-import { spawnSync } from "node:child_process";
 // npm run release:publish -- [--out dir] [--yes]: the tag and the GitHub release with the archives,
 // manifest.json, manifest.sig and the installer scripts when they exist. Needs `gh`, signed in.
-import { existsSync, readFileSync, statSync } from "node:fs";
+// Nothing is published before the signature, the manifest and every file check out.
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
 const REPO = resolve(fileURLToPath(new URL("../..", import.meta.url)));
+export const REQUIRED_PLATFORMS = ["darwin-arm64", "win32-x64", "linux-x64"];
 
 const gh = (args, cwd) => spawnSync("gh", args, { encoding: "utf8", cwd });
+const load = (repo, file) => import(pathToFileURL(join(repo, "packages/platform/src", file)).href);
 
-/** Returns the process exit code; prints what it does. */
-export function publish({ out = join(REPO, "dist", "release"), yes = false, repo = REPO } = {}) {
+/** Returns the process exit code; prints what it does. `keys` overrides the repository's list (tests). */
+export async function publish({
+  out = join(REPO, "dist", "release"),
+  yes = false,
+  repo = REPO,
+  keys,
+} = {}) {
   const say = (text) => console.log(text);
   const manifestPath = join(out, "manifest.json");
-  if (!existsSync(manifestPath) || !existsSync(join(out, "manifest.sig"))) {
+  const sigPath = join(out, "manifest.sig");
+  if (!existsSync(manifestPath) || !existsSync(sigPath)) {
     say(`No signed manifest in ${out}. Run: npm run release:build`);
     return 1;
   }
-  const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
-  const tag = `v${manifest.version}`;
+  const api = await load(repo, "release-manifest.ts");
+  const publicKeys = keys ?? (await load(repo, "release-keys.ts")).RELEASE_PUBLIC_KEYS;
+  let manifest;
+  try {
+    manifest = api.openManifest(
+      readFileSync(manifestPath),
+      readFileSync(sigPath, "utf8"),
+      publicKeys,
+    );
+  } catch (error) {
+    say(`Refusing to publish: ${error.message}`);
+    return 1;
+  }
+  const missing = REQUIRED_PLATFORMS.filter((p) => !api.fileForPlatform(manifest, p));
+  if (missing.length > 0) {
+    say(`Refusing to publish: the manifest has no file for ${missing.join(", ")}`);
+    return 1;
+  }
   const assets = [];
   for (const file of manifest.files) {
     const path = join(out, file.name);
-    if (!existsSync(path) || statSync(path).size !== file.size) {
-      say(
-        `${file.name} is missing or has another size than the manifest; run: npm run release:build`,
-      );
+    const problem = await api.checkFile(path, file);
+    if (problem !== null) {
+      say(`Refusing to publish: ${file.name}: ${problem}`);
       return 1;
     }
     assets.push(path);
   }
-  assets.push(manifestPath, join(out, "manifest.sig"));
+  assets.push(manifestPath, sigPath);
   for (const name of ["install.sh", "install.ps1"]) {
     const found = [join(out, name), join(repo, "scripts", "install", name)].find(existsSync);
     if (found) assets.push(found);
   }
+  const tag = `v${manifest.version}`;
 
   const version = gh(["--version"], repo);
   if (version.error || version.status !== 0) {
@@ -58,6 +83,16 @@ export function publish({ out = join(REPO, "dist", "release"), yes = false, repo
     say(`${tag} already exists on GitHub; nothing changed.`);
     return 1;
   }
+  const refs = gh(
+    ["api", `repos/{owner}/{repo}/git/matching-refs/tags/${tag}`, "--jq", ".[].object.sha"],
+    repo,
+  );
+  const tagged = refs.status === 0 ? refs.stdout.split("\n").filter(Boolean) : [];
+  if (tagged.some((sha) => sha !== manifest.commit)) {
+    say(`The tag ${tag} already exists on GitHub at another commit; nothing changed.`);
+    return 1;
+  }
+  const isPre = manifest.version.includes("-");
   const created = gh(
     [
       "release",
@@ -70,6 +105,7 @@ export function publish({ out = join(REPO, "dist", "release"), yes = false, repo
       `agent-hub ${tag}`,
       "--notes",
       manifest.notes ?? "",
+      ...(isPre ? ["--prerelease"] : []),
     ],
     repo,
   );
@@ -83,5 +119,5 @@ export function publish({ out = join(REPO, "dist", "release"), yes = false, repo
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const { values } = parseArgs({ options: { out: { type: "string" }, yes: { type: "boolean" } } });
-  process.exitCode = publish({ out: values.out && resolve(values.out), yes: values.yes });
+  process.exitCode = await publish({ out: values.out && resolve(values.out), yes: values.yes });
 }
