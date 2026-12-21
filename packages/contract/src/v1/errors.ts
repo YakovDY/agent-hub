@@ -27,6 +27,8 @@ export const ErrorCodes = {
   pathForbidden: "path_forbidden",
   pathAlreadyRegistered: "path_already_registered",
   pathOverlaps: "path_overlaps",
+  // FB-97: the folder exists but could not be listed (permissions, no answer in time; 403).
+  pathNotReadable: "path_not_readable",
   colorInvalid: "color_invalid",
   // FB-50 additions.
   ignoredFoldersInvalid: "ignored_folders_invalid",

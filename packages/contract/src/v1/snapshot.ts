@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { AttentionSummary } from "./attention.ts";
 import { Time } from "./common.ts";
+import { CoreOs } from "./folders.ts";
 import { Epoch } from "./meta.ts";
 import { Project } from "./projects.ts";
 import { ProviderInfo } from "./providers.ts";
@@ -19,6 +20,8 @@ export const Snapshot = z.object({
     version: z.string(),
     startedAt: Time,
     reconciledAt: Time,
+    /** FB-96: absent from an older core. */
+    os: CoreOs.optional(),
   }),
   health: Health,
   projects: z.array(Project),

@@ -3864,6 +3864,15 @@
         "source"
       ]
     },
+    "CoreOs": {
+      "type": "string",
+      "enum": [
+        "macos",
+        "windows",
+        "linux",
+        "wsl"
+      ]
+    },
     "Device": {
       "type": "object",
       "properties": {
@@ -4392,6 +4401,137 @@
       "enum": [
         "no_output",
         "tool_no_cpu"
+      ]
+    },
+    "FolderEntry": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "project",
+            "home",
+            "root",
+            "inside_project",
+            "contains_project"
+          ]
+        },
+        "projectName": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "path",
+        "status"
+      ]
+    },
+    "FolderListing": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "project",
+            "home",
+            "root",
+            "inside_project",
+            "contains_project"
+          ]
+        },
+        "projectName": {
+          "type": "string"
+        },
+        "crumbs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "path"
+            ]
+          }
+        },
+        "parent": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "folders": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "ok",
+                  "project",
+                  "home",
+                  "root",
+                  "inside_project",
+                  "contains_project"
+                ]
+              },
+              "projectName": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "path",
+              "status"
+            ]
+          }
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path",
+        "status",
+        "crumbs",
+        "parent",
+        "folders",
+        "truncated"
+      ]
+    },
+    "FolderStatus": {
+      "type": "string",
+      "enum": [
+        "ok",
+        "project",
+        "home",
+        "root",
+        "inside_project",
+        "contains_project"
       ]
     },
     "FreshnessRow": {
@@ -11246,6 +11386,15 @@
               "type": "string",
               "format": "date-time",
               "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+            },
+            "os": {
+              "type": "string",
+              "enum": [
+                "macos",
+                "windows",
+                "linux",
+                "wsl"
+              ]
             }
           },
           "required": [
