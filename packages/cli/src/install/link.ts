@@ -43,7 +43,7 @@ export function linkPointsTo(link: string, target: string): boolean {
 
 /** The CLI launcher in either layout: `packages/cli/bin/…` of a checkout, or a bundle's `node_modules/@agent-hub/cli/bin/…`. */
 const HUB_CLI_TARGET =
-  /[\\/](?:packages|node_modules[\\/]@agent-hub)[\\/]cli[\\/]bin[\\/]agent-hub(?:\.mjs)?$/;
+  /[\\/](?:packages|node_modules[\\/]@agent-hub)[\\/]cli[\\/]bin[\\/]agent-hub(?:\.mjs|-bundle)?$/;
 
 /**
  * Whether the link targets the CLI launcher or its legacy sh predecessor (`bin/agent-hub`), in

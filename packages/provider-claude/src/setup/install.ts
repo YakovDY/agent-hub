@@ -122,7 +122,7 @@ export function claudePlan(ctx: SetupContext, state: ClaudeState, flags: SetupFl
       `MCP server (user scope): ${state.claudeBin ?? "claude"} ${mcpAddArgs(mcpEnv(ctx)).join(" ")} (${
         state.mcp === "ours"
           ? "keep: already registered"
-          : state.mcp === "stale"
+          : state.mcp === "stale" || state.mcp === "dead"
             ? "replace: registered at another place"
             : "add"
       })`,
@@ -241,7 +241,10 @@ function installSettings(
   // when settings.json changed since our last write (else uninstall would leave it behind).
   if (previous?.allowRuleAdded && (carried || ourRuleInPlace)) fields.allowRuleAdded = true;
   // The MCP server lives outside settings.json: also kept while `mcp get` still shows ours.
-  if (previous?.mcpServerAdded && (carried || state.mcp === "ours" || state.mcp === "stale")) {
+  if (
+    previous?.mcpServerAdded &&
+    (carried || state.mcp === "ours" || state.mcp === "stale" || state.mcp === "dead")
+  ) {
     fields.mcpServerAdded = true;
   }
   return fields;
@@ -281,7 +284,15 @@ export async function claudeInstall(
   if (bin === null) {
     throw new SetupStepError("MCP server", "claude was not found (set claudeBin in config.json)");
   }
-  if (state.mcp === "stale") await mcpRemove(mcpEnv(ctx), bin);
+  if (state.mcp === "stale" || state.mcp === "dead") {
+    const removed = await mcpRemove(mcpEnv(ctx), bin);
+    if (!removed.ok) {
+      throw new SetupStepError(
+        "MCP server",
+        `claude mcp remove agent-hub (the entry at another place) exited ${removed.code}${removed.stderr ? `: ${removed.stderr}` : ""}`,
+      );
+    }
+  }
   const added = await mcpAdd(mcpEnv(ctx), bin);
   if (!added.ok) {
     throw new SetupStepError(

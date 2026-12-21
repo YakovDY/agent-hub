@@ -245,6 +245,8 @@ export interface LinkFs {
   /** Whether something (a link too, dangling or not) is at `path`. */
   lexists(path: string): boolean;
   isDir(path: string): boolean;
+  /** Whether `path` is a link (a junction too). */
+  isLink(path: string): boolean;
 }
 
 const realFs: LinkFs = {
@@ -267,6 +269,13 @@ const realFs: LinkFs = {
     }
   },
   isDir: existsSync,
+  isLink(path) {
+    try {
+      return lstatSync(path).isSymbolicLink();
+    } catch {
+      return false;
+    }
+  },
 };
 
 /**
@@ -286,7 +295,14 @@ export function switchCurrent(
   const dir = p.join(root, VERSIONS_NAME, version);
   if (!fs.isDir(dir)) throw new Error(`${dir} does not exist`);
   const current = p.join(root, CURRENT_NAME);
+  const previous = `${current}.prev`;
   const fresh = `${current}.new`;
+  // An earlier switch that died between its two renames left the old pointer as `.prev`.
+  if (win && !fs.lexists(current) && fs.lexists(previous)) fs.rename(previous, current);
+  const hadCurrent = fs.lexists(current);
+  if (hadCurrent && !fs.isLink(current)) {
+    throw new Error(`${current} exists and is not a link; move it away first`);
+  }
   fs.removeLink(fresh);
   if (!win) {
     fs.symlink(p.join(VERSIONS_NAME, version), fresh);
@@ -298,10 +314,8 @@ export function switchCurrent(
     }
     return;
   }
-  fs.symlink(dir, fresh, "junction");
-  const previous = `${current}.prev`;
   fs.removeLink(previous);
-  const hadCurrent = fs.lexists(current);
+  fs.symlink(dir, fresh, "junction");
   try {
     if (hadCurrent) fs.rename(current, previous);
     try {
@@ -314,12 +328,24 @@ export function switchCurrent(
     fs.removeLink(fresh);
     throw error;
   }
-  if (hadCurrent) fs.removeLink(previous);
+  // The switch is done: a leftover `.prev` is cleaned up next time, never an error now.
+  if (hadCurrent) {
+    try {
+      fs.removeLink(previous);
+    } catch {
+      // best effort
+    }
+  }
 }
 
-/** Removes the `current` pointer (not its target). */
-export function removeCurrent(root: string, platform?: string, fs: Partial<LinkFs> = {}): void {
+/**
+ * Removes the `current` pointer (not its target), only when it is ours: a link into `versions/`.
+ * Returns whether it was removed.
+ */
+export function removeCurrent(root: string, platform?: string, fs: Partial<LinkFs> = {}): boolean {
+  if (readCurrent(root, platform === undefined ? {} : { platform }) === null) return false;
   ({ ...realFs, ...fs }).removeLink(flavor(platform).join(root, CURRENT_NAME));
+  return true;
 }
 
 /** The versions on disk (folders with a valid `bundle.json`), oldest first. */
@@ -337,9 +363,4 @@ export function listVersions(root: string, platform?: string): string[] {
   return names
     .filter((name) => readBundleVersion(p.join(dir, name), p) === name)
     .sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
-}
-
-/** Removes the whole `versions/` folder (uninstall; the updater removes single versions itself). */
-export function removeVersions(root: string, platform?: string): void {
-  rmSync(flavor(platform).join(root, VERSIONS_NAME), { recursive: true, force: true });
 }

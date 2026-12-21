@@ -698,7 +698,9 @@ export function installChecks(
   }
   const [block, shim, mcp, hold] = INSTALL_CHECKS;
   const mcpFails: string[] = [];
-  if (
+  if (facts.mcp.serverExpected && facts.mcp.serverState === "dead") {
+    mcpFails.push("MCP server agent-hub is registered at another place; run agent-hub install");
+  } else if (
     facts.mcp.serverExpected &&
     facts.mcp.serverState !== "ours" &&
     facts.mcp.serverState !== "stale"

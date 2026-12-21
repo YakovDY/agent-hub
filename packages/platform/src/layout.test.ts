@@ -157,7 +157,14 @@ describe("switchCurrent on Windows (injected platform and file functions)", () =
   const root = "C:\\ah";
   const cur = "C:\\ah\\current";
 
-  function fakeFs(options: { failRename?: number; hasCurrent?: boolean } = {}) {
+  function fakeFs(
+    options: {
+      failRename?: number;
+      hasCurrent?: boolean;
+      hasPrev?: boolean;
+      isLink?: boolean;
+    } = {},
+  ) {
     const calls: string[] = [];
     let renames = 0;
     const fs: LinkFs = {
@@ -168,8 +175,12 @@ describe("switchCurrent on Windows (injected platform and file functions)", () =
         calls.push(`rename ${from} -> ${to}`);
       },
       removeLink: (path) => calls.push(`remove ${path}`),
-      lexists: (path) => (path === cur ? (options.hasCurrent ?? true) : false),
+      lexists: (path) =>
+        path === cur
+          ? (options.hasCurrent ?? true)
+          : path === `${cur}.prev` && options.hasPrev === true,
       isDir: () => true,
+      isLink: () => options.isLink ?? true,
     };
     return { calls, fs };
   }
@@ -179,8 +190,8 @@ describe("switchCurrent on Windows (injected platform and file functions)", () =
     switchCurrent(root, "1.0.0", { platform: "win32", fs });
     expect(calls).toEqual([
       `remove ${cur}.new`,
-      `symlink junction C:\\ah\\versions\\1.0.0 -> ${cur}.new`,
       `remove ${cur}.prev`,
+      `symlink junction C:\\ah\\versions\\1.0.0 -> ${cur}.new`,
       `rename ${cur} -> ${cur}.prev`,
       `rename ${cur}.new -> ${cur}`,
       `remove ${cur}.prev`,
@@ -191,6 +202,24 @@ describe("switchCurrent on Windows (injected platform and file functions)", () =
     const { calls, fs } = fakeFs({ failRename: 2 });
     expect(() => switchCurrent(root, "1.0.0", { platform: "win32", fs })).toThrow("locked");
     expect(calls.slice(-2)).toEqual([`rename ${cur}.prev -> ${cur}`, `remove ${cur}.new`]);
+  });
+
+  it("restores an interrupted switch first, refuses a real folder, ignores a failed cleanup", () => {
+    const interrupted = fakeFs({ hasCurrent: false, hasPrev: true });
+    switchCurrent(root, "1.0.0", { platform: "win32", fs: interrupted.fs });
+    expect(interrupted.calls[0]).toBe(`rename ${cur}.prev -> ${cur}`);
+    const folder = fakeFs({ isLink: false });
+    expect(() => switchCurrent(root, "1.0.0", { platform: "win32", fs: folder.fs })).toThrow(
+      "not a link",
+    );
+    expect(folder.calls).toEqual([]);
+    const cleanup = fakeFs();
+    cleanup.fs.removeLink = (path) => {
+      if (path.endsWith(".prev") && cleanup.calls.some((c) => c.startsWith("rename"))) {
+        throw new Error("busy");
+      }
+    };
+    expect(() => switchCurrent(root, "1.0.0", { platform: "win32", fs: cleanup.fs })).not.toThrow();
   });
 
   it("needs no first rename when there is no current yet", () => {

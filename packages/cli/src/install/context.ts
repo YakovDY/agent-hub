@@ -40,7 +40,7 @@ export interface InstallContext {
   packagesDir: string;
   /** The built core the LaunchAgent runs: `<packagesDir>/core/dist/main.js`. */
   coreMain: string;
-  /** Target of the `~/.local/bin/agent-hub` link: `<packagesDir>/cli/bin/agent-hub.mjs`. */
+  /** Target of the `~/.local/bin/agent-hub` link: `<packagesDir>/cli/bin/agent-hub.mjs` (a bundle: `agent-hub-bundle`). */
   cliBin: string;
   /** `process.platform` stand-in for the hook form (default: the real one). */
   platform?: string;
@@ -96,7 +96,16 @@ export function defaultInstallContext(layout: Layout = LAYOUT): InstallContext {
     repoRoot: recorded.repoRoot,
     packagesDir: recorded.packagesDir,
     coreMain: join(recorded.packagesDir, "core", "dist", "main.js"),
-    cliBin: join(recorded.packagesDir, "cli", "bin", "agent-hub.mjs"),
+    // A bundle's POSIX link runs a small sh launcher that finds the bundled node: the user's
+    // computer may have none on PATH. Windows runs `node <launcher>` from the `.cmd`.
+    cliBin: join(
+      recorded.packagesDir,
+      "cli",
+      "bin",
+      layout.kind === "bundle" && process.platform !== "win32"
+        ? "agent-hub-bundle"
+        : "agent-hub.mjs",
+    ),
     launchctl: "/bin/launchctl",
     tailscaleAppPath: "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
     lsof: "/usr/sbin/lsof",

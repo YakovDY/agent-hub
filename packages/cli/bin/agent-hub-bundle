@@ -1,0 +1,16 @@
+#!/bin/sh
+# agent-hub launcher of a bundle: runs the bundle's own node, never the one on PATH (a clean
+# computer may have none). POSIX sh only. Follows links one step at a time (no `readlink -f`),
+# keeps the folder name as it was linked (`current/...`), and finds the node four folders up:
+# <version or current>/node/bin/node, <...>/node_modules/@agent-hub/cli/bin/agent-hub-bundle.
+self="$0"
+while [ -L "$self" ]; do
+  target=$(readlink "$self")
+  case "$target" in
+    /*) self="$target" ;;
+    *) self="$(dirname "$self")/$target" ;;
+  esac
+done
+dir=$(cd "$(dirname "$self")" && pwd)
+root=$(cd "$dir/../../../.." && pwd)
+exec "$root/node/bin/node" "$dir/agent-hub.mjs" "$@"
