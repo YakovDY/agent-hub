@@ -599,12 +599,19 @@
 }
 
 .phone .panel-foot {
+  /* The warnings and notices above the composer are shown whole: the foot is as tall as they and
+     the composer need (the conversation above gives way), not a 40 % box that scrolls and clips. */
+  max-height: none;
+  flex-shrink: 0;
+  overflow-y: visible;
   padding: 0;
   background: transparent;
   border-top: 0;
 }
 
 .phone .composer {
+  /* The foot does not scroll here, so a sticky composer would be pulled up over the notices. */
+  position: static;
   background: var(--surface-1);
 }
 
@@ -720,4 +727,9 @@
 .phone .icon-back {
   width: 44px;
   height: 44px;
+}
+
+/* FB-95: the folder-trust question scrolls into view above the fixed tab bar and the safe area. */
+.phone .launch-trust {
+  scroll-margin-bottom: calc(56px + 16px + env(safe-area-inset-bottom));
 }

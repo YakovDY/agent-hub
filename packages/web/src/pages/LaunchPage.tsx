@@ -504,7 +504,11 @@ export function LaunchForm({
   const submitButton = useRef<HTMLButtonElement>(null);
   const refocusSubmit = useRef(false);
   useEffect(() => {
-    if (asking) trustBox.current?.focus();
+    if (asking) {
+      // Focus first, then scroll the whole question into view (clear of the phone's tab bar).
+      trustBox.current?.focus({ preventScroll: true });
+      trustBox.current?.scrollIntoView?.({ block: "nearest" });
+    }
     else if (refocusSubmit.current) {
       refocusSubmit.current = false;
       submitButton.current?.focus();

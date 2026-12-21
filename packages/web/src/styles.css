@@ -1024,7 +1024,7 @@ a.session-title {
 
 /* FB-95: the launch form's sign-in warning and folder-trust question. */
 .launch-warning {
-  margin: 0;
+  margin: var(--space-2) var(--space-3);
   padding: var(--space-2) var(--space-3);
   color: var(--text);
   border: var(--bw) solid var(--warn);
