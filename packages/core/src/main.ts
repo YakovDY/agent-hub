@@ -14,7 +14,9 @@ import { homedir } from "node:os";
 import { EventTypes, isAccountAlert, type Meta, toTime } from "@agent-hub/contract";
 import { fileGuard } from "@agent-hub/platform/fs";
 import { ipc } from "@agent-hub/platform/ipc";
+import { detectLayout } from "@agent-hub/platform/layout";
 import { startTimeOf } from "@agent-hub/platform/lifecycle";
+import { readUpdateFile } from "@agent-hub/platform/update-file";
 import type { FastifyInstance } from "fastify";
 import { ulid } from "ulid";
 import { buildAdmin } from "./api/admin.ts";
@@ -25,6 +27,7 @@ import { PushSender, realTimers, webPushSend } from "./api/push/sender.ts";
 import { ensureVapid } from "./api/push/vapid.ts";
 import { buildApi } from "./api/server.ts";
 import { type ControlPort, gatewayControl } from "./api/steer-control.ts";
+import { checkStore } from "./check-store.ts";
 import { type Config, ConfigError, loadConfig } from "./config.ts";
 import { CLAUDE_PACKAGE, CLAUDE_PROVIDER_ID } from "./config-defaults.ts";
 import { coreOs, readCoreInfo } from "./core-info.ts";
@@ -42,6 +45,8 @@ import { Roster } from "./domain/roster.ts";
 import { commitChanges } from "./domain/roster-sink.ts";
 import { SessionSettings } from "./domain/session-settings.ts";
 import { runSleepSweep, SLEEP_SWEEP_INTERVAL_MS } from "./domain/sleep-sweep.ts";
+import { UpdateService } from "./domain/updates/service.ts";
+import { bundlePorts, fetchSource } from "./domain/updates/wiring.ts";
 import { UploadService } from "./domain/uploads.ts";
 import { PluginSubagents, routedWatchdog } from "./domain/watchdog/plugin-subagents.ts";
 import { SubagentWatchdog, subagentKey } from "./domain/watchdog/watchdog.ts";
@@ -66,7 +71,7 @@ import { Reconciler } from "./reconcile.ts";
 import { RemoteMonitor } from "./remote-check.ts";
 import { type HomePaths, homePaths, readSettings, SettingsError } from "./settings.ts";
 import { endForeignOpenAttention } from "./store/attention.ts";
-import { type Db, openStore, StoreTooNewError, setMeta } from "./store/db.ts";
+import { type Db, openStore, readUserVersion, StoreTooNewError, setMeta } from "./store/db.ts";
 import { getDevice, toWireDevice } from "./store/devices.ts";
 import { MigrationError } from "./store/migrate.ts";
 import { folderTrustKnown, getProject, listProjects, markFolderTrusted } from "./store/projects.ts";
@@ -134,6 +139,8 @@ interface Running {
   usage: UsageService;
   /** FB-49 P12: the watchdog of the other plugins' subagents. */
   pluginWatchdog: SubagentWatchdog;
+  /** FB-64: the hub's own update (checks, the offer, the run); stopped with the core. */
+  updates: UpdateService;
 }
 
 /** The port a listening Fastify instance is bound to (0 when it listens on a socket). */
@@ -783,7 +790,48 @@ async function boot(): Promise<Running> {
       bus.publish(EventTypes.healthUpdated, { health: claude.health() });
     },
   });
+  // FB-64: the hub's own update. Off in a checkout; in a bundle the core holds the schedule and
+  // the offer, and a detached `update-run` of the new version does the switch.
+  const layout = detectLayout(import.meta.url);
+  let launching = 0;
+  const bundle = layout.kind === "bundle" ? layout : null;
+  const updatePorts = bundle ? bundlePorts({ layout: bundle, stateDir: paths.home }) : null;
+  const updates = new UpdateService({
+    version: info.coreVersion,
+    enabled: bundle !== null && updatePorts !== null,
+    config: config.updates,
+    platform: `${process.platform}-${process.arch}`,
+    source: bundle
+      ? fetchSource(bundle.installRoot)
+      : {
+          fetchManifest: () => Promise.reject(new Error("off")),
+          fetchBundle: () => Promise.resolve(),
+        },
+    files: updatePorts?.files ?? { read: () => readUpdateFile(paths.home), setCheckedAt: () => {} },
+    bundle: updatePorts?.bundle ?? { settings: () => null, hasVersion: () => false },
+    schema: () => readUserVersion(db),
+    held: () => {
+      if (attentionRequests.openSummaries().length > 0) return "approval";
+      return launching > 0 ? "launch" : null;
+    },
+    startRun: updatePorts?.startRun ?? (() => {}),
+    runAlive: updatePorts?.runAlive ?? (() => false),
+    settingsPlan: updatePorts?.settingsPlan ?? (() => Promise.resolve(null)),
+    publish: (status) => bus.publish(EventTypes.updatesChanged, { updates: status }),
+    now: Date.now,
+    random: Math.random,
+    timers: {
+      set: (fn, ms) => {
+        const handle = setTimeout(fn, ms);
+        handle.unref();
+        return handle;
+      },
+      clear: (handle) => clearTimeout(handle as NodeJS.Timeout),
+    },
+    log,
+  });
   const stopSources = () => {
+    updates.stop();
     // FB-49 runtime: plugins end with the other sources.
     void runtime.stop().catch(() => undefined);
     remoteMonitor.stop();
@@ -892,7 +940,7 @@ async function boot(): Promise<Running> {
     remoteOrigin: config.remoteOrigin,
   };
   // One control port for the API's steer commands and the watchdog's status ask (FB-49 P6b).
-  const control = gatewayControl({
+  const plainControl = gatewayControl({
     gateway,
     uploads,
     launch: launchService,
@@ -906,6 +954,20 @@ async function boot(): Promise<Running> {
       markTrusted: (projectId) => markFolderTrusted(db, projectId, Date.now()),
     },
   });
+  // A launch or a continue in progress holds an update back (FB-64).
+  const counted = async <T>(run: () => Promise<T>): Promise<T> => {
+    launching += 1;
+    try {
+      return await run();
+    } finally {
+      launching -= 1;
+    }
+  };
+  const control: ControlPort = {
+    ...plainControl,
+    launch: (input) => counted(() => plainControl.launch(input)),
+    continue: (input) => counted(() => plainControl.continue(input)),
+  };
   controlRef = control;
   let apiPort = config.apiPort;
   let api: FastifyInstance;
@@ -949,6 +1011,7 @@ async function boot(): Promise<Running> {
       providers: () => runtime.info(),
       launch: launchService,
       usage: usageService,
+      updates,
       sessionContext: (sessionId) =>
         gateway.call({ sessionId }, "session.contextDetail", { sessionId }),
       push: {
@@ -1020,6 +1083,7 @@ async function boot(): Promise<Running> {
     throw new BootExit(ExitCode.fatal);
   }
   remoteMonitor.start();
+  updates.start();
 
   // Step: schedulers (retention, roster sweep, metrics flush and load sampler, Swttch registry,
   // agents poll, process probe, wake tick). The poll continues at its cadence from the
@@ -1067,6 +1131,7 @@ async function boot(): Promise<Running> {
     pushSender,
     usage: usageService,
     pluginWatchdog,
+    updates,
   };
   running.retentionTimer.unref();
   running.sweepTimer.unref();
@@ -1128,6 +1193,7 @@ async function shutdown(running: Running, signal: string): Promise<never> {
   running.usage.stop();
   running.pluginWatchdog.stop();
   running.pushSender.stop();
+  running.updates.stop();
   // Stops the poller, probe, registry and watchdog, closes the host links (hosts keep running,
   // AD-39) and gives every held hook 204 before any listener closes (AD-52).
   running.claude.stop();
@@ -1155,6 +1221,12 @@ async function shutdown(running: Running, signal: string): Promise<never> {
 let requestStop: ((signal: string) => void) | null = null;
 
 async function main(): Promise<void> {
+  // FB-64: the updater's probe of a database copy; nothing else of the core starts.
+  if (process.argv[2] === "--check-store") {
+    const result = await checkStore(process.argv[3]);
+    process.stdout.write(`${result.line}\n`);
+    process.exit(result.code);
+  }
   let running: Running;
   try {
     running = await boot();

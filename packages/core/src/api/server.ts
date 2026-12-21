@@ -53,6 +53,7 @@ import { registerSessionCommandsRoute } from "./session-commands-route.ts";
 import { registerSnapshotRoute } from "./snapshot-route.ts";
 import { registerSteerCommands, type SteerContext } from "./steer-commands.ts";
 import type { ProjectModelsPort, SessionCommandsPort } from "./steer-ports.ts";
+import { registerUpdatesRoutes, type UpdatesPort } from "./updates-routes.ts";
 import { registerUploadRoutes } from "./upload-routes.ts";
 import { registerWatchdogCommands } from "./watchdog-commands.ts";
 import { registerWatchdogRoutes } from "./watchdog-routes.ts";
@@ -127,6 +128,8 @@ export interface ApiContext {
    * gateway (`GET /sessions/:id/context`); null: the provider has none now. Absent: no route.
    */
   sessionContext?: (sessionId: string) => Promise<SessionContextDetail | null>;
+  /** FB-64: the hub's own update (`GET /updates`, `updates.*`); absent: no route. */
+  updates?: UpdatesPort;
 }
 
 export interface PushContext {
@@ -248,6 +251,7 @@ export async function buildApi(ctx: ApiContext): Promise<FastifyInstance> {
   registerProjectModelsRoute(app, ctx);
   registerProjectLaunchRoute(app, ctx);
   registerUsageRoutes(app, ctx);
+  registerUpdatesRoutes(app, ctx);
   registerSessionContextRoute(app, ctx);
   registerHistoryRoute(app, ctx);
   registerConversationRoutes(app, ctx);

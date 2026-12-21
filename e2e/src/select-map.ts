@@ -98,6 +98,13 @@ export const RULES: readonly Rule[] = [
     gate: NONE,
     files: [],
   },
+  // FB-64: the hub's own update (service, routes, the database-copy probe); no session, no `claude`.
+  {
+    name: "hub update",
+    match: new RegExp(`^${CORE}(domain/updates/|api/updates-routes\\.ts$|check-store\\.ts$)`),
+    gate: NONE,
+    files: [],
+  },
   // FB-95: the sign-in state, the folder-trust answer and what reads them.
   {
     name: "sign-in state and folder trust",

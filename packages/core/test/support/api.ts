@@ -232,6 +232,8 @@ export interface TestApiOptions {
   listModels?: RawProjectModels | null;
   /** FB-49 P8: the usage service behind the usage route and `providers.refreshUsage`. */
   usage?: NonNullable<ApiContext["usage"]>;
+  /** FB-64: the update service behind `GET /updates` and `updates.*`. */
+  updates?: NonNullable<ApiContext["updates"]>;
   /** FB-49 P11: the session context route's reader. */
   sessionContext?: NonNullable<ApiContext["sessionContext"]>;
   /** Web Push config over the defaults: `enabled`, `endpointHosts`, `delayMs`. */
@@ -649,6 +651,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     artifacts,
     uploads,
     ...(options.usage ? { usage: options.usage } : {}),
+    ...(options.updates ? { updates: options.updates } : {}),
     ...(options.sessionContext ? { sessionContext: options.sessionContext } : {}),
     push: {
       enabled: options.push?.enabled ?? true,
