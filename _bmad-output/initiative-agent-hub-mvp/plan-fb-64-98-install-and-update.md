@@ -1,0 +1,53 @@
+# FB-98 and FB-64: one plan for installing and updating the hub (2026-12-21, draft for the user)
+
+Status: **waiting for the user's word; nothing is built.** Research with sources: `_bmad-output/research-fb64-fb98-install-update/research-fb64-fb98-install-update.md`.
+
+## Goal
+
+- A computer without Node, a checkout or a build gets a working hub with one command, on macOS, Windows, Linux and WSL (FB-98).
+- The hub then updates itself on one click and goes back by itself when the new version does not start (FB-64, second part).
+- A new Claude Code version does not break the hub quietly: a skill checks it and prepares the change (FB-64, first part).
+
+For the user's own computers and a private repository now; a public release later must need no rework.
+
+## Decisions
+
+1. **Bundle:** one folder per platform with the official Node, the compiled code and the production dependencies, about 60 MB to download. The Agent SDK's own `claude` (about 400 MB) is left out; the hub runs the installed one. First set: macOS arm64, Windows x64, Linux x64 (also WSL). Not SEA, pkg, Bun, npm global or Velopack (reasons in the research).
+2. **Layout:** `versions/<version>/` and a `current` pointer (symlink; a junction on Windows) outside the state folder. The service, hooks and MCP entry name `current`; a running session host keeps its real version folder, so an update does not touch running agents. A folder goes only when no host runs from it; the current and the previous version stay.
+3. **Where bundles live:** GitHub Releases of the private repository; a read-only token for this repository on each computer (question 1). `--from <file>` installs from a file with no network.
+4. **Integrity:** `manifest.json` with version, platform, size, SHA-256 and the fingerprint of what the hub changes in Claude Code's settings, signed with Ed25519 (`node:crypto`). The private key stays on the Mac, never in GitHub; a second, spare public key ships from the first version. A lower version installs only when named by the user.
+5. **Installer:** `install.sh` and `install.ps1` find the platform, download, check, unpack, then call the existing `agent-hub install`, which stays the only code that changes settings. New in it: free ports (WSL also looks at Windows), the `libatomic1` check with the exact command, a clear word when `claude` or its sign-in is missing (the FB-95 check), opening the hub and pairing the browser. An existing checkout install is taken over in place, with its state, devices and database.
+6. **Update:** a check once a day and on request; the download and its check run in the background; the install waits for one click (question 2) and for a quiet moment (no held approval, no launch). A process outside the core tries the migrations on a copy of the database, stops the core, saves the database, switches `current`, starts, and watches for 60 s; otherwise it switches back, restores the database and says so. A changed fingerprint (hooks, MCP entry, service, permissions) shows the plan of changes and asks separately.
+7. **Plugins:** ours ship in the bundle. Others stay folders the user names; the hub checks their API range, never updates them by itself.
+8. **Claude Code's versions:** `minimum`, `testedUpTo` and `knownBad` replace the exact list; a newer version is a quiet note, not an error. The skill reads the changelog between the tested and the installed version, runs the probes that need no model turn, proposes the change, runs the e2e and raises `testedUpTo`.
+9. **No certificates now:** script installs give no Gatekeeper or SmartScreen warning. `.pkg`, MSI, winget and Homebrew come with the public release, on the same bundle.
+
+## Stories, in order
+
+| # | Story | Done when | Size |
+|---|---|---|---|
+| D0 | Probes: a real session from an assembled folder; switching a junction on Windows with a host running from the old folder; `node.exe` and our `.cmd` under Smart App Control | Three answers written down; the layout confirmed or replaced by a small launcher | small; **15 min of the user at the PC** |
+| D1 | Stable paths: install, service, hooks and MCP entry take explicit `current` paths; hosts keep the version folder; fixtures and the version list travel with the code | On the Mac an install from an assembled folder works, no recorded path names a version; checkouts work as before | medium |
+| D2 | Bundle build and release: one script for all platforms, manifest, signature, `npm run release`, smoke job per OS in CI | Three bundles from one command; a changed byte is refused | medium |
+| D3 | Installers `install.sh`, `install.ps1`, with takeover of a checkout install | A clean Ubuntu container, a clean macOS user folder: one command to a paired browser; the PC (Windows and WSL) taken over with its data | medium to large; **20 min of the user at the PC** |
+| D4 | Update and return: `agent-hub update`, `rollback`, the row in the settings (desktop and phone), consent for changed settings | Update with a running agent; a broken version goes back by itself with the database | large |
+| D5 | Version range and the skill that follows Claude Code | The current drift handled by the skill once, as the test | medium |
+
+D1 to D3 are FB-98, D4 and D5 are FB-64. Each story leaves the hub usable; stopping after D3 is a fair place. Agent time, judged by comparable stories of FB-82 (X9, X10) and FB-95: about 1 to 2 hours each, D4 up to 3; 8 to 10 hours together, two nights. One Opus review per story; D1, D3 and D4 touch the user's settings and database, so their gates run on throwaway homes first.
+
+FB-83 with FB-99 does not depend on this, but its stories R1 and R7 would reach the PC through the same update instead of a build there.
+
+## Risks
+
+- **The junction on Windows** is unproven: D0 decides it before anything is built on it.
+- **Node's security releases** become the hub's own: a release is then needed for them.
+- **Before a public release:** the Agent SDK's licence says "All rights reserved" and Anthropic limits third-party use of plan sign-ins; both to be settled then, not now.
+- **A lost signing key** means one manual install per computer; the spare key covers it.
+- **An expired token** must read as "cannot check", never as "up to date".
+
+## Questions for the user
+
+1. **Access to the bundles:** may each computer keep a GitHub token that can only read this repository? Recommended: yes. Otherwise the PC takes bundles from the Mac's hub over Tailscale, only while the Mac is awake.
+2. **Consent:** the hub downloads an update by itself and installs it after one click, with a separate question when hooks or Claude Code settings change? Recommended: yes.
+3. **The Mac:** should its working hub also run from a released bundle, the checkout staying for development? Recommended: yes; the hub then changes only with a release, not with each merge.
+4. **When to release:** after each accepted batch, by one command on the Mac, or only on your word? Recommended: after each accepted batch.

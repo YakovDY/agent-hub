@@ -18,7 +18,17 @@ Everything below is in `master` and runs on the user's hub; `main` equals `maste
 
 **Seen and confirmed by the user 2026-12-19:** FB-93 (the divider and the earlier part), one scrollbar in "Інструменти", no code in the reason line.
 
-**FB-95 started on the user's word 2026-12-21**, in a new session (weekly cap 85% used, session guard on); the handover is in its `docs/backlog.md` section. The order after it is confirmed by the user (2026-12-21): FB-96 and FB-97, then one plan of FB-64 with FB-98 (shown to the user before building), then FB-83 with FB-99, then FB-94.
+**2026-12-21, evening: FB-95, FB-96 and FB-97 built, merged and running on the user's hub, not accepted yet** (in `master`, not in `main`; schema 27, the copy before it is `~/.agent-hub/backup/hub-pre-0027.db`). `npm test` 4612; the last full e2e, on FB-96/97 with FB-95 in it: gate 54/54, vitest e2e 36 files / 189. In the run for FB-95 alone one watchdog e2e got `parent_busy` instead of `daily_cap` while builds ran beside it; it passed alone and in the later full run.
+
+**To check (about 10 minutes):**
+1. Налаштування → Проєкти: "Вибрати теку", on the computer and on the phone; walk to a folder and register it. A path like `C:\Users\me\proj` on the Mac gets a reason in words.
+2. Launch an agent in that new project, in a folder Claude Code has never worked in: the hub asks about trust once; "Не зараз" keeps the text; the second launch does not ask. The other projects never ask.
+3. The missing sign-in cannot be tried without signing out: look at the pictures, or run the throwaway check `AGENT_HUB_E2E=1 npx vitest run e2e/src/signed-out.e2e.test.ts` (no model request).
+4. On the PC after the next update there: the folder browser starts with the drives (Windows) and takes `\\wsl$\...` in WSL. Only tested on the Mac with the Windows rules switched on.
+
+**Known limits:** an expired sign-in is known only after a turn fails; in a folder that is not trusted yet the launch form does not offer the project's own commands (reading them would run its hooks); network folders on Windows are not offered. The first e2e runs of FB-95 made about 5 small haiku turns on the user's account before the test profile was isolated properly.
+
+**Next: the user's answer to the joint plan of FB-64 and FB-98** (`_bmad-output/initiative-agent-hub-mvp/plan-fb-64-98-install-and-update.md`, four questions at its end). Nothing of it is built. Order after it, confirmed 2026-12-21: FB-83 with FB-99, then FB-94.
 
 **2026-12-21: FB-100 (command autocomplete anywhere in the message) and FB-101 (header of a chat from Історія) built, merged and accepted by the user** (`npm test` 4506, gate 54/54, vitest e2e 26 files / 125; in `master`, not in `main`).
 
