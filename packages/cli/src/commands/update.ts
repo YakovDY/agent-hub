@@ -5,8 +5,6 @@
  * would change, the plan; asks once; starts the detached run and follows its record to the end.
  * A killed run is finished first. In a checkout it only says how a checkout is updated.
  */
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { compareVersions } from "@agent-hub/platform/release-manifest";
 import {
   DEFAULT_UPDATE_SOURCE,
@@ -17,20 +15,92 @@ import {
 import { readUpdateFile, type UpdateResult } from "@agent-hub/platform/update-file";
 import { resumeRun, type StartRunOptions, startUpdateRun } from "@agent-hub/platform/update-run";
 import { type InstallContext, installPaths } from "../install/context.ts";
-import { readManifest } from "../install/manifest.ts";
+import { installedSettings, readManifest } from "../install/manifest.ts";
 import { readRawConfig } from "../install/providers.ts";
-import { buildRunDeps, runWithEnv, versionCommand } from "../install/update-deps.ts";
+import {
+  buildRunDeps,
+  runWithEnv,
+  versionCommand,
+  withInstalledOffset,
+} from "../install/update-deps.ts";
 import { Exit, type Io } from "../io.ts";
 import { confirm } from "./install.ts";
 import { outcomeText } from "./update-run.ts";
 
-export const UPDATE_USAGE = `Usage: agent-hub update [--check] [--yes] [--from <folder>] [--to <version>]
+export const UPDATE_USAGE = `Usage: agent-hub update [--check] [--yes] [--accept-settings] [--from <folder>] [--to <version>]
 
-  --check         only look for a newer version
-  --yes           apply without asking (also the changed settings)
-  --from <folder> use the release files in a folder (manifest.json, manifest.sig, archives)
-  --to <version>  install this version; a lower one only with this option
+  --check            only look for a newer version
+  --yes              answer the question about the update itself
+  --accept-settings  also accept a change of the hook and Claude Code settings entries
+                     (always asked separately; --yes does not answer it)
+  --from <folder>    use the release files in a folder (manifest.json, manifest.sig, archives)
+  --to <version>     install this version; a lower one only with this option
 `;
+
+/**
+ * Open approvals and questions are held by the core, which the run restarts. The core has no
+ * admin answer that says how many are held right now (its status counts devices, projects,
+ * sessions and sockets only), so a terminal is told plainly before the question and nothing is
+ * read behind the user's back.
+ */
+export const RESTART_WARNING =
+  "The core restarts during this: approvals and questions that are open at this moment are cancelled. The agents themselves keep running.\n";
+
+/**
+ * The separate question about a change of hooks or settings (FB-64 decision 6): the plan of the
+ * target version's `install --dry-run` is shown, and it is accepted with the user's own answer
+ * or with `--accept-settings`, never with `--yes` alone. No plan text, nothing to accept.
+ */
+export async function settingsDecision(
+  io: Io,
+  ctx: InstallContext,
+  options: {
+    command: "update" | "rollback";
+    version: string;
+    /** The fingerprint the target version carries, or null (not recorded). */
+    target: string | null;
+    yes: boolean;
+    accept: boolean;
+  },
+): Promise<{ accept: boolean } | { stop: Exit }> {
+  const layout = ctx.layout;
+  if (layout.kind !== "bundle") return { accept: false };
+  const installed = installedSettings(readManifest(installPaths(ctx).manifest));
+  if (options.target !== null && installed !== null && options.target === installed) {
+    return { accept: false };
+  }
+  const { command } = options;
+  const version = versionCommand(layout, options.version);
+  const plan = await (ctx.updateParts?.plan
+    ? ctx.updateParts.plan(options.version)
+    : runWithEnv(
+        withInstalledOffset(ctx),
+        version.node,
+        [version.cli, "install", "--dry-run"],
+        120_000,
+      ));
+  if (!plan.ok || plan.stdout.trim() === "") {
+    const why = plan.stderr.split("\n")[0] ?? "";
+    io.err(
+      `agent-hub ${command}: the hook and settings entries change in ${options.version}, but their plan cannot be shown${why === "" ? "" : ` (${why})`}, so the change cannot be accepted. Nothing changed.\n`,
+    );
+    return { stop: Exit.error };
+  }
+  io.out(
+    `The hook and Claude Code settings entries that agent-hub writes outside its folder change in ${options.version}:\n${plan.stdout}`,
+  );
+  if (options.accept) return { accept: true };
+  if (options.yes || !io.isTty) {
+    io.err(
+      `agent-hub ${command}: --yes answers only the question about the ${command} itself. A change of settings is asked separately: run it in a terminal, or add --accept-settings. Nothing changed.\n`,
+    );
+    return { stop: Exit.error };
+  }
+  const answer = (await io.ask("Apply this change of settings? [y/N] ")).trim().toLowerCase();
+  if (answer === "y" || answer === "yes") return { accept: true };
+  io.err(`agent-hub ${command}: settings not accepted. Nothing changed.\n`);
+  return { stop: Exit.error };
+}
 
 const FOLLOW_MS = 10 * 60_000;
 const START_MS = 20_000;
@@ -56,7 +126,10 @@ export async function startAndFollow(
   const began = Date.now();
   const previousEnd = readUpdateFile(paths.stateDir).last?.at ?? null;
   try {
-    await (parts.start ?? startUpdateRun)({ ...options, env: { ...process.env, ...ctx.env } });
+    await (parts.start ?? startUpdateRun)({
+      ...options,
+      env: { ...process.env, ...withInstalledOffset(ctx).env },
+    });
   } catch (error) {
     io.err(
       `agent-hub update: the run could not be started (${error instanceof Error ? error.message : String(error)}).\n`,
@@ -91,11 +164,12 @@ export async function updateCommand(
   io: Io,
   ctx: InstallContext,
 ): Promise<Exit> {
-  const flags = { check: false, yes: false, from: "", to: "" };
+  const flags = { check: false, yes: false, acceptSettings: false, from: "", to: "" };
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
     if (arg === "--check") flags.check = true;
     else if (arg === "--yes" || arg === "-y") flags.yes = true;
+    else if (arg === "--accept-settings") flags.acceptSettings = true;
     else if ((arg === "--from" || arg === "--to") && args[i + 1] !== undefined) {
       flags[arg === "--from" ? "from" : "to"] = args[i + 1] ?? "";
       i += 1;
@@ -172,6 +246,10 @@ export async function updateCommand(
   }
   if (flags.check) return Exit.ok;
 
+  // First question: the update itself.
+  if (io.isTty) io.out(RESTART_WARNING);
+  if (!(await confirm(io, flags.yes, "update"))) return Exit.error;
+
   // Download and unpack beside the versions.
   try {
     await fetchVersion(source, manifest, layout.installRoot, fetchOptions);
@@ -183,16 +261,15 @@ export async function updateCommand(
     return Exit.error;
   }
 
-  // Settings: the fingerprint of this bundle against the manifest's.
-  const settingsChanged = bundleSettings(layout.root) !== manifest.settings;
-  if (settingsChanged) {
-    const command = versionCommand(layout, manifest.version);
-    const plan = await runWithEnv(ctx, command.node, [command.cli, "install", "--dry-run"], 60_000);
-    io.out(
-      `The settings agent-hub writes outside its folder change in ${manifest.version}:\n${plan.ok ? plan.stdout : "(the plan could not be shown)\n"}`,
-    );
-  }
-  if (!(await confirm(io, flags.yes, "update"))) return Exit.error;
+  // Second question, only when the settings the install writes change: after its plan.
+  const settings = await settingsDecision(io, ctx, {
+    command: "update",
+    version: manifest.version,
+    target: manifest.settings,
+    yes: flags.yes,
+    accept: flags.acceptSettings,
+  });
+  if ("stop" in settings) return settings.stop;
 
   return startAndFollow(io, ctx, {
     runWith: manifest.version,
@@ -200,7 +277,7 @@ export async function updateCommand(
     from: running,
     to: manifest.version,
     rollback: false,
-    acceptSettings: settingsChanged,
+    acceptSettings: settings.accept,
   });
 }
 
@@ -218,16 +295,4 @@ async function startAndFollowExisting(io: Io, ctx: InstallContext): Promise<Exit
     await sleep(500);
   }
   return Exit.error;
-}
-
-/** The settings fingerprint a bundle carries in its `bundle.json`, or null. */
-function bundleSettings(root: string): string | null {
-  try {
-    const raw = JSON.parse(readFileSync(join(root, "bundle.json"), "utf8")) as {
-      settings?: unknown;
-    };
-    return typeof raw.settings === "string" ? raw.settings : null;
-  } catch {
-    return null;
-  }
 }

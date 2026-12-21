@@ -5,7 +5,7 @@
  * is once fine, once broken (exits at once), once with a store that fails its check, once with a
  * schema that moved on.
  */
-import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -13,12 +13,14 @@ import { DatabaseSync } from "node:sqlite";
 import { listVersions, readCurrent } from "@agent-hub/platform/layout";
 import { startTimeOf } from "@agent-hub/platform/lifecycle";
 import type { ServiceManager } from "@agent-hub/platform/service";
-import { readUpdateFile } from "@agent-hub/platform/update-file";
+import { fetchManifest, fetchVersion } from "@agent-hub/platform/update-fetch";
+import { editUpdateFile, readUpdateFile } from "@agent-hub/platform/update-file";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { posixOnly } from "../../../test-support/platform.ts";
 import { BASE_API } from "../../core/test/support/core-process.ts";
 import type { InstallContext } from "../src/install/context.ts";
 import { fetchMeta } from "../src/install/preflight.ts";
+import { withInstalledOffset } from "../src/install/update-deps.ts";
 import { run } from "../src/main.ts";
 import {
   activate,
@@ -59,6 +61,7 @@ suite("agent-hub update, rollback and the run", { timeout: 180_000 }, () => {
   let checkStore: InstallContext["updateParts"] extends infer P ? never : never;
   void checkStore;
   let checkResult: { schema: number } | { code: string } | null;
+  let planText: string | null;
   let apiPort: number;
 
   const coreMain = (version: string) =>
@@ -184,6 +187,7 @@ suite("agent-hub update, rollback and the run", { timeout: 180_000 }, () => {
     installed = [];
     beforeStart = null;
     checkResult = null;
+    planText = "  settings.json: hook block changes\n";
     running = [];
     const pair = generateKeyPairSync("ed25519");
     privateKey = pair.privateKey;
@@ -203,6 +207,7 @@ suite("agent-hub update, rollback and the run", { timeout: 180_000 }, () => {
         label: "test",
         service: { kind: "launchd", path: join(t.root, "svc"), portOffset: offset },
         setups: [],
+        settings: SETTINGS,
       }),
     );
     const env = { ...testContext(t, offset).env };
@@ -213,6 +218,12 @@ suite("agent-hub update, rollback and the run", { timeout: 180_000 }, () => {
         times: { stopMs: 10_000, metaMs: 6_000, holdMs: 1_500, pollMs: 100 },
         keys: [publicKey],
         hostVersions: async () => new Set(),
+        plan: async (version) => ({
+          ok: planText !== null,
+          stdout: planText ?? "",
+          stderr: `no plan for ${version}`,
+        }),
+        dryRun: async () => true,
         install: async (version) => {
           installed.push(version);
           // The real install (re)starts the service.
@@ -295,6 +306,11 @@ suite("agent-hub update, rollback and the run", { timeout: 180_000 }, () => {
     expect(lower.code).toBe(0);
   });
 
+  it("every child gets the port offset the install recorded, not the terminal's", () => {
+    const terminal = { ...ctx, env: { ...ctx.env, AGENT_HUB_PORT_OFFSET: "7" } };
+    expect(withInstalledOffset(terminal).env.AGENT_HUB_PORT_OFFSET).toBe(String(offset));
+  });
+
   it("a checkout is told to use git", async () => {
     const result = await run(["update"], fakeIo().io, testContext(t, offset));
     expect(result).toBe(1);
@@ -327,25 +343,73 @@ suite("agent-hub update, rollback and the run", { timeout: 180_000 }, () => {
     expect(marker()).toEqual(["before"]);
   });
 
-  it("a settings change is shown, asked once, and applied by the run", async () => {
-    // 9.9.1 carries another fingerprint than the release: the settings changed.
-    execFileSync("rm", ["-f", join(installRoot, "versions", "9.9.1", "bundle.json")]);
+  /** The installed settings differ from the release's. */
+  const settingsChanged = () => {
+    const path = join(t.stateDir, "install-manifest.json");
+    const manifest = JSON.parse(readFileSync(path, "utf8"));
+    writeFileSync(path, JSON.stringify({ ...manifest, settings: "b".repeat(64) }));
+  };
+
+  it("a settings change is shown after its plan and asked separately from the update", async () => {
+    settingsChanged();
+    makeRelease("9.9.2");
+    const noUpdate = fakeIo({ tty: true, answers: ["n"] });
+    expect(await run(["update", "--from", release], noUpdate.io, ctx)).toBe(1);
+    expect(noUpdate.text()).toContain("approvals and questions that are open");
+    expect(listVersions(installRoot)).toEqual(["9.9.1"]);
+    const noSettings = fakeIo({ tty: true, answers: ["y", "n"] });
+    expect(await run(["update", "--from", release], noSettings.io, ctx)).toBe(1);
+    expect(noSettings.text()).toContain("hook block changes");
+    expect(noSettings.text()).toContain("settings not accepted. Nothing changed.");
+    expect(readCurrent(installRoot)?.version).toBe("9.9.1");
+    const yes = fakeIo({ tty: true, answers: ["y", "y"] });
+    expect(await run(["update", "--from", release], yes.io, ctx)).toBe(0);
+    expect(yes.text()).toContain(
+      "settings entries that agent-hub writes outside its folder change in 9.9.2",
+    );
+    expect(installed).toEqual(["9.9.2"]);
+  });
+
+  it("--yes answers only the update; a settings change needs --accept-settings", async () => {
+    settingsChanged();
+    makeRelease("9.9.2");
+    const stopped = await cli(["update", "--from", release, "--yes"]);
+    expect(stopped.code).toBe(1);
+    expect(stopped.text).toContain("--accept-settings");
+    expect(readCurrent(installRoot)?.version).toBe("9.9.1");
+    expect(readUpdateFile(t.stateDir).last).toBeNull();
+    const done = await cli(["update", "--from", release, "--yes", "--accept-settings"]);
+    expect(done.code, done.text).toBe(0);
+    expect(installed).toEqual(["9.9.2"]);
+  });
+
+  it("without plan text a settings change cannot be accepted", async () => {
+    settingsChanged();
+    planText = null;
+    makeRelease("9.9.2");
+    const result = await cli(["update", "--from", release, "--yes", "--accept-settings"]);
+    expect(result.code).toBe(1);
+    expect(result.text).toContain("plan cannot be shown");
+    expect(readCurrent(installRoot)?.version).toBe("9.9.1");
+    expect(installed).toEqual([]);
+  });
+
+  it("a missing installed fingerprint counts as changed; rollback asks the same way", async () => {
+    makeRelease("9.9.2");
+    const ok = await cli(["update", "--from", release, "--yes"]);
+    expect(ok.code, ok.text).toBe(0);
+    // 9.9.1 carries another fingerprint than what is installed now: its return changes settings.
     writeFileSync(
       join(installRoot, "versions", "9.9.1", "bundle.json"),
-      JSON.stringify({ schema: 1, version: "9.9.1", settings: "b".repeat(64) }),
+      JSON.stringify({ schema: 1, version: "9.9.1", settings: "d".repeat(64) }),
     );
-    makeRelease("9.9.2");
-    const no = await run(
-      ["update", "--from", release],
-      fakeIo({ tty: true, answers: ["n"] }).io,
-      ctx,
-    );
-    expect(no).toBe(1);
-    expect(readCurrent(installRoot)?.version).toBe("9.9.1");
-    const yes = fakeIo({ tty: true, answers: ["y"] });
-    expect(await run(["update", "--from", release], yes.io, ctx)).toBe(0);
-    expect(yes.text()).toContain("settings agent-hub writes outside its folder change in 9.9.2");
-    expect(installed).toEqual(["9.9.2"]);
+    const refused = await cli(["rollback", "--yes"]);
+    expect(refused.code).toBe(1);
+    expect(refused.text).toContain("--accept-settings");
+    expect(readCurrent(installRoot)?.version).toBe("9.9.2");
+    const back = await cli(["rollback", "--yes", "--accept-settings"]);
+    expect(back.code, back.text).toBe(0);
+    expect(installed).toEqual(["9.9.1"]);
   });
 
   it("a new core that exits at once: back by itself, the store untouched", async () => {
@@ -391,6 +455,91 @@ suite("agent-hub update, rollback and the run", { timeout: 180_000 }, () => {
     expect(result.text).toContain("agent-hub 9.9.1 runs again");
     expect(schema()).toBe(before);
     expect(marker()).toEqual(["before"]);
+  });
+
+  /**
+   * A run that was killed: the process is gone mid-step (here: the step throws, the way a SIGKILL
+   * ends it), its record stays, its lock is left behind with a dead pid.
+   */
+  async function killedRun(version: string, args: string[]): Promise<void> {
+    const fetched = await fetchManifest(release, { keys: [publicKey] });
+    await fetchVersion(release, fetched.manifest, installRoot, { keys: [publicKey] });
+    const result = await run(
+      ["update-run", "--from", "9.9.1", "--to", version, ...args],
+      fakeIo().io,
+      ctx,
+    ).catch(() => "killed");
+    expect(result).toBe("killed");
+    const dead = spawnSync(process.execPath, ["-e", ""]).pid ?? 0;
+    writeFileSync(
+      join(t.stateDir, "update.lock"),
+      JSON.stringify({ pid: dead, startTime: "gone" }),
+    );
+    // The record names the dead process, not this test's.
+    editUpdateFile(t.stateDir, (file) => {
+      if (file.run !== null) Object.assign(file.run, { pid: dead, pidStartedAt: "gone" });
+      return file;
+    });
+    expect(readUpdateFile(t.stateDir).run).not.toBeNull();
+  }
+
+  it("a run killed after `switch` is not restarted; `update` finishes it and the old core is up", async () => {
+    settingsChanged();
+    makeRelease("9.9.2");
+    // The settings step of the new version is where the process dies: after `switch`, the core stopped.
+    const real = ctx.updateParts?.install;
+    ctx.updateParts = {
+      ...ctx.updateParts,
+      install: async (version) => {
+        if (version === "9.9.2") throw new Error("killed");
+        return real?.(version) ?? false;
+      },
+    };
+    await killedRun("9.9.2", ["--accept-settings"]);
+    expect(readUpdateFile(t.stateDir).run?.step).toBe("settings");
+    expect(readCurrent(installRoot)?.version).toBe("9.9.2");
+    expect(await meta()).toBeNull();
+    // A new run never overwrites the record or the copy it holds.
+    const copy = readUpdateFile(t.stateDir).run?.backup?.path ?? "";
+    expect(existsSync(copy)).toBe(true);
+    const refused = await cli(["update-run", "--from", "9.9.1", "--to", "9.9.2"]);
+    expect(refused.code).toBe(1);
+    expect(refused.text).toContain("interrupted");
+    expect(existsSync(copy)).toBe(true);
+    // `--resume` (here through `update`) takes it back.
+    const resumed = await cli(["update", "--from", release]);
+    expect(resumed.text).toContain("agent-hub 9.9.1 runs again");
+    expect(readCurrent(installRoot)?.version).toBe("9.9.1");
+    expect((await meta())?.coreVersion).toBe("9.9.1");
+    expect(marker()).toEqual(["before"]);
+    expect(installed).toEqual(["9.9.1"]);
+    expect(readUpdateFile(t.stateDir)).toMatchObject({
+      run: null,
+      last: { result: "rolled_back", reason: "interrupted" },
+    });
+  });
+
+  it("a run killed after `start` with a changed schema: the old database is back and the core is up", async () => {
+    makeRelease("9.9.2", { broken: true });
+    const before = schema();
+    beforeStart = (version) => {
+      if (version !== "9.9.2") return;
+      const db = new DatabaseSync(join(t.stateDir, "hub.db"));
+      db.exec(`PRAGMA user_version = ${before + 1}; INSERT INTO test_marker VALUES ('by 9.9.2')`);
+      db.close();
+      throw new Error("killed");
+    };
+    await killedRun("9.9.2", []);
+    expect(readUpdateFile(t.stateDir).run?.step).toBe("start");
+    expect(schema()).toBe(before + 1);
+    beforeStart = null;
+    const resumed = await cli(["update", "--from", release]);
+    expect(resumed.text).toMatch(/Version 9\.9\.2 did not work|agent-hub 9\.9\.2/);
+    expect((await meta())?.coreVersion).toBe("9.9.1");
+    expect(schema()).toBe(before);
+    expect(marker()).toEqual(["before"]);
+    expect(readCurrent(installRoot)?.version).toBe("9.9.1");
+    expect(readUpdateFile(t.stateDir).run).toBeNull();
   });
 
   it("a second run is refused while one holds the lock", async () => {

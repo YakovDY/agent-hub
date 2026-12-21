@@ -42,11 +42,17 @@ export interface UpdateParts {
   times: RunTimes;
   now: () => Date;
   sleep: (ms: number) => Promise<void>;
+  /** The monotonic clock of the run's waits (ms). */
+  mono: () => number;
   /** Public keys the manifest signature must match. */
   keys: readonly string[];
   fetch: UpdateFetchOptions;
   /** Starts the run (default: a detached process of the new version's own node). */
   start: (options: StartRunOptions) => Promise<void>;
+  /** The plan text of `agent-hub install --dry-run` of a version (default: its own CLI). */
+  plan: (version: string) => Promise<{ ok: boolean; stdout: string; stderr: string }>;
+  /** `agent-hub install --dry-run` of a version: true when its settings step would pass. */
+  dryRun: (version: string) => Promise<boolean>;
   /** `agent-hub install --yes` of a version. */
   install: (version: string) => Promise<boolean>;
   /** Step 2 of a run: the new version opens a copy of the store (default: `core --check-store`). */

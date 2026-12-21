@@ -69,7 +69,7 @@ suite("agent-hub from a bundle", { timeout: 180_000 }, () => {
     writeConfig(t);
     installRoot = join(t.root, "ir");
     current = join(installRoot, "current");
-    bundle = assembleBundle(installRoot, "9.9.9");
+    bundle = assembleBundle(installRoot, "9.9.9", { settings: "c".repeat(64) });
     other = assembleBundle(installRoot, "9.9.8");
     // A checkout whose share server and core are stand-ins: they only have to exist.
     const fakeShare = join(t.root, "checkout", "packages", "mcp-share", "dist", "main.js");
@@ -171,6 +171,7 @@ suite("agent-hub from a bundle", { timeout: 180_000 }, () => {
     expect(settings()).not.toContain("versions");
     const manifest = JSON.parse(readFileSync(join(t.stateDir, "install-manifest.json"), "utf8"));
     expect(manifest.version).toBe("9.9.9");
+    expect(manifest.settings).toBe("c".repeat(64));
     expect(JSON.stringify(manifest)).not.toContain("versions");
 
     // Something of the user's in versions/ is not ours: it and its folder stay.

@@ -5,7 +5,7 @@
  * `@agent-hub/platform/update-run`; this file fills it with the real parts.
  */
 import { parseVersion } from "@agent-hub/platform/release-manifest";
-import { readUpdateFile } from "@agent-hub/platform/update-file";
+import { readUpdateFile, type UpdateResult } from "@agent-hub/platform/update-file";
 import {
   type RunOptions,
   type RunOutcome,
@@ -23,15 +23,25 @@ export const UPDATE_RUN_USAGE =
 export function outcomeText(outcome: RunOutcome): string {
   if (outcome.status === "busy") return "Another update is running (update_busy).";
   if (outcome.status === "none") return "No update is waiting to be finished.";
+  if (outcome.status === "refused") {
+    return "An earlier update was interrupted and its record is still there (interrupted); run agent-hub update, which finishes it first.";
+  }
   const { from, to, kind } = outcome.result;
   const what = kind === "rollback" ? "Went back" : "Updated";
   if (outcome.status === "ok") return `${what} agent-hub from ${from} to ${to}.`;
   if (outcome.status === "rolled_back") {
-    return `Version ${to} did not work (${outcome.reason}); agent-hub ${from} runs again.`;
+    return `Version ${to} did not work (${outcome.reason}); agent-hub ${from} runs again.${settingsNote(outcome.result)}`;
   }
   return outcome.reason === "return"
-    ? `The update to ${to} failed and agent-hub ${from} did not come back by itself (return). Point current at versions/${from}, restore backup/hub-update-${from}-to-${to}.db if the schema differs, and run agent-hub restart; the log is logs/update-run.log.`
+    ? `The update to ${to} failed and agent-hub ${from} did not come back by itself (return). Point current at versions/${from}, restore backup/hub-update-${from}-to-${to}.db if the schema differs, and run agent-hub restart; the log is logs/update-run.log.${settingsNote(outcome.result)}`
     : `The update to ${to} was not done (${outcome.reason}); agent-hub ${from} keeps running.`;
+}
+
+/** What is left for the user when the way back could not restore the older settings. */
+function settingsNote(result: UpdateResult): string {
+  return result.settings?.failed
+    ? ` The hook and settings entries of ${result.from} could not be put back: run ${result.settings.run} by hand.`
+    : "";
 }
 
 export async function updateRunCommand(
@@ -84,6 +94,7 @@ export async function updateRunCommand(
     }
     outcome = await runUpdate(deps, options);
   }
-  if (io.isTty || outcome.status === "busy") io.out(`${outcomeText(outcome)}\n`);
+  if (io.isTty || outcome.status === "busy" || outcome.status === "refused")
+    io.out(`${outcomeText(outcome)}\n`);
   return outcome.status === "ok" || outcome.status === "none" ? Exit.ok : Exit.error;
 }

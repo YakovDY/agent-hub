@@ -23,7 +23,7 @@ import {
   installPaths,
 } from "../install/context.ts";
 import { linkPlanLine, makeLink } from "../install/link.ts";
-import { GENERIC_MANIFEST_KEYS, readManifest } from "../install/manifest.ts";
+import { GENERIC_MANIFEST_KEYS, readBundleSettings, readManifest } from "../install/manifest.ts";
 import { preflight, type SetupRun, servicePathBin } from "../install/preflight.ts";
 import { connectedSetups, setupContext } from "../install/providers.ts";
 import { buildService, serviceSpec, waitForMeta } from "../install/service.ts";
@@ -250,11 +250,16 @@ export async function installCommand(
     const setups = [...new Set([...ranIds, ...idle])];
     const version = cliVersion(ctx);
     const installedAt = ctx.now().toISOString();
+    // A bundle records the fingerprint of the settings it wrote, so that `update` and `rollback`
+    // can tell whether another version changes them.
+    const bundleSettings =
+      ctx.layout.kind === "bundle" ? readBundleSettings(ctx.layout.root) : null;
     const writeManifest = () => {
       const manifest = {
         version,
         installedAt,
         ...fields,
+        ...(bundleSettings === null ? {} : { settings: bundleSettings }),
         setups,
         ...(service.kind === "launchd" ? { plistPath: service.path } : {}),
         label: service.label,

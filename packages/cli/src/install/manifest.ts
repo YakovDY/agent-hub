@@ -4,6 +4,7 @@
  * the CLI validates only its own keys and hands the whole record to the setups.
  */
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { CLAUDE_PACKAGE } from "@agent-hub/core/internal/config-defaults";
 import type { ServiceKind } from "@agent-hub/platform/service";
 
@@ -15,6 +16,8 @@ export const GENERIC_MANIFEST_KEYS = [
   "label",
   "setups",
   "service",
+  /** The settings fingerprint of the bundle that installed (absent: not recorded). */
+  "settings",
 ] as const;
 
 /** What starts the core by itself: the manager's kind and its definition file. */
@@ -106,4 +109,22 @@ export function readManifest(path: string): InstallManifest | null {
       : [CLAUDE_PACKAGE],
     record: m,
   };
+}
+
+/** The settings fingerprint a bundle folder carries in its `bundle.json`, or null (not recorded). */
+export function readBundleSettings(dir: string): string | null {
+  try {
+    const raw = JSON.parse(readFileSync(join(dir, "bundle.json"), "utf8")) as {
+      settings?: unknown;
+    };
+    return typeof raw.settings === "string" && raw.settings !== "" ? raw.settings : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The fingerprint the last install recorded, or null (a checkout, or an older install). */
+export function installedSettings(manifest: InstallManifest | null): string | null {
+  const value = manifest?.record.settings;
+  return typeof value === "string" && value !== "" ? value : null;
 }

@@ -88,6 +88,18 @@ export function runWithEnv(
   });
 }
 
+/**
+ * The context with the port offset the install recorded in its manifest (when there is one), so
+ * that every child (`install --yes`, `install --dry-run`) works with the same ports as the
+ * running hub and not only with the offset of the terminal it was started from.
+ */
+export function withInstalledOffset(ctx: InstallContext): InstallContext {
+  const offset = readManifest(installPaths(ctx).manifest)?.service.portOffset;
+  return offset === undefined
+    ? ctx
+    : { ...ctx, env: { ...ctx.env, AGENT_HUB_PORT_OFFSET: String(offset) } };
+}
+
 /** Free space the run wants beyond the new version itself: two copies of the store and some room. */
 const ROOM_BYTES = 50 * 1024 * 1024;
 
@@ -97,11 +109,7 @@ export async function buildRunDeps(ctx: InstallContext): Promise<RunDeps> {
   const parts = ctx.updateParts ?? {};
   const paths = installPaths(ctx);
   const manifest = readManifest(paths.manifest);
-  const offset = manifest?.service.portOffset;
-  const configCtx =
-    offset === undefined
-      ? ctx
-      : { ...ctx, env: { ...ctx.env, AGENT_HUB_PORT_OFFSET: String(offset) } };
+  const configCtx = withInstalledOffset(ctx);
   const { apiPort } = readInstallConfig(configCtx, paths);
   const service = parts.service ?? (await buildService(ctx, paths, manifest));
   const socketPath = adminSocketPath(ctx.env);
@@ -136,23 +144,26 @@ export async function buildRunDeps(ctx: InstallContext): Promise<RunDeps> {
   };
 
   const run = (command: string, args: string[], timeoutMs: number) =>
-    runWithEnv(ctx, command, args, timeoutMs);
+    runWithEnv(configCtx, command, args, timeoutMs);
 
   const deps: RunDeps = {
     stateDir: paths.stateDir,
     times: parts.times ?? DEFAULT_RUN_TIMES,
     pid: process.pid,
     now,
+    mono: parts.mono ?? (() => performance.now()),
     sleep: parts.sleep ?? ((ms) => new Promise((done) => setTimeout(done, ms))),
     startTimeOf,
     identify: (record) => identify({ pid: record.pid, startTime: record.startTime }),
     backupPath: (from, to) => join(paths.backupDir, `hub-update-${from}-to-${to}.db`),
     currentVersion: () => readCurrent(root)?.version ?? null,
-    async prepare(to) {
-      if (!listVersions(root).includes(to)) return "files";
-      const command = versionCommand(layout, to);
-      const started = await run(command.node, ["--version"], 10_000);
-      if (!started.ok) return "node";
+    async prepare(to, back) {
+      // The new version, and the one to return to: each folder is there and its node starts.
+      for (const version of [to, back]) {
+        if (!listVersions(root).includes(version)) return "files";
+        const started = await run(versionCommand(layout, version).node, ["--version"], 10_000);
+        if (!started.ok) return "node";
+      }
       try {
         const stats = statfsSync(paths.stateDir);
         const free = Number(stats.bavail) * Number(stats.bsize);
@@ -192,6 +203,12 @@ export async function buildRunDeps(ctx: InstallContext): Promise<RunDeps> {
     restoreStore: (copy) => restoreStore(copy, db),
     removeFile: (path) => rmSync(path, { force: true }),
     switchTo: (version) => switchCurrent(root, version),
+    async dryRun(version) {
+      if (parts.dryRun) return parts.dryRun(version);
+      const command = versionCommand(layout, version);
+      const result = await run(command.node, [command.cli, "install", "--dry-run"], 120_000);
+      return result.ok;
+    },
     async install(version) {
       if (parts.install) return parts.install(version);
       const command = versionCommand(layout, version);

@@ -1,30 +1,31 @@
 /**
- * `agent-hub rollback [--yes]` (FB-64 D4): back to the previous version. When the schema of the
+ * `agent-hub rollback [--yes] [--accept-settings]` (FB-64 D4): back to the previous version. When the schema of the
  * database copy made at that update differs from the live one, the copy comes back and what was
  * written since is lost: this says so before the question.
  */
 
 import { join } from "node:path";
-import { listVersions, readCurrent } from "@agent-hub/platform/layout";
+import { listVersions, readCurrent, VERSIONS_NAME } from "@agent-hub/platform/layout";
 import { readUpdateFile } from "@agent-hub/platform/update-file";
 import { readStoreSchema } from "@agent-hub/platform/update-store";
 import { type InstallContext, installPaths } from "../install/context.ts";
-import { readManifest } from "../install/manifest.ts";
+import { readBundleSettings, readManifest } from "../install/manifest.ts";
 import { Exit, type Io } from "../io.ts";
 import { confirm } from "./install.ts";
-import { startAndFollow } from "./update.ts";
+import { RESTART_WARNING, settingsDecision, startAndFollow } from "./update.ts";
 
-export const ROLLBACK_USAGE = "Usage: agent-hub rollback [--yes]\n";
+export const ROLLBACK_USAGE = "Usage: agent-hub rollback [--yes] [--accept-settings]\n";
 
 export async function rollbackCommand(
   args: readonly string[],
   io: Io,
   ctx: InstallContext,
 ): Promise<Exit> {
-  if (args.some((arg) => arg !== "--yes" && arg !== "-y")) {
-    io.err(`agent-hub rollback: takes only --yes.\n${ROLLBACK_USAGE}`);
+  if (args.some((arg) => arg !== "--yes" && arg !== "-y" && arg !== "--accept-settings")) {
+    io.err(`agent-hub rollback: takes only --yes and --accept-settings.\n${ROLLBACK_USAGE}`);
     return Exit.usage;
   }
+  const yes = args.includes("--yes") || args.includes("-y");
   const layout = ctx.layout;
   if (layout.kind !== "bundle") {
     io.err("agent-hub rollback: a checkout goes back with git.\n");
@@ -60,13 +61,22 @@ export async function rollbackCommand(
       `The database changed its schema since (${copy.schema} then, ${live ?? "unknown"} now): the copy made ${copy.at} comes back, and everything written since is lost. A copy of today's database is kept in backup/.\n`,
     );
   }
-  if (!(await confirm(io, args.length > 0, "rollback"))) return Exit.error;
+  if (io.isTty) io.out(RESTART_WARNING);
+  if (!(await confirm(io, yes, "rollback"))) return Exit.error;
+  const settings = await settingsDecision(io, ctx, {
+    command: "rollback",
+    version: candidate,
+    target: readBundleSettings(join(layout.installRoot, VERSIONS_NAME, candidate)),
+    yes,
+    accept: args.includes("--accept-settings"),
+  });
+  if ("stop" in settings) return settings.stop;
   return startAndFollow(io, ctx, {
     runWith: running,
     installRoot: layout.installRoot,
     from: running,
     to: candidate,
     rollback: true,
-    acceptSettings: false,
+    acceptSettings: settings.accept,
   });
 }
