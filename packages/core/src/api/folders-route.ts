@@ -1,11 +1,12 @@
 /**
  * `GET /api/v1/folders?path=<absolute>[&hidden=1]` (FB-97): the folders in one folder of this
- * computer, for choosing a project's root. Same read auth as the other read routes. Only the
+ * computer, for choosing a project's root, listed in a short-lived child process (rule 4 of the plan). Same read auth as the other read routes. Only the
  * result code and the count are logged, never the path (the query is not logged by the server).
  */
-import type { FolderListing } from "@agent-hub/contract";
+import { ErrorCodes, type FolderListing } from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
-import { type FolderFailure, fsFolderProbe, listFolders } from "../domain/folders.ts";
+import type { FolderFailure } from "../domain/folders.ts";
+import { folderRunner } from "../domain/folders-child.ts";
 import { listProjects } from "../store/projects.ts";
 import { ApiError } from "./errors.ts";
 import { PATH_STATUS } from "./project-commands.ts";
@@ -24,16 +25,18 @@ export function registerFoldersRoute(app: FastifyInstance, ctx: ApiContext): voi
     "/api/v1/folders",
     { onRequest: requireToken(ctx.auth.tokens) },
     async (request): Promise<FolderListing> => {
-      const result = await listFolders(
-        request.query.path,
-        {
-          probe: ctx.folderProbe ?? fsFolderProbe,
-          homeDir: ctx.projects.homeDir,
-          platform: ctx.platform ?? process.platform,
-          projects: listProjects(ctx.db).map((row) => ({ rootPath: row.rootPath, name: row.name })),
-        },
-        request.query.hidden === "1",
-      );
+      const { path } = request.query as { path?: string | string[] };
+      // `?path=/a&path=/b` arrives as an array.
+      if (path !== undefined && typeof path !== "string") {
+        throw new ApiError(400, ErrorCodes.badRequest, FAILURE.bad_request.message);
+      }
+      const result = await (ctx.folderRunner ?? folderRunner()).list({
+        path: path ?? null,
+        hidden: request.query.hidden === "1",
+        homeDir: ctx.projects.homeDir,
+        platform: process.platform,
+        projects: listProjects(ctx.db).map((row) => ({ rootPath: row.rootPath, name: row.name })),
+      });
       if (!result.ok) {
         ctx.log.info("folders_listed", { result: result.code, count: 0 });
         const { status, message } = FAILURE[result.code];

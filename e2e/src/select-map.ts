@@ -94,7 +94,7 @@ export const RULES: readonly Rule[] = [
   // FB-97: the folder browser reads folder names only; no session, no `claude` involved.
   {
     name: "folder browser",
-    match: new RegExp(`^${CORE}(domain/folders|api/folders-route)\\.ts$`),
+    match: new RegExp(`^${CORE}(domain/folders[^/]*|api/folders-route)\\.ts$`),
     gate: NONE,
     files: [],
   },

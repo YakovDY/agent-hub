@@ -40,7 +40,10 @@ export const FolderListing = z.object({
   path: z.string(),
   status: FolderStatus,
   projectName: z.string().optional(),
-  /** From the top (the root, or the drives with path "") down to `path`, itself included. */
+  /**
+   * From the top (the root, or the drives) down to `path`, itself included. On Windows the first
+   * crumb has `path: ""` and an empty `name`: it stands for the drives.
+   */
   crumbs: z.array(z.object({ name: z.string(), path: z.string() })),
   /** One level up; null at the top. */
   parent: z.string().nullable(),

@@ -13,8 +13,8 @@
 1. Folders only: a directory entry, or a link whose target is a directory; the link is shown by its name, its `path` is the real path. Files are never sent nor counted. Unreadable entries are skipped.
 2. Hidden: a name that starts with a dot (every OS); shown only with `hidden=1`.
 3. Sorted by name (natural, case-insensitive), at most 500, else `truncated`.
-4. Async file calls only; a listing gives up after 5 s (a network drive or an unanswered macOS permission question must not hold the core) with `path_not_readable`.
-5. Windows drives: letters whose root exists, asked in parallel, each at most 1 s.
+4. Async file calls only, run in a short-lived child process (`folders-run.ts`, started by `folders-child.ts`): a file call that never returns (a macOS permission question, a dead network drive) keeps a libuv thread of the process that made it for good, and four of them would block all async file work of the core. The core sends the request as JSON on stdin (no path in the arguments; the environment holds only `UV_THREADPOOL_SIZE=32`), takes the JSON result from stdout, and kills the child (SIGKILL) as soon as the result is complete or after 5 s without waiting for its exit; at most 2 children at a time, a third request waits for a slot within the same 5 s. A listing that gives up, or a path whose real path is not a drive path on Windows (a mapped network drive), answers `path_not_readable`. A link that does not answer in 1 s is skipped. Children are killed at core shutdown.
+5. Windows drives (a path starting with two separators is `bad_request`; a drive whose real path is a network path is left out): letters whose root exists, asked in parallel, each at most 1 s.
 6. Nothing is logged but the result code and the count; no path. Nothing is cached or stored.
 7. The status of an entry needs no extra file call beyond the link's real path.
 

@@ -1,8 +1,9 @@
 /**
  * FB-97: the folders inside one folder, for choosing a project's root. Folders only (a directory,
  * or a link whose target is one; files are never sent or counted), by name and path. Every file
- * call is async, so a slow drive or an unanswered macOS permission question cannot hold the core:
- * the listing gives up after `listMs`. The status of a folder comes from the same functions as
+ * call is async and the whole listing gives up after `listMs`; the core runs it in a child process
+ * (`folders-child.ts`) because a file call that never returns keeps a thread of the process that
+ * made it. The status of a folder comes from the same functions as
  * `projects.register` (`forbiddenRoot`, `rootRelation`). Pure over an injected probe; nothing is
  * cached, stored or logged here.
  */
@@ -13,6 +14,7 @@ import {
   type FolderEntry,
   type FolderListing,
   type FolderStatus,
+  isWindowsDrivePath,
 } from "@agent-hub/contract";
 import { isAbsoluteAnyOs, isFilesystemRoot } from "./paths.ts";
 import { expandUserPath, forbiddenRoot, rootRelation } from "./projects.ts";
@@ -20,6 +22,7 @@ import { expandUserPath, forbiddenRoot, rootRelation } from "./projects.ts";
 export const FOLDERS_MAX = 500;
 export const FOLDERS_LIST_MS = 5_000;
 export const FOLDERS_DRIVE_MS = 1_000;
+export const FOLDERS_LINK_MS = 1_000;
 /** Links resolved at once, so a folder of thousands of links does not open thousands of files. */
 const LINK_BATCH = 64;
 
@@ -62,6 +65,7 @@ export interface FolderDeps {
   projects: readonly { rootPath: string; name: string }[];
   listMs?: number;
   driveMs?: number;
+  linkMs?: number;
 }
 
 export type FolderResult =
@@ -109,6 +113,7 @@ export async function listFolders(
   const pm = windows ? win32 : posix;
   const roots = deps.projects.map((p) => p.rootPath);
   const listMs = deps.listMs ?? FOLDERS_LIST_MS;
+  const linkMs = deps.linkMs ?? FOLDERS_LINK_MS;
 
   const statusOf = (real: string, realHome: string): { status: FolderStatus; name?: string } => {
     if (isFilesystemRoot(real, deps.platform)) return { status: "root" };
@@ -125,12 +130,19 @@ export async function listFolders(
   const run = async (): Promise<FolderResult> => {
     if (windows && input === "") return drives(deps);
     const expanded = expandUserPath(input ?? deps.homeDir, deps.homeDir, deps.platform);
-    if (windows ? !isAbsoluteAnyOs(expanded) : !posix.isAbsolute(expanded)) {
+    if (
+      windows
+        ? !isAbsoluteAnyOs(expanded) || /^[\\/]{2}/.test(expanded)
+        : !posix.isAbsolute(expanded)
+    ) {
       return { ok: false, code: ErrorCodes.badRequest };
     }
     let real: string;
     try {
       real = await deps.probe.realpath(expanded);
+      // A mapped network drive resolves to `\\srv\share\`, which is not a path the hub takes.
+      if (windows && !isWindowsDrivePath(real))
+        return { ok: false, code: ErrorCodes.pathNotReadable };
       if (!(await deps.probe.isDirectory(real))) {
         return { ok: false, code: ErrorCodes.pathNotDirectory };
       }
@@ -159,12 +171,9 @@ export async function listFolders(
     for (let i = 0; i < links.length; i += LINK_BATCH) {
       await Promise.all(
         links.slice(i, i + LINK_BATCH).map(async (link) => {
-          try {
-            const target = await deps.probe.realpath(pm.join(real, link.name));
-            resolved.set(link, (await deps.probe.isDirectory(target)) ? target : null);
-          } catch {
-            resolved.set(link, null);
-          }
+          // One link that never answers is skipped after `linkMs`, it does not hold the folder.
+          const target = await within(resolveLink(deps, pm.join(real, link.name), windows), linkMs);
+          resolved.set(link, target === TIMED_OUT ? null : target);
         }),
       );
     }
@@ -201,6 +210,21 @@ export async function listFolders(
   return result === TIMED_OUT ? { ok: false, code: ErrorCodes.pathNotReadable } : result;
 }
 
+/** A link's real path when it is a folder (on Windows, one on a drive letter), else null. */
+async function resolveLink(
+  deps: FolderDeps,
+  path: string,
+  windows: boolean,
+): Promise<string | null> {
+  try {
+    const target = await deps.probe.realpath(path);
+    if (windows && !isWindowsDrivePath(target)) return null;
+    return (await deps.probe.isDirectory(target)) ? target : null;
+  } catch {
+    return null;
+  }
+}
+
 function failure(error: unknown): FolderFailure {
   const code = errno(error);
   if (DENIED.has(code)) return ErrorCodes.pathNotReadable;
@@ -232,11 +256,8 @@ async function drives(deps: FolderDeps): Promise<FolderResult> {
   const found = await Promise.all(
     letters.map(async (letter) => {
       const path = `${letter}:\\`;
-      const ok = await within(
-        deps.probe.isDirectory(path).catch(() => false),
-        driveMs,
-      );
-      return ok === true ? { name: `${letter}:`, path, status: "root" as const } : null;
+      const ok = await within(resolveLink(deps, path, true), driveMs);
+      return typeof ok === "string" ? { name: `${letter}:`, path, status: "root" as const } : null;
     }),
   );
   return {

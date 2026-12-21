@@ -34,6 +34,7 @@ import { AttentionRequests } from "./domain/attention/requests.ts";
 import { stampOf, systemClock } from "./domain/clock.ts";
 import { ConversationService, SessionNotFound } from "./domain/conversation.ts";
 import { ConversationHub } from "./domain/conversation-hub.ts";
+import { stopFolderRunner } from "./domain/folders-child.ts";
 import { ProjectHistory } from "./domain/history.ts";
 import { FLUSH_INTERVAL_MS, type MeasuredSignal, Metrics } from "./domain/metrics/index.ts";
 import { PluginTurns } from "./domain/plugin-turns.ts";
@@ -1122,6 +1123,7 @@ async function shutdown(running: Running, signal: string): Promise<never> {
   // Stops scheduling and kills an in-flight `agents --json` child; no signal applies after.
   running.conversationHub.stop();
   // FB-49 runtime: events stop applying now; the plugins end after the listeners close.
+  stopFolderRunner();
   running.runtime.mute();
   running.usage.stop();
   running.pluginWatchdog.stop();

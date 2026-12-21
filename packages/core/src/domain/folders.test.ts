@@ -281,4 +281,58 @@ describe("listFolders on Windows (injected platform)", () => {
       expect(r.ok ? "ok" : r.code, bad).toBe(ErrorCodes.badRequest);
     }
   });
+
+  it("a mapped network drive (its real path is not a drive path) is not readable", async () => {
+    const deps = {
+      probe: {
+        realpath: async (p: string) => (p === "Z:\\data" ? "\\\\srv\\share\\data" : p),
+        isDirectory: async () => true,
+        readdir: async () => [],
+      },
+      homeDir: "C:\\Users\\u",
+      platform: "win32",
+      projects: [],
+    };
+    const r = await listFolders("Z:\\data", deps, false);
+    expect(r.ok ? "ok" : r.code).toBe(ErrorCodes.pathNotReadable);
+  });
+
+  it("drops links and drives whose real path is a network path", async () => {
+    const probe: FolderProbe = {
+      realpath: async (p) =>
+        p === "C:\\d\\net" || p === "Y:\\" ? "\\\\srv\\share" : p === "C:\\d\\ok" ? "D:\\ok" : p,
+      isDirectory: async (p) => p !== "X:\\" && p !== "Z:\\",
+      readdir: async () => [link("net"), link("ok")],
+    };
+    const base = { probe, homeDir: "C:\\Users\\u", platform: "win32", projects: [] };
+    const r = await listFolders("C:\\d", base, false);
+    expect(r.ok && r.listing.folders.map((f) => f.path)).toEqual(["D:\\ok"]);
+    const drives = await listFolders("", base, false);
+    expect(drives.ok && drives.listing.folders.map((f) => f.name)).toEqual(
+      Array.from({ length: 23 }, (_, i) => `${String.fromCharCode(65 + i)}:`),
+    );
+  });
+});
+
+describe("a hung link", () => {
+  it("is skipped after its own second, the folder is still listed", async () => {
+    vi.useFakeTimers();
+    try {
+      const probe: FolderProbe = {
+        realpath: (p) => (p.endsWith("hang") ? new Promise(() => undefined) : Promise.resolve(p)),
+        isDirectory: async () => true,
+        readdir: async () => [dir("a"), link("hang")],
+      };
+      const pending = listFolders(
+        "/home/u",
+        { probe, homeDir: "/home/u", platform: "linux", projects: [] },
+        false,
+      );
+      await vi.advanceTimersByTimeAsync(1_000);
+      const result = await pending;
+      expect(result.ok && result.listing.folders.map((f) => f.name)).toEqual(["a"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
