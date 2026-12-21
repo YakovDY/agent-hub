@@ -91,7 +91,7 @@ try {
   ]) {
     const dir = release(name.replace(" ", "-"), options);
     r = pwsh(["-From", "/rel", "-Yes"], { env: T, mounts: [`${dir}:/rel:ro`] });
-    check(name, re.test(r.out) && /nothing was installed/.test(r.out), r.out);
+    check(name, re.test(r.out) && /nothing was installed/.test(r.out) && r.code === 1, r.out);
   }
   r = pwsh(["-From", "/rel", "-Yes"], {
     env: { ...T, AGENT_HUB_INSTALL_ROOT: "/tmp/root" },
@@ -103,7 +103,11 @@ try {
     r.out,
   );
   r = pwsh(["-From", "/rel", "-Yes", "-Version", "9.9.9"], { env: T, mounts: [`${good}:/rel:ro`] });
-  check("asked version differs from the manifest", /asked for 9\.9\.9/.test(r.out), r.out);
+  check(
+    "asked version differs from the manifest (and -File exits with 1)",
+    /asked for 9\.9\.9/.test(r.out) && r.code === 1,
+    r.out,
+  );
 } finally {
   rmSync(work, { recursive: true, force: true });
 }

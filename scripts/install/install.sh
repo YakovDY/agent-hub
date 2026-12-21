@@ -210,7 +210,10 @@ replace_half() {
     */versions/"$VERSION" | versions/"$VERSION")
       die "$1 is damaged but it is the current version; run its own 'agent-hub setup' or remove the folder after stopping the hub" ;;
   esac
-  if command -v pgrep >/dev/null 2>&1 && pgrep -f "$1/" >/dev/null 2>&1; then
+  # A fixed string, not a pattern (a path may hold regex characters); it goes in through the
+  # environment so that the checking process's own command line does not hold it.
+  if HUB_FOLDER="$1/" ps -A -o args= 2>/dev/null |
+    HUB_FOLDER="$1/" awk 'index($0, ENVIRON["HUB_FOLDER"]) { found = 1 } END { exit !found }'; then
     die "something runs from $1; stop it, then run this again"
   fi
   say "Replacing the incomplete $1"

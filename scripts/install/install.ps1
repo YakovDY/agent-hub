@@ -126,10 +126,20 @@ Supported: Windows x64 (macOS and Linux have install.sh).
       $unpack = Join-Path $work "unpack"
       New-Item -ItemType Directory -Path $unpack | Out-Null
       # tar.exe (Windows 10 and later) unpacks thousands of files quickly and takes long paths;
-      # without it, the .NET zip reader does.
-      $tar = Get-Command tar.exe -ErrorAction SilentlyContinue
+      # without it, the .NET zip reader does. It is taken by its full path in System32, never
+      # found through PATH (a folder in PATH or the current folder could hold another tar.exe).
+      # The tests, on another OS, may use the `tar` they have.
+      $tar = $null
+      if ($env:SystemRoot) {
+        $system = Join-Path $env:SystemRoot "System32\tar.exe"
+        if (Test-Path -LiteralPath $system -PathType Leaf) { $tar = $system }
+      }
+      if (-not $tar -and $env:AGENT_HUB_TEST_PLATFORM) {
+        $found = Get-Command tar -ErrorAction SilentlyContinue
+        if ($found) { $tar = $found.Source }
+      }
       if ($tar) {
-        & $tar.Source -xf $archive -C $unpack
+        & $tar -xf $archive -C $unpack
         if ($LASTEXITCODE -ne 0) { throw "the archive cannot be unpacked; nothing was installed" }
       } else {
         Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -171,3 +181,6 @@ Supported: Windows x64 (macOS and Linux have install.sh).
 }
 
 Install-AgentHub -Version $Version -From $From -Yes ([bool]$Yes) -NoOpen ([bool]$NoOpen) -Help ([bool]$Help)
+# Run as a file (`powershell -File install.ps1`) a failed install exits with its code. Run through
+# `irm | iex` or a script block there is no script path, and `exit` would close the user's window.
+if ($PSCommandPath -and $global:LASTEXITCODE) { exit ([int]$global:LASTEXITCODE) }

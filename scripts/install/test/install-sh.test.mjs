@@ -226,6 +226,39 @@ describe("install.sh", () => {
     expect(existsSync(join(half, "junk"))).toBe(false);
   });
 
+  it("sees a process that runs from the folder by a fixed string, not a pattern", async () => {
+    const home = track(tmp("inst-home-"));
+    const half = join(home, ".local/share/agent-hub/versions/1.0.0");
+    put(join(half, "junk"), "x");
+    // A process whose command line holds the folder; the dots in the version are plain dots.
+    const holder = spawn("sh", ["-c", "sleep 30; :", `${half}/node`], { stdio: "ignore" });
+    try {
+      const r = await install(["--from", release(), "--yes"], { home });
+      expect(r.code).toBe(1);
+      expect(r.out).toContain("something runs from");
+      expect(existsSync(join(half, "junk"))).toBe(true);
+    } finally {
+      holder.kill();
+    }
+    // A look-alike folder (the dots as a regex would match) does not stop the replacement.
+    const other = track(tmp("inst-home-"));
+    const alike = join(other, ".local/share/agent-hub/versions/1.0.0");
+    put(join(alike, "junk"), "x");
+    const decoy = spawn(
+      "sh",
+      ["-c", "sleep 30; :", join(other, ".local/share/agent-hub/versions/1x0x0/node")],
+      {
+        stdio: "ignore",
+      },
+    );
+    try {
+      const r = await install(["--from", release(), "--yes"], { home: other });
+      expect(r.code, r.out).toBe(0);
+    } finally {
+      decoy.kill();
+    }
+  });
+
   it("will not replace an incomplete version that current points at", async () => {
     const home = track(tmp("inst-home-"));
     const root = join(home, ".local/share/agent-hub");
