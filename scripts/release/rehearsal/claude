@@ -1,0 +1,19 @@
+#!/bin/sh
+# FB-98 rehearsal: a stub `claude` for the installer and the hosts. --version and mcp are answered
+# here (the MCP registration lives in ~/.claude-stub); everything else is the repository's fake
+# claude (stream-json), run by the newest unpacked bundle's own node.
+ROOT=${AGENT_HUB_INSTALL_ROOT:-$HOME/.local/share/agent-hub}
+STATE=$HOME/.claude-stub
+case "$1" in
+  --version) echo "2.1.333 (Claude Code)" ;;
+  mcp)
+    mkdir -p "$STATE"
+    case "$2" in
+      get) if [ -f "$STATE/mcp" ]; then cat "$STATE/mcp"; else echo "No MCP server found with name: $3" >&2; exit 1; fi ;;
+      add) printf '%s\n' "$*" > "$STATE/mcp" ;;
+      remove) if [ -f "$STATE/mcp" ]; then rm -f "$STATE/mcp"; else echo "No MCP server found" >&2; exit 1; fi ;;
+    esac ;;
+  *)
+    NODE=$(ls -d "$ROOT"/versions/*/node/bin/node 2>/dev/null | tail -n 1)
+    exec "$NODE" /rehearsal/kit/fake-claude.mjs "$@" ;;
+esac

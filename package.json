@@ -39,7 +39,8 @@
     "release:build": "node scripts/release/build.mjs",
     "release:keys": "node scripts/release/keys.mjs",
     "release:publish": "node scripts/release/publish.mjs",
-    "release:smoke": "node scripts/release/smoke.mjs"
+    "release:smoke": "node scripts/release/smoke.mjs",
+    "release:rehearsal": "node scripts/release/rehearsal.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
