@@ -20,7 +20,7 @@ Everything below is in `master` and runs on the user's hub; `main` equals `maste
 
 **Paused by the user 2026-12-19:** do not start FB-95, the FB-64 plan or anything else until the user says so.
 
-**New feedback 2026-12-21 (in `docs/backlog.md`, not started):** FB-101 (the header of a chat from Історія: battery at the left, no project and title; small, a leftover of FB-91) and FB-100 (command autocomplete anywhere in the message).
+**2026-12-21: FB-100 and FB-101 built on the user's word and merged** (`npm test` 4506, gate 54/54, vitest e2e 26 files / 125; not in `main`). To check: (1) type `/` and a skill's first letters in the middle of a message, in the chat, the launch form and on the phone: the list opens, picking replaces only that word, Cmd+Z brings it back; `/compact` is offered only at the start; (2) open a chat from Історія: project and title as in a live chat, battery and status at the right, also after a reload; the `/` list works there.
 
 **FB-83 answered 2026-12-19** (section 9 of its design; Windows and WSL both).
 
