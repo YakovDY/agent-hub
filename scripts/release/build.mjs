@@ -85,7 +85,12 @@ export async function buildRelease(options = {}) {
   const git = (...args) => run("git", ["-C", repo, ...args]).trim();
   const commit = git("rev-parse", `${options.commit ?? "HEAD"}^{commit}`);
   const mtimeMs = Number(git("show", "-s", "--format=%ct", commit)) * 1000;
-  const signKey = unsigned ? null : (options.signKey ?? loadSigningKey());
+  // `signKey: null` means none (tests); only an absent option reads the release home.
+  const signKey = unsigned
+    ? null
+    : options.signKey === undefined
+      ? loadSigningKey()
+      : options.signKey;
   if (!unsigned && signKey === null) {
     throw new Error("no signing key: run `npm run release:keys` once, or pass --no-sign");
   }
