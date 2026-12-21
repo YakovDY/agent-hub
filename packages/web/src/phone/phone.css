@@ -217,6 +217,18 @@
   text-decoration: none;
 }
 
+/* The dot (an update is ready) takes no width from the word: three tabs share 360 px. */
+.phone .phone-tabs a {
+  position: relative;
+}
+
+.phone .phone-tabs .update-dot {
+  position: absolute;
+  top: 8px;
+  right: 4px;
+  margin: 0;
+}
+
 .phone .phone-tabs a[aria-current="page"] {
   font-weight: 700;
   color: var(--accent-text);
