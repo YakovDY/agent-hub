@@ -101,6 +101,8 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-97 | Registering a project: choose the folder in a folder browser, not only by typing its path | Core (a folder listing for the signed-in user), web project form (desktop and `/m/`) | From the user 2026-12-19; build together with FB-96, on the user's word |
 | FB-98 | A simple installation of the hub on every system: installer scripts or packages for macOS, Windows, WSL and Linux | Release bundle, `agent-hub install`, docs; planned together with FB-64 | From the user 2026-12-19; plan first, on the user's word |
 | FB-99 | Easy and quick pairing between cores | FB-83 stories R2 and R7 (replaces the CLI-only step of design section 3.2) | From the user 2026-12-19; part of FB-83 |
+| FB-100 | The command and skill autocomplete works only when the message is nothing but the command; it must pick up a `/` anywhere in the message | Web `components/command-complete.ts`, `CommandTextarea.tsx` (chat and launch form, desktop and `/m/`) | From the user 2026-12-21; on the user's word |
+| FB-101 | A chat opened from Історія draws the limit battery and the status at the left, unlike a live chat; the project name and the session title are missing too | Web `ConversationTitle`, `ConversationPage`, `PhoneConversation`, header styles; the history item's project and title | Bug from the user 2026-12-21 (a leftover of FB-91); on the user's word |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -765,3 +767,24 @@ Direction to weigh in the plan: one ready bundle per system (compiled code, prod
 From the user: pairing between the cores must be easy and quick. Today's design (FB-83, section 3.2) has a link copied from the PC and a CLI command on the Mac, after a Tailscale command on the PC.
 
 Wanted, to be worked out in R2 and R7: everything in the hub's pages. On the Mac `Налаштування → Машини → Додати комп'ютер` lists the hubs found in the user's own tailnet, or takes a code; the user confirms a short matching code on both sides. The hub on the PC turns on its `tailscale serve` address itself after asking (free HTTPS port, WSL beside Windows), and never Funnel. No restart of the main core by hand. The rules of AD-120 and AD-121 stay: only the main core dials, one key per machine, a `core` device has fewer rights, the code is for one use and 5 minutes. To check: whether finding hubs by asking the tailnet's machines is acceptable, or only a code is.
+
+## FB-100 — Command autocomplete anywhere in the message (2026-12-21)
+
+From the user: extends FB-24 and FB-45. When the user types a skill or another service command of the LLM anywhere in a message, in the chat or in the launch form, the autocomplete must pick it up; today it works only when the message is just the command.
+
+Cause (orchestrator, by the code): `commandQuery(text)` looks at the whole text (it must start with `/` and hold no whitespace), knows nothing of the caret, and `insertedText` replaces the whole message, so extending the trigger alone would erase what the user has typed.
+
+To build:
+1. The query comes from the word at the caret: `/` at the start of the text or after whitespace (a new line included), then no whitespace and no second `/`. So "і/або", `https://…` and paths such as `/Users/x` open nothing (the menu closes at the second slash).
+2. Choosing an entry replaces only that word, keeps the text on both sides, adds one space when there is none, and puts the caret after it. Undo (⌘Z) should bring back what was typed. The menu follows the caret (click, arrows), and Esc dismisses it for that word only.
+3. What is offered: at the start of the message everything, as today. Inside the text, skills and custom commands (`kind` other than `builtin`): Claude Code runs a built-in command such as `/compact` only when the message starts with it. Check with a spike which entries the agent really acts on inside a text, and whether bundled skills carry `kind: "builtin"`; the offered set belongs to the provider's data (FB-49), not to a rule about Claude in the web.
+4. Enter and Tab belong to the menu only while it is open with a match, as today.
+Tests: the caret in the middle, two commands in one message, multi-line text, paths and URLs, IME, the phone, the launch form. A chat opened from Історія should offer the list as well (FB-24 noted that a session the roster lacks gets none; check whether that still holds).
+
+## FB-101 — The header of a chat from Історія differs from a live chat (2026-12-21)
+
+From the user, with a screenshot: in a chat opened from Історія the battery and "неактивна" stand at the left above the title, not at the right as in a live chat; they must look the same.
+
+Cause (orchestrator, by the code): the page takes the project and the title only from the roster session (`rosterSession`). A session that is only in the history has none, so the header has no project name and the title falls back to the id (`f9ed277d` in the screenshot, although the history knows its name). FB-91 put the battery in the same line, which relies on `justify-content: space-between`: with a single child it falls to the left.
+
+To build: (1) the tools box always stays at the right (`margin-left: auto`), with or without a project name; (2) the header shows the project (mark, colour, name) and the session's title for a history session too, from the history data by session id, desktop and `/m/`; check whether the conversation route can answer them when the page is opened by a link. Tests: header with and without a project; screenshots of a live and a history chat side by side at 390 px and on the phone.

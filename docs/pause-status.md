@@ -20,6 +20,8 @@ Everything below is in `master` and runs on the user's hub; `main` equals `maste
 
 **Paused by the user 2026-12-19:** do not start FB-95, the FB-64 plan or anything else until the user says so.
 
+**New feedback 2026-12-21 (in `docs/backlog.md`, not started):** FB-101 (the header of a chat from Історія: battery at the left, no project and title; small, a leftover of FB-91) and FB-100 (command autocomplete anywhere in the message).
+
 **FB-83 answered 2026-12-19** (section 9 of its design; Windows and WSL both).
 
 **FB-10 and FB-11 are not built** (2026-12-19, `docs/decisions.md`). No open design questions are left; FB-64 (updates) waits for the user's go to plan it.
