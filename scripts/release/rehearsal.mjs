@@ -713,11 +713,13 @@ async function main() {
     console.error(`release:rehearsal: ${error.stack ?? error.message}`);
     return 1;
   } finally {
-    if (values.keep || values.reuse) {
+    if (values.keep) {
       note(`kept: container ${box?.name ?? "-"}, files ${T}`);
     } else {
       if (box) host("docker", ["rm", "-f", box.name]);
-      rmSync(T, { recursive: true, force: true });
+      // A folder given with --reuse is the caller's: it stays (and is named).
+      if (values.reuse) note(`kept the files of --reuse: ${T}`);
+      else rmSync(T, { recursive: true, force: true });
     }
   }
 }
