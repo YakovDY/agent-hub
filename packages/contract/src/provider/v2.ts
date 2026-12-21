@@ -342,6 +342,17 @@ export const OpSchemas = {
       available: z.boolean(),
       reasonCode: TextCode.optional(),
       options: z.array(OptionDescriptor),
+      /**
+       * FB-95: a launch is possible but known to fail or likely to (`signed_out`). The words are
+       * the plugin's text `launch.warning.<code>`. Never blocks a launch.
+       */
+      warningCode: TextCode.optional(),
+      /**
+       * FB-95: `ask` when the agent runs code from the project's own files (hooks, MCP servers)
+       * and the user has not trusted this folder yet; the hub then asks once per project. Absent
+       * or `trusted`: no question. The words are the plugin's text `launch.trust.explain`.
+       */
+      folderTrust: z.enum(["trusted", "ask"]).optional(),
     }),
   },
   "usage.refresh": { args: NoArgs, value: UsageSnapshot.nullable() },

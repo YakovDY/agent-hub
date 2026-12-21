@@ -46,6 +46,8 @@ export const ErrorCodes = {
   unsupported: "unsupported",
   launchFailed: "launch_failed",
   hostLimitReached: "host_limit_reached",
+  // FB-95: the first launch in a folder the user has not trusted yet (409).
+  folderTrustRequired: "folder_trust_required",
   notHubHeld: "not_hub_held",
   sessionLive: "session_live",
   // E03 additions (attention.ts).

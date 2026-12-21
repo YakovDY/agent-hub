@@ -4751,6 +4751,15 @@
               }
             ]
           }
+        },
+        "warningCode": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "trustRequired": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -5309,6 +5318,15 @@
                     }
                   ]
                 }
+              },
+              "warningCode": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "trustRequired": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -7144,7 +7162,8 @@
           "type": "string",
           "enum": [
             "attention",
-            "test"
+            "test",
+            "account"
           ]
         },
         "id": {
@@ -9795,6 +9814,9 @@
             "xhigh",
             "max"
           ]
+        },
+        "trustFolder": {
+          "type": "boolean"
         }
       },
       "required": [

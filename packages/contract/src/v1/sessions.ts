@@ -41,10 +41,21 @@ export const Activity = z.object({
 export type Activity = z.infer<typeof Activity>;
 
 /**
- * `Session.alert` values (AD-58; open enum, clients ignore values they do not know):
- * `turn_error` — the last turn of the main agent ended in an error other than an interrupt.
+ * `Session.alert` values (AD-58; open enum, clients show a value they do not know as
+ * `turn_error`). `turn_error`: the last turn of the main agent ended in an error other than an
+ * interrupt. FB-95, the same with a known cause: `signed_out` (the agent has no valid sign-in),
+ * `account_problem` (the account cannot be used: plan, payment, hold or verification).
  */
-export const SessionAlert = Object.freeze({ turnError: "turn_error" } as const);
+export const SessionAlert = Object.freeze({
+  turnError: "turn_error",
+  signedOut: "signed_out",
+  accountProblem: "account_problem",
+} as const);
+
+/** FB-95: the alerts only the user can clear, outside the hub; one push goes out for them. */
+export function isAccountAlert(alert: string | null | undefined): boolean {
+  return alert === SessionAlert.signedOut || alert === SessionAlert.accountProblem;
+}
 
 /**
  * `Session.warning` values (AD-42, AD-43; open enum, clients show a generic warning for values

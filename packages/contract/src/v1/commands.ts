@@ -282,6 +282,11 @@ export const SessionsLaunch = CommandBase.extend({
   model: z.string().max(100).optional(),
   /** FB-68: reasoning effort; default = Claude Code's own for the model. */
   effort: EffortLevel.optional(),
+  /**
+   * FB-95: the user trusts the project's folder; kept by the hub, so it is asked once. Without it
+   * the first launch in a folder the agent asks about is refused `folder_trust_required` 409.
+   */
+  trustFolder: z.boolean().optional(),
 }).refine((body) => needsTextOrFiles(body.prompt, body.attachments), {
   message: TEXT_OR_FILES,
   path: ["prompt"],
