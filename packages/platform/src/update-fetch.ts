@@ -69,8 +69,17 @@ export interface UpdateFetchOptions {
   /** Free bytes on the volume of `dir`, or null when unknown (default: `statfs`). */
   freeBytes?: (dir: string) => number | null;
   env?: NodeJS.ProcessEnv;
-  /** Upper bounds: the manifest (1 MiB), the time of one request (60 s), the unpack (120 s). */
-  limits?: Partial<{ manifestBytes: number; requestMs: number; unpackMs: number }>;
+  /**
+   * Upper bounds: the manifest (1 MiB), the answer's headers (60 s) and a small body (60 s), a big
+   * download's idle time without a byte (60 s) and its whole time (30 minutes), the unpack (120 s).
+   */
+  limits?: Partial<{
+    manifestBytes: number;
+    requestMs: number;
+    idleMs: number;
+    totalMs: number;
+    unpackMs: number;
+  }>;
 }
 
 export interface FetchedManifest {
@@ -107,27 +116,46 @@ async function readSmall(
       );
     }
   }
-  const response = await get(join2(source, name), options);
-  const bytes = new Uint8Array(await response.arrayBuffer());
+  const request = await get(join2(source, name), options);
+  // The headers came; a small body gets the same time again.
+  const timer = setTimeout(request.abort, options.limits?.requestMs ?? 60_000);
+  let bytes: Uint8Array;
+  try {
+    bytes = new Uint8Array(await request.response.arrayBuffer());
+  } catch {
+    throw new UpdateFetchError("network", `${name}: the answer broke off`);
+  } finally {
+    clearTimeout(timer);
+  }
   if (bytes.length > max) throw new UpdateFetchError("manifest", `${name} is too large`);
   return bytes;
 }
 
-async function get(url: string, options: UpdateFetchOptions): Promise<Response> {
+/** A request that is aborted by `abort()`; `headersDone` ends the wait for the answer's headers. */
+interface Request {
+  response: Response;
+  abort(): void;
+}
+
+async function get(url: string, options: UpdateFetchOptions): Promise<Request> {
   const requestMs = options.limits?.requestMs ?? 60_000;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), requestMs);
   let response: Response;
   try {
     response = await (options.fetch ?? fetch)(url, {
-      signal: AbortSignal.timeout(requestMs),
+      signal: controller.signal,
       redirect: "follow",
     });
   } catch {
     throw new UpdateFetchError("network", "the address did not answer");
+  } finally {
+    clearTimeout(timer);
   }
   if (response.status === 404) throw new UpdateFetchError("not_found", "not found (404)");
   if (!response.ok)
     throw new UpdateFetchError("network", `the address answered ${response.status}`);
-  return response;
+  return { response, abort: () => controller.abort() };
 }
 
 /** Reads and verifies `manifest.json` with `manifest.sig` (signature first, then the content). */
@@ -259,10 +287,26 @@ async function place(
 ): Promise<void> {
   mkdirSync(dirname(to), { recursive: true });
   let body: Readable;
+  let touch = (): void => {};
+  let idle: NodeJS.Timeout | undefined;
+  let total: NodeJS.Timeout | undefined;
   if (isUrl(source)) {
-    const response = await get(join2(source, name), options);
-    if (response.body === null) throw new UpdateFetchError("network", "empty answer");
-    body = Readable.fromWeb(response.body as never);
+    const request = await get(join2(source, name), options);
+    if (request.response.body === null) throw new UpdateFetchError("network", "empty answer");
+    body = Readable.fromWeb(request.response.body as never);
+    // 60 s without a byte, 30 minutes at most (a slow but steady link finishes).
+    const idleMs = options.limits?.idleMs ?? 60_000;
+    const totalMs = options.limits?.totalMs ?? 30 * 60_000;
+    const stop = () => {
+      request.abort();
+      body.destroy(new UpdateFetchError("network", "the download stalled or took too long"));
+    };
+    touch = () => {
+      clearTimeout(idle);
+      idle = setTimeout(stop, idleMs);
+    };
+    touch();
+    total = setTimeout(stop, totalMs);
   } else {
     const from = join(source, name);
     if (!existsSync(from)) throw new UpdateFetchError("not_found", `${name} is not in ${source}`);
@@ -270,6 +314,7 @@ async function place(
   }
   let seen = 0;
   body.on("data", (chunk: Buffer) => {
+    touch();
     seen += chunk.length;
     if (seen > size)
       body.destroy(new UpdateFetchError("size", "more bytes than the manifest says"));
@@ -279,5 +324,8 @@ async function place(
   } catch (error) {
     if (error instanceof UpdateFetchError) throw error;
     throw new UpdateFetchError("network", "the download broke off");
+  } finally {
+    clearTimeout(idle);
+    clearTimeout(total);
   }
 }

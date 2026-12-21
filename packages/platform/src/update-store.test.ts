@@ -1,10 +1,10 @@
-import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { editUpdateFile, readUpdateFile, updateFilePath } from "./update-file.ts";
-import { copyStore, readStoreSchema, restoreStore } from "./update-store.ts";
+import { copyStore, readStoreSchema, restoreStore, UpdateStoreError } from "./update-store.ts";
 
 let dir: string;
 beforeEach(() => {
@@ -38,4 +38,45 @@ it("writes update.json atomically with mode 0600 and reads an empty record when 
   if (process.platform !== "win32") expect(statSync(updateFilePath(dir)).mode & 0o777).toBe(0o600);
   writeFileSync(updateFilePath(dir), "{not json");
   expect(readUpdateFile(dir).checkedAt).toBeNull();
+});
+
+it("restores through a temp name, leaves no -wal, -shm or temp file, and says `restore` on failure", async () => {
+  const live = join(dir, "hub.db");
+  const db = new DatabaseSync(live);
+  db.exec("PRAGMA journal_mode = WAL; CREATE TABLE t (v TEXT); INSERT INTO t VALUES ('a')");
+  const copy = join(dir, "copy.db");
+  await copyStore(live, copy);
+  db.exec("INSERT INTO t VALUES ('b')");
+  // The newer store is open (WAL and shm exist): the restore goes over it.
+  expect(existsSync(`${live}-wal`)).toBe(true);
+  restoreStore(copy, live);
+  db.close();
+  const names = () => readdirSync(dir).filter((name) => !name.startsWith("copy.db"));
+  expect(names()).toEqual(["hub.db"]);
+  const again = new DatabaseSync(live);
+  expect(again.prepare("SELECT v FROM t").all()).toEqual([{ v: "a" }]);
+  again.close();
+  try {
+    restoreStore(join(dir, "missing.db"), live);
+    expect.unreachable();
+  } catch (error) {
+    expect(error).toMatchObject({ name: "UpdateStoreError", code: "restore" });
+  }
+  expect(names()).toEqual(["hub.db"]);
+});
+
+it("a copy has a time limit and a clear code, and never leaves a partial file", async () => {
+  const live = join(dir, "hub.db");
+  const db = new DatabaseSync(live);
+  db.exec("CREATE TABLE t (v BLOB)");
+  for (let i = 0; i < 40; i += 1) db.exec("INSERT INTO t VALUES (randomblob(1000000))");
+  db.close();
+  const out = join(dir, "backup", "c.db");
+  await expect(copyStore(live, out, 1)).rejects.toMatchObject({ code: "copy_timeout" });
+  await expect(copyStore(join(dir, "nothing", "x.db"), out)).rejects.toBeInstanceOf(
+    UpdateStoreError,
+  );
+  expect(existsSync(out)).toBe(false);
+  expect(await copyStore(live, out)).toBe(0);
+  expect(readdirSync(join(dir, "backup"))).toEqual(["c.db"]);
 });

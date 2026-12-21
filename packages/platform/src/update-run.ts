@@ -10,58 +10,79 @@
  * the new folder and its node; a copy of the store passes the new version's `--check-store`),
  * stop (the service manager; the core must really be gone), backup (the store copied),
  * switch (`current`), settings (`install --yes` of the new version, only when accepted), start,
- * watch (the new version answers within 30 s, the same epoch for 60 s, the providers are on).
- * Anything wrong after the stop is the way back: stop, `current` back, the store copy back when
- * the schema differs, the old settings, start, watch. The result is written with its reason.
+ * watch (the new version answers within 150 s, the same epoch for 60 s, the providers are on;
+ * monotonic time, a sleep restarts the count, a few missed answers are allowed). Anything wrong
+ * after the stop is the way back: stop, `current` back, the store copy back when the schema
+ * differs, the old settings (a failure there is reported, never stops the rest), start, watch.
+ * The way back always reaches the start. The result is written with its reason.
  */
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { bundleNodeRelative } from "./layout.ts";
 import { spawnDetached } from "./lifecycle.ts";
 import {
   editUpdateFile,
+  isRunAlive,
   readUpdateFile,
   type UpdateFile,
   type UpdateResult,
   type UpdateRun,
   type UpdateStep,
 } from "./update-file.ts";
+import { UpdateStoreError } from "./update-store.ts";
 
 export interface RunTimes {
-  /** How long the core gets to be really gone after the stop. */
+  /** How long the core gets to be really gone after the stop (systemd's own stop may take 90 s). */
   stopMs: number;
-  /** The new version must answer `/api/meta` within this. */
+  /** The new version must give its first answer within this (a live migration is in it). */
   metaMs: number;
   /** ... and keep the same epoch for this. */
   holdMs: number;
   pollMs: number;
+  /** A pause between two polls longer than this is a sleep or a stall: the count starts again. */
+  gapMs: number;
+  /** Missed answers beyond `MISSED_ANSWERS` fail only when they have lasted this long. */
+  backMs: number;
 }
 
 export const DEFAULT_RUN_TIMES: RunTimes = {
-  stopMs: 30_000,
-  metaMs: 30_000,
+  stopMs: 120_000,
+  metaMs: 150_000,
   holdMs: 60_000,
   pollMs: 500,
+  gapMs: 10_000,
+  backMs: 20_000,
 };
+
+/** Answers that may be missed in a row while the new version is watched. */
+export const MISSED_ANSWERS = 5;
 
 export interface RunDeps {
   stateDir: string;
   times: RunTimes;
   pid: number;
+  /** The wall clock: for the records, and (with `mono`) to see a sleep or a clock change. */
   now(): Date;
+  /** A monotonic clock in ms (`performance.now()`): every wait is measured with it. */
+  mono(): number;
   sleep(ms: number): Promise<void>;
   /** The lock and the record carry the process start time (a pid may be reused). */
   startTimeOf(pid: number): Promise<string | null>;
   identify(record: {
     pid: number;
-    startTime: string | null;
+    startTime?: string | null;
   }): Promise<"same" | "other" | "gone" | "unknown">;
   /** Where the store copies go and the store itself. */
   backupPath(from: string, to: string): string;
   /** The version `current` points to, or null. */
   currentVersion(): string | null;
-  /** Step 1: free space, the folder valid, its node starts. A code (`space`, `files`, `node`) or null. */
-  prepare(to: string): Promise<string | null>;
+  /**
+   * Step 1: free space, the new folder valid and its node starts, and the same for `back` (the
+   * version to return to). A code (`space`, `files`, `node`) or null.
+   */
+  prepare(to: string, back: string): Promise<string | null>;
+  /** `agent-hub install --dry-run` of `version` (the settings step would pass its preflight). */
+  dryRun(version: string): Promise<boolean>;
   /** Step 2: the new core opens a copy and migrates it: the schema, or a code (`migration`, …). */
   checkStore(to: string, copy: string): Promise<{ schema: number } | { code: string }>;
   stopCore(): Promise<boolean>;
@@ -93,6 +114,8 @@ export interface RunOptions {
 
 export type RunOutcome =
   | { status: "busy"; reason: "update_busy" }
+  /** A killed run's record is there: only `--resume` continues it. */
+  | { status: "refused"; reason: "interrupted" }
   | { status: "none"; reason: null }
   | { status: "ok" | "rolled_back" | "failed"; reason: string | null; result: UpdateResult };
 
@@ -103,41 +126,69 @@ async function waitUntil(
   ms: number,
   done: () => Promise<boolean>,
 ): Promise<boolean> {
-  const end = deps.now().getTime() + ms;
+  const end = deps.mono() + ms;
   for (;;) {
     if (await done()) return true;
-    if (deps.now().getTime() >= end) return false;
+    if (deps.mono() >= end) return false;
     await deps.sleep(deps.times.pollMs);
   }
 }
 
-/** Takes the lock, or says why not (a live holder). A stale lock (dead or reused pid) is replaced. */
-async function acquire(deps: RunDeps): Promise<boolean> {
-  const mine = JSON.stringify({ pid: deps.pid, startTime: await deps.startTimeOf(deps.pid) });
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    try {
-      writeFileSync(lockPath(deps.stateDir), mine, { flag: "wx", mode: 0o600 });
-      return true;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-    }
-    let holder: { pid?: unknown; startTime?: unknown } = {};
-    try {
-      holder = JSON.parse(readFileSync(lockPath(deps.stateDir), "utf8"));
-    } catch {
-      // unreadable: treated as stale below
-    }
-    const state =
-      typeof holder.pid === "number"
-        ? await deps.identify({
-            pid: holder.pid,
-            startTime: typeof holder.startTime === "string" ? holder.startTime : null,
-          })
-        : "gone";
-    if (state === "same" || state === "unknown") return false;
-    rmSync(lockPath(deps.stateDir), { force: true });
+function tryCreate(path: string, content: string): boolean {
+  try {
+    writeFileSync(path, content, { flag: "wx", mode: 0o600 });
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    return false;
   }
-  return false;
+}
+
+/** True when the lock's holder is a live process (or cannot be told). */
+async function holderLives(deps: RunDeps, path: string): Promise<boolean> {
+  let holder: { pid?: unknown; startTime?: unknown } = {};
+  try {
+    holder = JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    // unreadable: treated as stale
+  }
+  if (typeof holder.pid !== "number") return false;
+  const state = await deps.identify({
+    pid: holder.pid,
+    startTime: typeof holder.startTime === "string" ? holder.startTime : null,
+  });
+  return state === "same" || state === "unknown";
+}
+
+/**
+ * Takes the lock, or says why not (a live holder). A stale lock (dead or reused pid) is replaced
+ * under a second exclusive file, `update.lock.takeover`, so that two starts cannot both remove
+ * it and both create their own; that guard itself is taken over after 30 s.
+ */
+async function acquire(deps: RunDeps): Promise<boolean> {
+  const path = lockPath(deps.stateDir);
+  const mine = JSON.stringify({ pid: deps.pid, startTime: await deps.startTimeOf(deps.pid) });
+  if (tryCreate(path, mine)) return true;
+  if (await holderLives(deps, path)) return false;
+  const guard = `${path}.takeover`;
+  if (!tryCreate(guard, String(deps.pid))) {
+    let age = 0;
+    try {
+      age = Date.now() - statSync(guard).mtimeMs;
+    } catch {
+      // gone already
+    }
+    if (age < 30_000) return false;
+    rmSync(guard, { force: true });
+    if (!tryCreate(guard, String(deps.pid))) return false;
+  }
+  try {
+    if (await holderLives(deps, path)) return false;
+    rmSync(path, { force: true });
+    return tryCreate(path, mine);
+  } finally {
+    rmSync(guard, { force: true });
+  }
 }
 
 function release(deps: RunDeps): void {
@@ -203,7 +254,11 @@ class Run {
   }
 
   /** Writes the end of the run: the result, no run, and the list of copies a rollback can use. */
-  finish(result: "ok" | "failed" | "rolled_back", reason: string | null): RunOutcome {
+  finish(
+    result: "ok" | "failed" | "rolled_back",
+    reason: string | null,
+    settings: UpdateResult["settings"] = null,
+  ): RunOutcome {
     const { opts, deps } = this;
     const record: UpdateResult = {
       at: deps.now().toISOString(),
@@ -212,6 +267,7 @@ class Run {
       to: opts.to,
       result,
       reason,
+      ...(settings === null ? {} : { settings }),
     };
     const backup = this.backup();
     const doomed: string[] = [];
@@ -244,29 +300,85 @@ class Run {
   }
 }
 
-/** The new version answers with its version, keeps its epoch, and its providers are on; else a code. */
+/**
+ * The new version gives its first answer (`metaMs`), then keeps one epoch for `holdMs`, and its
+ * required providers are on; else a code. Time is the monotonic clock. A pause between two polls
+ * much longer than the poll (a sleeping Mac, a stalled loop, a clock jump) restarts the count.
+ * Up to `MISSED_ANSWERS` answers may be missed in a row (more only when they last `backMs`); one
+ * change of epoch is a restart and is allowed, the second is a crash loop.
+ */
 async function watch(deps: RunDeps, version: string): Promise<string | null> {
+  const { times } = deps;
   let epoch: string | null = null;
-  const answered = await waitUntil(deps, deps.times.metaMs, async () => {
+  let changes = 0;
+  let misses = 0;
+  let firstMiss = 0;
+  let start = deps.mono();
+  let lastMono = start;
+  let lastWall = deps.now().getTime();
+  for (;;) {
+    const mono = deps.mono();
+    const wall = deps.now().getTime();
+    if (Math.max(mono - lastMono, wall - lastWall) > times.gapMs) {
+      start = mono;
+      misses = 0;
+    }
+    lastMono = mono;
+    lastWall = wall;
     const meta = await deps.meta();
-    if (meta?.coreVersion !== version) return false;
-    epoch = meta.epoch;
-    return true;
-  });
-  if (!answered || epoch === null) return "health";
-  const end = deps.now().getTime() + deps.times.holdMs;
-  while (deps.now().getTime() < end) {
-    await deps.sleep(deps.times.pollMs);
-    const meta = await deps.meta();
-    if (meta === null || meta.epoch !== epoch || meta.coreVersion !== version) return "unstable";
+    if (epoch === null) {
+      if (meta?.coreVersion === version) {
+        epoch = meta.epoch;
+        start = deps.mono();
+      } else if (deps.mono() - start >= times.metaMs) {
+        return "health";
+      }
+    } else {
+      if (meta === null) {
+        if (misses === 0) firstMiss = deps.mono();
+        misses += 1;
+        if (misses > MISSED_ANSWERS && deps.mono() - firstMiss >= times.backMs) return "unstable";
+      } else {
+        misses = 0;
+        if (meta.coreVersion !== version) return "unstable";
+        if (meta.epoch !== epoch) {
+          changes += 1;
+          if (changes >= 2) return "unstable";
+          epoch = meta.epoch;
+          start = deps.mono();
+        }
+      }
+      if (misses === 0 && deps.mono() - start >= times.holdMs) break;
+    }
+    await deps.sleep(times.pollMs);
   }
   return (await deps.providersOn()) ? null : "providers";
 }
 
-/** The way back; its own failure is `failed` with the code `return`. */
+/** The old version is to run again and the new one never took over: start it and watch it. */
+async function keepOld(deps: RunDeps, run: Run, reason: string): Promise<RunOutcome> {
+  run.step("return");
+  try {
+    // The core may be half-stopped or unloaded by the service tool: start it (a running one is
+    // a no-op) so that the hub is never left unloaded.
+    await deps.startCore();
+    if ((await watch(deps, run.opts.from)) !== null) return run.finish("failed", "return");
+  } catch (error) {
+    deps.log(`return failed: ${error instanceof Error ? error.message : String(error)}`);
+    return run.finish("failed", "return");
+  }
+  return run.finish("failed", reason);
+}
+
+/**
+ * The way back; its own failure is `failed` with the code `return`. It always reaches the start
+ * of the old core and the watch, whatever the settings step says: a settings step that failed is
+ * reported in the result with what to run by hand.
+ */
 async function giveBack(deps: RunDeps, run: Run, reason: string): Promise<RunOutcome> {
   const { opts } = run;
   run.step("return");
+  let settings: UpdateResult["settings"] = null;
   try {
     await deps.stopCore();
     if (!(await waitUntil(deps, deps.times.stopMs, () => deps.coreGone()))) {
@@ -278,17 +390,22 @@ async function giveBack(deps: RunDeps, run: Run, reason: string): Promise<RunOut
     if (deps.currentVersion() !== opts.from) deps.switchTo(opts.from);
     const backup = run.backup();
     if (backup !== null && deps.storeSchema() !== backup.schema) deps.restoreStore(backup.path);
+    let started = false;
     if (opts.acceptSettings) {
-      if (!(await deps.install(opts.from))) return run.finish("failed", "return");
-    } else if (!(await deps.startCore())) {
-      return run.finish("failed", "return");
+      try {
+        started = await deps.install(opts.from);
+      } catch (error) {
+        deps.log(`settings failed: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      if (!started) settings = { failed: true, run: "agent-hub install" };
     }
-    if ((await watch(deps, opts.from)) !== null) return run.finish("failed", "return");
+    if (!started && !(await deps.startCore())) return run.finish("failed", "return", settings);
+    if ((await watch(deps, opts.from)) !== null) return run.finish("failed", "return", settings);
   } catch (error) {
     deps.log(`return failed: ${error instanceof Error ? error.message : String(error)}`);
-    return run.finish("failed", "return");
+    return run.finish("failed", "return", settings);
   }
-  return run.finish("rolled_back", reason);
+  return run.finish("rolled_back", reason, settings);
 }
 
 async function forward(deps: RunDeps, run: Run): Promise<RunOutcome> {
@@ -304,15 +421,30 @@ async function forward(deps: RunDeps, run: Run): Promise<RunOutcome> {
   return run.finish("ok", null);
 }
 
+/** The reason for an error of the store module (`copy`, `copy_timeout`, `restore`), else `fallback`. */
+const storeReason = (error: unknown, fallback: string): string =>
+  error instanceof UpdateStoreError ? error.code : fallback;
+
 /** Runs an update or a rollback to its end. Refuses with `update_busy` while another run lives. */
 export async function runUpdate(deps: RunDeps, opts: RunOptions): Promise<RunOutcome> {
   if (!(await acquire(deps))) return { status: "busy", reason: "update_busy" };
   try {
+    // A record is left by a killed run (or a live one): its database copy and its step are the
+    // only way back, so a new run never overwrites it; `--resume` finishes it.
+    const left = readUpdateFile(deps.stateDir).run;
+    if (left !== null) {
+      return (await isRunAlive(left, deps.identify))
+        ? { status: "busy", reason: "update_busy" }
+        : { status: "refused", reason: "interrupted" };
+    }
     const run = new Run(deps, opts);
     await run.begin();
-    // 1. Prepare: nothing is changed until the stop, so a problem here only ends the run.
-    const problem = await deps.prepare(opts.to);
+    // 1. Prepare: nothing is changed until the stop, so a problem here only ends the run. The new
+    // version's settings step is tried as a dry run first, so that a failing one is found now.
+    const problem = await deps.prepare(opts.to, opts.from);
     if (problem !== null) return run.finish("failed", problem);
+    if (opts.acceptSettings && !(await deps.dryRun(opts.to)))
+      return run.finish("failed", "settings");
     if (opts.kind === "update") {
       const copy = `${deps.backupPath(opts.from, opts.to)}.check`;
       try {
@@ -329,15 +461,18 @@ export async function runUpdate(deps: RunDeps, opts: RunOptions): Promise<RunOut
     run.step("stop");
     const stopped = await deps.stopCore();
     if (!stopped || !(await waitUntil(deps, deps.times.stopMs, () => deps.coreGone()))) {
-      return giveBack(deps, run, "stop");
+      return keepOld(deps, run, "stop");
     }
     // 3. Backup.
     run.step("backup");
     const path = deps.backupPath(opts.from, opts.to);
-    try {
-      run.setBackup({ path, schema: await deps.copyStore(path) });
-    } catch {
-      return giveBack(deps, run, "backup");
+    // A copy already recorded for this run is never made again (it would overwrite the way back).
+    if (run.backup() === null) {
+      try {
+        run.setBackup({ path, schema: await deps.copyStore(path) });
+      } catch (error) {
+        return giveBack(deps, run, storeReason(error, "backup"));
+      }
     }
     // 4. Switch (a rollback also puts the older store back when its schema differs).
     run.step("switch");
@@ -346,8 +481,8 @@ export async function runUpdate(deps: RunDeps, opts: RunOptions): Promise<RunOut
       if (opts.restoreBackup && deps.storeSchema() !== opts.restoreBackup.schema) {
         deps.restoreStore(opts.restoreBackup.path);
       }
-    } catch {
-      return giveBack(deps, run, "switch");
+    } catch (error) {
+      return giveBack(deps, run, storeReason(error, "switch"));
     }
     // 5. Settings: `install --yes` of the new version also starts the service.
     if (opts.acceptSettings) {

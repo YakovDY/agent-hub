@@ -127,4 +127,56 @@ describe("fetchManifest and fetchVersion", () => {
     expect(leftovers()).toEqual([]);
     expect(readdirSync(join(root(), "versions"))).toEqual([]);
   });
+
+  it("times the headers, then an idle body, then the whole download", async () => {
+    release("1.2.3");
+    const sockets = new Set<import("node:net").Socket>();
+    let mode: "headers" | "idle" | "trickle" | "steady" = "steady";
+    server = createServer((request, response) => {
+      const name = (request.url ?? "").replace(/^\//, "");
+      const file = join(source, name);
+      if (name.startsWith("manifest") || mode === "steady") {
+        const bytes = execFileSync("cat", [file]);
+        if (!name.endsWith(".tar.gz")) return void response.end(bytes);
+        // Slow but steady: five pieces, each sooner than the idle limit.
+        const size = Math.ceil(bytes.length / 5);
+        let at = 0;
+        const timer = setInterval(() => {
+          response.write(bytes.subarray(at, at + size));
+          at += size;
+          if (at >= bytes.length) {
+            clearInterval(timer);
+            response.end();
+          }
+        }, 40);
+        return;
+      }
+      if (mode === "headers") return; // never answers
+      response.writeHead(200);
+      response.write("x");
+      if (mode === "trickle") setInterval(() => response.write("x"), 30).unref();
+    });
+    server.on("connection", (socket) => {
+      sockets.add(socket);
+      socket.on("close", () => sockets.delete(socket));
+    });
+    await new Promise<void>((done) => server?.listen(0, "127.0.0.1", () => done()));
+    const address = server.address();
+    const url = `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
+    const limits = { requestMs: 300, idleMs: 200, totalMs: 600 };
+    const { manifest } = await fetchManifest(url, { ...options(), limits });
+    const attempt = () => fetchVersion(url, manifest, root(), { ...options(), limits });
+    mode = "headers";
+    expect(await code(attempt())).toBe("network");
+    mode = "idle";
+    expect(await code(attempt())).toBe("network");
+    mode = "trickle";
+    const began = Date.now();
+    expect(await code(attempt())).toBe("network");
+    expect(Date.now() - began).toBeLessThan(3_000);
+    mode = "steady";
+    expect((await attempt()).version).toBe("1.2.3");
+    expect(leftovers()).toEqual([]);
+    for (const socket of sockets) socket.destroy();
+  });
 });

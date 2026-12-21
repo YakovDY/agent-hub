@@ -19,7 +19,14 @@ beforeEach(() => {
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 const OPTS: RunOptions = { kind: "update", from: "1.0.0", to: "1.1.0", acceptSettings: false };
-const TIMES = { stopMs: 5_000, metaMs: 5_000, holdMs: 4_000, pollMs: 500 };
+const TIMES = {
+  stopMs: 5_000,
+  metaMs: 5_000,
+  holdMs: 4_000,
+  pollMs: 500,
+  gapMs: 3_000,
+  backMs: 3_000,
+};
 
 /** A pretend machine: a core that is `running` with a version and an epoch, a store with a schema. */
 function machine(options: { newSchema?: number; behaviour?: Record<string, unknown> } = {}) {
@@ -29,7 +36,14 @@ function machine(options: { newSchema?: number; behaviour?: Record<string, unkno
     running: { version: "1.0.0", epoch: "e1" } as { version: string; epoch: string } | null,
     schema: 6,
     time: 0,
+    /** Wall-clock ms added without the monotonic clock moving (a sleeping Mac, a clock change). */
+    skew: 0,
     epochs: 1,
+    /** Answers `meta` should miss, by call number from now: a function of the poll's time. */
+    silent: null as null | ((time: number) => boolean),
+    dry: true,
+    /** What `meta` answers is also decided by this hook, once per call. */
+    onMeta: null as null | ((time: number) => void),
     holder: null as null | "same" | "gone",
   };
   const b = {
@@ -55,7 +69,8 @@ function machine(options: { newSchema?: number; behaviour?: Record<string, unkno
     stateDir: dir,
     times: TIMES,
     pid: process.pid,
-    now: () => new Date(Date.UTC(2026, 11, 21) + state.time),
+    now: () => new Date(Date.UTC(2026, 11, 21) + state.time + state.skew),
+    mono: () => state.time,
     sleep: async (ms) => {
       state.time += ms;
       // A crash loop: the core restarts (a new epoch) as time passes.
@@ -66,6 +81,7 @@ function machine(options: { newSchema?: number; behaviour?: Record<string, unkno
     backupPath: (from, to) => join(dir, "backup", `hub-update-${from}-to-${to}.db`),
     currentVersion: () => state.current,
     prepare: async () => b.prepare,
+    dryRun: async () => state.dry,
     checkStore: async () => b.check,
     stopCore: async () => {
       calls.push("stop");
@@ -99,10 +115,13 @@ function machine(options: { newSchema?: number; behaviour?: Record<string, unkno
       boot(v);
       return true;
     },
-    meta: async () =>
-      state.running === null
+    meta: async () => {
+      state.onMeta?.(state.time);
+      if (state.silent?.(state.time)) return null;
+      return state.running === null
         ? null
-        : { coreVersion: state.running.version, epoch: state.running.epoch },
+        : { coreVersion: state.running.version, epoch: state.running.epoch };
+    },
     providersOn: async () => b.providers || state.running?.version === "1.0.0",
     prune: async (keep) => {
       calls.push(`prune ${keep.join(",")}`);
@@ -249,6 +268,175 @@ describe("runUpdate", () => {
   });
 });
 
+describe("a run that must not lose the way back", () => {
+  const killed = (step: string) =>
+    editUpdateFile(dir, (file) => ({
+      ...file,
+      run: {
+        kind: "update",
+        from: "1.0.0",
+        to: "1.1.0",
+        step: step as never,
+        pid: 1,
+        pidStartedAt: "t-old",
+        startedAt: "x",
+        acceptSettings: false,
+        backup: { path: join(dir, "b.db"), schema: 6 },
+      },
+    }));
+
+  it("refuses a new run while a killed run's record is there; the copy stays", async () => {
+    const { deps, calls } = machine();
+    killed("switch");
+    expect(await runUpdate(deps, OPTS)).toEqual({ status: "refused", reason: "interrupted" });
+    expect(calls).toEqual([]);
+    expect(readUpdateFile(dir).run).toMatchObject({
+      step: "switch",
+      backup: { path: join(dir, "b.db"), schema: 6 },
+    });
+    expect(existsSync(join(dir, "update.lock"))).toBe(false);
+    // The same record, its process alive: busy, not interrupted.
+    deps.identify = async () => "same";
+    expect(await runUpdate(deps, OPTS)).toEqual({ status: "busy", reason: "update_busy" });
+  });
+
+  it("goes on to start and watch the old version when the settings step fails on the way back", async () => {
+    const { deps, calls, state } = machine({
+      behaviour: { newCoreStarts: false, installOld: false },
+    });
+    const outcome = await runUpdate(deps, { ...OPTS, acceptSettings: true });
+    expect(outcome).toMatchObject({ status: "rolled_back" });
+    expect(calls).toContain("start 1.0.0");
+    expect(state.running?.version).toBe("1.0.0");
+    expect(readUpdateFile(dir).last?.settings).toEqual({ failed: true, run: "agent-hub install" });
+    // A settings step that throws is the same.
+    const thrown = machine({ behaviour: { newCoreStarts: false } });
+    thrown.deps.install = async (v) => {
+      if (v === "1.0.0") throw new Error("settings.json is not valid JSON");
+      return false;
+    };
+    const again = await runUpdate(thrown.deps, { ...OPTS, acceptSettings: true });
+    expect(again).toMatchObject({ status: "rolled_back", result: { settings: { failed: true } } });
+    expect(thrown.state.running?.version).toBe("1.0.0");
+  });
+
+  it("tries the new version's settings as a dry run before the stop", async () => {
+    const { deps, calls, state } = machine();
+    state.dry = false;
+    expect(await runUpdate(deps, { ...OPTS, acceptSettings: true })).toMatchObject({
+      status: "failed",
+      reason: "settings",
+    });
+    expect(calls).toEqual([]);
+    expect(state.running?.version).toBe("1.0.0");
+  });
+
+  it("starts the old core again and watches it when the core will not go", async () => {
+    const { deps, calls, state } = machine({ behaviour: { gone: false } });
+    const outcome = await runUpdate(deps, OPTS);
+    expect(outcome).toMatchObject({ status: "failed", reason: "stop" });
+    expect(calls).toContain("start 1.0.0");
+    expect(state.running?.version).toBe("1.0.0");
+    // ... and when it does not come back either, it says so.
+    const lost = machine({ behaviour: { gone: false } });
+    lost.deps.meta = async () => null;
+    expect(await runUpdate(lost.deps, OPTS)).toMatchObject({ status: "failed", reason: "return" });
+  });
+
+  it("two starts cannot both take a stale lock", async () => {
+    const a = machine();
+    const b = machine();
+    a.deps.pid = 111;
+    b.deps.pid = 222;
+    for (const m of [a, b]) {
+      m.deps.identify = async ({ pid }) => (pid === 1 ? "gone" : "same");
+      m.deps.startTimeOf = async (pid) => `t${pid}`;
+    }
+    writeFileSync(join(dir, "update.lock"), JSON.stringify({ pid: 1, startTime: "x" }));
+    const [first, second] = await Promise.all([runUpdate(a.deps, OPTS), runUpdate(b.deps, OPTS)]);
+    expect([first.status, second.status].sort()).toEqual(["busy", "ok"]);
+    expect(existsSync(join(dir, "update.lock.takeover"))).toBe(false);
+  });
+});
+
+describe("the watch", () => {
+  it("restarts its count after a sleep (wall clock far ahead of the poll)", async () => {
+    const { deps, state } = machine();
+    let skipped: number | null = null;
+    state.onMeta = (time) => {
+      if (skipped === null && time >= 2_000) {
+        skipped = time;
+        state.skew += 10 * 60_000;
+      }
+    };
+    expect(await runUpdate(deps, OPTS)).toMatchObject({ status: "ok" });
+    expect(skipped).not.toBeNull();
+    expect(state.time).toBeGreaterThanOrEqual((skipped ?? 0) + TIMES.holdMs - TIMES.pollMs);
+  });
+
+  it("is not fooled by the wall clock going back", async () => {
+    const { deps, state } = machine();
+    let jumped = false;
+    state.onMeta = (time) => {
+      if (!jumped && time >= 2_000) {
+        jumped = true;
+        state.skew -= 3_600_000;
+      }
+    };
+    expect(await runUpdate(deps, OPTS)).toMatchObject({ status: "ok" });
+  });
+
+  it("allows a few missed answers in a row, not a core that is gone", async () => {
+    const few = machine();
+    few.state.silent = (time) => time >= 1_500 && time < 3_000;
+    expect(await runUpdate(few.deps, OPTS)).toMatchObject({ status: "ok" });
+    const gone = machine();
+    gone.state.silent = (time) => time >= 1_500 && gone.state.running?.version === "1.1.0";
+    expect(await runUpdate(gone.deps, OPTS)).toMatchObject({
+      status: "rolled_back",
+      reason: "unstable",
+    });
+  });
+
+  it("allows one restart (epoch change), not two", async () => {
+    const once = machine();
+    let booted = 0;
+    once.state.onMeta = (time) => {
+      if (booted < 1 && time >= 1_500) {
+        booted += 1;
+        once.state.epochs += 1;
+        once.state.running = { version: "1.1.0", epoch: `e${once.state.epochs}` };
+      }
+    };
+    expect(await runUpdate(once.deps, OPTS)).toMatchObject({ status: "ok" });
+    const twice = machine();
+    let count = 0;
+    twice.state.onMeta = (time) => {
+      if (count < 2 && time >= 1_500 + count * 1_000 && twice.state.running?.version === "1.1.0") {
+        count += 1;
+        twice.state.epochs += 1;
+        twice.state.running = { version: "1.1.0", epoch: `e${twice.state.epochs}` };
+      }
+    };
+    expect(await runUpdate(twice.deps, OPTS)).toMatchObject({
+      status: "rolled_back",
+      reason: "unstable",
+    });
+  });
+
+  it("gives the first answer 150 s", async () => {
+    const { deps, state } = machine({ behaviour: { newCoreStarts: false } });
+    deps.times = { ...TIMES, metaMs: DEFAULT_RUN_TIMES.metaMs };
+    state.onMeta = (time) => {
+      if (time >= 100_000 && state.current === "1.1.0" && state.running === null) {
+        state.running = { version: "1.1.0", epoch: "slow" };
+      }
+    };
+    expect(await runUpdate(deps, OPTS)).toMatchObject({ status: "ok" });
+    expect(state.time).toBeGreaterThanOrEqual(100_000);
+  });
+});
+
 describe("resumeRun", () => {
   const record = (step: string) =>
     editUpdateFile(dir, (file) => ({
@@ -305,6 +493,6 @@ describe("resumeRun", () => {
 });
 
 it("the default times are the ones of the plan", () => {
-  expect(DEFAULT_RUN_TIMES).toMatchObject({ metaMs: 30_000, holdMs: 60_000 });
+  expect(DEFAULT_RUN_TIMES).toMatchObject({ metaMs: 150_000, holdMs: 60_000, stopMs: 120_000 });
   mkdirSync(dir, { recursive: true });
 });

@@ -91,6 +91,11 @@ export interface UpdateResult {
   result: "ok" | "failed" | "rolled_back";
   /** A code (`migration`, `start`, `return`, …); null when ok. */
   reason: string | null;
+  /**
+   * Set when the way back could not put the older version's hook and settings entries back: the
+   * hub runs, but those entries are the newer version's, and `run` is what to do by hand.
+   */
+  settings?: { failed: true; run: string } | null;
 }
 
 export interface UpdateFile {
