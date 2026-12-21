@@ -2,6 +2,18 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-21 — FB-95: a signed-out agent and the trust of a new folder
+
+Plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-95-sign-in-and-trust.md`, probes `spikes/fb95-probe/README.md`.
+
+- **The cause of a failed turn is kept.** The host frame `turn` got an optional `errorKind`, the `StopFailure` hook its `error` code (a whitelisted code only), and the plugin maps both to `Session.alert` `signed_out`, `account_problem` or, as before, `turn_error`. The hooks make it work for terminal and PhpStorm sessions too.
+- **The words do not outlive the problem:** a turn that ends well in any Claude session, or the account check going from signed out to signed in, turns the other sessions' account alerts into `turn_error`. A command that runs no model turn (`/model`) proves nothing.
+- **The account check** is a no-turn SDK run that reads only `apiProvider`, `tokenSource` and `apiKeySource`; memory only. It loads the user's settings (a sign-in may live there: `apiKeyHelper`, an env token, Bedrock). An expired sign-in looks valid to it, so a turn refused with `authentication_failed` counts until a turn ends well. It only warns; a launch is never blocked for it.
+- **Folder trust is the hub's own question and record** (`projects.folder_trusted_at`, migration 0027), asked once per project and only when Claude Code has no trust record for the folder or one above it and no session of the project is known. `~/.claude.json` is read, never written, and nothing of it is kept. The core refuses a launch without the answer (409 `folder_trust_required`), so the rule does not depend on the client.
+- **Before the answer nothing of the project runs:** the launch form's model and command lists started a no-turn `claude` with the project's settings, which ran its `SessionStart` hooks and `.mcp.json` servers. In a folder that is not trusted they now load the user's settings only; the project's own commands appear in the form after the first launch.
+- **One push** of a new kind `account` (random id, nothing else) per provider, not repeated until a turn ends well.
+- **`CLAUDE_CONFIG_DIR` (absolute) is now passed on to the agents** (supersedes that part of the "Host env" rule that drops every `CLAUDE_*`): the core already read transcripts from that profile, while its agents ran in `~/.claude`.
+
 ## 2026-12-21 — FB-100: command autocomplete anywhere in the message
 
 - **Spike (orchestrator, current Claude Code):** a skill or custom command written in the middle of a text is run by the agent through its Skill tool, with arguments; `/compact` and the other commands of the CLI itself do nothing there. The SDK item has no field for this: `builtin: true` covers both bundled skills (which work anywhere) and the CLI's own commands.
