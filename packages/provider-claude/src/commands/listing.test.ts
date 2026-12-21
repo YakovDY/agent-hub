@@ -175,7 +175,14 @@ describe("createSdkListing models (FB-68)", () => {
     });
     await list("/w", "id", new AbortController().signal);
     expect(reported).toEqual([
-      ["/w", { models: [{ value: "alpha" }], applied: { model: "m-alpha", effort: "high" } }],
+      [
+        "/w",
+        {
+          models: [{ value: "alpha" }],
+          applied: { model: "m-alpha", effort: "high" },
+          full: false,
+        },
+      ],
     ]);
     expect(seen).toHaveLength(1); // one query() serves commands and models
   });
@@ -196,7 +203,7 @@ describe("createSdkListing models (FB-68)", () => {
       onProject: (_cwd, raw) => reported.push(raw),
     });
     await list("/w", "id", new AbortController().signal);
-    expect(reported).toEqual([{ models: [{ value: "alpha" }], applied: undefined }]);
+    expect(reported).toEqual([{ models: [{ value: "alpha" }], applied: undefined, full: false }]);
   });
 });
 

@@ -16,6 +16,8 @@ export interface RawProjectModels {
   models: unknown;
   /** `getSettings().applied`; absent when the SDK could not report it. */
   applied?: unknown;
+  /** FB-95: false when the project's own settings were not loaded (its default may differ). */
+  full?: boolean;
 }
 
 /** A little over the commands cache TTL, so a hit there never finds the models already gone. */
@@ -87,6 +89,7 @@ interface Held {
   defaultEffort: EffortLevel | null;
   resolvedNames: Record<string, string>;
   fetchedAt: number;
+  full: boolean;
 }
 
 export class ProjectModelsService {
@@ -105,7 +108,7 @@ export class ProjectModelsService {
   record(cwd: string, raw: RawProjectModels): void {
     const derived = deriveProjectModels(raw);
     this.cache.delete(cwd);
-    this.cache.set(cwd, { ...derived, fetchedAt: this.now() });
+    this.cache.set(cwd, { ...derived, fetchedAt: this.now(), full: raw.full !== false });
     while (this.cache.size > CWDS_MAX) {
       const oldest = this.cache.keys().next();
       if (oldest.done) break;
@@ -133,7 +136,9 @@ export class ProjectModelsService {
     const refresh = options.refresh === true;
     const fresh = (): Held | null => {
       const held = this.cache.get(cwd);
-      return held !== undefined && this.now() - held.fetchedAt < this.ttl ? held : null;
+      // FB-95: a list read before the folder was trusted does not know the project's default.
+      if (held === undefined || (options.full === true && !held.full)) return null;
+      return this.now() - held.fetchedAt < this.ttl ? held : null;
     };
     let held = refresh ? null : fresh();
     let source: "cache" | "listing" = "cache";

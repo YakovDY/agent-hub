@@ -146,7 +146,7 @@ export function createSdkListing(options: SdkListingOptions): ListCommands {
           applied = undefined;
         }
         if (signal.aborted) throw new Error("aborted");
-        options.onProject(cwd, { models: init.models, applied });
+        options.onProject(cwd, { models: init.models, applied, full });
       }
       return Array.isArray(init.commands) ? (init.commands as unknown[]) : [];
     } finally {
