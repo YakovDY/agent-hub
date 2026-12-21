@@ -111,7 +111,12 @@ export async function checkStoreOf(
 ): Promise<{ schema: number } | { code: string }> {
   if (ctx.layout.kind !== "bundle") return { code: "migration" };
   const command = versionCommand(ctx.layout, version);
-  const result = await runWithEnv(ctx, command.node, [command.core, "--check-store", copy], 120_000);
+  const result = await runWithEnv(
+    ctx,
+    command.node,
+    [command.core, "--check-store", copy],
+    120_000,
+  );
   const line = `${result.stdout}\n${result.stderr}`
     .split("\n")
     .map((text) => text.trim())
@@ -234,7 +239,11 @@ export async function buildRunDeps(ctx: InstallContext): Promise<RunDeps> {
     async install(version) {
       if (parts.install) return parts.install(version);
       const command = versionCommand(layout, version);
-      const result = await run(command.node, [command.cli, "install", "--yes", "--no-wait"], 180_000);
+      const result = await run(
+        command.node,
+        [command.cli, "install", "--yes", "--no-wait"],
+        180_000,
+      );
       return result.ok;
     },
     meta: async () => {

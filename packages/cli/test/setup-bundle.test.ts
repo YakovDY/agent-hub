@@ -173,9 +173,30 @@ suite("agent-hub setup", { timeout: 180_000 }, () => {
     writeFileSync(t.mcpAddFails, "");
     const failed = await setup(["--yes"]);
     expect(failed.code).toBe(1);
-    expect(failed.text).toContain("points to version 9.9.8 again");
-    expect(currentVersion()).toBe("9.9.8");
+    // Install wrote already (the service definition and the MCP entry name `current`): it stays
+    // on the new version, the service is tried again, and the user is told to run it again.
+    expect(failed.text).toContain("stays on version 9.9.9");
+    expect(failed.text).toContain("run the same command again");
+    expect(failed.text).toContain("service");
+    expect(currentVersion()).toBe("9.9.9");
     expect(opened).toHaveLength(0);
+  });
+
+  it("a database this version cannot open stops the setup before `current` moves", async () => {
+    activate(other);
+    mkdirSync(t.stateDir, { recursive: true, mode: 0o700 });
+    writeFileSync(join(t.stateDir, "hub.db"), "");
+    const before = tree(t.home);
+    const stubbed: InstallContext = {
+      ...ctx,
+      updateParts: { checkStore: async () => ({ code: "migration" }) },
+    };
+    const result = await setup(["--yes"], fakeIo(), stubbed);
+    expect(result.code).toBe(1);
+    expect(result.text).toContain("newer than this version");
+    expect(result.text).toContain("nothing changed");
+    expect(currentVersion()).toBe("9.9.8");
+    expect(tree(t.home)).toEqual(before);
   });
 
   it("takes over from an older current the same way", async () => {

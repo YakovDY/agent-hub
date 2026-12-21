@@ -6,12 +6,13 @@
  * a one-time pairing address. Any failure or a "no" puts `current` back. It removes nothing old.
  */
 import { execFile } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { delimiter, join } from "node:path";
 import { AdminPairingCode } from "@agent-hub/contract";
 import { readCurrent, removeCurrent, switchCurrent } from "@agent-hub/platform/layout";
 import { inWsl } from "@agent-hub/platform/tailscale";
+import { copyStore } from "@agent-hub/platform/update-store";
 import { adminRequest, adminSocketPath } from "../admin-client.ts";
 import { readStatus } from "../doctor/sources.ts";
 import { writeAtomic } from "../install/atomic.ts";
@@ -25,6 +26,8 @@ import {
 } from "../install/context.ts";
 import { readManifest } from "../install/manifest.ts";
 import { connectedSetups, setupContext } from "../install/providers.ts";
+import { buildService } from "../install/service.ts";
+import { checkStoreOf } from "../install/update-deps.ts";
 import { Exit, type Io } from "../io.ts";
 import { installCommand } from "./install.ts";
 
@@ -245,6 +248,24 @@ async function openHub(
   io.out(`Next step: ${command} pair\n`);
 }
 
+/** One try to start the service again, so that a failed install does not leave the hub down. */
+async function tryStartAgain(io: Io, ctx: InstallContext, paths: InstallPaths): Promise<void> {
+  try {
+    const service =
+      ctx.updateParts?.service ?? (await buildService(ctx, paths, readManifest(paths.manifest)));
+    const started = await service.start();
+    io.err(
+      started.ok
+        ? "agent-hub setup: the service was started again.\n"
+        : "agent-hub setup: the service could not be started again.\n",
+    );
+  } catch (error) {
+    io.err(
+      `agent-hub setup: the service could not be started again (${error instanceof Error ? error.message : String(error)}).\n`,
+    );
+  }
+}
+
 function putBack(io: Io, root: string, before: { version: string } | null, current: string): void {
   try {
     if (before === null) {
@@ -340,6 +361,32 @@ export async function setupCommand(
     );
     return Exit.error;
   }
+  // The database that is there must open with this version: a copy goes through this version's
+  // own `core --check-store` before anything is pointed at it.
+  const db = join(paths.stateDir, "hub.db");
+  if (existsSync(db)) {
+    const copy = join(paths.backupDir, `hub-setup-check-${layout.version}.db`);
+    let problem: string | null = null;
+    const hadBackupDir = existsSync(paths.backupDir);
+    try {
+      await copyStore(db, copy);
+      const checked = await (ctx.updateParts?.checkStore
+        ? ctx.updateParts.checkStore(layout.version, copy)
+        : checkStoreOf(ctx, layout.version, copy));
+      if ("code" in checked) problem = checked.code;
+    } catch (error) {
+      problem = error instanceof Error ? error.message : String(error);
+    } finally {
+      rmSync(copy, { force: true });
+      if (!hadBackupDir) rmSync(paths.backupDir, { recursive: true, force: true });
+    }
+    if (problem !== null) {
+      io.err(
+        `agent-hub setup: the database in ${paths.stateDir} cannot be opened by version ${layout.version} (${problem}); it is probably newer than this version. Use the newer agent-hub, or restore an older copy from ${paths.backupDir}.\nagent-hub setup: nothing changed.\n`,
+      );
+      return Exit.error;
+    }
+  }
   try {
     switchCurrent(root, layout.version);
   } catch (error) {
@@ -350,16 +397,26 @@ export async function setupCommand(
   }
   io.out(`${current} now points to version ${layout.version}; running the install.\n`);
   let code: Exit = Exit.error;
+  const progress = { wrote: false };
   try {
-    code = await installCommand(flags.yes ? ["--yes"] : [], io, ctx);
+    code = await installCommand(flags.yes ? ["--yes"] : [], io, ctx, progress);
   } catch (error) {
     io.err(
       `agent-hub setup: install failed: ${error instanceof Error ? error.message : String(error)}\n`,
     );
   }
   if (code !== Exit.ok) {
-    putBack(io, root, before, current);
-    io.err("agent-hub setup: not finished. What install changed, it said above.\n");
+    if (!progress.wrote) {
+      putBack(io, root, before, current);
+      io.err("agent-hub setup: not finished. Nothing was changed by the install.\n");
+      return code;
+    }
+    // Install wrote already: the service definition, the MCP entry and the link name `current`,
+    // so `current` stays on this version (putting it back would leave them pointing nowhere).
+    await tryStartAgain(io, ctx, paths);
+    io.err(
+      `agent-hub setup: not finished. ${current} stays on version ${layout.version}, because what install wrote already names it. What install changed, it said above; run the same command again (agent-hub setup) to finish.\n`,
+    );
     return code;
   }
 
