@@ -124,9 +124,11 @@ export function UpdatesCardView(props: UpdatesCardViewProps) {
         <p className="muted">{t("common.loading")}</p>
       ) : (
         <>
-          <p className="update-line" data-tone={view.tone} role="status">
-            {view.line}
-          </p>
+          {view.line !== "" && (
+            <p className="update-line" data-tone={view.tone} role="status">
+              {view.line}
+            </p>
+          )}
           {view.lastCheck !== null && <p className="muted small">{view.lastCheck}</p>}
           {view.notes !== null && (
             <details className="update-notes-box">
@@ -158,7 +160,10 @@ export function UpdatesCardView(props: UpdatesCardViewProps) {
       ) : rollbackQuestion && view?.rollback != null ? (
         <UpdateAsk
           title={t("updates.rollback.title", { version: view.rollback.version })}
-          explain={t(view.rollback.losesData ? "updates.rollback.loses" : "updates.rollback.keeps")}
+          explain={[
+            t(view.rollback.losesData ? "updates.rollback.loses" : "updates.rollback.keeps"),
+            ...(view.rollback.settingsChanged ? [t("updates.rollback.settings")] : []),
+          ].join(" ")}
           accept={t("updates.rollback.accept")}
           decline={t("updates.rollback.decline")}
           onAccept={props.onAcceptRollback}
@@ -231,7 +236,7 @@ export function UpdatesCard() {
       onAcceptRollback={() => {
         if (rollback === null) return;
         setRollbackAsk(acceptAsk().state);
-        void updatesStore.rollback(rollback.version, rollback.losesData);
+        void updatesStore.rollback(rollback.version, rollback.losesData, rollback.settingsChanged);
       }}
       onDeclineRollback={() => {
         setRollbackAsk(declineAsk().state);

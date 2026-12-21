@@ -19,14 +19,16 @@ export interface UpdateView {
   /** The install needs the user's consent to a settings change first. */
   settingsPlan: { plan: string | null } | null;
   /** Going back is possible (the quiet link of the card). */
-  rollback: { version: string; losesData: boolean } | null;
+  rollback: { version: string; losesData: boolean; settingsChanged: boolean } | null;
 }
 
-/** The words of a reason code; an unknown code is shown as it is. */
+/** The words of a reason code; an unknown code says so and names the code. */
 export function reasonText(code: string): string {
   const key = `updates.reason.${code}`;
   const message = (messages as Record<string, unknown>)[key];
-  return typeof message === "string" ? t(key as "updates.reason.network") : code;
+  return typeof message === "string"
+    ? t(key as "updates.reason.network")
+    : t("updates.reason.unknown", { code });
 }
 
 const reasonSuffix = (code: string | null): string =>
@@ -74,6 +76,16 @@ function viewOf(status: UpdateStatus): Omit<UpdateView, "rollback"> {
     case "ready": {
       if (offer === null)
         return { ...base, tone: "quiet", line: t("updates.line.unknown"), button: check };
+      // A settings change whose list could not be made cannot be agreed to: check again.
+      if (offer.settingsChanged && offer.settingsPlan === null) {
+        return {
+          ...base,
+          tone: "warn",
+          line: t("updates.line.noPlan", { version: offer.version }),
+          button: check,
+          notes: offer.notes ? { version: offer.version, text: offer.notes } : null,
+        };
+      }
       return {
         ...base,
         tone: "ok",
@@ -115,14 +127,9 @@ function viewOf(status: UpdateStatus): Omit<UpdateView, "rollback"> {
         button: check,
       };
     default:
-      // An unknown state of a newer core: shown as up to date, without a time.
-      return {
-        ...base,
-        tone: "quiet",
-        line: t("updates.line.current"),
-        lastCheck: null,
-        button: check,
-      };
+      // An unknown state of a newer core is never "up to date": only the version (the card's
+      // own line) and the way to look again.
+      return { ...base, tone: "quiet", line: "", lastCheck: null, button: check };
   }
 }
 
@@ -151,7 +158,11 @@ export function updateView(input: {
   const view = viewOf(status);
   const rollback =
     status.previous !== null && !NO_ROLLBACK.has(status.state)
-      ? { version: status.previous.version, losesData: status.previous.losesData }
+      ? {
+          version: status.previous.version,
+          losesData: status.previous.losesData,
+          settingsChanged: status.previous.settingsChanged === true,
+        }
       : null;
   return { ...view, rollback };
 }

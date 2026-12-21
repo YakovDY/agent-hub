@@ -1,6 +1,7 @@
 import type { EventEnvelope } from "@agent-hub/contract";
 import { describe, expect, it } from "vitest";
-import { statusOfEvent, updateInstalling, updateReady } from "./updates.ts";
+import { ApiError } from "../api/client.ts";
+import { statusOfEvent, UpdatesStore, updateInstalling, updateReady } from "./updates.ts";
 
 const status = {
   state: "ready",
@@ -30,5 +31,35 @@ describe("updates store helpers", () => {
     expect(updateReady({ status: null })).toBe(false);
     expect(updateInstalling(of("installing"))).toBe(true);
     expect(updateInstalling(of("ready"))).toBe(false);
+  });
+});
+
+describe("updates store: refusals", () => {
+  function storeRefusing(refusal: ApiError): UpdatesStore {
+    const store = new UpdatesStore();
+    store.start({
+      authed: async () => {
+        throw refusal;
+      },
+      socket: { onEvent: () => () => {} },
+    });
+    return store;
+  }
+
+  it("a consent refusal with no_plan asks nothing: it says so", async () => {
+    const store = storeRefusing(
+      new ApiError(409, "update_settings_consent", "no", undefined, { reason: "no_plan" }),
+    );
+    await store.install("1.1.0", true);
+    expect(store.getState()).toMatchObject({ error: "no_plan", consentDemanded: false });
+  });
+
+  it("a plain consent refusal asks the user", async () => {
+    const store = storeRefusing(new ApiError(409, "update_settings_consent", "consent"));
+    await store.install("1.1.0", false);
+    expect(store.getState()).toMatchObject({
+      error: "update_settings_consent",
+      consentDemanded: true,
+    });
   });
 });

@@ -125,10 +125,25 @@ describe("updateView: one line per state", () => {
     );
   });
 
-  it("an unknown state of a newer core reads as up to date, without a time", () => {
-    const v = view({ state: "weird" as UpdateStatus["state"] });
-    expect(v.line).toBe("Це остання версія.");
+  it("an unknown state of a newer core never reads as up to date: only a way to look again", () => {
+    const v = view({
+      state: "weird" as UpdateStatus["state"],
+      checkedAt: "2026-12-20T10:00:00.000Z",
+    });
+    expect(v.line).toBe("");
+    expect(v.line).not.toContain("остання");
     expect(v.lastCheck).toBeNull();
+    expect(v.button).toEqual({ kind: "check" });
+  });
+
+  it("a settings change with no list of changes cannot be installed: check again", () => {
+    const v = view({
+      state: "ready",
+      offer: { ...OFFER, settingsChanged: true, settingsPlan: null },
+    });
+    expect(v.button).toEqual({ kind: "check" });
+    expect(v.settingsPlan).toBeNull();
+    expect(v.line).toContain("перелік змін скласти не вдалося");
   });
 });
 
@@ -148,18 +163,19 @@ describe("reasons and errors", () => {
   });
 
   it("shows an unknown reason code as it is", () => {
-    expect(reasonText("zzz")).toBe("zzz");
+    expect(reasonText("zzz")).toBe("невідома причина (zzz)");
     expect(updateErrorText("update_busy")).toBe("Оновлення вже виконується.");
     expect(updateErrorText("boom")).toBe("Не вдалося виконати дію (boom).");
   });
 });
 
 describe("the way back", () => {
-  const previous = { version: "0.7.0", losesData: true };
+  const previous = { version: "0.7.0", losesData: true, settingsChanged: true };
   it("is offered with what is lost, and not while something runs", () => {
     expect(view({ state: "current", previous }).rollback).toEqual({
       version: "0.7.0",
       losesData: true,
+      settingsChanged: true,
     });
     expect(view({ state: "installing", previous }).rollback).toBeNull();
     expect(view({ state: "waiting", reason: "launch", previous }).rollback).toBeNull();

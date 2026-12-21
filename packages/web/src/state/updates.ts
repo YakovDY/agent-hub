@@ -112,8 +112,8 @@ export class UpdatesStore {
     return this.run((token) => installUpdate(token, version, acceptSettings));
   }
 
-  rollback(version: string, acceptDataLoss: boolean): Promise<void> {
-    return this.run((token) => rollbackUpdate(token, version, acceptDataLoss));
+  rollback(version: string, acceptDataLoss: boolean, acceptSettings = false): Promise<void> {
+    return this.run((token) => rollbackUpdate(token, version, acceptDataLoss, acceptSettings));
   }
 
   /** The user dismissed the question; a later press asks again from the start. */
@@ -137,14 +137,18 @@ export class UpdatesStore {
           this.set({ busy: false, support: "no" });
           return;
         }
+        // No list of changes could be made: there is nothing to agree to, only to check again.
+        const noPlan = error.details?.reason === "no_plan";
         this.set({
           busy: false,
-          error: error.code,
-          consentDemanded: error.code === "update_settings_consent",
+          error: noPlan ? "no_plan" : error.code,
+          consentDemanded: error.code === "update_settings_consent" && !noPlan,
           dataLossDemanded: error.code === "update_data_loss",
         });
         // Another version came or something runs: the card shows the fresh state.
-        if (error.code === "update_changed" || error.code === "update_busy") void this.load();
+        if (error.code === "update_changed" || error.code === "update_busy" || noPlan) {
+          void this.load();
+        }
       } else {
         this.set({ busy: false, error: "unknown" });
       }

@@ -120,6 +120,22 @@ describe("UpdatesCardView", () => {
     expect(asking).toContain("Повідомлення, записи сесій і налаштування");
     const keeps = render({ previous: { ...previous, losesData: false } }, { rollbackAsking: true });
     expect(keeps).toContain("Ваші дані збережуться.");
+    // Hooks and settings go back only when the previous version wrote other ones.
+    expect(keeps).not.toContain("Hooks і налаштування Claude Code");
+    const settings = render(
+      { previous: { ...previous, settingsChanged: true } },
+      { rollbackAsking: true },
+    );
+    expect(settings).toContain("Hooks і налаштування Claude Code");
+  });
+
+  it("with no list of changes the card offers only a new check, no agreement", () => {
+    const html = render(
+      { state: "ready", offer: { ...OFFER, settingsChanged: true, settingsPlan: null } },
+      { settingsAsking: true },
+    );
+    expect(html).toContain("Перевірити");
+    expect(html).not.toContain(t("updates.settings.accept"));
   });
 
   it("shows a refusal of the core in words", () => {
