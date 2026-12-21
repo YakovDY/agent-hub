@@ -84,6 +84,11 @@
       "development": "./src/release-manifest.ts",
       "types": "./dist/release-manifest.d.ts",
       "default": "./dist/release-manifest.js"
+    },
+    "./update-file": {
+      "development": "./src/update-file.ts",
+      "types": "./dist/update-file.d.ts",
+      "default": "./dist/update-file.js"
     }
   }
 }

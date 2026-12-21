@@ -50,6 +50,11 @@ export const ErrorCodes = {
   hostLimitReached: "host_limit_reached",
   // FB-95: the first launch in a folder the user has not trusted yet (409).
   folderTrustRequired: "folder_trust_required",
+  // FB-64: updates of the hub (409).
+  updateChanged: "update_changed",
+  updateSettingsConsent: "update_settings_consent",
+  updateDataLoss: "update_data_loss",
+  updateBusy: "update_busy",
   notHubHeld: "not_hub_held",
   sessionLive: "session_live",
   // E03 additions (attention.ts).

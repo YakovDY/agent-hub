@@ -75,6 +75,12 @@ import {
   SubagentsAskStatusAccepted,
   SubagentsMarkFalseAlarm,
   SubagentsMarkFalseAlarmAccepted,
+  UpdatesCheck,
+  UpdatesCheckAccepted,
+  UpdatesInstall,
+  UpdatesInstallAccepted,
+  UpdatesRollback,
+  UpdatesRollbackAccepted,
 } from "./commands.ts";
 import { CommandId, DeviceId, Time } from "./common.ts";
 import {
@@ -169,6 +175,7 @@ import {
   SubscriptionFrame,
   UnsubscribeFrame,
 } from "./steer.ts";
+import { UpdateOffer, UpdateState, UpdateStatus, UpdatesChangedData } from "./updates.ts";
 import { Upload, UploadId, UploadKind } from "./uploads.ts";
 import {
   AskReason,
@@ -280,6 +287,12 @@ export {
   SubagentsAskStatusAccepted,
   SubagentsMarkFalseAlarm,
   SubagentsMarkFalseAlarmAccepted,
+  UpdatesCheck,
+  UpdatesCheckAccepted,
+  UpdatesInstall,
+  UpdatesInstallAccepted,
+  UpdatesRollback,
+  UpdatesRollbackAccepted,
 } from "./commands.ts";
 export { CommandId, DeviceId, Time, toTime } from "./common.ts";
 export { COMPACTION_SUMMARY_PREFIX, INJECTED_TAGS, injectedTag } from "./conversation-text.ts";
@@ -678,5 +691,21 @@ export const v1Schemas = {
   ProviderUsageData,
   ProvidersRefreshUsage,
   ProvidersRefreshUsageAccepted,
+  UpdatesCheck,
+  UpdatesCheckAccepted,
+  UpdatesInstall,
+  UpdatesInstallAccepted,
+  UpdatesRollback,
+  UpdatesRollbackAccepted,
+  UpdateOffer,
+  UpdateState,
+  UpdateStatus,
+  UpdatesChangedData,
 };
 export { type ResolvedQuestion, resolveQuestion } from "./question-answers.ts";
+export {
+  UpdateOffer,
+  UpdateState,
+  UpdateStatus,
+  UpdatesChangedData,
+} from "./updates.ts";
