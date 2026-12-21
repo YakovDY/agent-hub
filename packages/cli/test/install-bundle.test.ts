@@ -129,6 +129,16 @@ suite("agent-hub from a bundle", { timeout: 180_000 }, () => {
     expect(existsSync(t.plist)).toBe(false);
   });
 
+  it("a dry run works from a version that is not current, with the same paths", async () => {
+    activate(other);
+    const plan = await cli(bundleCtx, ["install", "--dry-run"]);
+    expect(plan.code, plan.text).toBe(0);
+    expect(plan.text).toContain(
+      join(current, "node_modules", "@agent-hub", "core", "dist", "main.js"),
+    );
+    expect((await cli(bundleCtx, ["install", "--yes"])).code).toBe(1);
+  });
+
   it("plans and installs with `current` paths only, then uninstalls everything", async () => {
     activate(bundle);
     const plan = await cli(bundleCtx, ["install", "--dry-run"]);

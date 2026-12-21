@@ -47,12 +47,23 @@ export interface AssembledBundle {
   contextFile: string;
 }
 
-export function assembleBundle(installRoot: string, version: string): AssembledBundle {
+export function assembleBundle(
+  installRoot: string,
+  version: string,
+  extra: Record<string, unknown> = {},
+): AssembledBundle {
   const dir = join(installRoot, "versions", version);
   mkdirSync(join(dir, "node", "bin"), { recursive: true });
   writeFileSync(
     join(dir, "bundle.json"),
-    `${JSON.stringify({ schema: 1, version, platform: process.platform, commit: "test", node: process.version })}\n`,
+    `${JSON.stringify({
+      schema: 1,
+      version,
+      platform: process.platform,
+      commit: "test",
+      node: process.version,
+      ...extra,
+    })}\n`,
   );
   symlinkSync(process.execPath, join(dir, "node", "bin", "node"));
   const modules = join(dir, "node_modules");

@@ -11,7 +11,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SetupFlags, SetupPlan } from "@agent-hub/contract/provider/setup";
 import { explicitProviderConfig } from "@agent-hub/core/internal/config-defaults";
-import { currentProblem } from "@agent-hub/platform/layout";
+import { currentProblem, readCurrent } from "@agent-hub/platform/layout";
 import type { ServiceManager, ServiceSpec } from "@agent-hub/platform/service";
 import { secureStateAcl } from "../install/acl.ts";
 import { writeAtomic } from "../install/atomic.ts";
@@ -167,7 +167,11 @@ export async function installCommand(
     return Exit.usage;
   }
   // A bundle installs only while `current` points at it: the recorded paths name `current`.
-  const notCurrent = currentProblem(ctx.layout);
+  // A dry run may come from a version that is not current yet (the plan's paths are the same).
+  const notCurrent =
+    flags.dryRun && ctx.layout.kind === "bundle" && readCurrent(ctx.layout.installRoot) !== null
+      ? null
+      : currentProblem(ctx.layout);
   if (notCurrent !== null) {
     io.err(`agent-hub install: ${notCurrent}. Nothing changed.\n`);
     return Exit.error;

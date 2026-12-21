@@ -14,9 +14,11 @@ import {
   homeDir as platformHomeDir,
   stateDir as platformStateDir,
 } from "@agent-hub/platform/paths";
-import type { ServiceDeps } from "@agent-hub/platform/service";
+import type { ServiceDeps, ServiceManager } from "@agent-hub/platform/service";
 import { LAUNCHD_LABEL } from "@agent-hub/platform/service";
 import type { TailscaleDeps } from "@agent-hub/platform/tailscale";
+import type { UpdateFetchOptions } from "@agent-hub/platform/update-fetch";
+import type { RunTimes, StartRunOptions } from "@agent-hub/platform/update-run";
 import type { SetupLoader } from "./providers.ts";
 
 export { LAUNCHD_LABEL };
@@ -32,6 +34,25 @@ export interface SetupHost {
   windowsNetstat(): Promise<string | null>;
   /** Opens `url` in the user's browser without a shell; false when no browser could be opened. */
   openBrowser(url: string): Promise<boolean>;
+}
+
+/** The parts of an update run a test replaces (FB-64 D4); each one defaults to the real thing. */
+export interface UpdateParts {
+  service: ServiceManager;
+  times: RunTimes;
+  now: () => Date;
+  sleep: (ms: number) => Promise<void>;
+  /** Public keys the manifest signature must match. */
+  keys: readonly string[];
+  fetch: UpdateFetchOptions;
+  /** Starts the run (default: a detached process of the new version's own node). */
+  start: (options: StartRunOptions) => Promise<void>;
+  /** `agent-hub install --yes` of a version. */
+  install: (version: string) => Promise<boolean>;
+  /** Step 2 of a run: the new version opens a copy of the store (default: `core --check-store`). */
+  checkStore: (version: string, copy: string) => Promise<{ schema: number } | { code: string }>;
+  /** The versions running session hosts use, or null when that cannot be told. */
+  hostVersions: () => Promise<ReadonlySet<string> | null>;
 }
 
 export interface InstallContext {
@@ -86,6 +107,8 @@ export interface InstallContext {
   metaTimeoutMs: number;
   /** FB-82 X8: the endpoints (default: the process's own); tests inject a win32 one. */
   ipc?: Ipc;
+  /** `agent-hub update`, `rollback` and `update-run`: replacements (tests). */
+  updateParts?: Partial<UpdateParts>;
   /** `agent-hub setup`: replacements for the parts that touch the machine (tests). */
   setupHost?: Partial<SetupHost>;
   /** `uninstall --stop-hosts`: SIGTERM a host this long after `stop` (default 10 s; tests). */
