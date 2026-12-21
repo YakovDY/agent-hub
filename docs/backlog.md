@@ -103,6 +103,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-99 | Easy and quick pairing between cores | FB-83 stories R2 and R7 (replaces the CLI-only step of design section 3.2) | From the user 2026-12-19; part of FB-83 |
 | FB-100 | The command and skill autocomplete works only when the message is nothing but the command; it must pick up a `/` anywhere in the message | Web `components/command-complete.ts`, `CommandTextarea.tsx` (chat and launch form, desktop and `/m/`) | Built and accepted by the user 2026-12-21 |
 | FB-101 | A chat opened from Історія draws the limit battery and the status at the left, unlike a live chat; the project name and the session title are missing too | Web `ConversationTitle`, `ConversationPage`, `PhoneConversation`, header styles; the history item's project and title | Built and accepted by the user 2026-12-21 |
+| FB-102 | Keyboard hints show Mac keys (⌘, ⌥) on Windows and Linux too | Web `launch.hint`, launch button tooltip, `chip.tooltip` / `SessionModelChip`; one platform helper (from `PairPage`) | From the user 2026-12-21; on the user's word |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -792,3 +793,11 @@ Cause (orchestrator, by the code): the page takes the project and the title only
 To build: (1) the tools box always stays at the right (`margin-left: auto`), with or without a project name; (2) the header shows the project (mark, colour, name) and the session's title for a history session too, from the history data by session id, desktop and `/m/`; check whether the conversation route can answer them when the page is opened by a link. Tests: header with and without a project; screenshots of a live and a history chat side by side at 390 px and on the phone.
 
 Built 2026-12-21 (decisions.md, same date): the tools box has `margin-left: auto`; the conversation page carries `session: {projectId, title}` (stored record, else the history's merged list, the history list's title order), the web takes the roster's session first and the page's otherwise, desktop and `/m/`, a subagent trace too; the composer's commands come from the project's list for a session the roster lacks.
+
+## FB-102 — Keyboard hints for the system the user is on (2026-12-21)
+
+From the user: the launch form's hint under the prompt says "⌘↵ — запустити" in the hub opened on Windows too; asked how this can fit different systems.
+
+By the code (orchestrator): only the texts are wrong. The launch form already takes ⌘↵ and Ctrl↵, and the model picker opens by the physical key (`altKey` + `KeyM`), so Alt+M works on Windows. Mac keys are written in three places: `launch.hint`, the launch button's tooltip and the model chip's (`chip.tooltip`, `SessionModelChip`).
+
+To build: one small helper in the web client that says which keyboard the device has, taken from the browser (`navigator.userAgentData.platform`, else `navigator.platform`; `PairPage` already has such code, reuse it), and one function that writes a shortcut for it: `⌘↵` / `⌥M` on macOS and iPadOS, `Ctrl+Enter` / `Alt+M` elsewhere (also when unknown). It is the system of the device that shows the hub, never the core's: the Mac's hub opened on the Windows PC shows Windows keys. On a phone the key part of the hint is not shown (check for a coarse pointer, as `phone/device.ts` does). The handlers keep accepting both; AltGr (Ctrl+Alt on Windows) must not open the model picker. A test forbids ⌘ and ⌥ in texts outside the helper, so a new hint cannot bring the problem back.
