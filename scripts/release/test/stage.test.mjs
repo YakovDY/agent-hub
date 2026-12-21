@@ -28,6 +28,7 @@ function stage(platform = "linux-x64", deps = fakeDeps().deps) {
     commit: "abc",
     node: fakeNode(platform),
     mtimeMs: Date.UTC(2026, 11, 1),
+    settings: "s".repeat(64),
   });
   return out;
 }
@@ -43,6 +44,7 @@ describe("stageVersion", () => {
       platform: "linux-x64",
       commit: "abc",
       node: "26.0.0",
+      settings: "s".repeat(64),
     });
     expect(rel).toContain("node/bin/node");
     expect(rel).toContain("node/LICENSE");

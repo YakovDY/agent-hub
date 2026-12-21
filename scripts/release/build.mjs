@@ -168,6 +168,7 @@ export async function buildRelease(options = {}) {
         node,
         mtimeMs,
         packages: options.packages,
+        settings,
         licenseDirs: webDeps ? [join(webDeps, "node_modules")] : [],
       });
       const name = `agent-hub-${version}-${platform}.${platform.startsWith("win32") ? "zip" : "tar.gz"}`;

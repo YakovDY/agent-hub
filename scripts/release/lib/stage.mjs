@@ -90,6 +90,7 @@ export function stageVersion({
   mtimeMs,
   packages = BUNDLE_PACKAGES,
   licenseDirs = [],
+  settings,
 }) {
   const out = join(root, version);
   rmSync(out, { recursive: true, force: true });
@@ -118,7 +119,7 @@ export function stageVersion({
 
   writeFileSync(
     join(out, "bundle.json"),
-    `${JSON.stringify({ schema: 1, version, platform, commit, node: node.version }, null, 2)}\n`,
+    `${JSON.stringify({ schema: 1, version, platform, commit, node: node.version, settings }, null, 2)}\n`,
   );
   writeFileSync(
     join(out, "THIRD-PARTY-LICENSES.txt"),
