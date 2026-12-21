@@ -311,7 +311,11 @@ gated.describe("agent-hub doctor (live)", { timeout: 60_000 }, () => {
     const { code, out } = await doctor([], ctx);
     expect(code).toBe(0);
     expect(out).toBe(formatReport(report));
-    expect(statusOf(report, "versions")).toBe("warn");
+    // Newer than the last tested is a note: doctor stays green for it.
+    expect(statusOf(report, "versions")).toBe("pass");
+    expect(detailsOf(report, "versions")).toContain(
+      "claude 2.1.400 is newer than the last tested 2.1.353",
+    );
     expect(detailsOf(report, "agents.live")).toEqual(["unknown row key foo"]);
   });
 
@@ -362,10 +366,11 @@ gated.describe("agent-hub doctor (live)", { timeout: 60_000 }, () => {
     await startAdmin();
     const first = await doctorJson(ctx);
     expect(first.code).toBe(1);
-    expect(detailsOf(first.report, "versions")).toEqual([
-      "claude 2.1.400 is not in supported-versions.json (2.1.333, 2.1.334, 2.1.335, 2.1.337, 2.1.339, 2.1.341, 2.1.346, 2.1.347, 2.1.348, 2.1.351, 2.1.352, 2.1.353)",
-      ...(SWTTCH ? ["swttch version unknown"] : []),
-    ]);
+    expect(detailsOf(first.report, "versions")).toEqual(
+      SWTTCH
+        ? ["swttch version unknown"]
+        : ["claude 2.1.400 is newer than the last tested 2.1.353"],
+    );
     expect(detailsOf(first.report, "agents.live")).toEqual([
       "unknown kind value sdk",
       "unknown status value blocked",
@@ -424,14 +429,17 @@ gated.describe("agent-hub doctor (live)", { timeout: 60_000 }, () => {
     expect(statusOf(report, "hooks.fields")).toBe("fail");
     expect(detailsOf(report, "conversation.census")).toEqual(["unrecognized hologram/x"]);
     expect(statusOf(report, "host.protocol")).toBe("fail");
-    // No fixture was recorded for Claude 2.1.400: warn, not fail.
-    expect(statusOf(report, "conversation.sdk")).toBe("warn");
-    // An SDK the baseline does not list fails.
+    // No fixture was recorded for Claude 2.1.400: the newest older recording is used and named.
+    expect(statusOf(report, "conversation.sdk")).toBe("pass");
+    expect(detailsOf(report, "conversation.sdk").join(" ")).toContain(
+      "recorded with Claude Code 2.1.353",
+    );
+    // An SDK below the baseline's minimum fails.
     const other = join(t.root, "sdk-package.json");
-    writeFileSync(other, JSON.stringify({ version: "9.9.9" }));
+    writeFileSync(other, JSON.stringify({ version: "0.1.0" }));
     const second = await doctorJson(withClaudeInputs(ctx, { sdkPackagePath: other }));
     expect(detailsOf(second.report, "sdk.version")).toEqual([
-      "sdk 9.9.9 is not in supported-versions.json (0.3.333)",
+      "sdk 0.1.0 is below the minimum 0.3.333 (supported-versions.json)",
     ]);
     const unreadable = await doctorJson(
       withClaudeInputs(ctx, { sdkPackagePath: join(t.root, "missing.json") }),
@@ -752,9 +760,7 @@ gated.describe("agent-hub doctor --fixture", { timeout: 30_000 }, () => {
       expect(code, out).toBe(0);
       const report = JSON.parse(out) as DoctorReport;
       expect(report.checks.filter((c) => c.status === "fail")).toEqual([]);
-      expect(detailsOf(report, "versions")).not.toContain(
-        "claude 2.1.334 is not in supported-versions.json (2.1.333, 2.1.334, 2.1.335, 2.1.337, 2.1.339, 2.1.341, 2.1.346, 2.1.347, 2.1.348, 2.1.351, 2.1.352, 2.1.353)",
-      );
+      expect(detailsOf(report, "versions").join(" ")).not.toContain("claude 2.1.334");
       expect(statusOf(report, "hooks.fields")).not.toBe("fail");
       expect(detailsOf(report, "hooks.fields")).not.toContain("SubagentStart: not observed");
       expect(detailsOf(report, "hooks.fields")).not.toContain("SubagentStop: not observed");
@@ -849,7 +855,8 @@ gated.describe("agent-hub doctor --fixture", { timeout: 30_000 }, () => {
     expect(code).toBe(0);
     const report = JSON.parse(out) as DoctorReport;
     expect(detailsOf(report, "versions")).toEqual([
-      "claude 2.1.400 is not in supported-versions.json (2.1.333, 2.1.334, 2.1.335, 2.1.337, 2.1.339, 2.1.341, 2.1.346, 2.1.347, 2.1.348, 2.1.351, 2.1.352, 2.1.353)",
+      "claude 2.1.400 is newer than the last tested 2.1.353",
+      "swttch 0.39.1 is supported",
     ]);
     expect(detailsOf(report, "history.sdk")).toEqual(["not in fixture"]);
   });

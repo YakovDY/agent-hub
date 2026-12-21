@@ -8,6 +8,7 @@ export default defineConfig({
       "packages/*",
       "e2e",
       "examples/*",
+      "scripts/agent-drift",
       "scripts/guard",
       "scripts/release",
       "scripts/install",
