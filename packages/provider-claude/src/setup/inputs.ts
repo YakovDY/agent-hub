@@ -1,7 +1,7 @@
 /**
  * What Claude's setup reads beyond the CLI's context (FB-49 P10): the repo files it copies or
  * checks, the built share server, and the paths under the user's home. Defaults come from
- * `repoRoot`; tests override them through `setupInputs.claude`.
+ * `packagesDir`; tests override them through `setupInputs.claude`.
  */
 import { accessSync, constants, existsSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
@@ -20,7 +20,7 @@ export interface ClaudeInputs {
   supportedVersionsPath: string;
   /** The installed Agent SDK's `package.json` (doctor's `sdk.version`). */
   sdkPackagePath: string;
-  /** Recorded fixtures by Claude version: `<repo>/packages/core/fixtures/claude-<version>/…`. */
+  /** Recorded fixtures by Claude version: `<packages>/core/fixtures/claude-<version>/…`. */
   fixturesDir: string;
   /** The built share server registered as the user-scope MCP server `agent-hub`. */
   mcpShareMain: string;
@@ -28,20 +28,15 @@ export interface ClaudeInputs {
 
 export function claudeInputs(ctx: SetupContext): ClaudeInputs {
   const root = ctx.repoRoot;
+  const packages = ctx.packagesDir;
   const defaults: ClaudeInputs = {
-    shimSource: join(root, "packages", "hook-shim", "agent-hub-hook"),
-    nodeShimSource: join(root, "packages", "hook-shim", "agent-hub-hook.mjs"),
-    eventsPath: join(root, "packages", "hook-shim", "events.json"),
-    supportedVersionsPath: join(
-      root,
-      "packages",
-      "provider-claude",
-      "src",
-      "supported-versions.json",
-    ),
+    shimSource: join(packages, "hook-shim", "agent-hub-hook"),
+    nodeShimSource: join(packages, "hook-shim", "agent-hub-hook.mjs"),
+    eventsPath: join(packages, "hook-shim", "events.json"),
+    supportedVersionsPath: join(packages, "provider-claude", "src", "supported-versions.json"),
     sdkPackagePath: join(root, "node_modules", "@anthropic-ai", "claude-agent-sdk", "package.json"),
-    fixturesDir: join(root, "packages", "core", "fixtures"),
-    mcpShareMain: join(root, "packages", "mcp-share", "dist", "main.js"),
+    fixturesDir: join(packages, "core", "fixtures"),
+    mcpShareMain: join(packages, "mcp-share", "dist", "main.js"),
   };
   const merged: ClaudeInputs = { ...defaults };
   for (const key of Object.keys(defaults) as Array<keyof ClaudeInputs>) {

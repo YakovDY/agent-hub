@@ -8,6 +8,7 @@ import { mkdirSync, rmSync } from "node:fs";
 import { dirname, posix, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fileGuard } from "./fs.ts";
+import { detectLayout, stablePath } from "./layout.ts";
 import {
   escapeXml,
   hasControlChar,
@@ -131,7 +132,11 @@ export function taskBytes(xml: string): Buffer {
 
 const runnerDefault = (): string => {
   const self = import.meta.url;
-  return fileURLToPath(new URL(`./service-runner${self.endsWith(".ts") ? ".ts" : ".js"}`, self));
+  const runner = fileURLToPath(
+    new URL(`./service-runner${self.endsWith(".ts") ? ".ts" : ".js"}`, self),
+  );
+  // In a bundle the definition names `current`, not the version folder (FB-98 D1).
+  return stablePath(detectLayout(self), runner);
 };
 
 /** The runner's command line after `node <runner>`. */

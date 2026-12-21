@@ -81,7 +81,11 @@ export async function claudePreflight(
       mcp === "foreign"
         ? "another MCP server named agent-hub is registered (claude mcp get agent-hub); remove it first"
         : null,
-      mcp === "ours" ? "agent-hub (this checkout)" : "agent-hub: not registered",
+      mcp === "ours"
+        ? "agent-hub (this install)"
+        : mcp === "stale"
+          ? "agent-hub (another place: replaced)"
+          : "agent-hub: not registered",
     );
   }
 

@@ -698,7 +698,11 @@ export function installChecks(
   }
   const [block, shim, mcp, hold] = INSTALL_CHECKS;
   const mcpFails: string[] = [];
-  if (facts.mcp.serverExpected && facts.mcp.serverState !== "ours") {
+  if (
+    facts.mcp.serverExpected &&
+    facts.mcp.serverState !== "ours" &&
+    facts.mcp.serverState !== "stale"
+  ) {
     mcpFails.push(`MCP server agent-hub is ${facts.mcp.serverState ?? "unknown"}, not ours`);
   }
   if (facts.mcp.allowRuleExpected && facts.mcp.allowRulePresent !== true) {

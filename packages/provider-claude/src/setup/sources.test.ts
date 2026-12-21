@@ -35,7 +35,9 @@ describe("Claude's part of the flat install manifest", () => {
 
 describe("Claude's setup inputs", () => {
   it("registers this checkout's built share server by default; tests override it", () => {
-    const ctx = { repoRoot: "/r", inputs: {} } as Parameters<typeof claudeInputs>[0];
+    const ctx = { repoRoot: "/r", packagesDir: "/r/packages", inputs: {} } as Parameters<
+      typeof claudeInputs
+    >[0];
     expect(claudeInputs(ctx).mcpShareMain).toBe("/r/packages/mcp-share/dist/main.js");
     expect(
       claudeInputs({ ...ctx, inputs: { mcpShareMain: "/x.js", eventsPath: 3 } }),

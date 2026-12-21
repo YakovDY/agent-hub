@@ -25,6 +25,11 @@
       "types": "./dist/paths.d.ts",
       "default": "./dist/paths.js"
     },
+    "./layout": {
+      "development": "./src/layout.ts",
+      "types": "./dist/layout.d.ts",
+      "default": "./dist/layout.js"
+    },
     "./lifecycle": {
       "development": "./src/lifecycle.ts",
       "types": "./dist/lifecycle.d.ts",

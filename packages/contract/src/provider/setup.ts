@@ -43,8 +43,10 @@ export interface SetupContext {
   /** The node that runs the core and the hooks. */
   nodePath: string;
   uid: number;
-  /** The agent-hub checkout. */
+  /** The folder that holds `node_modules`: the agent-hub checkout, or a bundle's `current`. */
   repoRoot: string;
+  /** The hub's packages folder (`<repoRoot>/packages`, or `<repoRoot>/node_modules/@agent-hub` in a bundle). */
+  packagesDir: string;
   now(): Date;
   /** The user's home (`env.HOME`). */
   userHome: string;

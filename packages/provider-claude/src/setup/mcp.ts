@@ -71,17 +71,24 @@ export function runClaude(
 
 /**
  * What `claude mcp get agent-hub` shows: `absent` (it fails: no such server), `ours` (its
- * output names this checkout's share server) or `foreign` (another server holds the name).
+ * output names this install's share server), `stale` (it names the hub's share server in
+ * another place: a checkout where a bundle is now installed, or the reverse; install replaces
+ * it) or `foreign` (another server holds the name).
  */
-export type McpState = "absent" | "ours" | "foreign";
+export type McpState = "absent" | "ours" | "stale" | "foreign";
+
+/** The hub's share server in either layout: `<repo>/packages/mcp-share/…` or a bundle's `node_modules/@agent-hub/mcp-share/…`. */
+const HUB_SHARE_SERVER =
+  /[\\/](?:packages|node_modules[\\/]@agent-hub)[\\/]mcp-share[\\/]dist[\\/]main\.js/;
 
 export async function mcpGet(ctx: McpEnv, claudeBin: string): Promise<McpState> {
   const result = await runClaude(ctx, claudeBin, ["mcp", "get", MCP_SERVER_NAME]);
   if (!result.ok) return "absent";
-  return result.stdout.includes(ctx.mcpShareMain) ? "ours" : "foreign";
+  if (result.stdout.includes(ctx.mcpShareMain)) return "ours";
+  return HUB_SHARE_SERVER.test(result.stdout) ? "stale" : "foreign";
 }
 
-/** The `claude mcp add` argv: user scope, stdio, this node and this checkout's built server. */
+/** The `claude mcp add` argv: user scope, stdio, this node and this install's built server. */
 export function mcpAddArgs(ctx: McpEnv): string[] {
   return ["mcp", "add", "--scope", "user", MCP_SERVER_NAME, "--", ctx.nodePath, ctx.mcpShareMain];
 }

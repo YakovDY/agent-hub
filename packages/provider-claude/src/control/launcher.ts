@@ -45,6 +45,7 @@ import type { Db } from "@agent-hub/core/internal/store/db";
 import { getProject } from "@agent-hub/core/internal/store/projects";
 import { stampOf, systemClock } from "@agent-hub/platform/clock";
 import { ipc as defaultIpc, type Ipc } from "@agent-hub/platform/ipc";
+import { realPathOf } from "@agent-hub/platform/layout";
 import { createProcessLifecycle, type ProcessLifecycle } from "@agent-hub/platform/lifecycle";
 import type { Logger } from "@agent-hub/platform/log";
 import { createPaths, type Paths } from "@agent-hub/platform/paths";
@@ -67,13 +68,19 @@ const SOCKET_HELD = "socket_held";
 /** A session id the continue guard accepts (anything else is `session_not_found`). */
 const SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 
-/** The session host this checkout runs: its source in dev (`.ts` core), else the build. */
+/**
+ * The session host this checkout or bundle runs: its source in dev (`.ts` core), else the
+ * build. A real path of the version folder (FB-98 D1), so an update that moves `current` never
+ * changes what a running host is made of.
+ */
 export function defaultHostEntry(): string {
   const fromSource = import.meta.url.endsWith(".ts");
-  return fileURLToPath(
-    new URL(
-      fromSource ? "../../../session-host/src/main.ts" : "../../../session-host/dist/main.js",
-      import.meta.url,
+  return realPathOf(
+    fileURLToPath(
+      new URL(
+        fromSource ? "../../../session-host/src/main.ts" : "../../../session-host/dist/main.js",
+        import.meta.url,
+      ),
     ),
   );
 }
@@ -755,11 +762,15 @@ export class Launcher {
     const entry = config.sessionHostEntry ?? defaultHostEntry();
     let child: ChildProcess;
     try {
-      child = this.lifecycle.spawnDetached(process.execPath, [...hostExecArgv(entry), entry], {
-        cwd: plan.cwd,
-        stdio: ["pipe", "ignore", "ignore"],
-        env: cleanHostEnv(this.options.env ?? process.env, plan.cwd, this.platform),
-      });
+      child = this.lifecycle.spawnDetached(
+        realPathOf(process.execPath),
+        [...hostExecArgv(entry), entry],
+        {
+          cwd: plan.cwd,
+          stdio: ["pipe", "ignore", "ignore"],
+          env: cleanHostEnv(this.options.env ?? process.env, plan.cwd, this.platform),
+        },
+      );
     } catch {
       throw new LaunchFailure("spawn", "spawn_threw");
     }

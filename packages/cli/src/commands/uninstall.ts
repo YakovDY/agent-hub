@@ -12,12 +12,18 @@
  * FB-49 P10 (AD-115): the Claude-specific restore lives in `@agent-hub/provider-claude/setup`.
  */
 
-import { existsSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, readdirSync, rmdirSync, rmSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { CLAUDE_PACKAGE } from "@agent-hub/core/internal/config-defaults";
 import { ipc as defaultIpc } from "@agent-hub/platform/ipc";
+import { removeCurrent, removeVersions } from "@agent-hub/platform/layout";
 import type { ServiceManager } from "@agent-hub/platform/service";
-import { type InstallContext, type InstallPaths, installPaths } from "../install/context.ts";
+import {
+  hostPlatform,
+  type InstallContext,
+  type InstallPaths,
+  installPaths,
+} from "../install/context.ts";
 import {
   type HostEntry,
   type HostSource,
@@ -122,6 +128,30 @@ function hostsPlan(hosts: readonly HostEntry[], flags: UninstallFlags): string[]
   ];
 }
 
+/** The command that removes a leftover folder by hand (PowerShell and cmd both run it). */
+function removeFolderCommand(path: string): string {
+  return `powershell -NoProfile -Command "Remove-Item -Recurse -Force '${path.replaceAll("'", "''")}'"`;
+}
+
+/** The plan line for a bundle's `current` and `versions/` (none for a checkout). */
+function bundleLines(
+  ctx: InstallContext,
+  hosts: readonly HostEntry[],
+  flags: UninstallFlags,
+): string[] {
+  const layout = ctx.layout;
+  if (layout.kind !== "bundle") return [];
+  const what = `${layout.current} and ${join(layout.installRoot, "versions")}`;
+  if (hosts.length > 0 && !flags.stopHosts) {
+    return [`Bundle: ${what} (leave: hub agents run from them)`];
+  }
+  return [
+    hostPlatform(ctx) === "win32"
+      ? `Bundle: ${layout.current} (remove); versions/ stays (this node.exe runs from it): ${removeFolderCommand(join(layout.installRoot, "versions"))}`
+      : `Bundle: ${what} (remove)`,
+  ];
+}
+
 function planText(
   ctx: InstallContext,
   paths: InstallPaths,
@@ -141,6 +171,7 @@ function planText(
     ...setupLines,
     `Link: ${paths.link} (${isOurLink(ctx, paths) ? "remove" : "not ours or absent: leave"})`,
     ...hostsPlan(hosts, flags),
+    ...bundleLines(ctx, hosts, flags),
     `State dir: ${paths.stateDir} (${
       stateProblem !== null
         ? `leave: ${stateProblem}`
@@ -312,6 +343,33 @@ export async function uninstallCommand(
           io.out(
             `Kept ${pipes(ctx) ? "hosts/, host.token, logs/ and hub.db*" : "hosts/, host.token and logs/"} in ${paths.stateDir}: ${running} hub agent(s) still run.\n`,
           );
+        }
+      }
+    }
+
+    // 6. A bundle's `current` and `versions/`, last: this very process runs from them. Never
+    // while a hub agent still runs from a version folder; on Windows the running node.exe cannot
+    // be deleted, so the folder stays and the command that removes it is printed.
+    step = "bundle";
+    const layout = ctx.layout;
+    if (layout.kind === "bundle" && stuck.length === 0) {
+      const versions = join(layout.installRoot, "versions");
+      if (running > 0) {
+        io.out(
+          `Kept ${layout.current} and ${versions}: ${running} hub agent(s) still run from them.\n`,
+        );
+      } else if (hostPlatform(ctx) === "win32") {
+        removeCurrent(layout.installRoot);
+        io.out(
+          `Left ${versions} (this node.exe runs from it). Remove it with:\n  ${removeFolderCommand(versions)}\n`,
+        );
+      } else {
+        removeCurrent(layout.installRoot);
+        removeVersions(layout.installRoot);
+        try {
+          rmdirSync(layout.installRoot);
+        } catch {
+          // Not empty: something else lives there.
         }
       }
     }

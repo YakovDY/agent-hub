@@ -5,10 +5,10 @@
  */
 import { accessSync, constants, existsSync, readFileSync } from "node:fs";
 import { delimiter, isAbsolute, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import type { WinAcl } from "@agent-hub/platform/acl";
 import type { FileGuard } from "@agent-hub/platform/fs";
 import type { Ipc } from "@agent-hub/platform/ipc";
+import { detectLayout, type Layout, recordedPaths } from "@agent-hub/platform/layout";
 import { osKind } from "@agent-hub/platform/os";
 import {
   homeDir as platformHomeDir,
@@ -29,14 +29,18 @@ export interface InstallContext {
   env: NodeJS.ProcessEnv;
   /** `process.version` of the node the LaunchAgent will run (e.g. `v26.13.0`). */
   nodeVersion: string;
-  /** Absolute node path written to the plist's `ProgramArguments`. */
+  /** Absolute node path written to the plist's `ProgramArguments` (a bundle: through `current`). */
   nodePath: string;
   uid: number;
-  /** The agent-hub checkout. */
+  /** Where this code lives (FB-98 D1): a checkout or a bundle. */
+  layout: Layout;
+  /** The folder that holds `node_modules`: the checkout, or a bundle's `current`. */
   repoRoot: string;
-  /** The built core the LaunchAgent runs: `<repo>/packages/core/dist/main.js`. */
+  /** The folder of the hub's packages: `<repo>/packages`, or a bundle's `current/node_modules/@agent-hub`. */
+  packagesDir: string;
+  /** The built core the LaunchAgent runs: `<packagesDir>/core/dist/main.js`. */
   coreMain: string;
-  /** Target of the `~/.local/bin/agent-hub` link: `<repo>/packages/cli/bin/agent-hub.mjs`. */
+  /** Target of the `~/.local/bin/agent-hub` link: `<packagesDir>/cli/bin/agent-hub.mjs`. */
   cliBin: string;
   /** `process.platform` stand-in for the hook form (default: the real one). */
   platform?: string;
@@ -76,18 +80,23 @@ export interface InstallContext {
   hostStopGraceMs?: number;
 }
 
-/** The checkout this file belongs to (`packages/cli/{src,dist}/install/context.*`). */
-export const REPO_ROOT = fileURLToPath(new URL("../../../../", import.meta.url)).replace(/\/$/, "");
+/** Where this file lives: a checkout or a bundle's version folder (`packages/cli/{src,dist}/install/`). */
+export const LAYOUT = detectLayout(import.meta.url);
+/** The folder that holds `node_modules` (the checkout, or the bundle's real version folder). */
+export const REPO_ROOT = LAYOUT.root;
 
-export function defaultInstallContext(): InstallContext {
+export function defaultInstallContext(layout: Layout = LAYOUT): InstallContext {
+  const recorded = recordedPaths(layout, process.execPath);
   return {
     env: process.env,
     nodeVersion: process.version,
-    nodePath: process.execPath,
+    nodePath: recorded.nodePath,
     uid: process.getuid?.() ?? 0,
-    repoRoot: REPO_ROOT,
-    coreMain: join(REPO_ROOT, "packages", "core", "dist", "main.js"),
-    cliBin: join(REPO_ROOT, "packages", "cli", "bin", "agent-hub.mjs"),
+    layout,
+    repoRoot: recorded.repoRoot,
+    packagesDir: recorded.packagesDir,
+    coreMain: join(recorded.packagesDir, "core", "dist", "main.js"),
+    cliBin: join(recorded.packagesDir, "cli", "bin", "agent-hub.mjs"),
     launchctl: "/bin/launchctl",
     tailscaleAppPath: "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
     lsof: "/usr/sbin/lsof",

@@ -2,6 +2,7 @@ export * from "./acl.ts";
 export * from "./clock.ts";
 export * from "./fs.ts";
 export * from "./ipc.ts";
+export * from "./layout.ts";
 export * from "./lifecycle.ts";
 export * from "./log.ts";
 export * from "./os.ts";

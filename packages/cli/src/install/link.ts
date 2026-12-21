@@ -41,9 +41,23 @@ export function linkPointsTo(link: string, target: string): boolean {
   }
 }
 
-/** Whether the link targets the CLI launcher or its legacy sh predecessor (`bin/agent-hub`). */
+/** The CLI launcher in either layout: `packages/cli/bin/…` of a checkout, or a bundle's `node_modules/@agent-hub/cli/bin/…`. */
+const HUB_CLI_TARGET =
+  /[\\/](?:packages|node_modules[\\/]@agent-hub)[\\/]cli[\\/]bin[\\/]agent-hub(?:\.mjs)?$/;
+
+/**
+ * Whether the link targets the CLI launcher or its legacy sh predecessor (`bin/agent-hub`), in
+ * this install or in the other form (a checkout where a bundle is installed, or the reverse).
+ */
 export function linkPointsToCli(link: string, cliBin: string): boolean {
-  return linkPointsTo(link, cliBin) || linkPointsTo(link, join(dirname(cliBin), "agent-hub"));
+  if (linkPointsTo(link, cliBin) || linkPointsTo(link, join(dirname(cliBin), "agent-hub"))) {
+    return true;
+  }
+  try {
+    return lstatSync(link).isSymbolicLink() && HUB_CLI_TARGET.test(readlinkSync(link));
+  } catch {
+    return false;
+  }
 }
 
 const CMD_MARK = "@rem agent-hub launcher";
