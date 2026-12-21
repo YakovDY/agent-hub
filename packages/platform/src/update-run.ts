@@ -168,7 +168,7 @@ class Run {
       to: this.opts.to,
       step: "prepare",
       pid: this.deps.pid,
-      pidStartedAt: startTime !== null && /^\d+$/.test(startTime) ? Number(startTime) : null,
+      pidStartedAt: startTime,
       startedAt: this.deps.now().toISOString(),
       acceptSettings: this.opts.acceptSettings,
       backup: null,
@@ -181,7 +181,7 @@ class Run {
     const startTime = await this.deps.startTimeOf(this.deps.pid);
     this.edit((run) => {
       run.pid = this.deps.pid;
-      run.pidStartedAt = startTime !== null && /^\d+$/.test(startTime) ? Number(startTime) : null;
+      run.pidStartedAt = startTime;
     });
   }
 

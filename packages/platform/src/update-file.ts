@@ -6,6 +6,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type FileGuard, fileGuard } from "./fs.ts";
+import { identify } from "./lifecycle.ts";
 
 /** The steps of a run in order; the record is written before the step's work begins. */
 export const UPDATE_STEPS = [
@@ -27,12 +28,60 @@ export interface UpdateRun {
   step: UpdateStep;
   /** The process doing it and its start time (a pid may be reused). */
   pid: number;
-  pidStartedAt: number | null;
+  pidStartedAt: string | null;
   startedAt: string;
   acceptSettings: boolean;
   /** The database copy made for this run, and the schema version it holds. */
   backup: { path: string; schema: number } | null;
 }
+
+/**
+ * True while the process that wrote the run is alive. A pid that was reused (another start time)
+ * is not it; when the start time was not recorded or cannot be read, a live pid counts as alive
+ * (a run is never taken over from a process that may still be working).
+ */
+export async function isRunAlive(
+  run: Pick<UpdateRun, "pid" | "pidStartedAt">,
+  identifyProcess: typeof identify = identify,
+): Promise<boolean> {
+  const state = await identifyProcess({ pid: run.pid, startTime: run.pidStartedAt });
+  return state === "same" || state === "unknown";
+}
+
+/** Every code a run, a download or a store step can write as a `reason` or an update error. */
+export const UPDATE_REASONS = [
+  // update-run.ts
+  "update_busy",
+  "interrupted",
+  "space",
+  "files",
+  "node",
+  "prepare",
+  "migration",
+  "stop",
+  "backup",
+  "switch",
+  "settings",
+  "start",
+  "health",
+  "unstable",
+  "providers",
+  "return",
+  // update-fetch.ts
+  "network",
+  "not_found",
+  "manifest",
+  "signature",
+  "platform",
+  "size",
+  "hash",
+  "unpack",
+  // update-store.ts
+  "copy",
+  "copy_timeout",
+  "restore",
+] as const;
+export type UpdateReason = (typeof UPDATE_REASONS)[number];
 
 export interface UpdateResult {
   at: string;
