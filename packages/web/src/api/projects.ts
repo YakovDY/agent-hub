@@ -1,5 +1,6 @@
 import {
   CommandNames,
+  FolderListing,
   type Project,
   ProjectLaunch,
   ProjectsRegisterAccepted,
@@ -80,4 +81,25 @@ export async function removeProject(token: string, projectId: string): Promise<v
     { projectId },
     { token, schema: ProjectsRemoveAccepted },
   );
+}
+
+/**
+ * `GET /api/v1/folders` (FB-97): the folders in one folder of the core's computer. No `path`: the
+ * home folder; an empty one: the Windows drives.
+ */
+export function listFolders(
+  token: string,
+  path: string | undefined,
+  hidden: boolean,
+  signal?: AbortSignal,
+): Promise<FolderListing> {
+  const query = new URLSearchParams();
+  if (path !== undefined) query.set("path", path);
+  if (hidden) query.set("hidden", "1");
+  const suffix = query.size > 0 ? `?${query.toString()}` : "";
+  return requestJson(`/api/v1/folders${suffix}`, {
+    token,
+    schema: FolderListing,
+    ...(signal ? { signal } : {}),
+  });
 }

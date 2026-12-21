@@ -1,6 +1,7 @@
 import {
   AttentionEventData,
   type AttentionSummary,
+  type CoreOs,
   DEFAULT_HEALTH,
   type EventEnvelope,
   EventTypes,
@@ -48,6 +49,8 @@ export interface RosterState {
   health: Health;
   /** `core.startedAt` of the loaded snapshot (no-hook banner baseline); null before one. */
   coreStartedAt: string | null;
+  /** FB-96: the OS the core runs on; null before a snapshot or from an older core. */
+  coreOs: CoreOs | null;
   /** Open attention requests, oldest first (snapshot `attention`, then `attention.*`). */
   attention: readonly AttentionSummary[];
   /** Tracked subagents of the roster sessions (snapshot `subagents`, then `subagent.updated`). */
@@ -106,6 +109,7 @@ const INITIAL: RosterState = {
   sessions: [],
   health: DEFAULT_HEALTH,
   coreStartedAt: null,
+  coreOs: null,
   attention: [],
   subagents: [],
   providers: null,
@@ -277,6 +281,7 @@ export class RosterStore {
       sessions: snapshot.sessions,
       health: snapshot.health,
       coreStartedAt: snapshot.core.startedAt,
+      coreOs: snapshot.core.os ?? null,
       attention: byOpenedAt([...snapshot.attention]),
       subagents: snapshot.subagents,
       providers: snapshot.providers ?? null,

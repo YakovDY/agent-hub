@@ -5,7 +5,15 @@ import {
   SLIME_SHAPES,
   type SlimeShape,
 } from "@agent-hub/contract";
-import { type ComponentType, type CSSProperties, type FormEvent, useEffect, useState } from "react";
+import {
+  type ComponentType,
+  type CSSProperties,
+  type FormEvent,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { HexColorPicker } from "react-colorful";
 import { ApiError, NetworkError } from "../api/client.ts";
 import {
@@ -16,11 +24,18 @@ import {
 } from "../api/projects.ts";
 import { useRoster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
+import { FolderBrowser } from "../components/FolderBrowser.tsx";
 import { type IdleChange, IdleSettings } from "../components/IdleSettings.tsx";
 import { SettingsCard } from "../components/SettingsCard.tsx";
 import { Toggle } from "../components/Toggle.tsx";
 import { type PlainKey, t } from "../i18n/uk.ts";
 import { useMeadowSettings } from "../meadow-settings/store.ts";
+import {
+  checkProjectPath,
+  type PathCheck,
+  pathFormKey,
+  pathPlaceholderKey,
+} from "../project-path.ts";
 import { effectiveProviders, providerOf, type WebProvider } from "../providers/capabilities.ts";
 import { useProviders } from "../providers/use-providers.ts";
 
@@ -28,6 +43,7 @@ import { useProviders } from "../providers/use-providers.ts";
 const CODE_TEXT: Record<string, PlainKey> = {
   path_not_found: "errors.project.path_not_found",
   path_not_directory: "errors.project.path_not_directory",
+  path_not_readable: "errors.project.path_not_readable",
   path_forbidden: "errors.project.path_forbidden",
   path_already_registered: "errors.project.path_already_registered",
   path_overlaps: "errors.project.path_overlaps",
@@ -161,21 +177,43 @@ export function ShapePicker({
 }
 
 function RegisterForm({ shapes }: { shapes: boolean }) {
+  const { coreOs } = useRoster();
   const [path, setPath] = useState("");
   const [name, setName] = useState("");
   const [color, setColor] = useState<string | null>(null);
   const [shape, setShape] = useState<SlimeShape>("dome");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // FB-96: the path's wrong form, with the right path when it can be worked out.
+  const [problem, setProblem] = useState<Extract<PathCheck, { ok: false }> | null>(null);
+  // FB-97: the folder browser; `unsupported` once the core turned out to have no such route.
+  const [browsing, setBrowsing] = useState(false);
+  const [unsupported, setUnsupported] = useState(false);
+  const pathId = useId();
+  const formId = useId();
+  const pathRef = useRef<HTMLInputElement>(null);
+  const browseRef = useRef<HTMLButtonElement>(null);
+  const formKey = pathFormKey(coreOs);
+
+  function editPath(value: string) {
+    setPath(value);
+    setProblem(null);
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    const checked = checkProjectPath(coreOs, path);
+    if (!checked.ok) {
+      setError(null);
+      setProblem(checked);
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
       await session.authed((token) =>
         registerProject(token, {
-          path,
+          path: checked.path,
           ...(name === "" ? {} : { name }),
           ...(color === null ? {} : { color }),
           shape,
@@ -186,25 +224,90 @@ function RegisterForm({ shapes }: { shapes: boolean }) {
       setColor(null);
       setShape("dome");
     } catch (failure) {
-      setError(projectFailureText(failure));
+      setError(
+        failure instanceof ApiError && failure.code === "bad_request"
+          ? t("projects.pathRejected")
+          : projectFailureText(failure),
+      );
     } finally {
       setBusy(false);
     }
   }
 
+  function closeBrowser() {
+    setBrowsing(false);
+    browseRef.current?.focus();
+  }
+
   return (
     <form className="form register" onSubmit={submit} aria-label={t("projects.registerForm")}>
-      <label>
-        {t("projects.directory")}
-        <input
-          name="path"
-          value={path}
-          onChange={(e) => setPath(e.target.value)}
-          placeholder={t("projects.pathPlaceholder")}
-          autoComplete="off"
-          spellCheck={false}
+      <div className="path-field">
+        <label htmlFor={pathId}>{t("projects.directory")}</label>
+        <div className="inline">
+          <input
+            id={pathId}
+            ref={pathRef}
+            name="path"
+            value={path}
+            onChange={(e) => editPath(e.target.value)}
+            placeholder={t(pathPlaceholderKey(coreOs))}
+            aria-describedby={formKey ? `${formId}-form` : undefined}
+            autoComplete="off"
+            spellCheck={false}
+          />
+          <button
+            type="button"
+            ref={browseRef}
+            className="fb-open"
+            aria-expanded={browsing}
+            disabled={unsupported}
+            onClick={() => setBrowsing(!browsing)}
+          >
+            {unsupported ? t("folders.chooseNeedsUpdate") : t("folders.choose")}
+          </button>
+        </div>
+        {formKey && (
+          <p id={`${formId}-form`} className="muted path-form">
+            {t(formKey)}
+          </p>
+        )}
+        {problem && (
+          <div className="error path-problem" role="alert">
+            <p>{t(problem.reason)}</p>
+            {problem.suggestion && (
+              <>
+                {problem.suggestion.note && <p>{t(problem.suggestion.note)}</p>}
+                <button
+                  type="button"
+                  className="path-suggest"
+                  onClick={() => {
+                    editPath(problem.suggestion?.path ?? path);
+                    pathRef.current?.focus();
+                  }}
+                >
+                  {t("projects.pathUse", { path: problem.suggestion.path })}
+                </button>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+      {browsing && !unsupported && (
+        <FolderBrowser
+          os={coreOs}
+          startText={path}
+          onClose={closeBrowser}
+          onUnsupported={() => {
+            setUnsupported(true);
+            setBrowsing(false);
+          }}
+          onChoose={(chosen) => {
+            setBrowsing(false);
+            editPath(chosen);
+            pathRef.current?.focus();
+          }}
         />
-      </label>
+      )}
       <label>
         {t("projects.nameOptional")}
         <input
