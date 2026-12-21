@@ -170,6 +170,10 @@ export interface ClaudeEntry {
   waitOwner: string | null;
   /** `prompt_id` of the last `Stop`/`StopFailure` (H6/H7 guard against late hooks). */
   lastStoppedPromptId: string | null;
+  /** FB-95: `prompt_id` of the main agent's latest `UserPromptSubmit` (a late `StopFailure` of an earlier prompt is no news). */
+  promptId: string | null;
+  /** FB-95: the account alert a host turn's start cleared, put back by a local command (no model turn). */
+  alertBeforeTurn: { alert: string; at: number | null } | null;
   /**
    * FB-27: the last main-agent hook says the turn is over (`Stop`/`StopFailure`); false when a later
    * hook says otherwise (a `PostToolUse` mid-turn proves nothing: kept narrow) or none was seen. A poll-only `input needed` wait is then the CLI's idle prompt, not a question.
@@ -1517,12 +1521,25 @@ export class ClaudeSessions {
             const alert = alertOfError(frame.errorKind);
             this.setAlert(entry, alert, now);
             this.options.account?.turnFailed(alert);
+          } else if (frame.isError === false && frame.numTurns === 0) {
+            // A local slash command: no model turn, so it proves nothing about the sign-in. The
+            // alert its start cleared comes back.
+            const before = entry.alertBeforeTurn;
+            if (before !== null && entry.record.alert === null) {
+              entry.record.alert = before.alert;
+              entry.record.alertAt = before.at ?? now;
+            }
           } else if (frame.isError === false) {
             this.turnEndedWell(entry, touched, now);
           }
+          entry.alertBeforeTurn = null;
           entry.hubInterrupt = false;
         } else {
           // A3: a new turn clears the mark and the interrupt guard.
+          const { alert, alertAt } = entry.record;
+          entry.alertBeforeTurn = isAccountAlert(alert)
+            ? { alert: alert as string, at: alertAt }
+            : null;
           this.setAlert(entry, null, now);
           entry.hubInterrupt = false;
           if (entry.record.state !== "waiting") this.setState(entry, "working", null, now);
@@ -1935,6 +1952,7 @@ export class ClaudeSessions {
         entry.openTools.clear();
         this.setState(entry, "working", null, now);
         this.setAlert(entry, null, now); // A3
+        if (main && meta.prompt_id !== undefined) entry.promptId = meta.prompt_id;
         return false;
       case "PreToolUse": {
         if (!main) return false; // H8: subagent tools arrive with E04
@@ -1998,18 +2016,25 @@ export class ClaudeSessions {
         return true; // H13
       }
       case "Stop":
-      case "StopFailure": // H14
+      case "StopFailure": {
+        // H14
         if (!main) return false;
         if (meta.prompt_id !== undefined) entry.lastStoppedPromptId = meta.prompt_id;
         entry.openTools.clear();
         this.setState(entry, "idle", null, now);
         // A1: hooks do not fire on interrupted turns, so a StopFailure is an error end.
-        if (signal.event === "StopFailure") {
+        // A late StopFailure of an earlier prompt, after a newer prompt started, sets nothing.
+        const late =
+          meta.prompt_id !== undefined &&
+          entry.promptId !== null &&
+          meta.prompt_id !== entry.promptId;
+        if (signal.event === "StopFailure" && !late) {
           const alert = alertOfError(meta.error);
           this.setAlert(entry, alert, now);
           this.options.account?.turnFailed(alert);
         }
         return false;
+      }
       case "SessionEnd": // H15
         this.endProcess(entry, signal);
         return false;
@@ -2452,8 +2477,9 @@ export class ClaudeSessions {
   }
 
   /**
-   * FB-95: a turn of any session ended well, so the sign-in works: the other sessions' account
-   * alerts fall back to `turn_error` (the words "not signed in" must not outlive the sign-in).
+   * FB-95: a turn of any session ended well, so the sign-in works: that session's own account
+   * alert is gone and the other sessions' fall back to `turn_error` (the words "not signed in"
+   * must not outlive the sign-in).
    */
   private turnEndedWell(
     except: ClaudeEntry | null,
@@ -2462,9 +2488,11 @@ export class ClaudeSessions {
   ): void {
     this.options.account?.turnEndedWell();
     for (const other of this.own.all()) {
-      if (other === except || !isAccountAlert(other.record.alert)) continue;
+      if (!isAccountAlert(other.record.alert)) continue;
       this.own.touch(other, touched, now);
-      other.record.alert = TURN_ERROR;
+      // The session that ended well loses the mark; every other one falls back to a plain error.
+      this.setAlert(other, null, now);
+      if (other !== except) this.setAlert(other, TURN_ERROR, now);
     }
   }
 
@@ -2564,6 +2592,8 @@ function newEntry(record: SessionRecord): ClaudeEntry {
     closedToolIds: new RecentIds(),
     waitOwner: null,
     lastStoppedPromptId: null,
+    promptId: null,
+    alertBeforeTurn: null,
     hookIdle: false,
     hubInterrupt: false,
     toolErrorAt: null,

@@ -61,6 +61,7 @@ function setup() {
       phase: "started" | "ended",
       isError: boolean | null = null,
       errorKind?: string | null,
+      numTurns: number | null = null,
     ) {
       return h.host(
         {
@@ -69,7 +70,7 @@ function setup() {
           at: ISO,
           resultSubtype: phase === "ended" ? "success" : null,
           isError,
-          numTurns: null,
+          numTurns,
           ...(errorKind === undefined ? {} : { errorKind }),
         },
         sessionId,
@@ -178,5 +179,40 @@ describe("account alerts (FB-95)", () => {
     expect(h.alert(S1)).toBe("turn_error");
     expect(h.alert(S2)).toBe("turn_error");
     h.roster.accountSignedIn(T0 + 6000); // nothing left to change
+  });
+
+  it("a local command (no model turn) proves nothing and gives the cleared alert back (item 5)", () => {
+    h.turn(S1, "ended", true, "authentication_failed");
+    h.turn(S2, "started");
+    h.turn(S2, "ended", true, "authentication_failed");
+    h.account.turnEndedWell.mockClear();
+    h.turn(S1, "started");
+    expect(h.alert(S1)).toBeNull();
+    h.turn(S1, "ended", false, undefined, 0);
+    expect(h.alert(S1)).toBe("signed_out");
+    expect(h.alert(S2)).toBe("signed_out");
+    expect(h.account.turnEndedWell).not.toHaveBeenCalled();
+    // The next real turn that ends well does count.
+    h.turn(S1, "started");
+    h.turn(S1, "ended", false, undefined, 1);
+    expect(h.alert(S1)).toBeNull();
+    expect(h.alert(S2)).toBe("turn_error");
+    expect(h.account.turnEndedWell).toHaveBeenCalled();
+  });
+
+  it("the finishing session's own account alert goes too (item 6)", () => {
+    h.hook("StopFailure", { error: "authentication_failed" });
+    expect(h.alert(S1)).toBe("signed_out");
+    h.hook("Stop");
+    expect(h.alert(S1)).toBeNull();
+  });
+
+  it("a late StopFailure of an earlier prompt, after a newer prompt started, sets nothing (item 6)", () => {
+    h.hook("UserPromptSubmit", { prompt_id: "p1" });
+    h.hook("UserPromptSubmit", { prompt_id: "p2" });
+    h.hook("StopFailure", { prompt_id: "p1", error: "authentication_failed" });
+    expect(h.alert(S1)).toBeNull();
+    h.hook("StopFailure", { prompt_id: "p2", error: "authentication_failed" });
+    expect(h.alert(S1)).toBe("signed_out");
   });
 });

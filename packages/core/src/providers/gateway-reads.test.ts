@@ -60,6 +60,22 @@ describe("gateway-backed listing ports", () => {
     ]);
   });
 
+  it("FB-95: tells the plugin the core's own record of trust, and nothing otherwise", async () => {
+    const { gateway, calls } = fake();
+    const commands = gatewayCommandsPort({ gateway, connected: () => true });
+    const models = gatewayModelsPort({ gateway, connected: () => true });
+    await commands.getByCwd("/p", { trusted: true });
+    await commands.getByCwd("/p", { trusted: false });
+    await models.get("/p", { trusted: true });
+    await models.get("/p");
+    expect(calls.map(([, op, args]) => [op, args])).toEqual([
+      ["commands.list", { projectRoot: "/p", trusted: true }],
+      ["commands.list", { projectRoot: "/p" }],
+      ["models.list", { projectRoot: "/p", trusted: true }],
+      ["models.list", { projectRoot: "/p" }],
+    ]);
+  });
+
   it("answers empty lists, without a call, while Claude is not connected", async () => {
     const { gateway, calls } = fake();
     const options = { gateway, connected: () => false };

@@ -43,6 +43,7 @@ export function gatewayCommandsPort(options: GatewayReadsOptions): SessionComman
       return gateway.call({ provider }, "commands.list", {
         projectRoot: cwd,
         ...(options?.refresh ? { refresh: true } : {}),
+        ...(options?.trusted ? { trusted: true } : {}),
       });
     },
   };
@@ -59,6 +60,7 @@ export function gatewayModelsPort(options: GatewayReadsOptions): ProjectModelsPo
       return gateway.call({ provider }, "models.list", {
         projectRoot: cwd,
         ...(options?.refresh ? { refresh: true } : {}),
+        ...(options?.trusted ? { trusted: true } : {}),
       });
     },
   };

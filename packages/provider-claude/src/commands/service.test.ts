@@ -33,7 +33,7 @@ function frame(commands = SYNTH, terminalOnly: string[] | null = null): Commands
 
 function setup(
   options: {
-    list?: (cwd: string, id: string, signal: AbortSignal) => Promise<unknown[]>;
+    list?: (cwd: string, id: string, signal: AbortSignal, full?: boolean) => Promise<unknown[]>;
     alive?: Set<string>;
     timeoutMs?: number;
     retryTimeoutMs?: number;
@@ -43,7 +43,7 @@ function setup(
 ) {
   const clock = { now: 1_000_000 };
   const lines: string[] = [];
-  const calls: Array<{ cwd: string; id: string; signal: AbortSignal }> = [];
+  const calls: Array<{ cwd: string; id: string; signal: AbortSignal; full?: boolean }> = [];
   const changed: Array<{ sessionId: string; fetchedAt: number }> = [];
   const listing = new ListingSessions(() => clock.now);
   const cwds = new Map<string, string>([
@@ -55,9 +55,9 @@ function setup(
   const service = new SessionCommandsService({
     cwdOf: (id) => cwds.get(id) ?? null,
     hostAlive: (id) => alive.has(id),
-    list: (cwd, id, signal) => {
-      calls.push({ cwd, id, signal });
-      return options.list ? options.list(cwd, id, signal) : Promise.resolve(SYNTH);
+    list: (cwd, id, signal, full) => {
+      calls.push({ cwd, id, signal, ...(full === undefined ? {} : { full }) });
+      return options.list ? options.list(cwd, id, signal, full) : Promise.resolve(SYNTH);
     },
     listing,
     log: createLogger({ dir: null, mirrorToStderr: true, stderr: (l) => lines.push(l) }),
@@ -122,6 +122,22 @@ describe("SessionCommandsService", () => {
     t.clock.now += COMMANDS_CACHE_TTL_MS + 1;
     expect((await t.service.get("s1"))?.source).toBe("listing");
     expect(t.calls).toHaveLength(3);
+  });
+
+  it("FB-95: a folder is listed without its own settings until trusted; the two lists are cached apart", async () => {
+    const t = setup();
+    expect((await t.service.getByCwd("/w/new"))?.source).toBe("listing");
+    expect(t.calls.at(-1)).toMatchObject({ cwd: "/w/new", full: false });
+    expect((await t.service.getByCwd("/w/new"))?.source).toBe("cache");
+    expect(t.calls).toHaveLength(1);
+    // After the user's yes the full list is read, once, and cached under its own key.
+    expect((await t.service.getByCwd("/w/new", { full: true }))?.source).toBe("listing");
+    expect(t.calls.at(-1)).toMatchObject({ cwd: "/w/new", full: true });
+    expect((await t.service.getByCwd("/w/new", { full: true }))?.source).toBe("cache");
+    expect(t.calls).toHaveLength(2);
+    // A session's own folder is always listed in full.
+    await t.service.get("s3");
+    expect(t.calls.at(-1)).toMatchObject({ cwd: "/w/b", full: true });
   });
 
   it("runs one listing per cwd at a time: concurrent requests share it", async () => {

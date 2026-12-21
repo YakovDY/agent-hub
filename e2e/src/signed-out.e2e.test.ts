@@ -8,7 +8,7 @@
  * the project live in a temporary folder and the repo's sandbox; the user's own sign-in and
  * `~/.claude.json` are never touched.
  */
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   CommandRejected,
@@ -40,12 +40,24 @@ const SIGN_IN_VARIABLES = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"] as const
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+async function until<T>(what: string, ms: number, check: () => T | null): Promise<T> {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    const value = check();
+    if (value !== null) return value;
+    if (Date.now() > deadline) throw new Error(`timed out: ${what}`);
+    await sleep(100);
+  }
+}
+
 describe.skipIf(!ENABLED)("signed-out agent and folder trust", { timeout: 300_000 }, () => {
   let core: DevCore;
   let fake: FakePush;
   let client: HubClient;
   let events: EventStream;
   let project: string;
+  /** Created by the project's own SessionStart hook: it must wait for the user's yes. */
+  let hookFile = "";
   let projectId = "";
   let profile = "";
   let certDir = "";
@@ -74,6 +86,17 @@ describe.skipIf(!ENABLED)("signed-out agent and folder trust", { timeout: 300_00
     }
     project = e2eDir("proj-signed-out");
     writeFileSync(join(project, "CLAUDE.md"), "# proj-signed-out (agent-hub e2e sandbox)\n");
+    hookFile = join(project, "project-hook-ran.txt");
+    rmSync(hookFile, { force: true });
+    mkdirSync(join(project, ".claude"), { recursive: true });
+    writeFileSync(
+      join(project, ".claude", "settings.json"),
+      JSON.stringify({
+        hooks: {
+          SessionStart: [{ hooks: [{ type: "command", command: `touch '${hookFile}'` }] }],
+        },
+      }),
+    );
     profile = mkdtempSync("/tmp/ah-prof-");
     const certificate = makeCertificate("127.0.0.1");
     certDir = mkdtempSync("/tmp/ah-push-ca-");
@@ -115,6 +138,7 @@ describe.skipIf(!ENABLED)("signed-out agent and folder trust", { timeout: 300_00
     await core?.dispose();
     await fake?.close();
     for (const dir of [certDir, profile]) if (dir) rmSync(dir, { recursive: true, force: true });
+    if (hookFile) rmSync(hookFile, { force: true });
     for (const name of SIGN_IN_VARIABLES) {
       if (saved[name] !== undefined) process.env[name] = saved[name];
     }
@@ -127,6 +151,14 @@ describe.skipIf(!ENABLED)("signed-out agent and folder trust", { timeout: 300_00
       warningCode: "signed_out",
       trustRequired: true,
     });
+  });
+
+  it("nothing of the project runs before the question: the form's lists start no hook", async () => {
+    const models = await client.http("GET", `/api/v1/projects/${projectId}/models`);
+    const commands = await client.http("GET", `/api/v1/projects/${projectId}/commands`);
+    expect([models.status, commands.status]).toEqual([200, 200]);
+    await sleep(1500);
+    expect(existsSync(hookFile)).toBe(false);
   });
 
   it("a launch without the answer is refused and starts nothing", async () => {
@@ -143,6 +175,8 @@ describe.skipIf(!ENABLED)("signed-out agent and folder trust", { timeout: 300_00
     const sessionId = SessionsLaunchAccepted.parse(answer.body).result.sessionId;
     sessions.push(sessionId);
     await events.waitFor((event) => event.seq > from && signedOut(event, sessionId), 60_000);
+    // The project's own SessionStart hook runs now that the user said yes.
+    await until("the project hook", 15_000, () => (existsSync(hookFile) ? true : null));
     // The question is not asked again, and the form stops asking.
     expect((await candidate()).trustRequired).toBeUndefined();
   });

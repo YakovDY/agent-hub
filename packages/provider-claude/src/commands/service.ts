@@ -80,7 +80,16 @@ function capped<T>(map: Map<string, T>): void {
 /** FB-84: an explicit retry lists again at once (no back-off, no cache), still joining a run. */
 export interface ListOptions {
   refresh?: boolean;
+  /**
+   * FB-95: list with the project's own settings (its hooks and MCP servers run). Absent or false
+   * for a folder the user has not trusted: only the user's settings load. A session's own folder
+   * is always listed in full.
+   */
+  full?: boolean;
 }
+
+/** The cache key: the folder and how it is listed (the two lists differ in project skills). */
+const keyOf = (cwd: string, full: boolean): string => `${full ? "full" : "user"}:${cwd}`;
 
 export class SessionCommandsService {
   private readonly options: CommandsServiceOptions;
@@ -145,7 +154,7 @@ export class SessionCommandsService {
     if (hosted !== undefined && this.options.hostAlive(sessionId)) {
       return this.answer("host", hosted);
     }
-    return this.forCwd(cwd, options.refresh === true);
+    return this.forCwd(cwd, options.refresh === true, true);
   }
 
   /**
@@ -153,11 +162,11 @@ export class SessionCommandsService {
    * the same per-cwd cache, listing run and hosted fallback as a session without a live host.
    */
   async getByCwd(cwd: string, options: ListOptions = {}): Promise<SessionCommands> {
-    return this.forCwd(cwd, options.refresh === true);
+    return this.forCwd(cwd, options.refresh === true, options.full === true);
   }
 
-  private async forCwd(cwd: string, refresh: boolean): Promise<SessionCommands> {
-    const cached = this.listed.get(cwd);
+  private async forCwd(cwd: string, refresh: boolean, full: boolean): Promise<SessionCommands> {
+    const cached = this.listed.get(keyOf(cwd, full));
     if (
       !refresh &&
       cached !== undefined &&
@@ -165,7 +174,7 @@ export class SessionCommandsService {
     ) {
       return this.answer("cache", cached);
     }
-    const fresh = await this.listNow(cwd, refresh);
+    const fresh = await this.listNow(cwd, refresh, full);
     if (fresh.held !== null) return this.answer(fresh.ran ? "listing" : "cache", fresh.held);
     // A stale but good list beats none (FB-84); the newer of it and a hosted session's list.
     const fallback = this.lastHostedByCwd.get(cwd);
@@ -189,26 +198,28 @@ export class SessionCommandsService {
   private async listNow(
     cwd: string,
     refresh: boolean,
+    full: boolean,
   ): Promise<{ held: Held | null; ran: boolean }> {
-    const running = this.inFlight.get(cwd);
+    const key = keyOf(cwd, full);
+    const running = this.inFlight.get(key);
     if (running !== undefined) return { held: await running, ran: true };
     if (this.stopped) return { held: null, ran: false };
-    const backoff = this.failedUntil.get(cwd);
+    const backoff = this.failedUntil.get(key);
     if (backoff !== undefined) {
       if (backoff > this.now() && !refresh) return { held: null, ran: false };
-      this.failedUntil.delete(cwd);
+      this.failedUntil.delete(key);
     }
-    const run = this.run(cwd);
-    this.inFlight.set(cwd, run);
+    const run = this.run(cwd, full);
+    this.inFlight.set(key, run);
     try {
       return { held: await run, ran: true };
     } finally {
-      this.inFlight.delete(cwd);
+      this.inFlight.delete(key);
     }
   }
 
   /** A run: one attempt, and one retry with a longer limit when it timed out or errored. */
-  private async run(cwd: string): Promise<Held | null> {
+  private async run(cwd: string, full: boolean): Promise<Held | null> {
     const { options } = this;
     const limits = [
       options.timeoutMs ?? COMMANDS_LISTING_TIMEOUT_MS,
@@ -216,17 +227,18 @@ export class SessionCommandsService {
     ];
     for (const [index, limit] of limits.entries()) {
       if (this.stopped) return null;
-      const held = await this.attempt(cwd, limit, index + 1, index < limits.length - 1);
+      const held = await this.attempt(cwd, full, limit, index + 1, index < limits.length - 1);
       if (held !== null) return held;
     }
     if (this.stopped) return null;
-    this.failedUntil.set(cwd, this.now() + COMMANDS_FAILURE_BACKOFF_MS);
+    this.failedUntil.set(keyOf(cwd, full), this.now() + COMMANDS_FAILURE_BACKOFF_MS);
     capped(this.failedUntil);
     return null;
   }
 
   private async attempt(
     cwd: string,
+    full: boolean,
     limitMs: number,
     attempt: number,
     settleAfter: boolean,
@@ -247,7 +259,7 @@ export class SessionCommandsService {
       };
     });
     this.active.add(stopNow);
-    const running = options.list(cwd, id, controller.signal).then(
+    const running = options.list(cwd, id, controller.signal, full).then(
       (raw) => ({ raw }),
       () => "error" as const,
     );
@@ -271,8 +283,8 @@ export class SessionCommandsService {
         terminalOnly: null,
         fetchedAt: this.now(),
       };
-      this.listed.delete(cwd);
-      this.listed.set(cwd, held);
+      this.listed.delete(keyOf(cwd, full));
+      this.listed.set(keyOf(cwd, full), held);
       capped(this.listed);
       options.log.info("commands_listed", {
         source: "listing",

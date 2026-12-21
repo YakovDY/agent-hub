@@ -127,7 +127,9 @@ export class PushSender {
       if (at - request.openedAt <= restartWindowMs) this.schedule(request);
     }
     // FB-95: an alert stored before the restart had its push already.
-    for (const alert of this.accountAlertsNow()) this.accountPushed.add(alert.provider);
+    for (const alert of this.accountAlertsNow()) {
+      if (!alert.quiet) this.accountPushed.add(alert.provider);
+    }
   }
 
   /** Scans on `attention.opened`, `attention.resolved` and a reconcile's release (bus held). */
@@ -189,7 +191,8 @@ export class PushSender {
     const before = this.states.get(session.sessionId);
     this.states.set(session.sessionId, session.state);
     const turnEnded = (before === "working" || before === "waiting") && session.state === "idle";
-    if (turnEnded && !isAccountAlert(session.alert)) this.accountPushed.delete(provider);
+    // An old host sends no error code, so a generic `turn_error` does not prove the sign-in works.
+    if (turnEnded && session.alert === null) this.accountPushed.delete(provider);
     if (!isAccountAlert(session.alert)) return;
     if (this.accountPushed.has(provider)) return;
     if (!this.accountAlertsNow().some((alert) => alert.provider === provider && !alert.quiet)) {
@@ -216,7 +219,12 @@ export class PushSender {
   }
 
   private fireAccount(provider: string): void {
-    if (this.stopped || !this.accountOpen(provider)) return;
+    if (this.stopped) return;
+    if (!this.accountOpen(provider)) {
+      // Nothing to say any more: a retry that fails again must push.
+      this.accountPushed.delete(provider);
+      return;
+    }
     let rows: PushRow[];
     try {
       rows = this.options.store.list();

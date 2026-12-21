@@ -6,7 +6,7 @@
  * or missing file included, is `ask`. The file is only read: nothing of it is kept, logged or
  * written.
  */
-import { readdirSync, readFileSync } from "node:fs";
+import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { defaultTranscriptRoot } from "./conversation-watch.ts";
@@ -49,10 +49,56 @@ function trustedInConfig(root: string, env: NodeJS.ProcessEnv, win: boolean): bo
   }
 }
 
-function hasTranscript(root: string, env: NodeJS.ProcessEnv): boolean {
+/** How many of the newest transcripts are looked at, and how much of each (its first rows). */
+const TRANSCRIPTS_LOOKED_AT = 5;
+const HEAD_BYTES = 16_384;
+
+/** The `cwd` values in the first rows of a transcript (a row that is cut or not JSON is skipped). */
+function headCwds(file: string): string[] {
+  let text: string;
+  try {
+    const fd = openSync(file, "r");
+    try {
+      const buffer = Buffer.alloc(HEAD_BYTES);
+      text = buffer.subarray(0, readSync(fd, buffer, 0, HEAD_BYTES, 0)).toString("utf8");
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    return [];
+  }
+  const found: string[] = [];
+  for (const line of text.split("\n").slice(0, 40)) {
+    try {
+      const cwd = (JSON.parse(line) as { cwd?: unknown }).cwd;
+      if (typeof cwd === "string") found.push(cwd);
+    } catch {
+      // a cut or foreign row
+    }
+  }
+  return found;
+}
+
+/**
+ * Claude Code's folder name for a path is lossy (`/w/client-site` and `/w/client/site` share
+ * one), so a transcript counts only when a `cwd` in its first rows is the root or lies under it.
+ */
+function hasTranscript(root: string, env: NodeJS.ProcessEnv, win: boolean): boolean {
   try {
     const folder = join(defaultTranscriptRoot(env), projectFolderName(root));
-    return readdirSync(folder).some((name) => name.endsWith(".jsonl"));
+    const files = readdirSync(folder)
+      .filter((name) => name.endsWith(".jsonl"))
+      .map((name) => ({ path: join(folder, name), at: statSync(join(folder, name)).mtimeMs }))
+      .sort((a, b) => b.at - a.at)
+      .slice(0, TRANSCRIPTS_LOOKED_AT);
+    const base = keyOf(root, win);
+    const prefix = base.endsWith("/") ? base : `${base}/`;
+    return files.some((file) =>
+      headCwds(file.path).some((cwd) => {
+        const key = keyOf(cwd, win);
+        return key === base || key.startsWith(prefix);
+      }),
+    );
   } catch {
     return false;
   }
@@ -61,5 +107,5 @@ function hasTranscript(root: string, env: NodeJS.ProcessEnv): boolean {
 export function folderTrustOf(root: string, options: FolderTrustOptions = {}): "trusted" | "ask" {
   const env = options.env ?? process.env;
   const win = (options.platform ?? process.platform) === "win32";
-  return trustedInConfig(root, env, win) || hasTranscript(root, env) ? "trusted" : "ask";
+  return trustedInConfig(root, env, win) || hasTranscript(root, env, win) ? "trusted" : "ask";
 }

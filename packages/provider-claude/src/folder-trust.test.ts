@@ -41,12 +41,42 @@ describe("folderTrustOf", () => {
     expect(folderTrustOf("c:/work", { env: env(), platform: "linux" })).toBe("ask");
   });
 
-  it("trusts a root Claude Code already has a transcript of, and never writes the profile", () => {
+  it("trusts a root Claude Code has a transcript of, by the cwd in its first rows, and never writes the profile", () => {
     const folder = join(profile, "projects", projectFolderName("/w/a"));
     mkdirSync(folder, { recursive: true });
     expect(folderTrustOf("/w/a", { env: env() })).toBe("ask");
-    writeFileSync(join(folder, "s1.jsonl"), "{}\n");
+    writeFileSync(
+      join(folder, "s1.jsonl"),
+      `{"type":"summary"}\n${JSON.stringify({ type: "user", cwd: "/w/a" })}\n`,
+    );
     expect(folderTrustOf("/w/a", { env: env() })).toBe("trusted");
     expect(folderTrustOf("/w/b", { env: env() })).toBe("ask");
+  });
+
+  it("a transcript of another folder with the same encoded name does not count (the encoding is lossy)", () => {
+    expect(projectFolderName("/w/client-site")).toBe(projectFolderName("/w/client/site"));
+    const folder = join(profile, "projects", projectFolderName("/w/client-site"));
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(
+      join(folder, "s1.jsonl"),
+      `${JSON.stringify({ type: "user", cwd: "/w/client/site" })}\n`,
+    );
+    expect(folderTrustOf("/w/client-site", { env: env() })).toBe("ask");
+    expect(folderTrustOf("/w/client/site", { env: env() })).toBe("trusted");
+    // A session started in a folder below the root counts for the root.
+    writeFileSync(join(folder, "s2.jsonl"), `${JSON.stringify({ cwd: "/w/client-site/sub" })}\n`);
+    expect(folderTrustOf("/w/client-site", { env: env() })).toBe("trusted");
+  });
+
+  it("looks only at the head of the newest few files and survives cut rows", () => {
+    const folder = join(profile, "projects", projectFolderName("/w/a"));
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "s1.jsonl"), `{"cwd": "/w/a"\n`); // cut
+    expect(folderTrustOf("/w/a", { env: env() })).toBe("ask");
+    writeFileSync(
+      join(folder, "s2.jsonl"),
+      `${"x".repeat(20_000)}\n${JSON.stringify({ cwd: "/w/a" })}\n`,
+    );
+    expect(folderTrustOf("/w/a", { env: env() })).toBe("ask"); // the row is past the head
   });
 });

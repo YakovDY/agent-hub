@@ -935,8 +935,9 @@ export class SessionHost {
       (message as { parent_tool_use_id?: unknown }).parent_tool_use_id == null
     ) {
       // After the turn-start reset: the failing message itself starts the turn.
+      // A later message without `error` means the turn went on: the code is the last one's.
       const error = (message as { error?: unknown }).error;
-      if (typeof error === "string" && error !== "") this.turnErrorKind = error.slice(0, 64);
+      this.turnErrorKind = typeof error === "string" && error !== "" ? error.slice(0, 64) : null;
     }
     if (message.type === "result") {
       const at = this.now();

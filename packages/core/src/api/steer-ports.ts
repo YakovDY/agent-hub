@@ -187,11 +187,18 @@ export interface SessionCommandsPort {
   /** `refresh` (FB-84): a user's retry lists again at once, past the back-off. */
   getByCwd(
     cwd: string,
-    options?: { refresh?: boolean; provider?: string },
+    options?: { refresh?: boolean; provider?: string; trusted?: boolean },
   ): Promise<SessionCommands>;
 }
 
 export interface ProjectModelsPort {
   /** `provider` (FB-49 P14): whose list; absent is Claude's. */
-  get(cwd: string, options?: { refresh?: boolean; provider?: string }): Promise<ProjectModels>;
+  /**
+   * `trusted` (FB-95): the core's own records say the user trusts the folder, so the plugin may
+   * load the project's own settings; absent: it decides by its own records.
+   */
+  get(
+    cwd: string,
+    options?: { refresh?: boolean; provider?: string; trusted?: boolean },
+  ): Promise<ProjectModels>;
 }

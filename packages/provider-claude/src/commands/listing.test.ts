@@ -65,7 +65,7 @@ describe("createSdkListing", () => {
       env: { PATH: "/bin", CLAUDE_CODE_SESSION_ID: "x", AGENT_HUB_TOKEN: "y", KEEP: "1" },
       loadSdk: () => Promise.resolve(sdk),
     });
-    const result = await list("/work/project", "id-1", new AbortController().signal);
+    const result = await list("/work/project", "id-1", new AbortController().signal, true);
     expect(result).toEqual([{ name: "synthetic" }]);
     const run = seen[0];
     expect(run?.options).toMatchObject({
@@ -81,6 +81,19 @@ describe("createSdkListing", () => {
     // While the query was open its input had yielded nothing: no turn could start.
     expect(run?.promptPending).toBe(true);
     expect(run?.closed).toBe(1);
+  });
+
+  it("FB-95: without the full mode only the user's settings load (no project hook, no .mcp.json server)", async () => {
+    const { sdk, seen } = fakeSdk([]);
+    const list = createSdkListing({ claudeBin: "claude", loadSdk: () => Promise.resolve(sdk) });
+    await list("/w", "id-1", new AbortController().signal);
+    await list("/w", "id-2", new AbortController().signal, false);
+    await list("/w", "id-3", new AbortController().signal, true);
+    expect(seen.map((run) => run.options.settingSources)).toEqual([
+      ["user"],
+      ["user"],
+      ["user", "project", "local"],
+    ]);
   });
 
   it("closes the query when initialization fails, and when aborted", async () => {

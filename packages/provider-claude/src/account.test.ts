@@ -113,17 +113,24 @@ describe("ClaudeAccount", () => {
     expect(await a.isSignedOut()).toBe(false);
   });
 
-  it("tells when the account goes from signed out to signed in", () => {
+  it("tells when the account goes from signed out to signed in, a failed check in between included", () => {
     const { a, onSignedIn } = account([], { t: 1000 });
     a.report(false);
     a.report(true);
     expect(onSignedIn).not.toHaveBeenCalled();
-    a.report(null);
-    a.report(false);
-    expect(onSignedIn).not.toHaveBeenCalled(); // unknown in between
-    a.report(true);
+    a.report(null); // a failed check keeps what is known
     a.report(false);
     expect(onSignedIn).toHaveBeenCalledTimes(1);
+    a.report(false);
+    expect(onSignedIn).toHaveBeenCalledTimes(1);
+  });
+
+  it("a failed check does not turn a known signed-out state into unknown", async () => {
+    const now = { t: 1000 };
+    const { a } = account([true, null], now);
+    expect(await a.isSignedOut()).toBe(true);
+    now.t += ACCOUNT_REUSE_MS + 1;
+    expect(await a.isSignedOut()).toBe(true);
   });
 });
 
@@ -169,13 +176,27 @@ describe("the account reading of the no-turn runs", () => {
     expect(await check()).toBe(true);
     expect(seen[0]?.asked).toBe(0);
     expect(seen[0]?.closed).toBeGreaterThan(0);
-    expect(seen[0]?.options).toMatchObject({ persistSession: false, settingSources: [] });
+    // The user's settings load (a sign-in can live there); the project's never do.
+    expect(seen[0]?.options).toMatchObject({ persistSession: false, settingSources: ["user"] });
     expect(seen[0]?.options.env).toMatchObject({ CLAUDE_CONFIG_DIR: "/profile" });
     expect(listing.has(seen[0]?.options.sessionId as string)).toBe(true);
   });
 
+  it("the usage run reports a signed-in account, and never signed out", async () => {
+    const { sdk } = sdkWith({ apiProvider: "firstParty", subscriptionType: "Claude Max" });
+    const reported: Array<boolean | null> = [];
+    await createSdkUsage({
+      claudeBin: "c",
+      cwd: "/s",
+      listing: new ListingSessions(),
+      loadSdk: async () => sdk,
+      onAccount: (signedOut) => reported.push(signedOut),
+    })();
+    expect(reported).toEqual([false]);
+  });
+
   it("the usage run reports the sign-in too, and only a code leaves", async () => {
-    const { sdk } = sdkWith(OUT);
+    const { sdk, seen } = sdkWith(OUT);
     const reported: Array<boolean | null> = [];
     const read = createSdkUsage({
       claudeBin: "c",
@@ -185,7 +206,9 @@ describe("the account reading of the no-turn runs", () => {
       onAccount: (signedOut) => reported.push(signedOut),
     });
     const raw = await read();
-    expect(reported).toEqual([true]);
+    // Its `none` is unknown (no settings loaded): never "signed out".
+    expect(reported).toEqual([null]);
+    expect(seen[0]?.options).toMatchObject({ settingSources: [] });
     expect(JSON.stringify(raw)).not.toMatch(/example\.test|Org/);
   });
 });

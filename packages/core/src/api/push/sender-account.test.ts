@@ -132,4 +132,43 @@ describe("account push", () => {
     await boot.advance(10_000);
     expect(boot.send.sent).toHaveLength(0);
   });
+
+  it("a quiet alert at start does not count as pushed (FB-95 review)", async () => {
+    const boot = rig([{ provider: "claude", quiet: true }]);
+    boot.sender.start(1_000_000);
+    boot.alerts.length = 0;
+    boot.alerts.push({ provider: "claude", quiet: false });
+    boot.publish("s1", "idle", "signed_out");
+    await boot.advance(3000);
+    expect(boot.send.sent).toHaveLength(1);
+  });
+
+  it("an alert that is gone when the timer fires is forgotten, so the retry's failure still pushes", async () => {
+    r.alerts.push({ provider: "claude", quiet: false });
+    r.publish("s1", "idle", "signed_out");
+    await r.advance(1000);
+    r.alerts.length = 0; // the retry started: the alert cleared
+    r.publish("s1", "working", null);
+    await r.advance(2000);
+    expect(r.send.sent).toHaveLength(0);
+    r.alerts.push({ provider: "claude", quiet: false });
+    r.publish("s1", "idle", "signed_out");
+    await r.advance(3000);
+    expect(r.send.sent).toHaveLength(1);
+  });
+
+  it("only a turn that ends with no alert re-arms, not one that ends with turn_error", async () => {
+    r.alerts.push({ provider: "claude", quiet: false });
+    r.publish("s1", "idle", "signed_out");
+    await r.advance(3000);
+    expect(r.send.sent).toHaveLength(1);
+    r.alerts.length = 0;
+    r.publish("s1", "working", null);
+    r.publish("s1", "idle", "turn_error"); // an old host: no error code
+    r.alerts.push({ provider: "claude", quiet: false });
+    r.publish("s1", "working", null);
+    r.publish("s1", "idle", "signed_out");
+    await r.advance(10_000);
+    expect(r.send.sent).toHaveLength(1);
+  });
 });

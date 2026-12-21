@@ -544,7 +544,8 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
       });
       commandsRef = sessionCommands;
       const projectModels = new ProjectModelsService({
-        warm: (cwd, refresh) => sessionCommands.getByCwd(cwd, { refresh: refresh === true }),
+        warm: (cwd, refresh, full) =>
+          sessionCommands.getByCwd(cwd, { refresh: refresh === true, full: full === true }),
       });
       projectModelsRef = projectModels;
 

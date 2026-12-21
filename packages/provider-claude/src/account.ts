@@ -53,8 +53,10 @@ export class ClaudeAccount {
     this.now = options.now ?? Date.now;
   }
 
-  /** The sign-in state a no-turn run read: true signed out, false signed in, null unknown. */
+  /** The sign-in state a no-turn run read: true signed out, false signed in, null unknown (ignored). */
   report(signedOut: boolean | null): void {
+    // A failed check says nothing: the known state stays (true, failed, false is a recovery).
+    if (signedOut === null) return;
     const wasSignedOut = this.signedOut === true;
     this.signedOut = signedOut;
     this.checkedAt = this.now();

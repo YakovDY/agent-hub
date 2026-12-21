@@ -16,7 +16,7 @@
 import type { ChildProcess } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { accessSync, constants, lstatSync } from "node:fs";
-import { delimiter, isAbsolute, join } from "node:path";
+import { delimiter, isAbsolute, join, posix, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type EffortLevel, ErrorCodes, type PermissionMode } from "@agent-hub/contract";
 import {
@@ -100,7 +100,11 @@ export function cleanHostEnv(
   const out: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(env)) {
     const name = win ? key.toUpperCase() : key;
-    if (name === "CLAUDE_CONFIG_DIR") {
+    if (
+      name === "CLAUDE_CONFIG_DIR" &&
+      value !== undefined &&
+      (win ? win32 : posix).isAbsolute(value)
+    ) {
       out[key] = value;
       continue;
     }

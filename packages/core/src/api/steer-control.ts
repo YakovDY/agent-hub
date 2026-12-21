@@ -525,7 +525,7 @@ export function senderControl(options: {
         }
         let model: string | undefined;
         if (input.model === null) {
-          const list = await models.get(cwd);
+          const list = await models.get(cwd, { trusted: true });
           model = list.models.find((row) => row.isDefault)?.value;
           if (model === undefined) return bad("The project's default model is not known.");
         } else if (input.model !== undefined) {
@@ -556,7 +556,7 @@ export function senderControl(options: {
       // `null` means the project default; the host always gets an explicit value (the SDK's own
       // reset would fall to the account default, not to the project's).
       const needsList = input.model === null || input.effort === null || input.model !== undefined;
-      const list = needsList ? await models.get(cwd) : null;
+      const list = needsList ? await models.get(cwd, { trusted: true }) : null;
       let model: string | undefined;
       if (input.model === null) {
         model = list?.models.find((row) => row.isDefault)?.value;

@@ -144,7 +144,11 @@ export function signedOutOf(account: unknown): boolean | null {
 type NoTurnQuery = ReturnType<UsageSdk["query"]>;
 
 /** One no-turn SDK run (no prompt, no model call) that `work` reads from; closes it after. */
-function noTurnRunner(options: SdkUsageOptions, defaultTimeoutMs: number) {
+function noTurnRunner(
+  options: SdkUsageOptions,
+  defaultTimeoutMs: number,
+  settingSources: readonly string[],
+) {
   const loadSdk =
     options.loadSdk ??
     (async () => (await import("@anthropic-ai/claude-agent-sdk")) as unknown as UsageSdk);
@@ -171,7 +175,7 @@ function noTurnRunner(options: SdkUsageOptions, defaultTimeoutMs: number) {
           cwd: options.cwd,
           sessionId,
           persistSession: false,
-          settingSources: [],
+          settingSources: [...settingSources],
           pathToClaudeCodeExecutable: options.claudeBin,
           env: cleanHostEnv(options.env ?? process.env, options.cwd),
           stderr: () => {},
@@ -198,14 +202,17 @@ function noTurnRunner(options: SdkUsageOptions, defaultTimeoutMs: number) {
 
 export function createSdkUsage(options: SdkUsageOptions): ReadUsage {
   const now = options.now ?? Date.now;
-  const runNoTurn = noTurnRunner(options, 10_000);
+  const runNoTurn = noTurnRunner(options, 10_000, []);
   return () =>
     runNoTurn(async (run) => {
       const ask = run.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET;
       if (typeof ask !== "function") return null;
       // Read only the plan, the auth method and the sign-in; e-mail and organisation stay in the SDK.
       const account = await run.accountInfo?.().catch(() => null);
-      options.onAccount?.(signedOutOf(account));
+      // With no settings loaded the SDK cannot see a sign-in kept in them: it may say "signed in",
+      // never "signed out" (that answer is unknown here).
+      const signedOut = signedOutOf(account);
+      options.onAccount?.(signedOut === true ? null : signedOut);
       const answer = await ask.call(run, { skipBehaviors: true });
       return parseUsage(answer, account, new Date(now()).toISOString());
     });
@@ -213,6 +220,7 @@ export function createSdkUsage(options: SdkUsageOptions): ReadUsage {
 
 /** FB-95: the same no-turn run without the usage request; about 0.1 s, no tokens. */
 export function createSdkSignedOutCheck(options: SdkUsageOptions): CheckSignedOut {
-  const runNoTurn = noTurnRunner(options, 5_000);
+  // The user's settings load: a sign-in kept there (apiKeyHelper, an env token, Bedrock) is seen.
+  const runNoTurn = noTurnRunner(options, 5_000, ["user"]);
   return () => runNoTurn(async (run) => signedOutOf(await run.accountInfo?.().catch(() => null)));
 }
