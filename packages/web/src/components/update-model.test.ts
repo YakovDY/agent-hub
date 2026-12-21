@@ -117,7 +117,7 @@ describe("updateView: one line per state", () => {
   it("rolled_back: the new version did not start, the old works, the reason in words", () => {
     const v = view({ state: "rolled_back", failedVersion: "0.9.0", reason: "migration" });
     expect(v.line).toBe(
-      "Версія 0.9.0 не запустилася, тому працює попередня, 0.8.0. Причина: нова версія не змогла відкрити дані хабу.",
+      "Версія 0.9.0 не запустилася, тому працює попередня, 0.8.0. Причина: нова версія не змогла відкрити дані хаба.",
     );
     expect(v.tone).toBe("warn");
     expect(view({ state: "rolled_back" }).line).toBe(
@@ -155,7 +155,7 @@ describe("reasons and errors", () => {
     ["hash", "пошкоджений"],
     ["space", "місця"],
     ["unpack", "розпакувати"],
-    ["migration", "дані хабу"],
+    ["migration", "дані хаба"],
     ["start", "не запустилася"],
     ["return", "agent-hub update"],
   ])("%s has words", (code, part) => {

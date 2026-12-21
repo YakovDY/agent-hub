@@ -54,7 +54,7 @@ describe("UpdatesCardView", () => {
   it("shows the version, the status line and one check button when up to date", () => {
     const html = render({});
     expect(html).toContain("Оновлення");
-    expect(html).toContain("Версія хабу: 0.8.0");
+    expect(html).toContain("Версія хаба: 0.8.0");
     expect(html).toContain("Це остання версія.");
     expect(html).toContain(`>${t("updates.check")}<`);
     expect(buttons(html)).toBe(1);
