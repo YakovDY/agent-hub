@@ -7,6 +7,7 @@ import { session } from "../auth/session.ts";
 import { AlertsSwitch } from "../components/AlertsSwitch.tsx";
 import { AppearanceSettings } from "../components/AppearanceSettings.tsx";
 import { SettingsCard } from "../components/SettingsCard.tsx";
+import { UpdatesCard } from "../components/UpdatesCard.tsx";
 import { t } from "../i18n/uk.ts";
 import { ProjectsSettings } from "../pages/ProjectsSettings.tsx";
 import { DevicePairing, DevicesList } from "../pages/SettingsPage.tsx";
@@ -107,6 +108,7 @@ export function PhoneSettings() {
         {devices && <DevicesList devices={devices} onRevoke={revoke} />}
         <DevicePairing remoteOrigin={remoteOrigin} />
       </SettingsCard>
+      <UpdatesCard />
       <SettingsCard title={t("phone.desktopHeading")}>
         <DesktopLinks />
       </SettingsCard>

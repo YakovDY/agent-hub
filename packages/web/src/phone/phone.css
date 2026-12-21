@@ -762,3 +762,8 @@
 .phone .fb-list {
   max-height: 50vh;
 }
+
+/* FB-64 D4: the quiet way back in the update card keeps a thumb-sized target. */
+.phone .update-rollback {
+  min-height: 44px;
+}

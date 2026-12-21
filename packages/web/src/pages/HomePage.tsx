@@ -9,6 +9,7 @@ import { AsleepGroup } from "../components/AsleepGroup.tsx";
 import { DropButton, type DropItem } from "../components/DropButton.tsx";
 import { renameFromUi } from "../components/RenameForm.tsx";
 import { orderSessions, SessionRow, useNow } from "../components/SessionRow.tsx";
+import { SettingsDot } from "../components/SettingsDot.tsx";
 import { Toggle } from "../components/Toggle.tsx";
 import { t } from "../i18n/uk.ts";
 import {
@@ -290,6 +291,7 @@ export function HomePage({
           </a>
           <a href="/settings" onClick={linkTo("/settings")}>
             {t("home.settings")}
+            <SettingsDot />
           </a>
         </nav>
       </div>

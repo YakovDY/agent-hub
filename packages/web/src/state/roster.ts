@@ -49,6 +49,8 @@ export interface RosterState {
   health: Health;
   /** `core.startedAt` of the loaded snapshot (no-hook banner baseline); null before one. */
   coreStartedAt: string | null;
+  /** FB-64: `core.version` of the loaded snapshot; null before one. */
+  coreVersion: string | null;
   /** FB-96: the OS the core runs on; null before a snapshot or from an older core. */
   coreOs: CoreOs | null;
   /** Open attention requests, oldest first (snapshot `attention`, then `attention.*`). */
@@ -109,6 +111,7 @@ const INITIAL: RosterState = {
   sessions: [],
   health: DEFAULT_HEALTH,
   coreStartedAt: null,
+  coreVersion: null,
   coreOs: null,
   attention: [],
   subagents: [],
@@ -281,6 +284,7 @@ export class RosterStore {
       sessions: snapshot.sessions,
       health: snapshot.health,
       coreStartedAt: snapshot.core.startedAt,
+      coreVersion: snapshot.core.version,
       coreOs: snapshot.core.os ?? null,
       attention: byOpenedAt([...snapshot.attention]),
       subagents: snapshot.subagents,
