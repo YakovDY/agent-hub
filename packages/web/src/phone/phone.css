@@ -740,3 +740,25 @@
 .phone .launch-trust {
   scroll-margin-bottom: calc(56px + 16px + env(safe-area-inset-bottom));
 }
+
+/* FB-96/97: the path field's actions and the folder browser's rows are 44 px targets. */
+.phone .path-field .inline {
+  flex-wrap: wrap;
+}
+
+.phone .path-field .inline input {
+  flex: 1 1 100%;
+}
+
+.phone .fb-open,
+.phone .fb-tool,
+.phone .fb-row,
+.phone .fb-crumb,
+.phone .fb-actions button,
+.phone .path-suggest {
+  min-height: 44px;
+}
+
+.phone .fb-list {
+  max-height: 50vh;
+}

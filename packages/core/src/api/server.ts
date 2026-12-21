@@ -16,6 +16,7 @@ import type { ArtifactService } from "../domain/artifacts.ts";
 import type { AttentionService } from "../domain/attention/requests.ts";
 import type { ConversationService } from "../domain/conversation.ts";
 import type { ConversationHub } from "../domain/conversation-hub.ts";
+import type { FolderRunner } from "../domain/folders-child.ts";
 import type { ProjectHistory } from "../domain/history.ts";
 import type { Metrics } from "../domain/metrics/index.ts";
 import type { Roster } from "../domain/roster.ts";
@@ -35,6 +36,7 @@ import { registerConversationRoutes } from "./conversation-routes.ts";
 import { registerDeviceRoutes } from "./devices-routes.ts";
 import { ApiError, installErrorHandling, isApiPath } from "./errors.ts";
 import { registerEventsSocket, WS_MAX_PAYLOAD_BYTES, type WsTimings } from "./events-socket.ts";
+import { registerFoldersRoute } from "./folders-route.ts";
 import { registerHistoryRoute } from "./history-route.ts";
 import { installHostGuard } from "./host-guard.ts";
 import { registerMetricsRoute } from "./metrics-route.ts";
@@ -79,6 +81,8 @@ export interface ApiContext {
   wsTimings?: Partial<WsTimings>;
   /** Project rules: `$HOME` for `~` and the forbidden-root check; roster window for removal. */
   projects: { homeDir: string; rosterWindowMs: number };
+  /** FB-97: the folder listing's child-process runner (default: the core's shared one). */
+  folderRunner?: FolderRunner;
   /** `Snapshot.core`: version, start time and last reconcile (= start until story 1.7). */
   snapshotCore: () => Snapshot["core"];
   /** Current `Health` (the roster's `agentsPoll`; other sources arrive in later stories). */
@@ -240,6 +244,7 @@ export async function buildApi(ctx: ApiContext): Promise<FastifyInstance> {
   registerWatchdogRoutes(app, ctx);
   registerSessionCommandsRoute(app, ctx);
   registerProjectCommandsRoute(app, ctx);
+  registerFoldersRoute(app, ctx);
   registerProjectModelsRoute(app, ctx);
   registerProjectLaunchRoute(app, ctx);
   registerUsageRoutes(app, ctx);

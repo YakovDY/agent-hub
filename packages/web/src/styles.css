@@ -5239,3 +5239,181 @@ a.row-action:hover {
 .question-options .question-picked > span:first-child {
   font-weight: 600;
 }
+
+/* ---------- Project path and folder browser (FB-96, FB-97) ---------- */
+
+.path-field {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.path-form {
+  margin: 0;
+  font-size: var(--text-xs);
+}
+
+.path-problem {
+  display: grid;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+}
+
+.path-problem p {
+  margin: 0;
+}
+
+.path-suggest {
+  justify-self: start;
+  max-width: 100%;
+  height: auto;
+  min-height: var(--control-h-sm);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.path-field .inline button {
+  flex: none;
+}
+
+.folder-browser {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m);
+  background: var(--surface-sunken);
+}
+
+.folder-browser:focus,
+.fb-list:focus {
+  outline: none;
+}
+
+.folder-browser:focus-visible,
+.fb-list:focus-visible {
+  outline: var(--focus-w) solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.fb-crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fb-crumbs li:not(:last-child)::after {
+  content: "›";
+  margin-left: var(--space-1);
+  color: var(--text-muted);
+}
+
+.fb-crumb {
+  height: auto;
+  min-height: 0;
+  max-width: 100%;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: var(--accent-text);
+  text-align: left;
+  overflow-wrap: anywhere;
+  font-size: var(--text-sm);
+}
+
+.fb-crumb[aria-current="location"] {
+  color: var(--text);
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.fb-tools,
+.fb-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.fb-tool {
+  min-height: 0;
+  height: auto;
+  padding: 2px var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.fb-tool[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+/* One scrollbar: the list scrolls inside a limited height. */
+.fb-list {
+  max-height: min(40vh, 320px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  transition: opacity 0.12s;
+}
+
+.fb-list[data-loading="true"] {
+  opacity: 0.5;
+}
+
+.fb-list p {
+  margin: var(--space-1) var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.fb-rows {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fb-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: var(--space-2);
+  width: 100%;
+  height: auto;
+  min-height: var(--control-h);
+  padding: var(--space-1) var(--space-2);
+  border-color: transparent;
+  background: transparent;
+  text-align: left;
+}
+
+.fb-row:hover {
+  background: var(--control-bg-hover);
+}
+
+.fb-icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--text-muted);
+}
+
+.fb-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.fb-word {
+  flex: none;
+  max-width: 45%;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.fb-note {
+  margin: 0;
+  font-size: var(--text-xs);
+}

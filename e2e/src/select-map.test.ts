@@ -21,6 +21,14 @@ describe("planFor", () => {
     expect(plan).toMatchObject({ gate: [], files: [], all: false });
   });
 
+  it("FB-97: the folder browser selects no e2e", () => {
+    const plan = planFor([
+      "packages/core/src/domain/folders.ts",
+      "packages/core/src/api/folders-route.ts",
+    ]);
+    expect(plan).toMatchObject({ gate: [], files: [], all: false });
+  });
+
   it("maps hook ingress to hooks, held-hook, attention and gate E01/E03", () => {
     const plan = planFor(["packages/provider-claude/src/hook-ingress/ingress.ts"]);
     expect(plan.gate).toEqual(["E01", "E03"]);

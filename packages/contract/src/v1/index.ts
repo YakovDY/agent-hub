@@ -105,6 +105,7 @@ import {
   SessionRemovedData,
   SessionUpdatedData,
 } from "./events.ts";
+import { CoreOs, FolderEntry, FolderListing, FolderStatus } from "./folders.ts";
 import { Meta } from "./meta.ts";
 import { FreshnessRow, TrendMetrics, WeeklyMetrics } from "./metrics.ts";
 import { EffortLevel, ProjectModel, ProjectModels } from "./project-models.ts";
@@ -319,6 +320,7 @@ export {
   SessionRemovedData,
   SessionUpdatedData,
 } from "./events.ts";
+export { CoreOs, FolderEntry, FolderListing, FolderStatus } from "./folders.ts";
 export { isIgnoredByAny, matchesIgnoredFolder } from "./ignored-folders.ts";
 export { Epoch, Meta } from "./meta.ts";
 export {
@@ -667,6 +669,10 @@ export const v1Schemas = {
   ContextCategory,
   SessionContextDetail,
   LaunchCandidate,
+  CoreOs,
+  FolderStatus,
+  FolderEntry,
+  FolderListing,
   ProjectLaunch,
   ProviderUpdatedData,
   ProviderUsageData,

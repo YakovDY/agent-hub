@@ -37,7 +37,7 @@ import {
 import { accepted, registerCommand, rejected } from "./commands.ts";
 import type { ApiContext } from "./server.ts";
 
-const PATH_STATUS: Record<PathRejection, number> = {
+export const PATH_STATUS: Record<PathRejection, number> = {
   path_not_found: 400,
   path_not_directory: 400,
   path_forbidden: 400,
