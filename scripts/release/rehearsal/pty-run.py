@@ -2,7 +2,7 @@
 # FB-98 rehearsal, inside the container: runs a command on a pseudo terminal and answers its
 # questions. Usage: pty-run.py <answers, comma separated, e.g. y,y> <command...>
 # Every output line that ends with "[y/N] " is a question; the next answer is typed in.
-import os, pty, select, sys, time
+import os, pty, re, select, sys, time
 
 answers = [a for a in sys.argv[1].split(",") if a != ""]
 argv = sys.argv[2:]
@@ -25,7 +25,9 @@ while time.time() < deadline:
         sys.stdout.buffer.write(data)
         sys.stdout.flush()
         buf += data
-        if buf.rstrip(b" ").endswith(b"[y/N]") or buf.endswith(b"[y/N] "):
+        # readline redraws the line with escape sequences after the prompt: look at the text only
+        plain = re.sub(rb"\x1b\[[0-9;?]*[A-Za-z]", b"", buf)
+        if plain.rstrip(b" ").endswith(b"[y/N]"):
             answer = answers[asked] if asked < len(answers) else "n"
             asked += 1
             os.write(fd, (answer + "\n").encode())
