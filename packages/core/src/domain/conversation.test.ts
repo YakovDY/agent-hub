@@ -27,7 +27,15 @@ const item = (itemId: string, n: number): ConversationItem => ({
   cut: false,
   text: itemId,
 });
-const record = (provider = "claude") => ({ provider, projectId: "prj", cwd: "/p", live: true });
+const record = (provider = "claude", extra: Record<string, unknown> = {}) => ({
+  provider,
+  projectId: "prj",
+  cwd: "/p",
+  live: true,
+  hubTitle: null,
+  title: null,
+  ...extra,
+});
 
 /** A plugin whose transcript is `all`, paged in the plugin's own cursors (the item index). */
 function plugin(all: ConversationItem[]) {
@@ -229,5 +237,55 @@ describe("ConversationService on the gateway", () => {
     expect(trace.agentId).toBe("a1");
     expect(trace.items.map((i) => i.itemId)).toEqual(["i1"]);
     expect(trace.olderCursor).not.toBeNull();
+  });
+});
+
+describe("the page's session field (FB-101)", () => {
+  const make = (
+    fake: ReturnType<typeof plugin>,
+    options: { record?: unknown; located?: unknown; memory?: string | null } = {},
+  ) =>
+    new ConversationService({
+      gateway: fake.gateway as never,
+      session: () => options.record as never,
+      project: () => ({ projectId: "prj", rootPath: "/p" }),
+      projects: () => [{ projectId: "prj", rootPath: "/p" }],
+      history: { locate: async () => options.located ?? null } as never,
+      memoryTitle: () => options.memory ?? null,
+    });
+
+  it("names the project and the stored session's title, the hub's own name first", async () => {
+    const fake = plugin([item("i0", 0)]);
+    const stored = make(fake, { record: record("claude", { title: "Hook", hubTitle: "Mine" }) });
+    expect((await stored.page("s1", { before: null, limit: 5 })).session).toEqual({
+      projectId: "prj",
+      title: "Mine",
+    });
+    const hook = make(fake, { record: record("claude", { title: "Hook" }), memory: "Launch" });
+    expect((await hook.page("s1", { before: null, limit: 5 })).session?.title).toBe("Launch");
+    const bare = make(fake, { record: record("claude", { title: "Hook" }) });
+    expect((await bare.page("s1", { before: null, limit: 5 })).session?.title).toBe("Hook");
+  });
+
+  it("takes the project and title the history derives for a session only in transcripts", async () => {
+    const fake = plugin([item("i0", 0)]);
+    const svc = make(fake, { located: { projectId: "prj", dir: "/p", title: "From history" } });
+    expect((await svc.page("old-session", { before: null, limit: 5 })).session).toEqual({
+      projectId: "prj",
+      title: "From history",
+    });
+    const untitled = make(fake, { located: { projectId: "prj", dir: "/p", title: null } });
+    expect((await untitled.page("old-session", { before: null, limit: 5 })).session).toEqual({
+      projectId: "prj",
+      title: null,
+    });
+  });
+
+  it("a subagent trace carries it too", async () => {
+    const fake = plugin([item("i0", 0)]);
+    const svc = make(fake, { located: { projectId: "prj", dir: "/p", title: "From history" } });
+    const trace = await svc.subagentPage("old-session", "agent1", { before: null, limit: 5 });
+    expect(trace.agentId).toBe("agent1");
+    expect(trace.session).toEqual({ projectId: "prj", title: "From history" });
   });
 });

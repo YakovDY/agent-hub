@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "./client.ts";
 import {
   COMMANDS_TIMEOUT_MS,
+  getComposerCommands,
   getProjectCommands,
   getProjectModels,
   getSessionCommands,
@@ -94,5 +95,26 @@ describe("FB-84", () => {
   it("the web read outlasts the gateway's op limit for both listings", () => {
     expect(COMMANDS_TIMEOUT_MS).toBeGreaterThan(OP_TIMEOUT_MS["commands.list"]);
     expect(COMMANDS_TIMEOUT_MS).toBeGreaterThan(OP_TIMEOUT_MS["models.list"]);
+  });
+});
+
+describe("getComposerCommands (FB-101)", () => {
+  const body = { sessionId: "s1", commands: [], skills: [] };
+  it("asks the session route for a roster session", async () => {
+    const calls = stubFetch(200, body);
+    await getComposerCommands("tok", "s 1", true, "prj_1").catch(() => {});
+    expect(calls[0]).toContain("/api/v1/sessions/s%201/commands");
+  });
+
+  it("asks the project's list for a session the roster lacks, with the provider", async () => {
+    const calls = stubFetch(200, body);
+    await getComposerCommands("tok", "s1", false, "prj 1", "other").catch(() => {});
+    expect(calls[0]).toContain("/api/v1/projects/prj%201/commands?provider=other");
+  });
+
+  it("keeps the session route when the project is unknown", async () => {
+    const calls = stubFetch(200, body);
+    await getComposerCommands("tok", "s1", false, undefined).catch(() => {});
+    expect(calls[0]).toContain("/api/v1/sessions/s1/commands");
   });
 });

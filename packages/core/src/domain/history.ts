@@ -249,7 +249,7 @@ export class ProjectHistory {
   async locate(
     sessionId: string,
     projects: readonly HistoryProject[],
-  ): Promise<{ projectId: string; dir: string } | null> {
+  ): Promise<{ projectId: string; dir: string; title: string | null } | null> {
     const plugin = this.providerOfId(sessionId);
     if (plugin !== null) return this.locatePlugin(sessionId, plugin, projects);
     let failed = false;
@@ -268,7 +268,11 @@ export class ProjectHistory {
       // A session of a git worktree outside the root (`includeWorktrees`) is not read.
       const cwd = found.entry.cwd;
       if (cwd !== null && !isUnder(cwd, project.rootPath)) continue;
-      return { projectId: project.projectId, dir: cwd ?? found.dir };
+      return {
+        projectId: project.projectId,
+        dir: cwd ?? found.dir,
+        title: this.titleOf(found.entry, record),
+      };
     }
     if (failed) throw new HistoryUnavailable();
     return null;
@@ -279,7 +283,7 @@ export class ProjectHistory {
     sessionId: string,
     provider: string,
     projects: readonly HistoryProject[],
-  ): Promise<{ projectId: string; dir: string } | null> {
+  ): Promise<{ projectId: string; dir: string; title: string | null } | null> {
     let failed = false;
     for (let at = 0; at < projects.length; at += LOCATE_PARALLEL) {
       const chunk = projects.slice(at, at + LOCATE_PARALLEL);
@@ -296,7 +300,11 @@ export class ProjectHistory {
         if (!found) continue;
         const record = this.options.session(sessionId);
         if (record && record.projectId !== project.projectId) continue;
-        return { projectId: project.projectId, dir: found.entry.cwd ?? found.dir };
+        return {
+          projectId: project.projectId,
+          dir: found.entry.cwd ?? found.dir,
+          title: this.titleOf(found.entry, record),
+        };
       }
     }
     if (failed) throw new HistoryUnavailable();
@@ -633,6 +641,17 @@ export class ProjectHistory {
     return merged;
   }
 
+  /** FB-101: the title the history list shows (the hub's own name first); one rule for the list and a located session. */
+  private titleOf(entry: HistoryEntry, record: SessionRecord | undefined): string | null {
+    return (
+      record?.hubTitle ??
+      entry.customTitle ??
+      this.options.memoryTitle?.(entry.sessionId) ??
+      record?.title ??
+      entry.summary
+    );
+  }
+
   /** The hub join for this request (never cached): non-live items within `historyDays`. */
   private join(project: HistoryProject, merged: Merged[], now: number): SessionHistoryItem[] {
     const cutoff = now - this.options.historyMs;
@@ -656,12 +675,7 @@ export class ProjectHistory {
         item: {
           sessionId: entry.sessionId,
           projectId: project.projectId,
-          title:
-            record?.hubTitle ??
-            entry.customTitle ??
-            this.options.memoryTitle?.(entry.sessionId) ??
-            record?.title ??
-            entry.summary,
+          title: this.titleOf(entry, record),
           relativeCwd: record ? record.relativeCwd : relativeOf(project.rootPath, entry, dir),
           state: (record ? record.state : state) === "ended" ? "ended" : "asleep",
           removed: record ? record.removedAt !== null : false,

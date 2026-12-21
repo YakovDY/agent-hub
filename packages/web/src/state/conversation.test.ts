@@ -418,6 +418,21 @@ describe("conversation store", () => {
   });
 });
 
+describe("session of the page (FB-101)", () => {
+  it("keeps the page's project and title, also after a one-item status read", async () => {
+    const { store } = setup([
+      page(range(1, 2), { session: { projectId: "prj_1", title: "Named" } }),
+      page([item(9)], { session: { projectId: "prj_1", title: "Renamed" } }),
+    ]);
+    expect(store.getState().session).toBeNull();
+    store.start();
+    await flush();
+    expect(store.getState().session).toEqual({ projectId: "prj_1", title: "Named" });
+    await store.refreshStatus();
+    expect(store.getState().session?.title).toBe("Renamed");
+  });
+});
+
 describe("refreshStatus (FB-90)", () => {
   it("takes only live and removed from a one-item read; items, cursor and loads stay", async () => {
     const { store } = setup([

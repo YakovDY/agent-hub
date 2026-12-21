@@ -54,6 +54,22 @@ export function getSessionCommands(
 }
 
 /**
+ * FB-101: the composer's list. A session the roster lacks (opened from the history) has no
+ * session route (404), so a known project's list serves; otherwise the session's own.
+ */
+export function getComposerCommands(
+  token: string,
+  sessionId: string,
+  inRoster: boolean,
+  projectId: string | undefined,
+  provider?: string,
+): Promise<SessionCommands> {
+  return !inRoster && projectId !== undefined
+    ? getProjectCommands(token, projectId, undefined, provider)
+    : getSessionCommands(token, sessionId);
+}
+
+/**
  * `GET /api/v1/projects/{projectId}/models` (FB-68): the models and effort levels Claude Code
  * offers at the project's root, the project's default marked; for the launch form's pickers.
  */

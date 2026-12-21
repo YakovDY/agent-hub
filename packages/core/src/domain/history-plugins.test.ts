@@ -356,12 +356,15 @@ describe("history of other providers (FB-49 P14)", () => {
     const project = { projectId: "prj_A", rootPath: ROOT };
     expect(r.history.providerOfId("ref:p1")).toBe("ref");
     expect(r.history.providerOfId("c1")).toBeNull();
-    expect(await r.history.locate("ref:p1", [project])).toEqual({
+    expect(await r.history.locate("ref:p1", [project])).toMatchObject({
       projectId: "prj_A",
       dir: `${ROOT}/sub`,
     });
     expect(await r.history.locate("ref:nope", [project])).toBeNull();
-    expect(await r.history.locate("c1", [project])).toEqual({ projectId: "prj_A", dir: ROOT });
+    expect(await r.history.locate("c1", [project])).toMatchObject({
+      projectId: "prj_A",
+      dir: ROOT,
+    });
   });
 
   it("locates a prefixed id by asking only that provider, to the first hit", async () => {
