@@ -9,7 +9,7 @@
  * HTTP status or error code.
  */
 import { randomBytes } from "node:crypto";
-import { EventTypes, type PushPayload } from "@agent-hub/contract";
+import { EventTypes, isAccountAlert, type PushPayload, type Session } from "@agent-hub/contract";
 import webpush from "web-push";
 import type { EventBus } from "../../events/bus.ts";
 import type { Logger } from "../../log.ts";
@@ -68,9 +68,18 @@ export interface OpenRequest {
   quiet?: boolean;
 }
 
+/** FB-95: a provider with a session that has an account alert; only a boolean of its project. */
+export interface AccountAlert {
+  provider: string;
+  /** The session's project is inactive (FB-18): it never triggers a push. */
+  quiet: boolean;
+}
+
 export interface PushSenderOptions {
   /** Open attention requests: ids and opening times only. */
   openRequests: () => OpenRequest[];
+  /** FB-95: the roster's sessions that have an account alert now; absent: no account push. */
+  accountAlerts?: () => AccountAlert[];
   store: PushStore;
   send: PushSend;
   /** Checked again before each send (scheme, host, length). */
@@ -91,6 +100,11 @@ export class PushSender {
   private readonly known = new Set<string>();
   private readonly waiting = new Map<string, unknown>();
   private readonly retries = new Set<unknown>();
+  /** FB-95: providers whose account alert was pushed (or was there at boot) and no turn has ended well since. */
+  private readonly accountPushed = new Set<string>();
+  private readonly accountWaiting = new Map<string, unknown>();
+  /** FB-95: the last state of each session seen on the bus (a turn end is working/waiting → idle). */
+  private readonly states = new Map<string, string>();
   private readonly unsubscribes: Array<() => void> = [];
   private stopped = false;
 
@@ -112,6 +126,8 @@ export class PushSender {
       this.known.add(request.id);
       if (at - request.openedAt <= restartWindowMs) this.schedule(request);
     }
+    // FB-95: an alert stored before the restart had its push already.
+    for (const alert of this.accountAlertsNow()) this.accountPushed.add(alert.provider);
   }
 
   /** Scans on `attention.opened`, `attention.resolved` and a reconcile's release (bus held). */
@@ -123,6 +139,13 @@ export class PushSender {
           event.type === EventTypes.attentionResolved
         ) {
           this.scan();
+        } else if (
+          event.type === EventTypes.sessionAdded ||
+          event.type === EventTypes.sessionUpdated
+        ) {
+          this.sessionSeen((event.data as { session: Session }).session);
+        } else if (event.type === EventTypes.sessionRemoved) {
+          this.states.delete((event.data as { sessionId: string }).sessionId);
         }
       }),
       bus.onControl(() => this.scan()),
@@ -154,6 +177,60 @@ export class PushSender {
     }
   }
 
+  /**
+   * FB-95: one `account` push per provider when a session of an active project gets an account
+   * alert, after `pushDelayMs`, if some session of the provider still has one then. Not again
+   * until a turn of that provider ends with no account alert (a retry clears the alert and sets
+   * it again: that is no new alert). Only ids, states and alerts of the roster are read.
+   */
+  private sessionSeen(session: Session): void {
+    if (this.stopped) return;
+    const provider = session.provider ?? "";
+    const before = this.states.get(session.sessionId);
+    this.states.set(session.sessionId, session.state);
+    const turnEnded = (before === "working" || before === "waiting") && session.state === "idle";
+    if (turnEnded && !isAccountAlert(session.alert)) this.accountPushed.delete(provider);
+    if (!isAccountAlert(session.alert)) return;
+    if (this.accountPushed.has(provider)) return;
+    if (!this.accountAlertsNow().some((alert) => alert.provider === provider && !alert.quiet)) {
+      return;
+    }
+    this.accountPushed.add(provider);
+    const handle = this.options.timers.set(() => {
+      this.accountWaiting.delete(provider);
+      this.fireAccount(provider);
+    }, this.options.delayMs);
+    this.accountWaiting.set(provider, handle);
+  }
+
+  private accountAlertsNow(): AccountAlert[] {
+    try {
+      return this.options.accountAlerts?.() ?? [];
+    } catch {
+      return [];
+    }
+  }
+
+  private accountOpen(provider: string): boolean {
+    return this.accountAlertsNow().some((alert) => alert.provider === provider);
+  }
+
+  private fireAccount(provider: string): void {
+    if (this.stopped || !this.accountOpen(provider)) return;
+    let rows: PushRow[];
+    try {
+      rows = this.options.store.list();
+    } catch (error) {
+      this.options.log.error("push_store_failed", { name: errorName(error) });
+      return;
+    }
+    // A random id: nothing of the session, project or provider is in the push.
+    const id = `acc_${randomBytes(12).toString("hex")}`;
+    for (const row of rows) {
+      void this.attempt(row.deviceId, id, 0, "account", () => this.accountOpen(provider));
+    }
+  }
+
   /** One `t: test` push to `deviceId`: a single attempt, no retry. */
   async sendTest(deviceId: string): Promise<{ delivered: boolean } | "not_subscribed"> {
     const row = this.options.store.get(deviceId);
@@ -167,7 +244,9 @@ export class PushSender {
     this.stopped = true;
     for (const handle of this.waiting.values()) this.options.timers.clear(handle);
     for (const handle of this.retries) this.options.timers.clear(handle);
+    for (const handle of this.accountWaiting.values()) this.options.timers.clear(handle);
     this.waiting.clear();
+    this.accountWaiting.clear();
     this.retries.clear();
     for (const unsubscribe of this.unsubscribes.splice(0)) unsubscribe();
   }
@@ -202,21 +281,29 @@ export class PushSender {
       this.options.log.error("push_store_failed", { name: errorName(error) });
       return;
     }
-    for (const row of rows) void this.attempt(row.deviceId, id, 0);
+    for (const row of rows) {
+      void this.attempt(row.deviceId, id, 0, "attention", () => this.isOpen(id));
+    }
   }
 
-  private async attempt(deviceId: string, id: string, retried: 0 | 1): Promise<void> {
+  private async attempt(
+    deviceId: string,
+    id: string,
+    retried: 0 | 1,
+    type: "attention" | "account",
+    stillOpen: () => boolean,
+  ): Promise<void> {
     if (this.stopped) return;
     const row = this.safe(() => this.options.store.get(deviceId));
     if (!row) return;
-    const outcome = await this.deliver(row, { v: 1, t: "attention", id });
+    const outcome = await this.deliver(row, { v: 1, t: type, id });
     if (outcome.ok || this.stopped || retried === 1) return;
     if (outcome.status === 404 || outcome.status === 410) return;
     const handle = this.options.timers.set(() => {
       this.retries.delete(handle);
-      if (this.stopped || !this.isOpen(id)) return;
+      if (this.stopped || !stillOpen()) return;
       if (!this.safe(() => this.options.store.get(deviceId))) return;
-      void this.attempt(deviceId, id, 1);
+      void this.attempt(deviceId, id, 1, type, stillOpen);
     }, this.options.retryMs ?? RETRY_MS);
     this.retries.add(handle);
   }

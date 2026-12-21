@@ -98,6 +98,11 @@ describe("X7: host environment and the claude program on win32", () => {
         "darwin",
       ),
     ).toEqual({ A: "b", PWD: "/w" });
+    // FB-95: the profile folder stays.
+    expect(cleanHostEnv({ CLAUDE_CONFIG_DIR: "/p", CLAUDE_X: "1" }, "/w", "darwin")).toEqual({
+      CLAUDE_CONFIG_DIR: "/p",
+      PWD: "/w",
+    });
   });
 
   it("resolves a claude.cmd shim to its exe; the host spec and the poller get the exe", () => {

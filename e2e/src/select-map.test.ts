@@ -44,7 +44,16 @@ describe("planFor", () => {
   it("maps remote access and auth to remote, push and gate E06", () => {
     const plan = planFor(["packages/core/src/api/auth/pairing.ts"]);
     expect(plan.gate).toEqual(["E06"]);
-    expect(plan.files).toEqual(["push", "remote"]);
+    expect(plan.files).toEqual(["push", "remote", "signed-out"]);
+  });
+
+  it("FB-95: the account and folder-trust code selects the signed-out e2e only", () => {
+    const plan = planFor([
+      "packages/provider-claude/src/account.ts",
+      "packages/provider-claude/src/folder-trust.ts",
+      "packages/core/src/providers/launch.ts",
+    ]);
+    expect(plan).toMatchObject({ gate: [], files: ["signed-out"], all: false });
   });
 
   it("maps the upload store, routes and attachment reader to uploads", () => {
@@ -80,7 +89,7 @@ describe("planFor", () => {
     ]) {
       expect(planFor([path])).toMatchObject({
         gate: [],
-        files: ["providers", "providers-mixed"],
+        files: ["providers", "providers-mixed", "signed-out"],
         all: false,
       });
     }

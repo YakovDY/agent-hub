@@ -230,6 +230,7 @@ describe("retention job", () => {
       "hub-pre-0024.db",
       "hub-pre-0025.db",
       "hub-pre-0026.db",
+      "hub-pre-0027.db",
     ]);
     expect(statSync(join(backupDir, "hub-2026-12-20.db")).size).toBeGreaterThan(0);
 

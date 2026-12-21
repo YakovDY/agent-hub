@@ -153,6 +153,31 @@ export function setProjectActive(db: Db, id: string, active: boolean, updatedAt:
   );
 }
 
+/** FB-95: when the user trusted the project's folder through the hub, or null. */
+export function folderTrustedAt(db: Db, id: string): number | null {
+  const row = db.prepare("SELECT folder_trusted_at AS at FROM projects WHERE id = ?").get(id) as
+    | { at: number | null }
+    | undefined;
+  return row?.at ?? null;
+}
+
+/** FB-95: keeps the user's answer (the first time stays). */
+export function markFolderTrusted(db: Db, id: string, at: number): void {
+  db.prepare(
+    "UPDATE projects SET folder_trusted_at = COALESCE(folder_trusted_at, ?) WHERE id = ?",
+  ).run(at, id);
+}
+
+/** FB-95: the project has a stored session; removed ones count. */
+export function projectHasSessions(db: Db, id: string): boolean {
+  return db.prepare("SELECT 1 FROM sessions WHERE project_id = ? LIMIT 1").get(id) !== undefined;
+}
+
+/** FB-95: no trust question for this project (trusted through the hub, or it has sessions). */
+export function folderTrustKnown(db: Db, id: string): boolean {
+  return folderTrustedAt(db, id) !== null || projectHasSessions(db, id);
+}
+
 /** Deletes the project; its `sessions` rows go with it (ON DELETE CASCADE). */
 export function deleteProject(db: Db, id: string): boolean {
   return Number(db.prepare("DELETE FROM projects WHERE id = ?").run(id).changes) > 0;

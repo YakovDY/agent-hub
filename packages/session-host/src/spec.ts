@@ -37,13 +37,18 @@ export function readStdin(stream: NodeJS.ReadableStream = process.stdin): Promis
  * The environment the host hands the SDK (Architect decision, E02 story 2): the host's env
  * minus every inherited `CLAUDE_*` variable, `CLAUDECODE` and every `AGENT_HUB_*`, so nothing
  * of a parent Claude Code session or of the hub reaches the agent. The SDK then adds what the
- * CLI needs itself (`CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_AGENT_SDK_VERSION`, …).
+ * CLI needs itself (`CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_AGENT_SDK_VERSION`, …). FB-95: only
+ * `CLAUDE_CONFIG_DIR` stays, the profile folder the core itself follows.
  */
 export function sdkEnv(
   env: Record<string, string | undefined>,
 ): Record<string, string | undefined> {
   const out: Record<string, string | undefined> = {};
   for (const [key, value] of Object.entries(env)) {
+    if (key === "CLAUDE_CONFIG_DIR") {
+      out[key] = value;
+      continue;
+    }
     if (key.startsWith("CLAUDE_") || key === "CLAUDECODE" || key.startsWith("AGENT_HUB_")) {
       continue;
     }

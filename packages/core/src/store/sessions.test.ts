@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { Session } from "@agent-hub/contract";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type Db, openStore } from "./db.ts";
-import { insertProject } from "./projects.ts";
+import { folderTrustedAt, folderTrustKnown, insertProject, markFolderTrusted } from "./projects.ts";
 import {
   loadSessions,
   projectSessionCwds,
@@ -76,6 +76,18 @@ describe("sessions store", () => {
   afterEach(() => {
     db.close();
     rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("keeps the folder trust answer once, and a stored session (removed too) ends the question (FB-95)", () => {
+    expect(folderTrustedAt(db, "prj_A")).toBeNull();
+    expect(folderTrustKnown(db, "prj_A")).toBe(false);
+    markFolderTrusted(db, "prj_A", 100);
+    markFolderTrusted(db, "prj_A", 200);
+    expect(folderTrustedAt(db, "prj_A")).toBe(100);
+    expect(folderTrustKnown(db, "prj_A")).toBe(true);
+    db.prepare("UPDATE projects SET folder_trusted_at = NULL").run();
+    upsertSession(db, record({ removedAt: T + 5 }));
+    expect(folderTrustKnown(db, "prj_A")).toBe(true);
   });
 
   it("writes exactly the arch-epic's metadata columns", () => {

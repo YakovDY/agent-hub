@@ -94,6 +94,7 @@ export function registerSteerCommands(
         effort: body.effort,
         provider: body.provider,
         options: body.options,
+        trustFolder: body.trustFolder,
         deviceId: call.deviceId,
       });
       if (!outcome.ok) {

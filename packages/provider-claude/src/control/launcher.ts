@@ -85,8 +85,10 @@ export function hostExecArgv(entry: string): string[] {
 
 /**
  * The host's environment (AD-39; Architect decision, E02 story 2): the core's env minus every
- * `CLAUDE_*` variable, `CLAUDECODE` and every `AGENT_HUB_*` variable, `PWD` = the host's
- * working directory (the project root for a launch, the session's recorded cwd for a continue).
+ * `CLAUDE_*` variable but `CLAUDE_CONFIG_DIR` (FB-95: the user's choice of profile, which the
+ * core's own transcript reading follows too), `CLAUDECODE` and every `AGENT_HUB_*` variable,
+ * `PWD` = the host's working directory (the project root for a launch, the session's recorded
+ * cwd for a continue).
  */
 export function cleanHostEnv(
   env: NodeJS.ProcessEnv,
@@ -98,6 +100,10 @@ export function cleanHostEnv(
   const out: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(env)) {
     const name = win ? key.toUpperCase() : key;
+    if (name === "CLAUDE_CONFIG_DIR") {
+      out[key] = value;
+      continue;
+    }
     if (name.startsWith("CLAUDE_") || name === "CLAUDECODE" || name.startsWith("AGENT_HUB_")) {
       continue;
     }

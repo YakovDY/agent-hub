@@ -119,6 +119,66 @@ describe("gatewayControl: launch and continue", () => {
     );
   });
 
+  describe("folder trust (FB-95)", () => {
+    const trusting = (call: ReturnType<typeof vi.fn>, known = false) => {
+      const marked: string[] = [];
+      const port = gatewayControl({
+        ...launchOptions,
+        gateway: { call } as never,
+        trust: { known: () => known, markTrusted: (id) => marked.push(id) },
+      });
+      return { port, marked };
+    };
+    const ops = (call: ReturnType<typeof vi.fn>) => call.mock.calls.map((c) => c[1]);
+
+    it("refuses 409 when the plugin asks and the hub has no record, before anything starts", async () => {
+      const call = vi.fn(async (_t: unknown, op: string) =>
+        op === "launch.describe" ? { folderTrust: "ask" } : { sessionId: "x" },
+      );
+      const { port, marked } = trusting(call);
+      await expect(port.launch({ projectId: "p1", prompt: "go" })).resolves.toMatchObject({
+        ok: false,
+        status: 409,
+        code: ErrorCodes.folderTrustRequired,
+      });
+      expect(ops(call)).toEqual(["launch.describe"]);
+      expect(marked).toEqual([]);
+    });
+
+    it("stores the answer before launching with trustFolder, and asks nobody", async () => {
+      const call = vi.fn(async () => ({ sessionId: "x" }));
+      const { port, marked } = trusting(call);
+      await expect(
+        port.launch({ projectId: "p1", prompt: "go", trustFolder: true }),
+      ).resolves.toMatchObject({ ok: true });
+      expect(marked).toEqual(["p1"]);
+      expect(ops(call)).toEqual(["session.launch"]);
+    });
+
+    it("goes on without a call when the hub knows the project, or the plugin does not ask", async () => {
+      const known = vi.fn(async () => ({ sessionId: "x" }));
+      await trusting(known, true).port.launch({ projectId: "p1", prompt: "go" });
+      expect(ops(known)).toEqual(["session.launch"]);
+      const fine = vi.fn(async (_t: unknown, op: string) =>
+        op === "launch.describe" ? { folderTrust: "trusted" } : { sessionId: "x" },
+      );
+      await expect(
+        trusting(fine).port.launch({ projectId: "p1", prompt: "go" }),
+      ).resolves.toMatchObject({ ok: true });
+    });
+
+    it("refuses with its own error when the plugin cannot answer, never skipping the question", async () => {
+      const call = vi.fn(async (_t: unknown, op: string) => {
+        if (op === "launch.describe") throw new Error("down");
+        return { sessionId: "x" };
+      });
+      await expect(
+        trusting(call).port.launch({ projectId: "p1", prompt: "go" }),
+      ).resolves.toMatchObject({ ok: false, status: 502, code: ErrorCodes.launchFailed });
+      expect(ops(call)).toEqual(["launch.describe"]);
+    });
+  });
+
   it("refuses an unknown project and a provider_required ambiguity with the API codes", async () => {
     const port = gatewayControl({
       ...launchOptions,

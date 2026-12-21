@@ -31,6 +31,29 @@ function service(providers: ProviderInfo[], available: Record<string, boolean> =
   return { launch, calls };
 }
 
+describe("LaunchService: sign-in warning and folder trust (FB-95)", () => {
+  const described = (extra: Record<string, unknown>, known = false) =>
+    new LaunchService({
+      gateway: { call: (async () => ({ available: true, options: [], ...extra })) as never },
+      providers: () => [info("a")],
+      markersMatch: () => false,
+      rootOf: () => "/proj",
+      trustKnown: () => known,
+    });
+
+  it("passes the plugin's warning and asks for trust only when needed", async () => {
+    const [ask] = (
+      await described({ warningCode: "signed_out", folderTrust: "ask" }).candidates("p1")
+    ).providers;
+    expect(ask).toMatchObject({ warningCode: "signed_out", trustRequired: true });
+    const [known] = (await described({ folderTrust: "ask" }, true).candidates("p1")).providers;
+    expect(known).not.toHaveProperty("trustRequired");
+    const [trusted] = (await described({ folderTrust: "trusted" }).candidates("p1")).providers;
+    expect(trusted).not.toHaveProperty("trustRequired");
+    expect(trusted).not.toHaveProperty("warningCode");
+  });
+});
+
 describe("LaunchService", () => {
   it("lists launch-capable providers with markersMatch and keeps a failing one unavailable", async () => {
     const { launch } = service([

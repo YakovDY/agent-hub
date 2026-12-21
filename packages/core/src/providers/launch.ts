@@ -23,6 +23,8 @@ export interface LaunchServiceOptions {
   markersMatch: (projectId: string, provider: string) => boolean;
   /** A registered project's root, or null. */
   rootOf: (projectId: string) => string | null;
+  /** FB-95: the project needs no trust question (trusted through the hub, or has sessions). */
+  trustKnown?: (projectId: string) => boolean;
 }
 
 export class LaunchService {
@@ -62,6 +64,11 @@ export class LaunchService {
           ...(described.reasonCode !== undefined ? { reasonCode: described.reasonCode } : {}),
           markersMatch,
           options: described.options,
+          ...(described.warningCode !== undefined ? { warningCode: described.warningCode } : {}),
+          // FB-95: the question is only for a folder the agent does not trust and the hub never saw.
+          ...(described.folderTrust === "ask" && this.options.trustKnown?.(projectId) !== true
+            ? { trustRequired: true }
+            : {}),
         });
       } catch {
         // A plugin that cannot describe is listed as unavailable, never hidden silently.

@@ -11,7 +11,7 @@
  */
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { EventTypes, type Meta, toTime } from "@agent-hub/contract";
+import { EventTypes, isAccountAlert, type Meta, toTime } from "@agent-hub/contract";
 import { fileGuard } from "@agent-hub/platform/fs";
 import { ipc } from "@agent-hub/platform/ipc";
 import { startTimeOf } from "@agent-hub/platform/lifecycle";
@@ -68,7 +68,7 @@ import { endForeignOpenAttention } from "./store/attention.ts";
 import { type Db, openStore, StoreTooNewError, setMeta } from "./store/db.ts";
 import { getDevice, toWireDevice } from "./store/devices.ts";
 import { MigrationError } from "./store/migrate.ts";
-import { getProject, listProjects } from "./store/projects.ts";
+import { folderTrustKnown, getProject, listProjects, markFolderTrusted } from "./store/projects.ts";
 import {
   deleteProviderState,
   loadProviderState,
@@ -605,6 +605,7 @@ async function boot(): Promise<Running> {
     providers: () => runtime.info(),
     markersMatch: (projectId, provider) => runtime.markersMatch(projectId, provider),
     rootOf: (projectId) => getProject(db, projectId)?.rootPath ?? null,
+    trustKnown: (projectId) => folderTrustKnown(db, projectId),
   });
   const readsOptions = {
     gateway,
@@ -709,6 +710,21 @@ async function boot(): Promise<Running> {
         openedAt: Date.parse(summary.openedAt),
         quiet: inactive.has(summary.projectId),
       }));
+    },
+    accountAlerts: () => {
+      if (!pushEnabled) return [];
+      const inactive = new Set(
+        listProjects(db)
+          .filter((project) => project.active === false)
+          .map((project) => project.id),
+      );
+      return roster
+        .rosterSessions(Date.now())
+        .filter((session) => isAccountAlert(session.alert))
+        .map((session) => ({
+          provider: session.provider ?? CLAUDE_PROVIDER_ID,
+          quiet: inactive.has(session.projectId),
+        }));
     },
     store: {
       list: () => listPush(db),
@@ -884,6 +900,10 @@ async function boot(): Promise<Running> {
     ledger: (provider) =>
       provider === CLAUDE_PROVIDER_ID ? null : pluginTurns.ledgerFor(provider),
     locate: (sessionId) => conversation.locateListed(sessionId),
+    trust: {
+      known: (projectId) => folderTrustKnown(db, projectId),
+      markTrusted: (projectId) => markFolderTrusted(db, projectId, Date.now()),
+    },
   });
   controlRef = control;
   let apiPort = config.apiPort;

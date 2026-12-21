@@ -36,6 +36,7 @@ import { getProject, listProjects } from "@agent-hub/core/internal/store/project
 import { stampOf, systemClock } from "@agent-hub/platform/clock";
 import { ipc } from "@agent-hub/platform/ipc";
 import type { FastifyInstance } from "fastify";
+import type { ClaudeAccount } from "./account.ts";
 import { AgentsPoller, runAgentsJson } from "./agents-poller/poller.ts";
 import { AttentionDomain } from "./attention/domain.ts";
 import { createSdkListing, ListingSessions, withoutListingRows } from "./commands/listing.ts";
@@ -114,6 +115,8 @@ export interface ClaudePhases {
   ): Promise<{ poll: "ok" | "failed" | "skipped" }>;
   start(): void;
   stop(): Promise<void>;
+  /** FB-95: the account check went from signed out to signed in; account alerts fall back. */
+  accountSignedIn(): void;
   /** What the read ops answer from (FB-49 P5); null until `prepare` has built the parts. */
   readSide(): ReadSide | null;
   /** What the control ops run on (FB-49 P6); null until `prepare` has built the parts. */
@@ -174,6 +177,8 @@ export interface ClaudePluginEvents {
   contextRead(sessionId: string, reading: ContextReading | null): void;
   /** The `no-hooks` rule's state (`hook-gap.ts`); absent in tests that need none. */
   hookGap?: HookGapWatch;
+  /** FB-95: how turns end, for the account state (`account.ts`); absent in tests that need none. */
+  account?: Pick<ClaudeAccount, "turnFailed" | "turnEndedWell">;
 }
 
 export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEvents): ClaudePhases {
@@ -242,6 +247,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
       // The attention domain is created below (AD-55 row P5′).
       hasOpenQuestion: (sessionId) => attentionRef?.hasOpenQuestion(sessionId) ?? false,
       ...(events.hookGap ? { hookGap: events.hookGap } : {}),
+      ...(events.account ? { account: events.account } : {}),
     });
     // The plugin's own stored sessions arrive as `sessions.seed`; the open host records (plugin
     // storage) keep their sessions held by a (not yet linked) host (E02 story 3). The corrections
@@ -866,6 +872,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
     prepare,
     projectsSet: (registered) => built?.claude.forgetProject(registered),
     resend: (sessionIds) => built?.claude.resend(sessionIds, Date.now()),
+    accountSignedIn: () => built?.claude.accountSignedIn(Date.now()),
     reconcile,
     start,
     stop,

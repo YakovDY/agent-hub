@@ -31,6 +31,7 @@ export const E2E_FILES = [
   "restart-attention",
   "roster",
   "share",
+  "signed-out",
   "subagents",
   "swttch-holder",
   "swttch",
@@ -90,6 +91,13 @@ export const RULES: readonly Rule[] = [
     gate: ["E02"],
     files: ["uploads", "conversation", "launch", "providers", "providers-mixed"],
   },
+  // FB-95: the sign-in state, the folder-trust answer and what reads them.
+  {
+    name: "sign-in state and folder trust",
+    match: new RegExp(`^(${CLAUDE}(account|folder-trust)\\.ts|${CORE}providers/launch)`),
+    gate: NONE,
+    files: ["signed-out"],
+  },
   // Hooks and ingress.
   {
     name: "hooks and ingress",
@@ -107,6 +115,7 @@ export const RULES: readonly Rule[] = [
       "metrics",
       "subagents",
       "tty-hold",
+      "signed-out",
     ],
   },
   // Approvals, questions, attention.
@@ -152,7 +161,7 @@ export const RULES: readonly Rule[] = [
       `^(${CORE}providers/(runtime/(markers|v1-adapter)|gateway|usage|plugin-worker)|${CORE}api/(usage-routes|session-context-route)|${CLAUDE}(usage|context)/|packages/contract/src/provider/|examples/provider-reference/|e2e/src/providers\\.e2e)`,
     ),
     gate: NONE,
-    files: ["providers", "providers-mixed"],
+    files: ["providers", "providers-mixed", "signed-out"],
   },
   // The generic attention domain: plugins feed it, the attention suites notice it.
   {
@@ -186,6 +195,7 @@ export const RULES: readonly Rule[] = [
       "swttch-holder",
       "attention",
       "uploads",
+      "signed-out",
     ],
   },
   // Conversation and history reading.
@@ -205,7 +215,7 @@ export const RULES: readonly Rule[] = [
       `^(${CLAUDE}(roster|sessions|sink|signals|process-probe|agents-poller/|index)|${CORE}domain/(roster|membership|projects|activity)|${CORE}api/(snapshot-route|census))`,
     ),
     gate: ["E01", "E04"],
-    files: ["roster", "history", "recovery", "metrics", "swttch", "providers-mixed"],
+    files: ["roster", "history", "recovery", "metrics", "swttch", "providers-mixed", "signed-out"],
   },
   // Skill and command listing.
   {
@@ -230,7 +240,7 @@ export const RULES: readonly Rule[] = [
       `^(${CORE}api/(auth|devices-routes|request-auth|host-guard|push)|${CORE}store/devices|e2e/src/support/(tls-proxy|fake-push))`,
     ),
     gate: ["E06"],
-    files: ["remote", "push"],
+    files: ["remote", "push", "signed-out"],
   },
   // Metrics.
   {
