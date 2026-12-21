@@ -28,10 +28,16 @@ Everything below is in `master` and runs on the user's hub; `main` equals `maste
 
 **Known limits:** an expired sign-in is known only after a turn fails; in a folder that is not trusted yet the launch form does not offer the project's own commands (reading them would run its hooks); network folders on Windows are not offered. The first e2e runs of FB-95 made about 5 small haiku turns on the user's account before the test profile was isolated properly.
 
-**In progress since 2026-12-21 19:25 (the user's word, guard on, weekly cap 85%): FB-98 and FB-64**, plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-64-98-install-and-update.md`. Everything is on the branch `fb-98-d1` (worktree `.claude/worktrees/fb-98-d1`), nothing of it runs on the user's hub yet.
-- D0 done on the Mac (`spikes/fb98-probe/README.md`); the Windows probe `spikes/fb98-probe/windows-switch.mjs` waits for the user's PC.
-- D1 (stable paths), D2 (bundles, manifest, signature), D3 (`agent-hub setup`, `install.sh`, `install.ps1`), D4 (updates, return, settings card) are built; D1, D2, D4 reviewed once and fixed. Running: first review of D3 with a second pass of D4's fixes.
-- Left: their fixes; a rehearsal in a Linux container with a real systemd (install, update with a running session, a broken version that returns); the card in a real browser; full gate and e2e; merge; D5 (version range and the skill); keys and the first release (needs the user: `gh` sign-in on the Mac), then the Mac's hub moves to a released bundle.
+**2026-12-21 23:30: FB-98 and FB-64 built, merged and running on the user's Mac, not accepted yet.** The hub now runs from a released bundle (0.2.1, `~/.local/share/agent-hub/current`); releases are made on this Mac (`AGENTS.md`). Full verification on the joined code: `npm test` 4876, gate 54/54, vitest e2e 36 files / 189, rehearsal with a real systemd 13/13. A real update 0.2.0 to 0.2.1 on this Mac through launchd kept the live session and the data. Database copy before the move: `~/.agent-hub/backup/hub-pre-bundle-0.2.0.db`.
+
+**To check (about 10 minutes):**
+1. Settings → Оновлення on the computer and the phone: version 0.2.1, "Це остання версія" after "Перевірити".
+2. `agent-hub status` and `agent-hub doctor` in a terminal: the command now comes from the bundle.
+3. On the PC: the Windows probe (`node spikes\fb98-probe\windows-switch.mjs` in the checkout) and then the Windows and WSL installs from the 0.2.1 files (`--from`), which take over the two checkout installs. Not done yet: needs the user at the PC.
+4. Before the repository goes public: its own check (personal data and history, licences, Anthropic's terms).
+
+**Known limits:** a new version whose core exits at once is found after 150 s; `install.ps1` and the Windows switch have not run on Windows; publishing on GitHub needs `gh` signed in on this Mac (`brew install gh && gh auth login`).
+
 Order after it, confirmed 2026-12-21: FB-83 with FB-99, then FB-94.
 
 **2026-12-21: FB-100 (command autocomplete anywhere in the message) and FB-101 (header of a chat from Історія) built, merged and accepted by the user** (`npm test` 4506, gate 54/54, vitest e2e 26 files / 125; in `master`, not in `main`).
