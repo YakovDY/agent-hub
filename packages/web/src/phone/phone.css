@@ -599,20 +599,27 @@
 }
 
 .phone .panel-foot {
-  /* The warnings and notices above the composer are shown whole: the foot is as tall as they and
-     the composer need (the conversation above gives way), not a 40 % box that scrolls and clips. */
-  max-height: none;
-  flex-shrink: 0;
-  overflow-y: visible;
   padding: 0;
   background: transparent;
   border-top: 0;
 }
 
+/* The warnings and notices above the composer are shown whole: the foot is as tall as they and
+   the composer need (the conversation above gives way), not a 40 % box that scrolls and clips.
+   With a pinned request the foot stays a scrolling box (a card can be taller than the screen). */
+.phone .panel-foot:not(:has(.pinned-request)) {
+  max-height: none;
+  flex-shrink: 0;
+  overflow-y: visible;
+}
+
 .phone .composer {
-  /* The foot does not scroll here, so a sticky composer would be pulled up over the notices. */
-  position: static;
   background: var(--surface-1);
+}
+
+/* The foot does not scroll here, so a sticky composer would be pulled up over the notices. */
+.phone .panel-foot:not(:has(.pinned-request)) .composer {
+  position: static;
 }
 
 .phone .conversation-warning {
