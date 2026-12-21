@@ -24,6 +24,16 @@ export { LAUNCHD_LABEL };
 const DEFAULT_API_PORT = 47800;
 const DEFAULT_HOOK_PORT = 47801;
 
+/** The outside world `agent-hub setup` touches; tests inject the parts they script. */
+export interface SetupHost {
+  /** Whether nothing listens on `port` on this machine's loopback. */
+  portFree(port: number): Promise<boolean>;
+  /** WSL: the text of Windows' `netstat -an` (3 s at most), or null when it cannot be had. */
+  windowsNetstat(): Promise<string | null>;
+  /** Opens `url` in the user's browser without a shell; false when no browser could be opened. */
+  openBrowser(url: string): Promise<boolean>;
+}
+
 export interface InstallContext {
   /** Environment the paths come from (`HOME`, `AGENT_HUB_HOME`, `AGENT_HUB_PORT_OFFSET`, `PATH`). */
   env: NodeJS.ProcessEnv;
@@ -76,6 +86,8 @@ export interface InstallContext {
   metaTimeoutMs: number;
   /** FB-82 X8: the endpoints (default: the process's own); tests inject a win32 one. */
   ipc?: Ipc;
+  /** `agent-hub setup`: replacements for the parts that touch the machine (tests). */
+  setupHost?: Partial<SetupHost>;
   /** `uninstall --stop-hosts`: SIGTERM a host this long after `stop` (default 10 s; tests). */
   hostStopGraceMs?: number;
 }

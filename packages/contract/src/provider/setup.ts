@@ -101,9 +101,24 @@ export interface DiagnoseInput {
   status?: AdminStatus | null;
 }
 
+/**
+ * What `agent-hub setup` asks before it changes anything (FB-98 D3): is the agent's program
+ * there, and is it signed in. Each line is one plain sentence for the user.
+ */
+export interface SetupReadiness {
+  /** What was found (printed as it is). */
+  found: string[];
+  /** Said, never stops the setup (e.g. "not signed in"). */
+  warnings: string[];
+  /** Stops the setup with nothing changed; each line says what to do. */
+  stops: string[];
+}
+
 export interface ProviderSetup<State = unknown> {
   /** The provider id (`providerOptions.<id>`, manifest-free). */
   id: string;
+  /** Optional: what `agent-hub setup` checks first (no model turn, nothing changed). */
+  readiness?(ctx: SetupContext): Promise<SetupReadiness>;
   /** Read-only checks before anything changes; `state` goes back into `plan` and `install`. */
   preflight(ctx: SetupContext): Promise<{ checks: PreflightCheck[]; state: State }>;
   plan(ctx: SetupContext, state: State, flags: SetupFlags): SetupPlan;
