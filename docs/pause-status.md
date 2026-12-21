@@ -28,7 +28,7 @@ Everything below is in `master` and runs on the user's hub; `main` equals `maste
 
 **Known limits:** an expired sign-in is known only after a turn fails; in a folder that is not trusted yet the launch form does not offer the project's own commands (reading them would run its hooks); network folders on Windows are not offered. The first e2e runs of FB-95 made about 5 small haiku turns on the user's account before the test profile was isolated properly.
 
-**Next: the user's answer to the joint plan of FB-64 and FB-98** (`_bmad-output/initiative-agent-hub-mvp/plan-fb-64-98-install-and-update.md`, four questions at its end). Nothing of it is built. Order after it, confirmed 2026-12-21: FB-83 with FB-99, then FB-94.
+**Next: the user's word to build the joint plan of FB-64 and FB-98** (`_bmad-output/initiative-agent-hub-mvp/plan-fb-64-98-install-and-update.md`; its four questions were answered 2026-12-21, stories D0 to D5). Nothing of it is built. Order after it, confirmed 2026-12-21: FB-83 with FB-99, then FB-94.
 
 **2026-12-21: FB-100 (command autocomplete anywhere in the message) and FB-101 (header of a chat from Історія) built, merged and accepted by the user** (`npm test` 4506, gate 54/54, vitest e2e 26 files / 125; in `master`, not in `main`).
 

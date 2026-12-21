@@ -1,6 +1,6 @@
-# FB-98 and FB-64: one plan for installing and updating the hub (2026-12-21, draft for the user)
+# FB-98 and FB-64: one plan for installing and updating the hub (2026-12-21, questions answered)
 
-Status: **waiting for the user's word; nothing is built.** Research with sources: `_bmad-output/research-fb64-fb98-install-update/research-fb64-fb98-install-update.md`.
+Status: **questions answered; the build waits for the user's word; nothing is built.** Research with sources: `_bmad-output/research-fb64-fb98-install-update/research-fb64-fb98-install-update.md`.
 
 ## Goal
 
@@ -8,16 +8,17 @@ Status: **waiting for the user's word; nothing is built.** Research with sources
 - The hub then updates itself on one click and goes back by itself when the new version does not start (FB-64, second part).
 - A new Claude Code version does not break the hub quietly: a skill checks it and prepares the change (FB-64, first part).
 
-For the user's own computers and a private repository now; a public release later must need no rework.
+For the user's own computers and a private repository now; the user makes the repository public after some more work, and that must need no rework.
 
 ## Decisions
 
 1. **Bundle:** one folder per platform with the official Node, the compiled code and the production dependencies, about 60 MB to download. The Agent SDK's own `claude` (about 400 MB) is left out; the hub runs the installed one. First set: macOS arm64, Windows x64, Linux x64 (also WSL). Not SEA, pkg, Bun, npm global or Velopack (reasons in the research).
 2. **Layout:** `versions/<version>/` and a `current` pointer (symlink; a junction on Windows) outside the state folder. The service, hooks and MCP entry name `current`; a running session host keeps its real version folder, so an update does not touch running agents. A folder goes only when no host runs from it; the current and the previous version stay.
-3. **Where bundles live:** GitHub Releases of the private repository; a read-only token for this repository on each computer (question 1). `--from <file>` installs from a file with no network.
+3. **Where bundles live:** GitHub Releases. The hub learns that it is out of date from one small signed file there, `manifest.json` of the latest release, read once a day over plain HTTPS: no token, no account, nothing about the user or the hub is sent. That is the only way in the product.
+   While the repository is private this address does not answer without a sign-in, so for testing on the user's own computers there are two temporary ways: `--from <file>` with no network, or a read-only token for this one repository, given through an environment variable or a file only the user can read. The installer never asks for a token, the hub never shows, logs or copies one, and the code for it is removed when the repository becomes public.
 4. **Integrity:** `manifest.json` with version, platform, size, SHA-256 and the fingerprint of what the hub changes in Claude Code's settings, signed with Ed25519 (`node:crypto`). The private key stays on the Mac, never in GitHub; a second, spare public key ships from the first version. A lower version installs only when named by the user.
 5. **Installer:** `install.sh` and `install.ps1` find the platform, download, check, unpack, then call the existing `agent-hub install`, which stays the only code that changes settings. New in it: free ports (WSL also looks at Windows), the `libatomic1` check with the exact command, a clear word when `claude` or its sign-in is missing (the FB-95 check), opening the hub and pairing the browser. An existing checkout install is taken over in place, with its state, devices and database.
-6. **Update:** a check once a day and on request; the download and its check run in the background; the install waits for one click (question 2) and for a quiet moment (no held approval, no launch). A process outside the core tries the migrations on a copy of the database, stops the core, saves the database, switches `current`, starts, and watches for 60 s; otherwise it switches back, restores the database and says so. A changed fingerprint (hooks, MCP entry, service, permissions) shows the plan of changes and asks separately.
+6. **Update:** a check once a day and on request; the download and its check run in the background; the install waits for one click and for a quiet moment (no held approval, no launch). A process outside the core tries the migrations on a copy of the database, stops the core, saves the database, switches `current`, starts, and watches for 60 s; otherwise it switches back, restores the database and says so. A changed fingerprint (hooks, MCP entry, service, permissions) shows the plan of changes and asks separately.
 7. **Plugins:** ours ship in the bundle. Others stay folders the user names; the hub checks their API range, never updates them by itself.
 8. **Claude Code's versions:** `minimum`, `testedUpTo` and `knownBad` replace the exact list; a newer version is a quiet note, not an error. The skill reads the changelog between the tested and the installed version, runs the probes that need no model turn, proposes the change, runs the e2e and raises `testedUpTo`.
 9. **No certificates now:** script installs give no Gatekeeper or SmartScreen warning. `.pkg`, MSI, winget and Homebrew come with the public release, on the same bundle.
@@ -41,13 +42,14 @@ FB-83 with FB-99 does not depend on this, but its stories R1 and R7 would reach 
 
 - **The junction on Windows** is unproven: D0 decides it before anything is built on it.
 - **Node's security releases** become the hub's own: a release is then needed for them.
-- **Before a public release:** the Agent SDK's licence says "All rights reserved" and Anthropic limits third-party use of plan sign-ins; both to be settled then, not now.
+- **Before the repository becomes public** (its own check, on the user's word): personal data, client names and secrets in the files and in the whole git history; the licences of what the bundle carries (the Agent SDK says "All rights reserved"); Anthropic's limits on third-party use of plan sign-ins; the project's own licence.
 - **A lost signing key** means one manual install per computer; the spare key covers it.
-- **An expired token** must read as "cannot check", never as "up to date".
+- **A check that fails** (no network, GitHub down, an expired test token) must read as "cannot check", never as "up to date".
+- **The first public release tests the way without a token for the first time.** D2 therefore tests it against a local server with the same addresses, and it is checked once more on the day the repository becomes public.
 
-## Questions for the user
+## Answered by the user, 2026-12-21
 
-1. **Access to the bundles:** may each computer keep a GitHub token that can only read this repository? Recommended: yes. Otherwise the PC takes bundles from the Mac's hub over Tailscale, only while the Mac is awake.
-2. **Consent:** the hub downloads an update by itself and installs it after one click, with a separate question when hooks or Claude Code settings change? Recommended: yes.
-3. **The Mac:** should its working hub also run from a released bundle, the checkout staying for development? Recommended: yes; the hub then changes only with a release, not with each merge.
-4. **When to release:** after each accepted batch, by one command on the Mac, or only on your word? Recommended: after each accepted batch.
+1. **No token on users' computers.** The repository becomes public before others get the hub, so the check and the download need no sign-in. A read-only token is allowed only while testing, on the user's own computers.
+2. **Consent:** the hub downloads an update by itself and installs it after one click; a change of hooks or Claude Code settings is asked separately.
+3. **The Mac's working hub** runs from a released bundle too; the checkout stays for development.
+4. **A release after each accepted batch**, by one command on the Mac.

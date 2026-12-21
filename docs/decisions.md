@@ -2,6 +2,15 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-21 — FB-64 and FB-98: how the hub is delivered and updated (user's answers, not built)
+
+Plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-64-98-install-and-update.md`.
+
+- **No access token on users' computers.** The repository becomes public after some more work; the hub then checks a small signed file in GitHub Releases without any sign-in. While it is private, a read-only token is used for testing only, on the user's own computers.
+- **An update downloads by itself and installs after one click**; a change of hooks or Claude Code settings is asked separately.
+- **The Mac's working hub runs from a released bundle too**, so it changes with a release and not with each merge.
+- **A release is made after each accepted batch.**
+
 ## 2026-12-21 — FB-96 and FB-97: the project's path and the folder browser
 
 Plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-96-97-project-path-and-folder-browser.md`.
