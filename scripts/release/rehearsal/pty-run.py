@@ -11,7 +11,7 @@ if pid == 0:
     os.execvp(argv[0], argv)
 buf = b""
 asked = 0
-deadline = time.time() + 900
+deadline = time.time() + 300
 status = None
 while time.time() < deadline:
     r, _, _ = select.select([fd], [], [], 1.0)

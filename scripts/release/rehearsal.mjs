@@ -529,15 +529,16 @@ async function runSteps(box, only, keepGoing) {
           assert(schemaOf(box) === schema, "schema changed");
           const link = box.ex(`readlink ${ROOT}/current`).out;
           assert(link.endsWith("versions/0.1.2"), `current -> ${link}`);
-          // Not offered again by itself: a new check does not start a download of the same version.
-          const again = box.drive("command updates.check '{}'");
+          // Not offered again by itself: no offer, no download, and the failed version is named.
+          // (A check the user asks for does offer it again; the automatic check, 1 to 10 minutes
+          // after a start, is not exercised here.)
+          await sleep(6000);
           const s2 = box.updates();
           assert(
-            !(s2?.state === "ready" && s2.offer?.version === version) &&
-              s2?.state !== "downloading",
-            `offered again: ${JSON.stringify(s2)} (${again.status})`,
+            s2?.state === "rolled_back" && s2.offer === null && s2.failedVersion === version,
+            `offered or changed again: ${JSON.stringify(s2)}`,
           );
-          return `state ${u.state}, reason ${u.reason}, failedVersion ${u.failedVersion}, host and db kept, not offered again (state ${s2?.state})`;
+          return `state ${u.state}, reason ${u.reason}, failedVersion ${u.failedVersion}, host and db kept, no offer afterwards (state ${s2?.state})`;
         },
       ],
     ]);
