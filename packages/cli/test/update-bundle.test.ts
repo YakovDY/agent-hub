@@ -57,7 +57,7 @@ suite("agent-hub update, rollback and the run", { timeout: 180_000 }, () => {
   let publicKey = "";
   let privateKey: ReturnType<typeof generateKeyPairSync>["privateKey"];
   let installed: string[];
-  let beforeStart: ((version: string) => void) | null;
+  let beforeStart: ((version: string) => void | Promise<void>) | null;
   let checkStore: InstallContext["updateParts"] extends infer P ? never : never;
   void checkStore;
   let checkResult: { schema: number } | { code: string } | null;
@@ -75,7 +75,7 @@ suite("agent-hub update, rollback and the run", { timeout: 180_000 }, () => {
       restartHint: null,
       async start() {
         const version = readCurrent(installRoot)?.version ?? "";
-        beforeStart?.(version);
+        await beforeStart?.(version);
         child = spawn(
           join(installRoot, "current", "node", "bin", "node"),
           [join(installRoot, "current", "node_modules", "@agent-hub", "core", "dist", "main.js")],
@@ -458,18 +458,18 @@ suite("agent-hub update, rollback and the run", { timeout: 180_000 }, () => {
   });
 
   /**
-   * A run that was killed: the process is gone mid-step (here: the step throws, the way a SIGKILL
-   * ends it), its record stays, its lock is left behind with a dead pid.
+   * A run that was killed: the process is gone mid-step. In this process the step never
+   * returns (the run is abandoned at `step`), its record stays, and its lock is left behind
+   * with a dead pid. A throw would not do: after the stop every error is the way back.
    */
-  async function killedRun(version: string, args: string[]): Promise<void> {
+  async function killedRun(version: string, args: string[], step: string): Promise<void> {
     const fetched = await fetchManifest(release, { keys: [publicKey] });
     await fetchVersion(release, fetched.manifest, installRoot, { keys: [publicKey] });
-    const result = await run(
-      ["update-run", "--from", "9.9.1", "--to", version, ...args],
-      fakeIo().io,
-      ctx,
-    ).catch(() => "killed");
-    expect(result).toBe("killed");
+    void run(["update-run", "--from", "9.9.1", "--to", version, ...args], fakeIo().io, ctx);
+    await until(
+      "the run reached the step",
+      async () => readUpdateFile(t.stateDir).run?.step === step,
+    );
     const dead = spawnSync(process.execPath, ["-e", ""]).pid ?? 0;
     writeFileSync(
       join(t.stateDir, "update.lock"),
@@ -491,11 +491,11 @@ suite("agent-hub update, rollback and the run", { timeout: 180_000 }, () => {
     ctx.updateParts = {
       ...ctx.updateParts,
       install: async (version) => {
-        if (version === "9.9.2") throw new Error("killed");
+        if (version === "9.9.2") return new Promise<boolean>(() => {});
         return real?.(version) ?? false;
       },
     };
-    await killedRun("9.9.2", ["--accept-settings"]);
+    await killedRun("9.9.2", ["--accept-settings"], "settings");
     expect(readUpdateFile(t.stateDir).run?.step).toBe("settings");
     expect(readCurrent(installRoot)?.version).toBe("9.9.2");
     expect(await meta()).toBeNull();
@@ -527,11 +527,11 @@ suite("agent-hub update, rollback and the run", { timeout: 180_000 }, () => {
       const db = new DatabaseSync(join(t.stateDir, "hub.db"));
       db.exec(`PRAGMA user_version = ${before + 1}; INSERT INTO test_marker VALUES ('by 9.9.2')`);
       db.close();
-      throw new Error("killed");
+      return new Promise<void>(() => {});
     };
-    await killedRun("9.9.2", []);
+    await killedRun("9.9.2", [], "start");
     expect(readUpdateFile(t.stateDir).run?.step).toBe("start");
-    expect(schema()).toBe(before + 1);
+    await until("the new version touched the schema", async () => schemaNow() === before + 1);
     beforeStart = null;
     const resumed = await cli(["update", "--from", release]);
     expect(resumed.text).toMatch(/Version 9\.9\.2 did not work|agent-hub 9\.9\.2/);
