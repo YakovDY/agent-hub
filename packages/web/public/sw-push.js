@@ -6,10 +6,11 @@
 // notification when the request is answered. A tap opens the request through the hub (the page
 // signs in with the device key and fetches it over the tunnel).
 
-// These two titles mirror `sw.attentionTitle` and `sw.testTitle` of src/i18n/uk.ts; the service
+// These titles mirror `sw.attentionTitle`, `sw.testTitle` and `sw.accountTitle` of src/i18n/uk.ts; the service
 // worker cannot import it, and src/i18n/static-files.test.ts keeps the copies equal.
 const ATTENTION_TITLE = "Агенту потрібна увага";
 const TEST_TITLE = "Пробне сповіщення від хаба";
+const ACCOUNT_TITLE = "Агент не може працювати: потрібен вхід в акаунт";
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 // Paths a click may open: a request in either layout, or a layout's start page.
 const OPENABLE = /^(?:\/attention\/[A-Za-z0-9_%-]+|\/m\/a\/[A-Za-z0-9_%-]+|\/|\/m\/)$/;
@@ -48,7 +49,11 @@ function readAlertsLayout() {
 function parsePush(event) {
   try {
     const data = event.data ? event.data.json() : null;
-    if (data && typeof data === "object" && (data.t === "attention" || data.t === "test")) {
+    if (
+      data &&
+      typeof data === "object" &&
+      (data.t === "attention" || data.t === "test" || data.t === "account")
+    ) {
       return { t: data.t, id: typeof data.id === "string" && ID.test(data.id) ? data.id : null };
     }
   } catch {
@@ -62,7 +67,10 @@ self.addEventListener("push", (event) => {
   const options = { data: { id, t }, requireInteraction: false };
   if (id) options.tag = id;
   event.waitUntil(
-    self.registration.showNotification(t === "test" ? TEST_TITLE : ATTENTION_TITLE, options),
+    self.registration.showNotification(
+      t === "test" ? TEST_TITLE : t === "account" ? ACCOUNT_TITLE : ATTENTION_TITLE,
+      options,
+    ),
   );
 });
 

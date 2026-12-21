@@ -1,10 +1,4 @@
-import {
-  type Origin,
-  type Session,
-  SessionAlert,
-  type SessionState,
-  type SubagentSummary,
-} from "@agent-hub/contract";
+import type { Origin, Session, SessionState, SubagentSummary } from "@agent-hub/contract";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
 import { DWELL_MS, scrollBox, shouldScroll } from "../hover-link/scroll.ts";
@@ -13,6 +7,7 @@ import { formatElapsed } from "../i18n/format.ts";
 import { openLabel, type PlainKey, t } from "../i18n/uk.ts";
 import { can, LEGACY_PROVIDER, type WebProvider } from "../providers/capabilities.ts";
 import { attentionPath, linkTo, sessionPath } from "../router.ts";
+import { AccountAlertLine, accountAlertWords } from "./AccountAlert.tsx";
 import { BackgroundTasks, backgroundWaitText } from "./BackgroundTasks.tsx";
 import { DropButton, type DropItem } from "./DropButton.tsx";
 import { RenameForm } from "./RenameForm.tsx";
@@ -20,9 +15,23 @@ import { SubagentTree } from "./SubagentTree.tsx";
 import { canTakeOver, takeOverHref } from "./TakeOverControl.tsx";
 import { UnseenDot } from "./UnseenDot.tsx";
 
-const TURN_ERROR = SessionAlert.turnError;
 /** The weaker error mark (AD-58): a mark on the row, not a request. */
 export const TURN_ERROR_TEXT = t("session.turnError");
+
+/**
+ * The red dot of a session with an alert: the account alerts say their own words, any other
+ * value (also one this client does not know) is the plain turn error.
+ */
+export function AlertDot({
+  alert,
+  provider = LEGACY_PROVIDER,
+}: {
+  alert: string;
+  provider?: WebProvider;
+}) {
+  const label = accountAlertWords(alert, provider)?.title ?? TURN_ERROR_TEXT;
+  return <span className="alert-dot" role="img" title={label} aria-label={label} />;
+}
 
 /** States the core accepts `sessions.remove` in (the contract's `session_active` rule). */
 const REMOVABLE: ReadonlySet<SessionState> = new Set(["idle", "asleep", "ended"]);
@@ -371,14 +380,7 @@ export function SessionRow({
           )}
           <time dateTime={activity.since}>{relativeSince(activity.since, now)}</time>
         </span>
-        {session.alert === TURN_ERROR && (
-          <span
-            className="alert-dot"
-            role="img"
-            title={TURN_ERROR_TEXT}
-            aria-label={TURN_ERROR_TEXT}
-          />
-        )}
+        {session.alert != null && <AlertDot alert={session.alert} provider={provider} />}
         {subagentsShown && session.subagentCounts.flagged > 0 && (
           <span
             className="subagent-flag"
@@ -401,6 +403,7 @@ export function SessionRow({
           {glyph.glyph}
         </span>
       </span>
+      <AccountAlertLine alert={session.alert} provider={provider} />
       {error && (
         <span className="error small session-error" role="alert">
           {error}

@@ -3,10 +3,12 @@ import { type CSSProperties, useState } from "react";
 import { removeSession } from "../api/sessions.ts";
 import { useRoster } from "../app-state.ts";
 import { session as authSession } from "../auth/session.ts";
+import { AccountAlertLine } from "../components/AccountAlert.tsx";
 import { AsleepGroup } from "../components/AsleepGroup.tsx";
 import { DropButton } from "../components/DropButton.tsx";
 import { RenameForm, renameFromUi } from "../components/RenameForm.tsx";
 import {
+  AlertDot,
   canRemove,
   orderSessions,
   relativeSince,
@@ -293,7 +295,9 @@ function PhoneSessionRow({
           <time dateTime={session.activity.since}>
             {relativeSince(session.activity.since, now)}
           </time>
+          {session.alert != null && <AlertDot alert={session.alert} provider={provider} />}
         </span>
+        <AccountAlertLine alert={session.alert} provider={provider} />
         {error && (
           <span className="error small" role="alert">
             {error}

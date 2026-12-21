@@ -229,6 +229,12 @@ export const messages = {
   "watchdog.empty": "Сторож ще нічого не записав для цієї сесії.",
   "watchdog.older": "Раніше",
   "session.turnError": "Останній хід завершився помилкою",
+  "alert.signedOut": "Агент не ввійшов в акаунт",
+  "alert.signedOut.hint":
+    "Увійдіть в акаунт агента на комп’ютері з хабом, потім повторіть повідомлення тут.",
+  "alert.accountProblem": "Агент не може користуватися акаунтом",
+  "alert.accountProblem.hint":
+    "Перевірте підписку й оплату в налаштуваннях акаунта агента; причину названо в останньому повідомленні чату.",
   "session.unseenUpdate": "Нове оновлення",
   "session.unseenUpdateTitle": "Агент завершив роботу, оновлення ще не переглянуте",
   "errors.remove.session_active": "Сесія працює або чекає; приберіть її, коли вона простоює",
@@ -312,6 +318,7 @@ export const messages = {
 
   "sw.attentionTitle": "Агенту потрібна увага",
   "sw.testTitle": "Пробне сповіщення від хаба",
+  "sw.accountTitle": "Агент не може працювати: потрібен вхід в акаунт",
   "manifest.name": "agent-hub",
   "manifest.shortName": "Хаб",
   "manifest.description": "Хаб, що стежить за агентами Claude Code на цьому Mac і керує ними.",
@@ -426,6 +433,15 @@ export const messages = {
   "launch.promptPlaceholder": "Що має зробити агент?",
   "launch.hint": "/ — команди · ⌘↵ — запустити",
   "launch.attachFiles": "Файли",
+  "launch.warning.signedOut":
+    "Агент не ввійшов в акаунт, тому хід, найімовірніше, завершиться помилкою. Увійдіть в акаунт на комп’ютері з хабом. Якщо ви вже ввійшли, просто запускайте.",
+  "launch.warning.unknown": (p: { code: string }) =>
+    `Запуск може не вдатися (${p.code}). Якщо це не так, просто запускайте.`,
+  "launch.trust.title": "Довірити цю теку?",
+  "launch.trust.explain":
+    "Агент виконає hooks проєкту та запустить сервери з його .mcp.json без окремого запиту. Довіряйте лише тим текам, вміст яких знаєте.",
+  "launch.trust.accept": "Довіряю, запустити",
+  "launch.trust.decline": "Не зараз",
   "launch.foot": "Працює в цій теці з налаштуваннями проєкту.",
   "launch.waitingFiles": "Чекаю файли…",
   "launch.needsInput": "Напишіть повідомлення або додайте файл",

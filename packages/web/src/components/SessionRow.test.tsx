@@ -78,7 +78,7 @@ describe("SessionRow rename (FB-57)", () => {
 });
 
 describe("SessionRow", () => {
-  it("shows the weaker error mark for alert turn_error only, after the state chip (AD-58, FB-70)", () => {
+  it("shows the weaker error mark for any alert, after the state chip (AD-58, FB-70)", () => {
     const marked = renderToStaticMarkup(
       <SessionRow
         session={session("s1", { alert: "turn_error", alertAt: T })}
@@ -90,12 +90,20 @@ describe("SessionRow", () => {
     expect(marked).toContain(`title="${TURN_ERROR_TEXT}"`);
     expect(marked.indexOf("state-chip")).toBeLessThan(marked.indexOf("alert-dot"));
     expect(marked).not.toContain("attention-mark");
-    for (const alert of [null, "some_future_alert"]) {
-      const html = renderToStaticMarkup(
-        <SessionRow session={session("s1", { alert })} color="#E5484D" now={NOW} />,
-      );
-      expect(html).not.toContain("alert-dot");
-    }
+    const quiet = renderToStaticMarkup(
+      <SessionRow session={session("s1", { alert: null })} color="#E5484D" now={NOW} />,
+    );
+    expect(quiet).not.toContain("alert-dot");
+    // FB-95: a value this client does not know shows as the plain turn error.
+    const unknown = renderToStaticMarkup(
+      <SessionRow
+        session={session("s1", { alert: "some_future_alert" })}
+        color="#E5484D"
+        now={NOW}
+      />,
+    );
+    expect(unknown).toContain('class="alert-dot"');
+    expect(unknown).toContain(`title="${TURN_ERROR_TEXT}"`);
   });
 
   it("orders sessions the same with or without an alert (E01 order unchanged)", () => {

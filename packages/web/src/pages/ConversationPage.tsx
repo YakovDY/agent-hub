@@ -37,6 +37,7 @@ import { getWatchdogLog } from "../api/watchdog.ts";
 import { events, usageStore, useRoster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
 import { steerFailureText, steerReasonText } from "../command-text.ts";
+import { AccountAlertBanner } from "../components/AccountAlert.tsx";
 import { AttachmentChips } from "../components/AttachmentChips.tsx";
 import {
   AttachButton,
@@ -1472,6 +1473,9 @@ export function ConversationPanel({
             />
           )}
           <div className="panel-foot">
+            {agentId === null && (
+              <AccountAlertBanner alert={rosterSession?.alert} provider={provider} />
+            )}
             {controls.warning !== null && (
               <SessionWarning warning={controls.warning} provider={provider} />
             )}

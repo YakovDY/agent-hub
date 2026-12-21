@@ -140,6 +140,18 @@ describe("push (criterion 3)", () => {
     expect(sw.shown[0]?.options).not.toHaveProperty("body");
   });
 
+  it("shows the account title for an account push and opens the session list on a tap", async () => {
+    const sw = worker();
+    await sw.push({ v: 1, t: "account", id: "acc_abc" });
+    expect(sw.shown[0]?.title).toBe(t("sw.accountTitle"));
+    expect(sw.shown[0]?.options).not.toHaveProperty("body");
+    await sw.tap({ data: { id: "acc_abc", t: "account" } });
+    expect(sw.openedWindows).toEqual(["/m/"]);
+    const desktop = worker({ alerts: "desktop" });
+    await desktop.tap({ data: { id: "acc_abc", t: "account" } });
+    expect(desktop.openedWindows).toEqual(["/"]);
+  });
+
   it("still shows the fixed title for a push with no data or data that does not parse", async () => {
     for (const data of [undefined, new Error("not json"), "text", { t: "other" }, null]) {
       const sw = worker();
