@@ -80,6 +80,8 @@ export interface LaunchRequest {
   provider?: string;
   /** FB-49: the provider's launch options (`permissions` for Claude). */
   options?: Record<string, string>;
+  /** FB-95: the user answered "Довіряю" to the folder-trust question. */
+  trustFolder?: boolean;
 }
 
 /** `sessions.launch`: an agent at the project's root with `prompt` as its first message. */

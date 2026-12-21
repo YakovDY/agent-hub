@@ -5,6 +5,7 @@ import { getComposerCommands } from "../api/session-commands.ts";
 import { continueSession, interruptSession, sendMessage, stopSession } from "../api/sessions.ts";
 import { events, usageStore, useRoster } from "../app-state.ts";
 import { session as authSession } from "../auth/session.ts";
+import { AccountAlertBanner } from "../components/AccountAlert.tsx";
 import { BackgroundTasks } from "../components/BackgroundTasks.tsx";
 import { ConversationTitle } from "../components/ConversationTitle.tsx";
 import { headerSource } from "../components/header-source.ts";
@@ -185,6 +186,7 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
         />
       )}
       <div className="panel-foot">
+        <AccountAlertBanner alert={rosterSession?.alert} provider={provider} />
         {controls.warning !== null && (
           <SessionWarning warning={controls.warning} provider={provider} />
         )}

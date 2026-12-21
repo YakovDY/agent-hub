@@ -91,7 +91,7 @@ Every message is JSON only (no functions, `Date`, `Buffer`). Session ids inside 
 | `history.list` | `{projectRoot, cursor?, limit}` to `{items[], nextCursor}` | `history` | 10 s |
 | `commands.list` | `{sessionId}` or `{projectRoot}` to `SessionCommands` | `commands` | 25 s |
 | `models.list` | `{projectRoot}` to `ProjectModels` | `models` | 25 s |
-| `launch.describe` | `{projectRoot}` to `{available, reasonCode?, options[]}` | `launch` | 3 s |
+| `launch.describe` | `{projectRoot}` to `{available, reasonCode?, options[], warningCode?, folderTrust?}` | `launch` | 3 s |
 | `usage.refresh` | `{}` to a `UsageSnapshot` or null | `usage` | 15 s |
 | `session.contextDetail` | `{sessionId}` to `{categories[]}` or null | `context.categories` | 5 s |
 | `diagnose` | `{}` to `{checks[]}` | `diagnose` | 30 s |
@@ -153,6 +153,13 @@ Limits: 200 running subagents per session, 1000 per plugin.
 ### Turns
 
 Send `turn.started` and `turn.ended` once, when they happen; they are facts, not state to resend. `turn.ended` sets the "unseen" mark and counts a turn. `promptHash` is the lower-case hex SHA-256 of the prompt **exactly** as `session.message`, `session.continue` or `session.launch` carried it in `text`/`prompt` (UTF-8, without attachments). The hub matches it within 60 s against its own messages and counts the turn as the hub's; any other hash counts as an answer given elsewhere. Without it, a turn that starts within 60 s of a hub message is taken as the hub's and any other as started elsewhere, and prompts typed elsewhere are not counted. A future `at` is read as now, one older than 24 h is dropped.
+
+### Sign-in and folder trust (FB-95)
+
+- `launch.describe` may add `warningCode` (for example `signed_out`): a launch is possible but known to fail or likely to. It only warns; the form shows the text `launch.warning.<code>` and still launches. Answer within the 3 s limit (the Claude plugin waits at most 1.5 s for its own check and answers from memory when it is slow).
+- `folderTrust: "ask"` says the agent runs code from the project's own files (hooks, MCP servers) and has no record that the user trusts the folder. The core then asks once per project, shows the text `launch.trust.explain`, and keeps the answer; the next launch carries `trustFolder: true` and `session.launch` still arrives as before. Absent or `trusted`: no question. A project that already has sessions is never asked. Continue is never asked.
+- `commands.list` and `models.list` by `projectRoot` may carry `trusted: true` (the core's own record that the user trusts the folder). Without it, list with the user's settings only if you cannot tell yourself: a listing that loads the project's settings runs its hooks and starts its MCP servers, which must not happen before the user has been asked.
+- A session alert of `signed_out` or `account_problem` (open enum like `turn_error`; texts `alert.<code>` and `alert.<code>.hint`) means only the user can fix it outside the hub. The core sends one content-free `account` push per provider for them (not again until a turn of that provider ends without one). Set it from the agent's own error code, and clear it with the next turn as for `turn_error`.
 
 ### The read side (conversation, commands, models)
 

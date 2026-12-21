@@ -226,6 +226,8 @@ describe.skipIf(!BUILT || process.platform === "win32")(
         projectId,
         prompt: "Hello",
         title: "Built product",
+        // A temporary folder the real profile does not trust (FB-95).
+        trustFolder: true,
       });
       expect(launched.status, JSON.stringify(launched.body)).toBe(200);
       sessionId = SessionsLaunchAccepted.parse(launched.body).result.sessionId;

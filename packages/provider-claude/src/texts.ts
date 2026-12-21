@@ -131,6 +131,30 @@ export const CLAUDE_TEXTS: TextCatalogue = {
     uk: "Ядро не може прочитати `claude agents --json`; стани можуть бути застарілими.",
     en: "The core cannot read `claude agents --json`; states may be out of date.",
   },
+  "alert.signed_out": {
+    uk: "Claude Code не ввійшов в акаунт",
+    en: "Claude Code is not signed in",
+  },
+  "alert.signed_out.hint": {
+    uk: "Запустіть claude у терміналі на комп’ютері з хабом і виконайте /login, потім повторіть повідомлення тут.",
+    en: "Run claude in a terminal on the computer with the hub, run /login, then repeat the message here.",
+  },
+  "alert.account_problem": {
+    uk: "Claude Code не може користуватися акаунтом",
+    en: "Claude Code cannot use the account",
+  },
+  "alert.account_problem.hint": {
+    uk: "Перевірте підписку й оплату в налаштуваннях акаунта Claude; причину названо в останньому повідомленні чату.",
+    en: "Check the subscription and billing in your Claude account settings; the last chat message names the reason.",
+  },
+  "launch.warning.signed_out": {
+    uk: "Claude Code не ввійшов в акаунт, тож хід, імовірно, завершиться помилкою. Запустіть claude і виконайте /login на комп’ютері з хабом. Уже ввійшли? Запускайте.",
+    en: "Claude Code is not signed in, so the turn will most likely fail. Run claude and then /login on the computer with the hub. Already signed in? Just launch.",
+  },
+  "launch.trust.explain": {
+    uk: "Claude Code виконає hooks проєкту та запустить сервери з його .mcp.json без окремого запиту. Довіряйте лише тим текам, вміст яких знаєте.",
+    en: "Claude Code will run the project's hooks and start the servers from its .mcp.json without asking again. Trust only folders whose contents you know.",
+  },
   "no-hooks": { uk: "Хуки Claude Code не доходять", en: "Claude Code hooks are not arriving" },
   // A catalogue text is at most 160 characters. The legacy copy in the web keeps the old
   // wording ("no hook for 10 minutes"); the rule here is `hook-gap.ts`.

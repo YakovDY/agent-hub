@@ -124,6 +124,12 @@ describe("host protocol", () => {
     expect(parseSpec("")).toBeNull();
   });
 
+  it("keeps CLAUDE_CONFIG_DIR only as an absolute path (FB-95)", () => {
+    expect(sdkEnv({ CLAUDE_CONFIG_DIR: "relative/profile", PATH: "/bin" })).toEqual({
+      PATH: "/bin",
+    });
+  });
+
   it("strips every inherited CLAUDE_*, CLAUDECODE and AGENT_HUB_* variable from the SDK env", () => {
     expect(
       sdkEnv({
@@ -137,7 +143,8 @@ describe("host protocol", () => {
         CLAUDE_PID: "1",
         CLAUDE_EFFORT: "high",
         CLAUDECODE_X: "kept",
+        CLAUDE_CONFIG_DIR: "/profile", // FB-95: the profile folder stays
       }),
-    ).toEqual({ PATH: "/bin", CLAUDECODE_X: "kept" });
+    ).toEqual({ PATH: "/bin", CLAUDECODE_X: "kept", CLAUDE_CONFIG_DIR: "/profile" });
   });
 });

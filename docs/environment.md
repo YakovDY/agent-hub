@@ -28,24 +28,27 @@ Needs `npm run build` first (the dev core serves the built web client and the se
 
 - **Model.** Every `claude` the e2e starts runs on haiku: `cleanClaudeEnv()` (`e2e/src/support/paths.ts`) sets `ANTHROPIC_MODEL` for the harness, the gate runner and every dev core (which passes it on to the agents it launches and continues). `AGENT_HUB_E2E_MODEL=<model>` changes it for a whole run; a test that needs another model passes `--model` itself (none does today). The harness also passes `--max-turns 30` as a runaway guard (`HarnessOptions.maxTurns`; `0` for no cap).
 - **Whole gate** (`npm run e2e`): E01 14 steps, E02 11, E03 11, E04 9, E06 9, each group on its own core. `npm run e2e -- --only E01,E04` (or `AGENT_HUB_E2E_ONLY`) runs only those groups, in gate order.
+- **`signed-out`** (FB-95): runs a dev core and its agents on an empty temporary profile (`CLAUDE_CONFIG_DIR` in `/tmp`, no API key) so `claude` is signed out and answers without a model request; it refuses to launch anything unless the launch form reports `signed_out` first. The hub keeps `CLAUDE_CONFIG_DIR` (and no other `CLAUDE_*` variable) in the environment of its agents and no-turn runs.
+- **Profile folder (FB-95).** `CLAUDE_CONFIG_DIR` (an absolute path) in the core's environment now reaches the agents the hub starts and its no-turn runs; every other `CLAUDE_*` variable is still dropped. The installer writes the hub's hooks to `~/.claude/settings.json` only, so an agent on another profile folder reports no hooks until they are installed there.
 - **Vitest e2e** (`AGENT_HUB_E2E=1 npx vitest run e2e/src`): every file has its own `sandbox/e2e/<name>` folder, core home (`mkdtemp`), claimed ports and harness settings name, so files run in parallel; see `docs/decisions.md` (2026-12-10, FB-35) for what stays serial.
 - **By change** (`npm run e2e:changed`): maps the changed paths (merge-base with `main` to the working tree; `HEAD~1` on `main`; `--since <rev>`; `--dry-run` prints the plan only; `--paths a,b` plans for given paths) to the gate groups and vitest files that can notice them, runs the gate groups first, then the files. The map lives in `e2e/src/select-map.ts` (first matching rule wins; an unmapped path or a shared building block selects everything):
 
 | Changed path | Gate groups | Vitest e2e files |
 |---|---|---|
 | `packages/web/`, `packages/cli/`, `docs/`, `spikes/`, `_bmad*`, `*.md`, unit-test files, fixtures | none | none |
-| hook shim, `packages/provider-claude/src/hook-ingress/`, `e2e/src/support/hook-settings.ts` | E01, E03 | hooks, held-hook, attention, question, restart-attention, recovery, metrics, subagents, tty-hold |
+| hook shim, `packages/provider-claude/src/hook-ingress/`, `e2e/src/support/hook-settings.ts` | E01, E03 | hooks, held-hook, attention, question, restart-attention, recovery, metrics, subagents, tty-hold, signed-out |
+| `provider-claude/src/account.ts`, `folder-trust.ts`, `core/src/providers/launch` (FB-95) | none | signed-out (no model request: an empty profile) |
 | `packages/provider-claude/src/attention/`, `control/approval-responder`, `api/attention-*` | E03 | attention, held-hook, question, restart-attention, tty-hold |
 | `packages/provider-claude/src/watchdog/`, `api/watchdog-*` | E04 | watchdog, subagents |
-| `packages/session-host/`, `host-link/`, `control/`, `swttch/`, session and steer commands | E02 | launch, continue, continue-in-hub, outlive, conversation, swttch, swttch-holder, attention, uploads |
+| `packages/session-host/`, `host-link/`, `control/`, `swttch/`, session and steer commands | E02 | launch, continue, continue-in-hub, outlive, conversation, swttch, swttch-holder, attention, uploads, signed-out |
 | `packages/provider-claude/src/transcript/`, conversation and history domain and routes | E02 | conversation, history, subagents |
 | upload store, routes and delivery (`domain/uploads`, `upload-files`, `attachments`, `api/upload-routes`, `store/uploads`, `transcript/attachments`) | E02 | uploads, conversation, launch |
-| roster reducer, `sessions`, `sink`, `signals`, `process-probe`, `agents-poller/`, membership, projects | E01, E04 | roster, history, recovery, metrics, swttch |
+| roster reducer, `sessions`, `sink`, `signals`, `process-probe`, `agents-poller/`, membership, projects | E01, E04 | roster, history, recovery, metrics, swttch, signed-out |
 | `packages/provider-claude/src/commands/` | none | commands-listing |
 | `packages/mcp-share/`, artifact routes, domain and store | none | share |
-| auth, devices, host guard, push routes and service, `store/devices`, TLS proxy and fake push | E06 | remote, push |
+| auth, devices, host guard, push routes and service, `store/devices`, TLS proxy and fake push | E06 | remote, push, signed-out |
 | metrics domain and route | none | metrics |
-| provider runtime, gateway and worker entry (`providers/runtime/`, `gateway`, `usage`, `api/usage-routes`, `plugin-worker`), `provider-claude/src/usage/`, `packages/contract/src/provider/`, `examples/provider-reference/` | none | providers (no real `claude`: a fake agent), providers-mixed (real `claude`, haiku: Claude and the reference plugin on one core) |
+| provider runtime, gateway and worker entry (`providers/runtime/`, `gateway`, `usage`, `api/usage-routes`, `plugin-worker`), `provider-claude/src/usage/`, `packages/contract/src/provider/`, `examples/provider-reference/` | none | providers (no real `claude`: a fake agent), providers-mixed (real `claude`, haiku: Claude and the reference plugin on one core), signed-out |
 | generic attention domain (`domain/attention`) | E03 | providers, attention, held-hook, question, restart-attention, tty-hold |
 | a changed `e2e/src/<name>.e2e.test.ts`, `run-eNN.ts`, `run.ts` or `gate/` | the group it belongs to | that file |
 | anything else (contract, core wiring, store, `package.json`, harness) | all | all |

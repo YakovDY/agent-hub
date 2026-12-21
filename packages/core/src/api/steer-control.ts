@@ -56,6 +56,15 @@ export interface LaunchRequest extends LaunchInput {
   /** FB-49: launch option values by descriptor id. */
   options?: Readonly<Record<string, string>> | undefined;
   deviceId?: string | null | undefined;
+  /** FB-95: the user trusts the project's folder (the hub keeps the answer). */
+  trustFolder?: boolean | undefined;
+}
+
+/** FB-95: the hub's own records of the folder-trust answer. */
+export interface FolderTrustRecords {
+  /** Trusted through the hub, or the project already has sessions: no question. */
+  known(projectId: string): boolean;
+  markTrusted(projectId: string): void;
 }
 
 export interface ControlPort {
@@ -118,6 +127,8 @@ export function gatewayControl(options: {
    * (`SessionNotFound` → 404, `TranscriptUnavailable` → 503). Absent: no check.
    */
   locate?: (sessionId: string) => Promise<unknown>;
+  /** FB-95: the folder-trust records; absent: no question is ever asked. */
+  trust?: FolderTrustRecords;
 }): ControlPort {
   const { gateway, uploads, rootOf } = options;
   const ledgerOf = (sessionId: string, fallback: string | null = null): MessageLedger | null => {
@@ -125,6 +136,41 @@ export function gatewayControl(options: {
     return provider === null ? null : (options.ledger?.(provider) ?? null);
   };
   const delivery = new AttachmentDelivery(uploads);
+  /**
+   * FB-95: the first launch in a folder the agent asks about is refused until the user said yes
+   * (`trustFolder`). Own records first; else the plugin's answer. A plugin that cannot answer
+   * refuses the launch: the question is never skipped. Null: go on.
+   */
+  const folderTrust = async (
+    input: LaunchRequest,
+    provider: string,
+    projectRoot: string,
+  ): Promise<SendRefused | null> => {
+    const records = options.trust;
+    if (records === undefined) return null;
+    if (input.trustFolder === true) {
+      records.markTrusted(input.projectId);
+      return null;
+    }
+    if (records.known(input.projectId)) return null;
+    try {
+      const described = await gateway.call({ provider }, "launch.describe", { projectRoot });
+      if (described.folderTrust !== "ask") return null;
+    } catch {
+      return refusedOf(
+        new ApiError(502, ErrorCodes.launchFailed, "The agent could not be started.", {
+          stage: "trust",
+        }),
+      );
+    }
+    return refusedOf(
+      new ApiError(
+        409,
+        ErrorCodes.folderTrustRequired,
+        "The user has not trusted this folder yet.",
+      ),
+    );
+  };
   const guard = async <T>(run: () => Promise<T>): Promise<T | SendRefused> => {
     try {
       return await run();
@@ -216,6 +262,8 @@ export function gatewayControl(options: {
         let files = await deliverable("", input.attachments);
         if (isRefusal(files)) return files;
         const provider = await options.launch.pick(input.projectId, input.provider);
+        const asked = await folderTrust(input, provider, root);
+        if (asked !== null) return asked;
         const ledger = options.ledger?.(provider) ?? null;
         // FB-49 P13: a plugin whose ledger the core keeps gets its launch files reserved (a
         // concurrent use is `upload_sent`), linked into the new session and marked sent.
@@ -477,7 +525,7 @@ export function senderControl(options: {
         }
         let model: string | undefined;
         if (input.model === null) {
-          const list = await models.get(cwd);
+          const list = await models.get(cwd, { trusted: true });
           model = list.models.find((row) => row.isDefault)?.value;
           if (model === undefined) return bad("The project's default model is not known.");
         } else if (input.model !== undefined) {
@@ -508,7 +556,7 @@ export function senderControl(options: {
       // `null` means the project default; the host always gets an explicit value (the SDK's own
       // reset would fall to the account default, not to the project's).
       const needsList = input.model === null || input.effort === null || input.model !== undefined;
-      const list = needsList ? await models.get(cwd) : null;
+      const list = needsList ? await models.get(cwd, { trusted: true }) : null;
       let model: string | undefined;
       if (input.model === null) {
         model = list?.models.find((row) => row.isDefault)?.value;

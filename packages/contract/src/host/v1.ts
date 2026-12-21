@@ -247,6 +247,11 @@ export const TurnFrame = z.object({
   resultSubtype: z.string().nullable(),
   isError: z.boolean().nullable(),
   numTurns: z.number().int().nullable(),
+  /**
+   * FB-95: the SDK's error code of the turn (`authentication_failed`, `billing_error`, …) when it
+   * ended with `isError`; absent from an old host, null when the SDK named none.
+   */
+  errorKind: z.string().max(64).nullable().optional(),
 });
 export type TurnFrame = z.infer<typeof TurnFrame>;
 

@@ -16,6 +16,8 @@ export interface RawProjectModels {
   models: unknown;
   /** `getSettings().applied`; absent when the SDK could not report it. */
   applied?: unknown;
+  /** FB-95: false when the project's own settings were not loaded (its default may differ). */
+  full?: boolean;
 }
 
 /** A little over the commands cache TTL, so a hit there never finds the models already gone. */
@@ -77,7 +79,7 @@ export function deriveProjectModels(raw: RawProjectModels): {
 
 export interface ProjectModelsServiceOptions {
   /** Starts (or reuses) the listing run at `cwd`; it reports through `record`. */
-  warm: (cwd: string, refresh?: boolean) => Promise<unknown>;
+  warm: (cwd: string, refresh?: boolean, full?: boolean) => Promise<unknown>;
   ttlMs?: number;
   now?: () => number;
 }
@@ -87,13 +89,14 @@ interface Held {
   defaultEffort: EffortLevel | null;
   resolvedNames: Record<string, string>;
   fetchedAt: number;
+  full: boolean;
 }
 
 export class ProjectModelsService {
   private readonly cache = new Map<string, Held>();
   private readonly now: () => number;
   private readonly ttl: number;
-  private readonly warm: (cwd: string, refresh?: boolean) => Promise<unknown>;
+  private readonly warm: (cwd: string, refresh?: boolean, full?: boolean) => Promise<unknown>;
 
   constructor(options: ProjectModelsServiceOptions) {
     this.warm = options.warm;
@@ -105,7 +108,7 @@ export class ProjectModelsService {
   record(cwd: string, raw: RawProjectModels): void {
     const derived = deriveProjectModels(raw);
     this.cache.delete(cwd);
-    this.cache.set(cwd, { ...derived, fetchedAt: this.now() });
+    this.cache.set(cwd, { ...derived, fetchedAt: this.now(), full: raw.full !== false });
     while (this.cache.size > CWDS_MAX) {
       const oldest = this.cache.keys().next();
       if (oldest.done) break;
@@ -126,16 +129,21 @@ export class ProjectModelsService {
   }
 
   /** `refresh` (FB-84, a user's retry): list again now, whatever the cache or back-off hold. */
-  async get(cwd: string, options: { refresh?: boolean } = {}): Promise<ProjectModels> {
+  async get(
+    cwd: string,
+    options: { refresh?: boolean; full?: boolean } = {},
+  ): Promise<ProjectModels> {
     const refresh = options.refresh === true;
     const fresh = (): Held | null => {
       const held = this.cache.get(cwd);
-      return held !== undefined && this.now() - held.fetchedAt < this.ttl ? held : null;
+      // FB-95: a list read before the folder was trusted does not know the project's default.
+      if (held === undefined || (options.full === true && !held.full)) return null;
+      return this.now() - held.fetchedAt < this.ttl ? held : null;
     };
     let held = refresh ? null : fresh();
     let source: "cache" | "listing" = "cache";
     if (held === null) {
-      await this.warm(cwd, refresh).catch(() => undefined);
+      await this.warm(cwd, refresh, options.full === true).catch(() => undefined);
       held = fresh();
       source = "listing";
       // FB-84: a failed listing run answers the stale list (good, only old) instead of none.

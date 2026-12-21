@@ -410,6 +410,7 @@ export {
   Health,
   HISTORY_LIMIT,
   Holder,
+  isAccountAlert,
   Origin,
   ProjectHistory,
   RemoteHealth,

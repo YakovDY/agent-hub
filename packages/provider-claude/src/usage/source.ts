@@ -5,8 +5,8 @@
  * and starts in the hub's state folder; its session id is registered in `ListingSessions` so a
  * stray hook or poll row never reaches the roster.
  *
- * `AccountInfo.email` and `organization` are never read: only the plan and the auth method
- * leave this file. A missing method is "no data" (`null`); an error or a timeout throws and the
+ * `AccountInfo.email` and `organization` are never read: only the plan, the auth method and
+ * (FB-95) whether the CLI is signed out leave this file. A missing method is "no data" (`null`); an error or a timeout throws and the
  * core keeps the last snapshot.
  */
 
@@ -56,9 +56,13 @@ export interface SdkUsageOptions {
   loadSdk?: () => Promise<UsageSdk>;
   timeoutMs?: number;
   now?: () => number;
+  /** FB-95: what the run's `accountInfo()` says of the sign-in (see `signedOutOf`). */
+  onAccount?: (signedOut: boolean | null) => void;
 }
 
 export type ReadUsage = () => Promise<RawUsage | null>;
+/** FB-95: the light check; true when the CLI has no sign-in, null when it cannot tell. */
+export type CheckSignedOut = () => Promise<boolean | null>;
 
 function record(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -123,13 +127,33 @@ export function parseUsage(answer: unknown, account: unknown, fetchedAt: string)
   return raw;
 }
 
-export function createSdkUsage(options: SdkUsageOptions): ReadUsage {
+/**
+ * FB-95 (probe `spikes/fb95-probe`): signed out only when the CLI's provider is `firstParty`, no
+ * token source is named and no API key is set; this reads these three fields and nothing else.
+ * Any other shape (a signed-in account has no `tokenSource`; an expired sign-in looks the same)
+ * is signed in; an answer that is no object is null (unknown).
+ */
+export function signedOutOf(account: unknown): boolean | null {
+  const info = record(account);
+  if (info === null) return null;
+  return (
+    info.apiProvider === "firstParty" && info.tokenSource === "none" && info.apiKeySource == null
+  );
+}
+
+type NoTurnQuery = ReturnType<UsageSdk["query"]>;
+
+/** One no-turn SDK run (no prompt, no model call) that `work` reads from; closes it after. */
+function noTurnRunner(
+  options: SdkUsageOptions,
+  defaultTimeoutMs: number,
+  settingSources: readonly string[],
+) {
   const loadSdk =
     options.loadSdk ??
     (async () => (await import("@anthropic-ai/claude-agent-sdk")) as unknown as UsageSdk);
-  const timeoutMs = options.timeoutMs ?? 10_000;
-  const now = options.now ?? Date.now;
-  return async () => {
+  const timeoutMs = options.timeoutMs ?? defaultTimeoutMs;
+  return async <T>(work: (run: NoTurnQuery) => Promise<T>): Promise<T> => {
     const sdk = await loadSdk();
     const sessionId = options.listing.register();
     let release: () => void = () => {};
@@ -142,7 +166,7 @@ export function createSdkUsage(options: SdkUsageOptions): ReadUsage {
         next: () => gate.then(() => ({ done: true as const, value: undefined })),
       }),
     };
-    let q: ReturnType<UsageSdk["query"]> | null = null;
+    let q: NoTurnQuery | null = null;
     let timer: NodeJS.Timeout | null = null;
     try {
       q = sdk.query({
@@ -151,29 +175,22 @@ export function createSdkUsage(options: SdkUsageOptions): ReadUsage {
           cwd: options.cwd,
           sessionId,
           persistSession: false,
-          settingSources: [],
+          settingSources: [...settingSources],
           pathToClaudeCodeExecutable: options.claudeBin,
           env: cleanHostEnv(options.env ?? process.env, options.cwd),
           stderr: () => {},
         },
       });
       const run = q;
-      const ask = run.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET;
-      if (typeof ask !== "function") return null;
-      const work = (async () => {
-        // Read only the plan and the auth method; e-mail and organisation stay in the SDK.
-        const account = await run.accountInfo?.().catch(() => null);
-        const answer = await ask.call(run, { skipBehaviors: true });
-        return parseUsage(answer, account, new Date(now()).toISOString());
-      })();
+      const running = work(run);
       const timeout = new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
           run.close();
           reject(new Error("usage_timeout"));
         }, timeoutMs);
       });
-      work.catch(() => {});
-      return await Promise.race([work, timeout]);
+      running.catch(() => {});
+      return await Promise.race([running, timeout]);
     } finally {
       if (timer !== null) clearTimeout(timer);
       release();
@@ -181,4 +198,29 @@ export function createSdkUsage(options: SdkUsageOptions): ReadUsage {
       options.listing.finish(sessionId);
     }
   };
+}
+
+export function createSdkUsage(options: SdkUsageOptions): ReadUsage {
+  const now = options.now ?? Date.now;
+  const runNoTurn = noTurnRunner(options, 10_000, []);
+  return () =>
+    runNoTurn(async (run) => {
+      const ask = run.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET;
+      if (typeof ask !== "function") return null;
+      // Read only the plan, the auth method and the sign-in; e-mail and organisation stay in the SDK.
+      const account = await run.accountInfo?.().catch(() => null);
+      // With no settings loaded the SDK cannot see a sign-in kept in them: it may say "signed in",
+      // never "signed out" (that answer is unknown here).
+      const signedOut = signedOutOf(account);
+      options.onAccount?.(signedOut === true ? null : signedOut);
+      const answer = await ask.call(run, { skipBehaviors: true });
+      return parseUsage(answer, account, new Date(now()).toISOString());
+    });
+}
+
+/** FB-95: the same no-turn run without the usage request; about 0.1 s, no tokens. */
+export function createSdkSignedOutCheck(options: SdkUsageOptions): CheckSignedOut {
+  // The user's settings load: a sign-in kept there (apiKeyHelper, an env token, Bedrock) is seen.
+  const runNoTurn = noTurnRunner(options, 5_000, ["user"]);
+  return () => runNoTurn(async (run) => signedOutOf(await run.accountInfo?.().catch(() => null)));
 }

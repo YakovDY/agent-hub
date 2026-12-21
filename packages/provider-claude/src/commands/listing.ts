@@ -75,6 +75,12 @@ export type ListCommands = (
   cwd: string,
   sessionId: string,
   signal: AbortSignal,
+  /**
+   * FB-95: with the project's own settings (its SessionStart hooks run and its `.mcp.json`
+   * servers start). False: the user's settings only, which still list the models and the
+   * user's own commands, for a folder the user has not trusted yet.
+   */
+  full?: boolean,
 ) => Promise<unknown[]>;
 
 /** The slice of the SDK the listing needs (tests inject a fake). */
@@ -99,7 +105,7 @@ export function createSdkListing(options: SdkListingOptions): ListCommands {
   const loadSdk =
     options.loadSdk ??
     (async () => (await import("@anthropic-ai/claude-agent-sdk")) as unknown as ListingSdk);
-  return async (cwd, sessionId, signal) => {
+  return async (cwd, sessionId, signal, full = false) => {
     if (signal.aborted) throw new Error("aborted");
     const sdk = await loadSdk();
     // The timeout may fire while the SDK loads; from here to the abort listener runs synchronously.
@@ -120,7 +126,7 @@ export function createSdkListing(options: SdkListingOptions): ListCommands {
         cwd,
         sessionId,
         persistSession: false,
-        settingSources: ["user", "project", "local"],
+        settingSources: full ? ["user", "project", "local"] : ["user"],
         pathToClaudeCodeExecutable: options.claudeBin,
         env: cleanHostEnv(options.env ?? process.env, cwd),
         stderr: () => {},
@@ -140,7 +146,7 @@ export function createSdkListing(options: SdkListingOptions): ListCommands {
           applied = undefined;
         }
         if (signal.aborted) throw new Error("aborted");
-        options.onProject(cwd, { models: init.models, applied });
+        options.onProject(cwd, { models: init.models, applied, full });
       }
       return Array.isArray(init.commands) ? (init.commands as unknown[]) : [];
     } finally {

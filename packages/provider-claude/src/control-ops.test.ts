@@ -292,6 +292,23 @@ describe("control ops", () => {
     });
   });
 
+  it("describes the sign-in warning and the folder trust (FB-95), never blocking", async () => {
+    const signedOut = { value: true };
+    const ops = createControlOps(() => side(), {
+      account: { isSignedOut: async () => signedOut.value },
+      folderTrust: (root) => (root === "/p" ? "ask" : "trusted"),
+    });
+    await expect(ops["launch.describe"]({ projectRoot: "/p" })).resolves.toMatchObject({
+      available: true,
+      warningCode: "signed_out",
+      folderTrust: "ask",
+    });
+    signedOut.value = false;
+    const described = await ops["launch.describe"]({ projectRoot: "/q" });
+    expect(described).toMatchObject({ available: true, folderTrust: "trusted" });
+    expect(described).not.toHaveProperty("warningCode");
+  });
+
   it("is not ready before prepare", async () => {
     await expect(
       createControlOps(() => null)["session.interrupt"]({ sessionId: "s" }),

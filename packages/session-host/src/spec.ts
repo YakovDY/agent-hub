@@ -1,4 +1,5 @@
 /** Reading the launcher's spec: one JSON line on stdin, then EOF (AD-41). */
+import { isAbsolute } from "node:path";
 import { HostSpec } from "@agent-hub/contract/host";
 
 /** Most bytes the host reads from stdin. */
@@ -37,13 +38,19 @@ export function readStdin(stream: NodeJS.ReadableStream = process.stdin): Promis
  * The environment the host hands the SDK (Architect decision, E02 story 2): the host's env
  * minus every inherited `CLAUDE_*` variable, `CLAUDECODE` and every `AGENT_HUB_*`, so nothing
  * of a parent Claude Code session or of the hub reaches the agent. The SDK then adds what the
- * CLI needs itself (`CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_AGENT_SDK_VERSION`, …).
+ * CLI needs itself (`CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_AGENT_SDK_VERSION`, …). FB-95: only
+ * `CLAUDE_CONFIG_DIR` stays (an absolute path only), the profile folder the core itself follows.
  */
 export function sdkEnv(
   env: Record<string, string | undefined>,
 ): Record<string, string | undefined> {
   const out: Record<string, string | undefined> = {};
   for (const [key, value] of Object.entries(env)) {
+    // An absolute path only: a relative one would mean another folder for the agent.
+    if (key === "CLAUDE_CONFIG_DIR" && value !== undefined && isAbsolute(value)) {
+      out[key] = value;
+      continue;
+    }
     if (key.startsWith("CLAUDE_") || key === "CLAUDECODE" || key.startsWith("AGENT_HUB_")) {
       continue;
     }

@@ -281,6 +281,27 @@ describe("session host", { timeout: 60_000 }, () => {
     );
   });
 
+  it("names the SDK's error code on a failed turn, and only then (FB-95)", async () => {
+    const h = await host();
+    const client = await idle(h);
+    await client.command({ t: "message", text: "[[auth-fail]]", msgId: "msg_1" });
+    const failed = await client.waitFor((f) => f.t === "turn" && f.phase === "ended");
+    expect(failed).toMatchObject({ isError: true, errorKind: "authentication_failed" });
+    const from = client.frames.length;
+    await client.command({ t: "message", text: "after", msgId: "msg_2" });
+    const ok = await client.waitFor((f) => f.t === "turn" && f.phase === "ended", 10_000, from);
+    expect(ok).toMatchObject({ isError: false });
+    expect(ok).not.toHaveProperty("errorKind");
+  });
+
+  it("a later main-agent message without `error` resets the remembered code (FB-95)", async () => {
+    const h = await host();
+    const client = await idle(h);
+    await client.command({ t: "message", text: "[[err-then-ok]]", msgId: "msg_1" });
+    const ended = await client.waitFor((f) => f.t === "turn" && f.phase === "ended");
+    expect(ended).toMatchObject({ isError: true, errorKind: null });
+  });
+
   it("interrupts a long tool call", async () => {
     const h = await host();
     const client = await idle(h);

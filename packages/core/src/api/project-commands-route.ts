@@ -14,7 +14,7 @@ import {
 } from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { getProject } from "../store/projects.ts";
+import { folderTrustKnown, getProject } from "../store/projects.ts";
 import { ApiError } from "./errors.ts";
 import { requireToken } from "./request-auth.ts";
 import type { ApiContext } from "./server.ts";
@@ -39,6 +39,8 @@ export function registerProjectCommandsRoute(app: FastifyInstance, ctx: ApiConte
       const provider = providerOf(request.query);
       return ctx.commands.getByCwd(project.rootPath, {
         refresh: request.query.refresh === "1",
+        // FB-95: the core's own records only, no call to the plugin.
+        trusted: folderTrustKnown(ctx.db, project.id),
         ...(provider === undefined ? {} : { provider }),
       });
     },
@@ -61,6 +63,7 @@ export function registerProjectModelsRoute(app: FastifyInstance, ctx: ApiContext
       const provider = providerOf(request.query);
       return ctx.models.get(project.rootPath, {
         refresh: request.query.refresh === "1",
+        trusted: folderTrustKnown(ctx.db, project.id),
         ...(provider === undefined ? {} : { provider }),
       });
     },

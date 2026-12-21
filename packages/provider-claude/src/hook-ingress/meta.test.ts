@@ -44,8 +44,21 @@ describe("HookMeta whitelist", () => {
         "permission_mode",
         "transcript_path",
         "agent_transcript_path",
+        "error",
       ].sort(),
     );
+  });
+
+  it("keeps `error` only as a code of a StopFailure (FB-95)", () => {
+    const base = { session_id: "s1", last_assistant_message: "Please run /login" };
+    const kept = (body: Record<string, unknown>) => parseHookMeta({ ...base, ...body })?.error;
+    expect(kept({ hook_event_name: "StopFailure", error: "authentication_failed" })).toBe(
+      "authentication_failed",
+    );
+    expect(kept({ hook_event_name: "StopFailure", error: "Not logged in" })).toBeUndefined();
+    expect(kept({ hook_event_name: "StopFailure", error: "a".repeat(65) })).toBeUndefined();
+    expect(kept({ hook_event_name: "PostToolUseFailure", error: "failed" })).toBeUndefined();
+    expect(kept({ hook_event_name: "StopFailure", error: { code: "x" } })).toBeUndefined();
   });
 
   it("keeps whitelisted strings only, drops content and non-strings", () => {

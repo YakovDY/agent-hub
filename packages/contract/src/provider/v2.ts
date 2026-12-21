@@ -328,12 +328,26 @@ export const OpSchemas = {
     args: z.union([
       z.object({ sessionId: OwnSessionId }),
       // `refresh` (FB-84): a user's retry lists again at once, past the back-off.
-      z.object({ projectRoot: absolutePath(), refresh: z.boolean().optional() }),
+      z.object({
+        projectRoot: absolutePath(),
+        refresh: z.boolean().optional(),
+        /**
+         * FB-95: the core knows the user trusts this folder (answered, or sessions exist). Absent
+         * or false: the plugin may still trust it by its own records; else it lists without the
+         * project's own settings, so no hook or MCP server of an unasked folder runs.
+         */
+        trusted: z.boolean().optional(),
+      }),
     ]),
     value: SessionCommands,
   },
   "models.list": {
-    args: z.object({ projectRoot: absolutePath(), refresh: z.boolean().optional() }),
+    args: z.object({
+      projectRoot: absolutePath(),
+      refresh: z.boolean().optional(),
+      /** FB-95: as for `commands.list`. */
+      trusted: z.boolean().optional(),
+    }),
     value: ProjectModels,
   },
   "launch.describe": {
@@ -342,6 +356,17 @@ export const OpSchemas = {
       available: z.boolean(),
       reasonCode: TextCode.optional(),
       options: z.array(OptionDescriptor),
+      /**
+       * FB-95: a launch is possible but known to fail or likely to (`signed_out`). The words are
+       * the plugin's text `launch.warning.<code>`. Never blocks a launch.
+       */
+      warningCode: TextCode.optional(),
+      /**
+       * FB-95: `ask` when the agent runs code from the project's own files (hooks, MCP servers)
+       * and the user has not trusted this folder yet; the hub then asks once per project. Absent
+       * or `trusted`: no question. The words are the plugin's text `launch.trust.explain`.
+       */
+      folderTrust: z.enum(["trusted", "ask"]).optional(),
     }),
   },
   "usage.refresh": { args: NoArgs, value: UsageSnapshot.nullable() },

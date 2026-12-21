@@ -29,16 +29,18 @@ import {
   type StoredOwnSession,
 } from "@agent-hub/contract/provider/v2";
 import type { ClaudeCoreDeps } from "@agent-hub/core/internal/providers/claude-seam";
+import { ClaudeAccount } from "./account.ts";
 import { ClaudeContexts } from "./context/service.ts";
 import { claudeExe } from "./control/launcher.ts";
 import { createControlOps } from "./control-ops.ts";
 import { ConversationWatcher } from "./conversation-watch.ts";
+import { folderTrustOf } from "./folder-trust.ts";
 import { createHookGapNotice } from "./hook-gap.ts";
 import { createReadOps } from "./read-ops.ts";
 import { MapStorage } from "./storage.ts";
 import { CLAUDE_TEXTS } from "./texts.ts";
 import { ClaudeUsage } from "./usage/service.ts";
-import { createSdkUsage } from "./usage/source.ts";
+import { createSdkSignedOutCheck, createSdkUsage } from "./usage/source.ts";
 import { ClaudePrepareError, createClaudePhases } from "./wiring.ts";
 
 export const PACKAGE_VERSION = "0.1.0";
@@ -115,8 +117,14 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
   // `start` is emitted again there, as `poll_failing` is.
   const hookNotice = createHookGapNotice();
   const hookGap = hookNotice.watch;
+  // FB-95: the sign-in state (memory only); a no-turn run reads it, sessions tell how turns end.
+  let account: ClaudeAccount | null = null;
   const phases = createClaudePhases(deps, {
     hookGap,
+    account: {
+      turnFailed: (alert) => account?.turnFailed(alert),
+      turnEndedWell: () => account?.turnEndedWell(),
+    },
     rateLimit: (frame) => usage?.hostReported(frame.windows, frame.at),
     contextReported: (sessionId, frame) => contexts.hostReported(sessionId, frame),
     contextHostEnded: (sessionId) => contexts.hostEnded(sessionId),
@@ -133,12 +141,17 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
     artifactShared: ({ note, ...share }) =>
       context?.emit("artifact.shared", note === null ? share : { ...share, note }),
   });
+  const noTurn = {
+    claudeBin: claudeExe(deps.config.claudeBin),
+    cwd: deps.paths.home,
+    listing: phases.listing,
+  };
+  account = new ClaudeAccount({
+    check: createSdkSignedOutCheck(noTurn),
+    onSignedIn: () => phases.accountSignedIn(),
+  });
   usage = new ClaudeUsage({
-    read: createSdkUsage({
-      claudeBin: claudeExe(deps.config.claudeBin),
-      cwd: deps.paths.home,
-      listing: phases.listing,
-    }),
+    read: createSdkUsage({ ...noTurn, onAccount: (signedOut) => account?.report(signedOut) }),
     emit: (snapshot) => context?.emit("usage.updated", snapshot),
     persist: (raw) =>
       raw === null
@@ -148,7 +161,10 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
   });
   let restored: UsageSnapshot | null = null;
   const read = createReadOps(() => phases.readSide());
-  const control = createControlOps(() => phases.controlSide());
+  const control = createControlOps(() => phases.controlSide(), {
+    account,
+    folderTrust: (root) => folderTrustOf(root),
+  });
   let pollFailing: boolean | null = null;
   // `poll_failing` mirrors `health.agentsPoll`; the v1 banner keeps reading the health field.
   deps.bus.subscribe((event) => {

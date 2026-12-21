@@ -16,7 +16,7 @@
 import type { ChildProcess } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { accessSync, constants, lstatSync } from "node:fs";
-import { delimiter, isAbsolute, join } from "node:path";
+import { delimiter, isAbsolute, join, posix, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type EffortLevel, ErrorCodes, type PermissionMode } from "@agent-hub/contract";
 import {
@@ -85,8 +85,10 @@ export function hostExecArgv(entry: string): string[] {
 
 /**
  * The host's environment (AD-39; Architect decision, E02 story 2): the core's env minus every
- * `CLAUDE_*` variable, `CLAUDECODE` and every `AGENT_HUB_*` variable, `PWD` = the host's
- * working directory (the project root for a launch, the session's recorded cwd for a continue).
+ * `CLAUDE_*` variable but `CLAUDE_CONFIG_DIR` (FB-95: the user's choice of profile, which the
+ * core's own transcript reading follows too), `CLAUDECODE` and every `AGENT_HUB_*` variable,
+ * `PWD` = the host's working directory (the project root for a launch, the session's recorded
+ * cwd for a continue).
  */
 export function cleanHostEnv(
   env: NodeJS.ProcessEnv,
@@ -98,6 +100,14 @@ export function cleanHostEnv(
   const out: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(env)) {
     const name = win ? key.toUpperCase() : key;
+    if (
+      name === "CLAUDE_CONFIG_DIR" &&
+      value !== undefined &&
+      (win ? win32 : posix).isAbsolute(value)
+    ) {
+      out[key] = value;
+      continue;
+    }
     if (name.startsWith("CLAUDE_") || name === "CLAUDECODE" || name.startsWith("AGENT_HUB_")) {
       continue;
     }

@@ -1,0 +1,9 @@
+listing ["user","project","local"]: models 5, project hook ran true, .mcp.json server started true
+listing ["user"]: models 5, project hook ran false, .mcp.json server started false
+listing []: models 5, project hook ran false, .mcp.json server started false
+account, apiKeyHelper in settings.json, sources []: {"tokenSource":"none","apiProvider":"firstParty"}
+account, apiKeyHelper in settings.json, sources ["user"]: {"tokenSource":"apiKeyHelper","apiKeySource":"apiKeyHelper","apiProvider":"firstParty"}
+account, env token in settings.json, sources []: {"tokenSource":"none","apiProvider":"firstParty"}
+account, env token in settings.json, sources ["user"]: {"tokenSource":"ANTHROPIC_AUTH_TOKEN","apiProvider":"firstParty"}
+account, bedrock in settings.json, sources []: {"tokenSource":"none","apiProvider":"firstParty"}
+account, bedrock in settings.json, sources ["user"]: {"apiProvider":"bedrock"}

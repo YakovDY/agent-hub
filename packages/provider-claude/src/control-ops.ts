@@ -18,6 +18,7 @@ import type {
   SendRefused,
 } from "@agent-hub/core/internal/api/steer-ports";
 import type { AnswerLedger } from "@agent-hub/core/internal/domain/metrics/answers";
+import type { ClaudeAccount } from "./account.ts";
 
 /** What the control ops need; built by `createClaudePhases` once `prepare` has built the parts. */
 export interface ControlSide {
@@ -87,7 +88,14 @@ export function refusal(refused: Omit<SendRefused, "ok">): ProviderError {
   });
 }
 
-export function createControlOps(side: () => ControlSide | null): ControlOps {
+export function createControlOps(
+  side: () => ControlSide | null,
+  // FB-95: the sign-in and trust answers of `launch.describe`; absent in tests that need none.
+  extras: {
+    account?: Pick<ClaudeAccount, "isSignedOut">;
+    folderTrust?: (root: string) => "trusted" | "ask";
+  } = {},
+): ControlOps {
   /** The sender-backed port of the parts `prepare` built (the logic lives with the core's ports). */
   const portOf = (): ControlPort => {
     const built = side();
@@ -153,11 +161,18 @@ export function createControlOps(side: () => ControlSide | null): ControlOps {
     return built;
   };
   return {
-    async "launch.describe"() {
+    async "launch.describe"(args) {
       const built = ready();
-      return built.claudeUsable()
-        ? { available: true, options: [PERMISSIONS_OPTION] }
-        : { available: false, reasonCode: "claude_bin_missing", options: [] };
+      if (!built.claudeUsable()) {
+        return { available: false, reasonCode: "claude_bin_missing", options: [] };
+      }
+      const signedOut = (await extras.account?.isSignedOut()) === true;
+      return {
+        available: true,
+        options: [PERMISSIONS_OPTION],
+        ...(signedOut ? { warningCode: "signed_out" } : {}),
+        ...(extras.folderTrust ? { folderTrust: extras.folderTrust(args.projectRoot) } : {}),
+      };
     },
     async "session.launch"(args) {
       const built = ready();

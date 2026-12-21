@@ -50,7 +50,11 @@ export const HOOK_META_LIMITS = {
   // E02 (AD-38): the conversation hub watches the transcript file. Kept in its memory only.
   transcript_path: 4096,
   agent_transcript_path: 4096,
+  // FB-95: the error code of a `StopFailure` only (see `ERROR_CODE`); other events' `error` is text.
+  error: 64,
 } as const;
+
+const ERROR_CODE = /^[a-z_]+$/;
 
 export type HookMetaField = keyof typeof HOOK_META_LIMITS;
 
@@ -69,6 +73,9 @@ export function parseHookMeta(body: Record<string, unknown>): HookMeta | null {
   for (const field of HOOK_META_FIELDS) {
     const value = body[field];
     if (typeof value !== "string" || value.length > HOOK_META_LIMITS[field]) continue;
+    if (field === "error" && (body.hook_event_name !== "StopFailure" || !ERROR_CODE.test(value))) {
+      continue;
+    }
     kept[field] = value;
   }
   const { hook_event_name, session_id } = kept;

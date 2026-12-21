@@ -128,4 +128,22 @@ describe("ProjectModelsService", () => {
     await service.get("/w", { refresh: true });
     expect(calls).toEqual([false, true]);
   });
+
+  it("FB-95: a list read without the project's settings is read again once the folder is trusted", async () => {
+    const calls: Array<boolean | undefined> = [];
+    const holder: { service?: ProjectModelsService } = {};
+    const service = new ProjectModelsService({
+      warm: async (_cwd, _refresh, full) => {
+        calls.push(full);
+        holder.service?.record("/w", { ...RAW, full: full === true });
+      },
+    });
+    holder.service = service;
+    await service.get("/w", { full: false });
+    await service.get("/w", { full: false });
+    await service.get("/w", { full: true });
+    await service.get("/w", { full: true });
+    await service.get("/w", { full: false });
+    expect(calls).toEqual([false, true]);
+  });
 });

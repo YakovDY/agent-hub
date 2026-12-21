@@ -4,7 +4,8 @@
  * Synthetic command names only.
  */
 import { ProjectModels, ProjectsRegisterAccepted, SessionCommands } from "@agent-hub/contract";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { markFolderTrusted } from "../../src/store/projects.ts";
 import { createTestApi, pairedDevice, type TestApi } from "../support/api.ts";
 import type { DeviceClient } from "../support/device-client.ts";
 import { newCommandId } from "../support/device-client.ts";
@@ -91,5 +92,35 @@ describe("project commands route (FB-45)", () => {
     });
     expect(ProjectModels.parse(again.body).source).toBe("listing");
     expect(api.listCalls).toHaveLength(2);
+  });
+
+  it("FB-95: tells the plugin the core's own record of trust, never more", async () => {
+    const asked: Array<unknown> = [];
+    const commands = vi
+      .spyOn(api.commands, "getByCwd")
+      .mockImplementation(async (_cwd, options) => {
+        asked.push(options?.trusted);
+        return { source: "none", fetchedAt: null, commands: [] };
+      });
+    const models = vi.spyOn(api.models, "get").mockImplementation(async (_cwd, options) => {
+      asked.push(options?.trusted);
+      return { source: "none", fetchedAt: null, models: [], defaultEffort: null };
+    });
+    const read = async () => {
+      await get(projectId);
+      await client.http({
+        method: "GET",
+        url: `/api/v1/projects/${projectId}/models`,
+        token: client.token,
+      });
+    };
+    await read();
+    expect(asked).toEqual([false, false]); // a new folder with no sessions and no answer
+    markFolderTrusted(api.db, projectId, Date.now());
+    asked.length = 0;
+    await read();
+    expect(asked).toEqual([true, true]);
+    commands.mockRestore();
+    models.mockRestore();
   });
 });

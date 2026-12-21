@@ -175,6 +175,10 @@ export const LaunchCandidate = z.object({
   /** The root holds one of the plugin's `projectMarkers`; ranks only, never hides. */
   markersMatch: z.boolean(),
   options: z.array(OptionDescriptor),
+  /** FB-95: a launch may fail for this reason (`signed_out`); warns, never blocks. Open enum. */
+  warningCode: z.string().nullable().optional(),
+  /** FB-95: the first launch here needs `trustFolder: true` (the user was asked). */
+  trustRequired: z.boolean().optional(),
 });
 export type LaunchCandidate = z.infer<typeof LaunchCandidate>;
 

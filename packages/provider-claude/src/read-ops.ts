@@ -19,6 +19,7 @@ import type { TranscriptReader } from "@agent-hub/core/internal/domain/transcrip
 import type { ProjectModelsService } from "./commands/models.ts";
 import type { SessionCommandsService } from "./commands/service.ts";
 import type { ClaudeConversation } from "./conversation.ts";
+import { folderTrustOf } from "./folder-trust.ts";
 
 /** What the read ops need; built by `createClaudePhases` once `prepare` has built the parts. */
 export interface ReadSide {
@@ -79,6 +80,14 @@ function decodeHistoryCursor(cursor: string): { t: number; id: string } {
     // fall through
   }
   throw new ProviderError("bad_request", "bad cursor");
+}
+
+/**
+ * FB-95: a project-level list runs with the project's own settings (hooks, MCP servers) only
+ * for a folder the user trusted: the core's own record (`trusted`) or Claude Code's (its profile).
+ */
+function fullListing(args: { projectRoot: string; trusted?: boolean | undefined }): boolean {
+  return args.trusted === true || folderTrustOf(args.projectRoot) === "trusted";
 }
 
 /** `side` is resolved per call: it is null until `prepare` has built the parts. */
@@ -151,9 +160,15 @@ export function createReadOps(side: () => ReadSide | null): ReadOps {
         if (found === null) throw new ProviderError("session_not_found");
         return found;
       }
-      return commands.getByCwd(args.projectRoot, { refresh: args.refresh === true });
+      return commands.getByCwd(args.projectRoot, {
+        refresh: args.refresh === true,
+        full: fullListing(args),
+      });
     },
     "models.list": async (args) =>
-      ready().models.get(args.projectRoot, { refresh: args.refresh === true }),
+      ready().models.get(args.projectRoot, {
+        refresh: args.refresh === true,
+        full: fullListing(args),
+      }),
   };
 }

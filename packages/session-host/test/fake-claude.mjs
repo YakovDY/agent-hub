@@ -27,6 +27,9 @@
  * answer), `error` (control error), `bad` (maxTokens 0). `[[long-turn]]` pushes assistant
  * messages 2.2 s apart for 11 s.
  *
+ * FB-95: `[[err-then-ok]]` puts the error on an earlier message only.
+ * FB-95: `[[auth-fail]]` ends the turn `is_error` with `error: authentication_failed` on the message.
+ *
  * FB-62: `FAKE_CLAUDE_LOG` names a file that gets each control request and user message content.
  *
  * When `FAKE_CLAUDE_RECORD` names a file, the fake writes its argv, env, pid and cwd there.
@@ -84,9 +87,10 @@ let draining = false;
 /** Open can_use_tool requests by request id. */
 const asked = new Map();
 
-function assistant(content) {
+function assistant(content, error) {
   write({
     type: "assistant",
+    ...(error ? { error } : {}),
     message: {
       model,
       id: `msg_fake_${randomUUID().slice(0, 8)}`,
@@ -111,8 +115,8 @@ function userBlocks(content) {
   });
 }
 
-function result(subtype, text) {
-  const error = subtype !== "success";
+function result(subtype, text, isError) {
+  const error = isError ?? subtype !== "success";
   write({
     type: "result",
     subtype,
@@ -306,6 +310,17 @@ async function runTurn(text) {
       ]);
       assistant([{ type: "text", text: "denied" }]);
       return result("success", "denied");
+    }
+    if (text.includes("[[auth-fail]]")) {
+      // FB-95: a signed-out turn is a `success` result with `is_error` and the cause on the message.
+      assistant([{ type: "text", text: "Not logged in" }], "authentication_failed");
+      return result("success", "Not logged in", true);
+    }
+    if (text.includes("[[err-then-ok]]")) {
+      // FB-95: the error was on an earlier message; a later one without it ends the memory of it.
+      assistant([{ type: "text", text: "Not logged in" }], "authentication_failed");
+      assistant([{ type: "text", text: "went on" }]);
+      return result("success", "went on", true);
     }
     if (text.includes("[[slow]]")) {
       const how = await untilInterrupt(

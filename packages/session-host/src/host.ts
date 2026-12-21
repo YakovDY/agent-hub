@@ -214,6 +214,8 @@ export class SessionHost {
   private lastContext: ContextFrame | null = null;
   /** P11: a turn started or ended in this process (the window settles with it). */
   private turnSeen = false;
+  /** FB-95: the SDK's `error` code of the running turn's main-agent assistant messages. */
+  private turnErrorKind: string | null = null;
   private contextBusy = false;
   private contextAgain = false;
   private contextCalledAt = Number.NEGATIVE_INFINITY;
@@ -916,6 +918,7 @@ export class SessionHost {
       this.contextCalledAt = this.now();
       const at = this.now();
       this.lastTurn = { startedAt: iso(at), endedAt: null, resultSubtype: null };
+      this.turnErrorKind = null;
       this.log.info("turn_started", {});
       this.options.send({
         t: "turn",
@@ -926,6 +929,15 @@ export class SessionHost {
         numTurns: null,
       });
       this.setState("working", null);
+    }
+    if (
+      message.type === "assistant" &&
+      (message as { parent_tool_use_id?: unknown }).parent_tool_use_id == null
+    ) {
+      // After the turn-start reset: the failing message itself starts the turn.
+      // A later message without `error` means the turn went on: the code is the last one's.
+      const error = (message as { error?: unknown }).error;
+      this.turnErrorKind = typeof error === "string" && error !== "" ? error.slice(0, 64) : null;
     }
     if (message.type === "result") {
       const at = this.now();
@@ -943,7 +955,9 @@ export class SessionHost {
         resultSubtype: message.subtype,
         isError: message.is_error,
         numTurns: message.num_turns,
+        ...(message.is_error ? { errorKind: this.turnErrorKind } : {}),
       });
+      this.turnErrorKind = null;
       this.setState("idle", null);
       for (const waiter of [...this.turnEndWaiters, ...this.idleWaiters]) waiter();
       this.turnSeen = true;

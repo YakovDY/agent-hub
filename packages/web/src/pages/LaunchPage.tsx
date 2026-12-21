@@ -4,9 +4,11 @@ import type {
   ProjectLaunch,
   ProjectModels,
 } from "@agent-hub/contract";
+import { ErrorCodes } from "@agent-hub/contract";
 import {
   type CSSProperties,
   type FormEvent,
+  type RefObject,
   useCallback,
   useEffect,
   useId,
@@ -20,6 +22,7 @@ import { getProjectCommands, getProjectModels } from "../api/session-commands.ts
 import { type LaunchRequest, launchSession } from "../api/sessions.ts";
 import { useRoster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
+import { launchWarningText, trustExplainText } from "../components/AccountAlert.tsx";
 import {
   AttachButton,
   AttachmentStripView,
@@ -45,6 +48,15 @@ import {
 import { LEGACY_LAUNCH_OPTIONS, legacyLaunchBody } from "../providers/legacy-claude.ts";
 import { useProviders } from "../providers/use-providers.ts";
 import { linkTo, navigate, sessionPath } from "../router.ts";
+import {
+  acceptTrust,
+  coreDemandedTrust,
+  declineTrust,
+  pressLaunch,
+  TRUST_START,
+  type TrustState,
+  type TrustStep,
+} from "./launch-trust.ts";
 
 const LAUNCH_CODE_TEXT: Record<string, PlainKey> = {
   project_not_found: "errors.launch.project_not_found",
@@ -72,6 +84,10 @@ export interface LaunchChoice {
   provider: WebProvider;
   options: readonly OptionDescriptor[];
   markersMatch: boolean;
+  /** FB-95: a launch is likely to fail for this reason (`signed_out`); warns, never blocks. */
+  warningCode?: string;
+  /** FB-95: the first launch here asks the user to trust the folder. */
+  trustRequired?: boolean;
 }
 
 /** The only choice of a core without providers: Claude with today's permissions picker. */
@@ -96,7 +112,15 @@ export function deriveChoices(
   return fetched.providers.flatMap((candidate) => {
     const provider = providerById(providers, candidate.provider);
     if (provider === undefined || provider.state !== "on" || !candidate.available) return [];
-    return [{ provider, options: candidate.options, markersMatch: candidate.markersMatch }];
+    return [
+      {
+        provider,
+        options: candidate.options,
+        markersMatch: candidate.markersMatch,
+        ...(candidate.warningCode ? { warningCode: candidate.warningCode } : {}),
+        ...(candidate.trustRequired ? { trustRequired: true } : {}),
+      },
+    ];
   });
 }
 
@@ -269,6 +293,57 @@ export function ModelPickers({
   );
 }
 
+/**
+ * FB-95: the folder-trust question; it takes the launch foot's place, takes focus, is a labelled
+ * group for a screen reader, and Escape means "Не зараз".
+ */
+export function FolderTrustQuestion({
+  projectRoot,
+  provider,
+  boxRef,
+  onAccept,
+  onDecline,
+}: {
+  /** The folder's full path. */
+  projectRoot?: string | undefined;
+  provider: WebProvider;
+  boxRef?: RefObject<HTMLDivElement | null>;
+  onAccept: () => void;
+  onDecline: () => void;
+}) {
+  const id = useId();
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a labelled group that takes focus, not a fieldset
+    <div
+      className="launch-trust"
+      role="group"
+      aria-labelledby={`${id}-t`}
+      aria-describedby={`${id}-d`}
+      tabIndex={-1}
+      ref={boxRef}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          onDecline();
+        }
+      }}
+    >
+      <h4 id={`${id}-t`}>{t("launch.trust.title")}</h4>
+      {projectRoot && <code className="launch-trust-path">{projectRoot}</code>}
+      <p id={`${id}-d`}>{trustExplainText(provider)}</p>
+      <div className="launch-trust-actions">
+        <button type="button" className="btn-ghost" onClick={onDecline}>
+          {t("launch.trust.decline")}
+        </button>
+        <button type="button" className="btn-primary" onClick={onAccept}>
+          {t("launch.trust.accept")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /** The launch card: project head, prompt box, options and a sticky foot with the launch button. */
 export function LaunchForm({
   projectName,
@@ -283,7 +358,13 @@ export function LaunchForm({
   phone = false,
   choices = [LEGACY_CHOICE],
   initialProviderId,
+  trustDemand = null,
 }: {
+  /**
+   * FB-95: the core refused the launch `folder_trust_required` (a new object each time): the
+   * form then shows the folder-trust question for this agent.
+   */
+  trustDemand?: { agentId: string } | null;
   /** FB-81: the phone shell: the model picker is a bottom sheet. */
   phone?: boolean;
   /** FB-49: the agents the project can be launched with; the form is the chosen one's. */
@@ -309,7 +390,12 @@ export function LaunchForm({
   busy: boolean;
   error: string | null;
   /** `attachments`: the staged upload ids (FB-62); the prompt may be empty then. */
-  onSubmit: (values: LaunchFormValues, attachments: string[], provider: WebProvider) => void;
+  onSubmit: (
+    values: LaunchFormValues,
+    attachments: string[],
+    provider: WebProvider,
+    trustFolder: boolean,
+  ) => void;
 }) {
   const [choiceId, setChoiceId] = useState(
     () =>
@@ -411,6 +497,31 @@ export function LaunchForm({
     setChoiceId(next.provider.id);
     setValues((v) => ({ ...v, model: "", effort: "", options: initialOptions(next) }));
   }
+  // FB-95: the folder-trust question takes the foot's place; once accepted it never comes back.
+  const [trust, setTrust] = useState<TrustState>(TRUST_START);
+  const { asking } = trust;
+  const trustBox = useRef<HTMLDivElement>(null);
+  const submitButton = useRef<HTMLButtonElement>(null);
+  const refocusSubmit = useRef(false);
+  useEffect(() => {
+    if (asking) {
+      // Focus first, then scroll the whole question into view (clear of the phone's tab bar).
+      trustBox.current?.focus({ preventScroll: true });
+      trustBox.current?.scrollIntoView?.({ block: "nearest" });
+    } else if (refocusSubmit.current) {
+      refocusSubmit.current = false;
+      submitButton.current?.focus();
+    }
+  }, [asking]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only a new refusal asks
+  useEffect(() => {
+    if (trustDemand !== null && shown.id === trustDemand.agentId) {
+      setTrust(coreDemandedTrust);
+    }
+  }, [trustDemand]);
+  // The question and the warning follow the chosen agent.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the agent changed
+  useEffect(() => setTrust((state) => ({ ...state, asking: false })), [shown.id]);
   const shownError = attachError ?? error;
   // A refused launch (or a failed upload) takes focus so it is read at once.
   const errorBlock = useRef<HTMLParagraphElement>(null);
@@ -420,12 +531,19 @@ export function LaunchForm({
   function submit(event?: FormEvent) {
     event?.preventDefault();
     if (!hasInput || busy || waiting) return;
+    // The first launch in a folder the agent asks about: ask, send nothing yet.
+    run(pressLaunch(trust, choice?.trustRequired === true));
+  }
+  function run(step: TrustStep) {
+    setTrust(step.state);
+    if (step.send === false) return;
+    const { trustFolder } = step.send;
     setWaiting(true);
     setAttachError(null);
     attach.controller.ready().then(
       (ids) => {
         setWaiting(false);
-        onSubmit(values, ids, provider);
+        onSubmit(values, ids, provider, trustFolder);
       },
       (failure) => {
         setWaiting(false);
@@ -434,6 +552,15 @@ export function LaunchForm({
         );
       },
     );
+  }
+  function decline() {
+    refocusSubmit.current = true;
+    run(declineTrust(trust));
+  }
+  function accept() {
+    if (!hasInput || busy || waiting) return;
+    refocusSubmit.current = true;
+    run(acceptTrust());
   }
   const pending = busy || waiting;
   const uploading = waiting || attach.items.some((item) => item.status === "uploading");
@@ -564,26 +691,42 @@ export function LaunchForm({
           {shownError}
         </p>
       )}
-      <footer className="launch-foot">
-        <span className="muted small launch-foot-note">{t("launch.foot")}</span>
-        <button
-          type="submit"
-          className="btn-primary"
-          disabled={pending || !hasInput}
-          title={hasInput ? `${t("launch.submit")} (⌘↵)` : t("launch.needsInput")}
-        >
-          {busy ? (
-            <>
-              <span className="spinner" aria-hidden="true" />
-              {t("launch.starting")}
-            </>
-          ) : uploading ? (
-            t("launch.waitingFiles")
-          ) : (
-            t("launch.submit")
-          )}
-        </button>
-      </footer>
+      {choice?.warningCode && (
+        <p className="launch-warning" role="status" data-warning={choice.warningCode}>
+          {launchWarningText(choice.warningCode, provider)}
+        </p>
+      )}
+      {asking ? (
+        <FolderTrustQuestion
+          projectRoot={projectRoot}
+          provider={provider}
+          boxRef={trustBox}
+          onAccept={accept}
+          onDecline={decline}
+        />
+      ) : (
+        <footer className="launch-foot">
+          <span className="muted small launch-foot-note">{t("launch.foot")}</span>
+          <button
+            type="submit"
+            className="btn-primary"
+            ref={submitButton}
+            disabled={pending || !hasInput}
+            title={hasInput ? `${t("launch.submit")} (⌘↵)` : t("launch.needsInput")}
+          >
+            {busy ? (
+              <>
+                <span className="spinner" aria-hidden="true" />
+                {t("launch.starting")}
+              </>
+            ) : uploading ? (
+              t("launch.waitingFiles")
+            ) : (
+              t("launch.submit")
+            )}
+          </button>
+        </footer>
+      )}
     </form>
   );
 }
@@ -625,6 +768,7 @@ export function LaunchPage({
   const project = projects.find((p) => p.projectId === projectId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [trustDemand, setTrustDemand] = useState<{ agentId: string } | null>(null);
   const legacy = providers.some((p) => p.legacy);
 
   // FB-49: a core with providers answers which of them can start an agent in this project.
@@ -671,17 +815,27 @@ export function LaunchPage({
     [projectId],
   );
 
-  async function launch(values: LaunchFormValues, attachments: string[], provider: WebProvider) {
+  async function launch(
+    values: LaunchFormValues,
+    attachments: string[],
+    provider: WebProvider,
+    trustFolder: boolean,
+  ) {
     setBusy(true);
     setError(null);
     try {
-      const { sessionId } = await session.authed((token) =>
-        launchSession(token, launchRequest(projectId, values, attachments, provider)),
-      );
+      const request = launchRequest(projectId, values, attachments, provider);
+      if (trustFolder) request.trustFolder = true;
+      const { sessionId } = await session.authed((token) => launchSession(token, request));
       if (!provider.legacy) writeLastUsed(projectId, provider.id);
       navigate(sessionHref(sessionId));
     } catch (failure) {
-      setError(launchFailureText(failure));
+      if (failure instanceof ApiError && failure.code === ErrorCodes.folderTrustRequired) {
+        // Not a failure: the form asks the user (FB-95).
+        setTrustDemand({ agentId: provider.id });
+      } else {
+        setError(launchFailureText(failure));
+      }
     } finally {
       setBusy(false);
     }
@@ -715,11 +869,14 @@ export function LaunchPage({
             error={error}
             choices={choices}
             initialProviderId={defaultChoice(choices, lastUsed)}
+            trustDemand={trustDemand}
             models={loadModels}
             phone={phone}
             hideTerminalOnly={phone}
             commands={commandsFor}
-            onSubmit={(values, attachments, provider) => void launch(values, attachments, provider)}
+            onSubmit={(values, attachments, provider, trust) =>
+              void launch(values, attachments, provider, trust)
+            }
           />
         )
       ) : phase === "loading" ? (

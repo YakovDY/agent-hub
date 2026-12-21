@@ -16,6 +16,7 @@ describe("static files mirror the message module", () => {
     const source = read("public/sw-push.js");
     expect(source).toContain(`const ATTENTION_TITLE = ${JSON.stringify(t("sw.attentionTitle"))};`);
     expect(source).toContain(`const TEST_TITLE = ${JSON.stringify(t("sw.testTitle"))};`);
+    expect(source).toContain(`const ACCOUNT_TITLE = ${JSON.stringify(t("sw.accountTitle"))};`);
   });
 
   it("the desktop manifest names the app", () => {

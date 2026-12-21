@@ -81,7 +81,8 @@ export type PushSubscriptionIn = z.infer<typeof PushSubscriptionIn>;
  */
 export const PushPayload = z.object({
   v: z.literal(1),
-  t: z.enum(["attention", "test"]),
+  /** `account` (FB-95): an agent cannot work until the user signs in; `id` is random. */
+  t: z.enum(["attention", "test", "account"]),
   id: z.string(),
 });
 export type PushPayload = z.infer<typeof PushPayload>;
