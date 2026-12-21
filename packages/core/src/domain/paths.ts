@@ -26,8 +26,12 @@ export function samePath(a: string, b: string, platform?: string): boolean {
 
 /** The registered-root conflict test of `rootConflict`: `a` is above `b` or `b` above `a`. */
 export function nests(a: string, b: string, platform?: string): boolean {
-  if (isWin(platform)) return isUnder(a, b, platform) || isUnder(b, a, platform);
-  return a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
+  return nestedIn(a, b, platform) || nestedIn(b, a, platform);
+}
+
+/** `a` lies under `b` (`nests` in one direction). */
+export function nestedIn(a: string, b: string, platform?: string): boolean {
+  return isWin(platform) ? isUnder(a, b, platform) : a.startsWith(`${b}/`);
 }
 
 /** The filesystem root: `/` or a bare drive (`C:\`, `C:`). */

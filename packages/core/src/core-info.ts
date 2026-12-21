@@ -1,4 +1,6 @@
 import { readFileSync } from "node:fs";
+import type { CoreOs } from "@agent-hub/contract";
+import { inWsl } from "@agent-hub/platform/tailscale";
 
 export interface CoreInfo {
   coreVersion: string;
@@ -17,4 +19,11 @@ export function readCoreInfo(
     coreVersion: pkg.version,
     minClientVersion: pkg.agentHub?.minClientVersion ?? pkg.version,
   };
+}
+
+/** FB-96: the OS the core runs on; a Linux core inside a WSL distro is `wsl`. */
+export function coreOs(platform: string = process.platform, wsl: boolean = inWsl()): CoreOs {
+  if (platform === "darwin") return "macos";
+  if (platform === "win32") return "windows";
+  return wsl ? "wsl" : "linux";
 }

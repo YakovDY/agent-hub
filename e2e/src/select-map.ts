@@ -91,6 +91,13 @@ export const RULES: readonly Rule[] = [
     gate: ["E02"],
     files: ["uploads", "conversation", "launch", "providers", "providers-mixed"],
   },
+  // FB-97: the folder browser reads folder names only; no session, no `claude` involved.
+  {
+    name: "folder browser",
+    match: new RegExp(`^${CORE}(domain/folders|api/folders-route)\\.ts$`),
+    gate: NONE,
+    files: [],
+  },
   // FB-95: the sign-in state, the folder-trust answer and what reads them.
   {
     name: "sign-in state and folder trust",

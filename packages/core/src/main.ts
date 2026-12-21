@@ -27,7 +27,7 @@ import { buildApi } from "./api/server.ts";
 import { type ControlPort, gatewayControl } from "./api/steer-control.ts";
 import { type Config, ConfigError, loadConfig } from "./config.ts";
 import { CLAUDE_PACKAGE, CLAUDE_PROVIDER_ID } from "./config-defaults.ts";
-import { readCoreInfo } from "./core-info.ts";
+import { coreOs, readCoreInfo } from "./core-info.ts";
 import { ArtifactService } from "./domain/artifacts.ts";
 import { gatewayDelivery } from "./domain/attention/gateway-delivery.ts";
 import { AttentionRequests } from "./domain/attention/requests.ts";
@@ -922,6 +922,7 @@ async function boot(): Promise<Running> {
       // Set by `reconcile(start)` above, before this API binds; later wake reconciles move it.
       snapshotCore: () => ({
         version: info.coreVersion,
+        os: coreOs(),
         startedAt: lock.startedAt,
         reconciledAt:
           reconciler.reconciledAt === null ? lock.startedAt : toTime(reconciler.reconciledAt),

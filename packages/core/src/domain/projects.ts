@@ -13,7 +13,7 @@ import {
   MAX_IGNORED_FOLDERS,
   PALETTE,
 } from "@agent-hub/contract";
-import { isAbsoluteAnyOs, isFilesystemRoot, nests, samePath } from "./paths.ts";
+import { isAbsoluteAnyOs, isFilesystemRoot, nestedIn, samePath } from "./paths.ts";
 
 export type PathRejection =
   | typeof ErrorCodes.pathNotFound
@@ -82,14 +82,39 @@ export function resolveProjectRoot(
   if (platform === "win32" && !isAbsoluteAnyOs(rootPath)) {
     return { ok: false, code: ErrorCodes.pathForbidden };
   }
-  if (
-    isFilesystemRoot(rootPath, platform) ||
-    samePath(rootPath, realHome, platform) ||
-    samePath(rootPath, homeDir, platform)
-  ) {
+  if (forbiddenRoot(rootPath, homeDir, realHome, platform) !== null) {
     return { ok: false, code: ErrorCodes.pathForbidden };
   }
   return { ok: true, rootPath };
+}
+
+/** Why a resolved folder can never be a project root (`path_forbidden`): the filesystem root or home. */
+export function forbiddenRoot(
+  rootPath: string,
+  homeDir: string,
+  realHome: string,
+  platform: string = process.platform,
+): "root" | "home" | null {
+  if (isFilesystemRoot(rootPath, platform)) return "root";
+  if (samePath(rootPath, realHome, platform) || samePath(rootPath, homeDir, platform)) {
+    return "home";
+  }
+  return null;
+}
+
+/** How `rootPath` stands to the registered roots: the same one, inside one, or above one. */
+export function rootRelation(
+  rootPath: string,
+  roots: readonly string[],
+  platform: string = process.platform,
+): { kind: "same" | "inside" | "contains"; root: string } | null {
+  const same = roots.find((root) => samePath(root, rootPath, platform));
+  if (same !== undefined) return { kind: "same", root: same };
+  for (const root of roots) {
+    if (nestedIn(rootPath, root, platform)) return { kind: "inside", root };
+    if (nestedIn(root, rootPath, platform)) return { kind: "contains", root };
+  }
+  return null;
 }
 
 /**
@@ -101,13 +126,9 @@ export function rootConflict(
   roots: readonly string[],
   platform: string = process.platform,
 ): PathRejection | null {
-  if (roots.some((root) => samePath(root, rootPath, platform))) {
-    return ErrorCodes.pathAlreadyRegistered;
-  }
-  for (const root of roots) {
-    if (nests(rootPath, root, platform)) return ErrorCodes.pathOverlaps;
-  }
-  return null;
+  const relation = rootRelation(rootPath, roots, platform);
+  if (relation === null) return null;
+  return relation.kind === "same" ? ErrorCodes.pathAlreadyRegistered : ErrorCodes.pathOverlaps;
 }
 
 /** The first unused palette index; when all are used, the least-used with the lowest index. */
