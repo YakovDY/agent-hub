@@ -6,9 +6,10 @@
  * Claude's part of `install-manifest.json` is valid (an installed home).
  */
 import { execFile } from "node:child_process";
-import { accessSync, constants, existsSync, readFileSync, statSync } from "node:fs";
+import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { SetupContext } from "@agent-hub/contract/provider/setup";
+import { compareVersions } from "@agent-hub/platform/release-manifest";
 import {
   type AgentsRead,
   blockProblems,
@@ -20,6 +21,7 @@ import {
   parseVersion,
   rowCensusOf,
   type SupportedVersions,
+  type VersionRange,
 } from "./checks.ts";
 import { hookForm } from "./hook-form.ts";
 import { type ClaudePaths, mcpEnv } from "./inputs.ts";
@@ -41,7 +43,24 @@ function isStringList(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((item) => typeof item === "string");
 }
 
-/** `supported-versions.json`: `{"claude": [...], "swttch": [...], "sdk": [...]}` (sdk optional). */
+function rangeOf(value: unknown, name: string): VersionRange {
+  const r = value as Record<string, unknown> | null;
+  if (
+    !r ||
+    typeof r.minimum !== "string" ||
+    typeof r.testedUpTo !== "string" ||
+    !isStringList(r.knownBad) ||
+    parseVersion(r.minimum) === null ||
+    parseVersion(r.testedUpTo) === null
+  ) {
+    throw new BaselineError(
+      `supported-versions.json ${name} must hold minimum, testedUpTo and knownBad`,
+    );
+  }
+  return { minimum: r.minimum, testedUpTo: r.testedUpTo, knownBad: r.knownBad };
+}
+
+/** `supported-versions.json`: `{"claude": {minimum, testedUpTo, knownBad}, "swttch": {...}, "sdk": {...}}`. */
 export function readSupportedVersions(path: string): SupportedVersions {
   let raw: unknown;
   try {
@@ -49,14 +68,12 @@ export function readSupportedVersions(path: string): SupportedVersions {
   } catch {
     throw new BaselineError("supported-versions.json cannot be read");
   }
-  const value = raw as Record<string, unknown> | null;
-  if (!value || !isStringList(value.claude) || !isStringList(value.swttch)) {
-    throw new BaselineError("supported-versions.json must hold claude and swttch version lists");
-  }
-  if (value.sdk !== undefined && !isStringList(value.sdk)) {
-    throw new BaselineError("supported-versions.json sdk must be a version list");
-  }
-  return { claude: value.claude, swttch: value.swttch, sdk: value.sdk ?? [] };
+  const value = (raw ?? {}) as Record<string, unknown>;
+  return {
+    claude: rangeOf(value.claude, "claude"),
+    swttch: rangeOf(value.swttch, "swttch"),
+    sdk: rangeOf(value.sdk, "sdk"),
+  };
 }
 
 /** The installed Agent SDK's version from its `package.json`, or null when unreadable. */
@@ -90,6 +107,37 @@ export function conversationReadOf(raw: unknown): ConversationRead {
 }
 
 /**
+ * The recording folder for `claude`: its own, else the newest recorded version that is not newer
+ * than it. `fallback` is the version used when it is not the installed one.
+ */
+export function findFixtureDir(
+  fixturesDir: string,
+  claude: string | null,
+  file: string,
+): { dir: string; fallback?: string } | null {
+  if (claude === null || !/^[0-9A-Za-z.+-]{1,40}$/.test(claude)) return null;
+  if (existsSync(join(fixturesDir, `claude-${claude}`, file))) {
+    return { dir: join(fixturesDir, `claude-${claude}`) };
+  }
+  let best: string | null = null;
+  try {
+    for (const name of readdirSync(fixturesDir)) {
+      const version = /^claude-(\d+\.\d+\.\d+)$/.exec(name)?.[1];
+      if (version === undefined || !existsSync(join(fixturesDir, name, file))) continue;
+      if (
+        compareVersions(version, claude) <= 0 &&
+        (best === null || compareVersions(version, best) > 0)
+      ) {
+        best = version;
+      }
+    }
+  } catch {
+    return null;
+  }
+  return best === null ? null : { dir: join(fixturesDir, `claude-${best}`), fallback: best };
+}
+
+/**
  * The recorded conversation of the installed Claude version (`<fixturesDir>/claude-<v>/
  * conversation/session.json`), or null when none was recorded for it.
  */
@@ -97,11 +145,14 @@ export function readRecordedConversation(
   fixturesDir: string,
   claude: string | null,
 ): ConversationRead | null {
-  if (claude === null || !/^[0-9A-Za-z.+-]{1,40}$/.test(claude)) return null;
-  const path = join(fixturesDir, `claude-${claude}`, "conversation", "session.json");
-  if (!existsSync(path)) return null;
+  const found = findFixtureDir(fixturesDir, claude, join("conversation", "session.json"));
+  if (found === null) return null;
+  const path = join(found.dir, "conversation", "session.json");
   try {
-    return conversationReadOf(JSON.parse(readFileSync(path, "utf8")));
+    const read = conversationReadOf(JSON.parse(readFileSync(path, "utf8")));
+    return read.ok && found.fallback !== undefined
+      ? { ...read, fixtureVersion: found.fallback }
+      : read;
   } catch {
     return { ok: false, problem: "the recorded session.json is not valid JSON" };
   }
@@ -138,11 +189,14 @@ export function readRecordedCanUseTool(
   fixturesDir: string,
   claude: string | null,
 ): CanUseToolRead | null {
-  if (claude === null || !/^[0-9A-Za-z.+-]{1,40}$/.test(claude)) return null;
-  const path = join(fixturesDir, `claude-${claude}`, "can-use-tool.json");
-  if (!existsSync(path)) return null;
+  const found = findFixtureDir(fixturesDir, claude, "can-use-tool.json");
+  if (found === null) return null;
+  const path = join(found.dir, "can-use-tool.json");
   try {
-    return canUseToolReadOf(JSON.parse(readFileSync(path, "utf8")));
+    const read = canUseToolReadOf(JSON.parse(readFileSync(path, "utf8")));
+    return read.ok && found.fallback !== undefined
+      ? { ...read, fixtureVersion: found.fallback }
+      : read;
   } catch {
     return { ok: false, problem: "the recorded can-use-tool.json is not valid JSON" };
   }

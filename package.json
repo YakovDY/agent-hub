@@ -36,6 +36,7 @@
     "meadow:showcase": "node packages/web/scripts/meadow-showcase/run.ts",
     "memory": "node --conditions=development e2e/src/memory/run.ts",
     "meadow:golden": "node packages/web/scripts/meadow-golden.ts",
+    "agent:drift": "node scripts/agent-drift/probe.mjs",
     "release:build": "node scripts/release/build.mjs",
     "release:keys": "node scripts/release/keys.mjs",
     "release:publish": "node scripts/release/publish.mjs",
