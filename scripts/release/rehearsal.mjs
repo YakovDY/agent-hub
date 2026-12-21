@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// npm run release:rehearsal -- [--keep] [--continue] [--only a,b,...] [--skip-build]
+// npm run release:rehearsal -- [--keep] [--continue] [--only a,b,...] [--reuse <kept folder>]
 // FB-98/FB-64 rehearsal: the installer and the updater against a real systemd (Docker, not part
 // of `npm test`; needs Docker; about 10 minutes, most of it the 150 s the updater gives a core
 // that never answers).
@@ -29,7 +29,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { buildRelease, installDeps } from "./build.mjs";
-import { makeKeys } from "./lib/keys.mjs";
+import { KEY_FILES, makeKeys, publicRaw, writePublicKeys } from "./lib/keys.mjs";
 
 const REPO = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const HERE = fileURLToPath(new URL("./rehearsal/", import.meta.url));
@@ -84,11 +84,8 @@ function addMigration(src) {
 
 async function buildBundles(T, log) {
   const clone = join(T, "clone");
-  hostOk("git", ["clone", "-q", "--no-hardlinks", REPO, clone]);
-  const head = hostOk("git", ["-C", clone, "rev-parse", "HEAD"]).trim();
-  note(`clone of ${head.slice(0, 10)}`);
   const keysHome = join(T, "keys");
-  makeKeys({ home: keysHome, keysFile: join(clone, "packages/platform/src/release-keys.ts") });
+  const keysFile = join(clone, "packages/platform/src/release-keys.ts");
   const git = (...a) =>
     hostOk("git", [
       "-C",
@@ -99,6 +96,23 @@ async function buildBundles(T, log) {
       "user.email=rehearsal@invalid",
       ...a,
     ]);
+  let changedDeps = true;
+  if (existsSync(clone)) {
+    // --reuse: the same clone and keys, moved to the checkout's HEAD (a rebuild after a fix).
+    const before = git("rev-parse", "HEAD~1").trim();
+    git("fetch", "-q", REPO, "HEAD");
+    git("reset", "-q", "--hard", "FETCH_HEAD");
+    changedDeps = git("diff", "--name-only", before, "HEAD").includes("package-lock.json");
+    const publics = KEY_FILES.map((file) =>
+      publicRaw(createPrivateKey(readFileSync(join(keysHome, file)))),
+    );
+    writePublicKeys(keysFile, publics);
+  } else {
+    hostOk("git", ["clone", "-q", "--no-hardlinks", REPO, clone]);
+    makeKeys({ home: keysHome, keysFile });
+  }
+  const head = git("rev-parse", "HEAD").trim();
+  note(`clone of ${head.slice(0, 10)}`);
   git("add", "packages/platform/src/release-keys.ts");
   git("commit", "-q", "-m", "rehearsal: throwaway test keys");
   const signKey = createPrivateKey(readFileSync(join(keysHome, "key1.pem")));
@@ -108,6 +122,7 @@ async function buildBundles(T, log) {
     ["npm ci", ["ci", "--ignore-scripts", "--no-audit", "--no-fund"]],
     ["npm run build", ["run", "build"]],
   ]) {
+    if (what === "npm ci" && !changedDeps) continue;
     const r = host("npm", args, { cwd: clone });
     writeFileSync(join(log, `${what.replaceAll(" ", "-")}.log`), r.stdout + r.stderr);
     if (r.status !== 0) throw new Error(`${what} in the clone failed; see ${log}`);
@@ -115,11 +130,15 @@ async function buildBundles(T, log) {
     started = Date.now();
   }
   const depsDir = join(T, "deps");
-  mkdirSync(depsDir);
-  installDeps(clone, depsDir);
+  if (changedDeps || !existsSync(depsDir)) {
+    rmSync(depsDir, { recursive: true, force: true });
+    mkdirSync(depsDir);
+    installDeps(clone, depsDir);
+  }
   note(`production dependencies: ${seconds(started)}`);
 
   const releases = join(T, "mount", "releases");
+  rmSync(releases, { recursive: true, force: true });
   const fingerprint5 = createHash("sha256").update("rehearsal fingerprint of 0.1.5").digest("hex");
   const prepare = (version) => async (src) => {
     for (const name of readdirSync(join(clone, "packages"))) {
@@ -638,15 +657,18 @@ async function main() {
       keep: { type: "boolean" },
       continue: { type: "boolean" },
       only: { type: "string" },
+      reuse: { type: "string" },
     },
   });
   if (host("docker", ["version", "--format", "{{.Server.Version}}"]).status !== 0) {
     console.error("release:rehearsal needs Docker (the daemon must run)");
     return 2;
   }
-  const T = mkdtempSync(join(tmpdir(), "agent-hub-rehearsal-"));
+  const T = values.reuse
+    ? resolve(values.reuse)
+    : mkdtempSync(join(tmpdir(), "agent-hub-rehearsal-"));
   const log = join(T, "logs");
-  mkdirSync(log);
+  mkdirSync(log, { recursive: true });
   let box = null;
   let failed = true;
   try {
@@ -674,7 +696,7 @@ async function main() {
     console.error(`release:rehearsal: ${error.stack ?? error.message}`);
     return 1;
   } finally {
-    if (values.keep) {
+    if (values.keep || values.reuse) {
       note(`kept: container ${box?.name ?? "-"}, files ${T}`);
     } else {
       if (box) host("docker", ["rm", "-f", box.name]);

@@ -28,6 +28,20 @@ export const publicRaw = (privateKey) =>
     .subarray(-32)
     .toString("base64");
 
+/** Puts the public halves between the markers of `release-keys.ts`. */
+export function writePublicKeys(keysFile, publics) {
+  const source = readFileSync(keysFile, "utf8");
+  if (!/\/\/ release-keys:begin\n[\s\S]*?\/\/ release-keys:end/.test(source)) {
+    throw new Error(`${keysFile} has no release-keys markers`);
+  }
+  const list = `[\n${publics.map((k) => `  "${k}",`).join("\n")}\n]`;
+  const next = source.replace(
+    /(\/\/ release-keys:begin\n)[\s\S]*?(\/\/ release-keys:end)/,
+    `$1export const RELEASE_PUBLIC_KEYS: readonly string[] = ${list};\n$2`,
+  );
+  writeFileSync(keysFile, next);
+}
+
 /** Makes both pairs (refuses when any key file exists) and returns the public halves. */
 export function makeKeys({ home = releaseHome(), keysFile = DEFAULT_KEYS_TS } = {}) {
   const source = readFileSync(keysFile, "utf8");
@@ -50,13 +64,7 @@ export function makeKeys({ home = releaseHome(), keysFile = DEFAULT_KEYS_TS } = 
     });
     publics.push(publicRaw(privateKey));
   }
-  const list = `[\n${publics.map((k) => `  "${k}",`).join("\n")}\n]`;
-  const next = source.replace(
-    /(\/\/ release-keys:begin\n)[\s\S]*?(\/\/ release-keys:end)/,
-    `$1export const RELEASE_PUBLIC_KEYS: readonly string[] = ${list};\n$2`,
-  );
-  if (next === source) throw new Error(`${keysFile} has no release-keys markers`);
-  writeFileSync(keysFile, next);
+  writePublicKeys(keysFile, publics);
   return publics;
 }
 

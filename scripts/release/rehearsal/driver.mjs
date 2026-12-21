@@ -2,7 +2,7 @@
 //   node driver.mjs pair | get <path> | command <name> '<json>' | admin <METHOD> <path>
 // Prints one JSON line {status, body}. The device (key and id) lives in ~/rehearsal-device.json.
 import { webcrypto } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -67,6 +67,21 @@ async function http(method, path, body, token) {
 const importKey = (jwk, usage) =>
   subtle.importKey("jwk", jwk, { name: "ECDSA", namedCurve: "P-256" }, true, usage);
 
+const tokenFile = join(home, "rehearsal-token");
+
+/** A token is kept in a file: the sign-in is rate limited, and the rehearsal polls. */
+async function token(fresh) {
+  if (!fresh && existsSync(tokenFile)) return readFileSync(tokenFile, "utf8");
+  const value = await signIn();
+  writeFileSync(tokenFile, value, { mode: 0o600 });
+  return value;
+}
+
+async function authed(method, path, body) {
+  const first = await http(method, path, body, await token(false));
+  return first.status === 401 ? http(method, path, body, await token(true)) : first;
+}
+
 async function signIn() {
   const device = JSON.parse(readFileSync(deviceFile, "utf8"));
   const key = await importKey(device.privateJwk, ["sign"]);
@@ -102,6 +117,7 @@ if (cmd === "pair") {
     out(answer.status, answer.body);
     process.exit(1);
   }
+  rmSync(tokenFile, { force: true });
   writeFileSync(
     deviceFile,
     JSON.stringify({
@@ -112,11 +128,11 @@ if (cmd === "pair") {
   );
   out(200, { deviceId: answer.body.device.deviceId });
 } else if (cmd === "get") {
-  out(...Object.values(await http("GET", args[0], undefined, await signIn())));
+  out(...Object.values(await authed("GET", args[0])));
 } else if (cmd === "command") {
   const id = commandId();
   const body = { commandId: id, ...JSON.parse(args[1] ?? "{}") };
-  out(...Object.values(await http("POST", `/api/v1/commands/${args[0]}`, body, await signIn())));
+  out(...Object.values(await authed("POST", `/api/v1/commands/${args[0]}`, body)));
 } else if (cmd === "admin") {
   out(...Object.values(await admin(args[0], args[1])));
 } else {
