@@ -28,7 +28,7 @@ import { productionProblems, stageVersion } from "./lib/stage.mjs";
 import { log, run, sha256File } from "./lib/util.mjs";
 
 const REPO = resolve(fileURLToPath(new URL("../..", import.meta.url)));
-export const DEFAULT_PLATFORMS = ["darwin-arm64", "win32-x64", "linux-x64"];
+export const DEFAULT_PLATFORMS = ["darwin-arm64", "win32-x64", "linux-x64", "linux-arm64"];
 const NEEDED = [
   "platform",
   "contract",

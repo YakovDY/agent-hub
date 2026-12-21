@@ -14,6 +14,18 @@ afterAll(() => {
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 const serve = (bytes) => async () => new Response(bytes);
 
+describe("the Node pin", () => {
+  it("pins every platform of a release, linux-arm64 included, with a full SHA-256", async () => {
+    const { readNodePin } = await import("../lib/node-dist.mjs");
+    const pin = readNodePin();
+    const { DEFAULT_PLATFORMS } = await import("../build.mjs");
+    for (const platform of DEFAULT_PLATFORMS) {
+      expect(pin.platforms[platform]?.sha256).toMatch(/^[0-9a-f]{64}$/);
+    }
+    expect(pin.platforms["linux-arm64"].file).toBe(`node-v${pin.version}-linux-arm64.tar.gz`);
+  });
+});
+
 describe("fetchNode", () => {
   it("downloads, checks the hash, extracts only the binary and the licence from a zip", async () => {
     const zip = Buffer.concat(

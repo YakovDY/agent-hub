@@ -7,7 +7,7 @@ import { createHash, createPublicKey, verify } from "node:crypto";
 import { createReadStream } from "node:fs";
 
 export interface ManifestFile {
-  /** `<os>-<arch>`, as Node names them: `darwin-arm64`, `win32-x64`, `linux-x64`. */
+  /** `<os>-<arch>`, as Node names them: `darwin-arm64`, `win32-x64`, `linux-x64`, `linux-arm64`. */
   platform: string;
   name: string;
   size: number;

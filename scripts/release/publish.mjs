@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
 const REPO = resolve(fileURLToPath(new URL("../..", import.meta.url)));
-export const REQUIRED_PLATFORMS = ["darwin-arm64", "win32-x64", "linux-x64"];
+export const REQUIRED_PLATFORMS = ["darwin-arm64", "win32-x64", "linux-x64", "linux-arm64"];
 
 const gh = (args, cwd) => spawnSync("gh", args, { encoding: "utf8", cwd });
 const load = (repo, file) => import(pathToFileURL(join(repo, "packages/platform/src", file)).href);

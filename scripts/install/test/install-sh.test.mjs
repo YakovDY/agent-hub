@@ -45,17 +45,17 @@ function put(path, text, mode = 0o644) {
 }
 
 /** A release folder with a tiny bundle for linux-x64 (the stubbed `uname` says Linux x86_64). */
-function release({ version = "1.0.0", hash, size, cut = false } = {}) {
+function release({ version = "1.0.0", hash, size, cut = false, platform = "linux-x64" } = {}) {
   const dir = track(tmp("inst-rel-"));
   const src = track(tmp("inst-src-"));
   put(join(src, version, "bundle.json"), `{"schema": 1, "version": "${version}"}\n`);
   put(join(src, version, "node/bin/node"), NODE_STUB, 0o755);
   put(join(src, version, "node_modules/@agent-hub/cli/bin/agent-hub.mjs"), "// cli");
-  const name = `agent-hub-${version}-linux-x64.tar.gz`;
+  const name = `agent-hub-${version}-${platform}.tar.gz`;
   spawnSync("tar", ["-czf", join(dir, name), "-C", src, version]);
   const bytes = readFileSync(join(dir, name));
   const entry = {
-    platform: "linux-x64",
+    platform,
     name,
     size: size ?? bytes.length,
     sha256: hash ?? createHash("sha256").update(bytes).digest("hex"),
@@ -190,6 +190,14 @@ describe("install.sh", () => {
     expect(r.out).toMatch(message);
     expect(existsSync(r.root)).toBe(false);
     expect(r.record).toBeNull();
+  });
+
+  it("picks linux-arm64 on an aarch64 Linux", async () => {
+    const r = await install(["--from", release({ platform: "linux-arm64" }), "--yes"], {
+      bin: stubs("Linux", "aarch64"),
+    });
+    expect(r.out).toContain("agent-hub 1.0.0 for linux-arm64");
+    expect(r.code).toBe(0);
   });
 
   it("refuses an unsupported platform and names the supported ones", async () => {

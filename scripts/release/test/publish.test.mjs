@@ -148,6 +148,14 @@ describe.skipIf(process.platform === "win32")("release:publish", () => {
     expect(say.mock.calls.flat().join("\n")).toMatch(/no file for darwin-arm64/);
     expect(creates(calls)).toEqual([]);
   });
+  it("requires all four platforms, linux-arm64 included", async () => {
+    expect(REQUIRED_PLATFORMS).toContain("linux-arm64");
+    const say = quiet();
+    fakeGh();
+    const three = REQUIRED_PLATFORMS.filter((p) => p !== "linux-arm64");
+    expect(await publish({ out: release({ platforms: three }), yes: true, keys })).toBe(1);
+    expect(say.mock.calls.flat().join("\n")).toMatch(/no file for linux-arm64/);
+  });
   it("leaves an existing release or a tag on another commit alone", async () => {
     quiet();
     let calls = fakeGh({ exists: true });

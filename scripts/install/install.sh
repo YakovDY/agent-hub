@@ -1,5 +1,5 @@
 #!/bin/sh
-# agent-hub installer for macOS (Apple silicon), Linux (x64) and WSL.
+# agent-hub installer for macOS (Apple silicon), Linux (x64, arm64) and WSL.
 #   curl -fsSL https://github.com/YakovDY/agent-hub/releases/latest/download/install.sh | sh
 #   sh install.sh [--version x.y.z] [--from <folder>] [--yes] [--no-open] [--help]
 # Gets manifest.json and the archive for this platform, checks size and SHA-256, unpacks into
@@ -104,7 +104,7 @@ Usage: install.sh [--version x.y.z] [--from <folder>] [--yes] [--no-open] [--hel
   --no-open        do not open the browser
   --help           this text
 
-Supported: macOS on Apple silicon, Linux x64, WSL (Windows x64 has install.ps1).
+Supported: macOS on Apple silicon, Linux x64 and arm64, WSL (Windows x64 has install.ps1).
 USAGE
 }
 
@@ -124,7 +124,8 @@ platform_name() {
   case "$os/$cpu" in
     Darwin/arm64) PLATFORM=darwin-arm64 ;;
     Linux/x86_64 | Linux/amd64) PLATFORM=linux-x64 ;;
-    *) die "$os $cpu is not supported. Supported: macOS on Apple silicon, Linux x64, WSL (x64), and Windows x64 through install.ps1." ;;
+    Linux/aarch64 | Linux/arm64) PLATFORM=linux-arm64 ;;
+    *) die "$os $cpu is not supported. Supported: macOS on Apple silicon, Linux x64 and arm64, WSL (x64), and Windows x64 through install.ps1." ;;
   esac
   if [ "$os" = Linux ] && { [ -e /etc/alpine-release ] || (ldd --version 2>&1 | grep -qi musl); }; then
     die "this Linux uses musl (Alpine); the official Node binaries need glibc. Use a glibc distribution."
