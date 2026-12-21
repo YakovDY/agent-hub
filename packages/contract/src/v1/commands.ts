@@ -464,7 +464,11 @@ export const ProvidersRefreshUsageAccepted = CommandAccepted(
 );
 export type ProvidersRefreshUsageAccepted = z.infer<typeof ProvidersRefreshUsageAccepted>;
 
-/** FB-64 `updates.check`: looks for a newer version now. 422 `unsupported` in a checkout. */
+/**
+ * FB-64 `updates.check`: looks for a newer version now. 422 `unsupported` in a checkout. Answers
+ * when the check itself is done; a download that follows goes on (state `downloading`, then
+ * `updates.changed`).
+ */
 export const UpdatesCheck = CommandBase;
 export type UpdatesCheck = z.infer<typeof UpdatesCheck>;
 export const UpdatesCheckAccepted = CommandAccepted(z.object({ updates: UpdateStatus }));
@@ -485,12 +489,15 @@ export const UpdatesInstallAccepted = CommandAccepted(z.object({ updates: Update
 export type UpdatesInstallAccepted = z.infer<typeof UpdatesInstallAccepted>;
 
 /**
- * FB-64 `updates.rollback`: back to the previous version. 409 `update_data_loss` when that
+ * FB-64 `updates.rollback`: back to the previous version. 409 `update_settings_consent` when
+ * `previous.settingsChanged` and no `acceptSettings`. 409 `update_data_loss` when that
  * restores an older database and `acceptDataLoss` is not true.
  */
 export const UpdatesRollback = CommandBase.extend({
   version: z.string().max(64),
   acceptDataLoss: z.boolean().optional(),
+  /** Needed (409 `update_settings_consent`) when `previous.settingsChanged` is true. */
+  acceptSettings: z.boolean().optional(),
 });
 export type UpdatesRollback = z.infer<typeof UpdatesRollback>;
 export const UpdatesRollbackAccepted = CommandAccepted(z.object({ updates: UpdateStatus }));

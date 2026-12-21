@@ -6,9 +6,14 @@ import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type BundleLayout, bundleNodeRelative, listVersions } from "@agent-hub/platform/layout";
-import { isAlive, spawnDetached } from "@agent-hub/platform/lifecycle";
 import { fetchManifest, fetchVersion, UpdateFetchError } from "@agent-hub/platform/update-fetch";
-import { editUpdateFile, readUpdateFile, type UpdateRun } from "@agent-hub/platform/update-file";
+import {
+  editUpdateFile,
+  isRunAlive,
+  readUpdateFile,
+  type UpdateRun,
+} from "@agent-hub/platform/update-file";
+import { startUpdateRun } from "@agent-hub/platform/update-run";
 import {
   type RunRequest,
   type UpdateDeps,
@@ -44,6 +49,9 @@ const PASS_ON = [
   "AGENT_HUB_PORT_OFFSET",
   "AGENT_HUB_INSTALL_ROOT",
   "AGENT_HUB_DEV",
+  // WSL: the Windows side (`wsl.exe`, the service task) is reached through these.
+  "WSL_INTEROP",
+  "WSL_DISTRO_NAME",
 ] as const;
 
 export function updateChildEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
@@ -90,6 +98,15 @@ export interface BundlePorts {
   settingsPlan: UpdateDeps["settingsPlan"];
 }
 
+function readSettingsKey(file: string): string | null {
+  try {
+    const raw = JSON.parse(readFileSync(file, "utf8")) as { settings?: unknown };
+    return typeof raw.settings === "string" ? raw.settings : null;
+  } catch {
+    return null;
+  }
+}
+
 export function bundlePorts(options: {
   layout: BundleLayout;
   stateDir: string;
@@ -106,42 +123,27 @@ export function bundlePorts(options: {
       },
     },
     bundle: {
-      settings() {
-        try {
-          const raw = JSON.parse(readFileSync(join(layout.root, "bundle.json"), "utf8")) as {
-            settings?: unknown;
-          };
-          return typeof raw.settings === "string" ? raw.settings : null;
-        } catch {
-          return null;
-        }
-      },
+      // What the install wrote, recorded by it; a version's own fingerprint is in its bundle.json.
+      installedSettings: () => readSettingsKey(join(stateDir, "install-manifest.json")),
+      settingsOf: (version) =>
+        readSettingsKey(join(versionEntry(layout.installRoot, version).versionDir, "bundle.json")),
       hasVersion: (version) => listVersions(layout.installRoot, options.platform).includes(version),
     },
-    runAlive: (run: UpdateRun) => isAlive(run.pid),
-    startRun(request: RunRequest) {
-      // An update runs from the NEW version (the core it replaces has to stop); going back runs
-      // from the version that is running, which stays on disk until the run is done.
-      const home = request.kind === "update" ? request.to : request.from;
-      const entry = versionEntry(layout.installRoot, home, options.platform);
-      const args = [
-        entry.cli,
-        "update-run",
-        "--from",
-        request.from,
-        "--to",
-        request.to,
-        ...(request.kind === "rollback" ? ["--rollback"] : []),
-        ...(request.acceptSettings ? ["--accept-settings"] : []),
-      ];
-      const child = spawnDetached(entry.node, args, {
-        cwd: entry.versionDir,
+    runAlive: (run: UpdateRun) => isRunAlive(run),
+    // The platform's one function starts a run and resumes a killed one: no argument list here.
+    startRun: (request: RunRequest) =>
+      startUpdateRun({
+        // An update runs from the NEW version (the core it replaces has to stop); going back runs
+        // from the version that is running, which stays on disk until the run is done.
+        runWith: request.kind === "update" ? request.to : request.from,
+        installRoot: layout.installRoot,
+        from: request.from,
+        to: request.to,
+        rollback: request.kind === "rollback",
+        acceptSettings: request.acceptSettings,
+        ...(request.resume === true ? { resume: true } : {}),
         env: childEnv(),
-        stdio: "ignore",
-      });
-      child.on("error", () => undefined);
-      child.unref();
-    },
+      }),
     settingsPlan(version) {
       const entry = versionEntry(layout.installRoot, version, options.platform);
       return new Promise((resolve) => {

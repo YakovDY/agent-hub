@@ -38,6 +38,15 @@ describe("updates routes (FB-64)", () => {
       },
       install: (request) => {
         calls.push(`install ${request.version} ${request.acceptSettings}`);
+        if (request.version === "3.0.0") {
+          return {
+            ok: false,
+            httpStatus: 409,
+            code: "update_settings_consent",
+            message: "No list.",
+            details: { reason: "no_plan" },
+          };
+        }
         return request.version === "1.1.0"
           ? { ok: true, status: { ...STATUS, state: "installing" } }
           : { ok: false, httpStatus: 409, code: "update_changed", message: "Another version." };
@@ -96,11 +105,24 @@ describe("updates routes (FB-64)", () => {
     });
     expect(changed.status).toBe(409);
     expect(changed.body).toMatchObject({ error: { code: "update_changed" } });
+    const noPlan = await client.command("updates.install", {
+      commandId: newCommandId(),
+      version: "3.0.0",
+      acceptSettings: true,
+    });
+    expect(noPlan.body).toMatchObject({
+      error: { code: "update_settings_consent", details: { reason: "no_plan" } },
+    });
     const loss = await client.command("updates.rollback", {
       commandId: newCommandId(),
       version: "0.9.0",
     });
     expect(loss.body).toMatchObject({ error: { code: "update_data_loss" } });
-    expect(calls).toEqual(["install 1.1.0 true", "install 2.0.0 undefined", "rollback 0.9.0"]);
+    expect(calls).toEqual([
+      "install 1.1.0 true",
+      "install 2.0.0 undefined",
+      "install 3.0.0 true",
+      "rollback 0.9.0",
+    ]);
   });
 });

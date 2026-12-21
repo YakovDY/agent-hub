@@ -22,14 +22,21 @@ export interface UpdatesPort {
   enabled: boolean;
   status(): UpdateStatus;
   check(manual: boolean): Promise<UpdateStatus>;
-  install(request: { version: string; acceptSettings?: boolean | undefined }): UpdateOutcome;
-  rollback(request: { version: string; acceptDataLoss?: boolean | undefined }): UpdateOutcome;
+  install(request: {
+    version: string;
+    acceptSettings?: boolean | undefined;
+  }): Promise<UpdateOutcome>;
+  rollback(request: {
+    version: string;
+    acceptDataLoss?: boolean | undefined;
+    acceptSettings?: boolean | undefined;
+  }): Promise<UpdateOutcome>;
 }
 
 function answer(commandId: string, outcome: UpdateOutcome) {
   return outcome.ok
     ? accepted(commandId, { updates: outcome.status })
-    : rejected(commandId, outcome.httpStatus, outcome.code, outcome.message);
+    : rejected(commandId, outcome.httpStatus, outcome.code, outcome.message, outcome.details);
 }
 
 export function registerUpdatesRoutes(app: FastifyInstance, ctx: ApiContext): void {
@@ -55,7 +62,7 @@ export function registerUpdatesRoutes(app: FastifyInstance, ctx: ApiContext): vo
     run: async (body) =>
       answer(
         body.commandId,
-        updates.install({ version: body.version, acceptSettings: body.acceptSettings }),
+        await updates.install({ version: body.version, acceptSettings: body.acceptSettings }),
       ),
   });
   registerAsyncCommand(app, ctx, {
@@ -64,7 +71,11 @@ export function registerUpdatesRoutes(app: FastifyInstance, ctx: ApiContext): vo
     run: async (body) =>
       answer(
         body.commandId,
-        updates.rollback({ version: body.version, acceptDataLoss: body.acceptDataLoss }),
+        await updates.rollback({
+          version: body.version,
+          acceptDataLoss: body.acceptDataLoss,
+          acceptSettings: body.acceptSettings,
+        }),
       ),
   });
 }

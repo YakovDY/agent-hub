@@ -47,7 +47,12 @@ export interface RunRequest {
   from: string;
   to: string;
   acceptSettings: boolean;
+  /** Finish the run that was killed; its own decision (forward or back) stands. Never a new run. */
+  resume?: boolean;
 }
+
+/** The codes this service itself puts in `reason` (the platform lists the others). */
+export const CORE_UPDATE_REASONS = ["network", "manifest", "platform", "start", "run"] as const;
 
 export interface UpdateDeps {
   /** The version this core runs. */
@@ -61,17 +66,20 @@ export interface UpdateDeps {
   /** `update.json`: reads, and stores the time of a check that got an answer. */
   files: { read(): UpdateFile; setCheckedAt(iso: string): void };
   bundle: {
-    /** The `settings` fingerprint of the running bundle; null when its `bundle.json` has none. */
-    settings(): string | null;
+    /** The fingerprint of what the install wrote (`install-manifest.json`); null when unknown. */
+    installedSettings(): string | null;
+    /** The `settings` fingerprint in `versions/<version>/bundle.json`; null when it has none. */
+    settingsOf(version: string): string | null;
     hasVersion(version: string): boolean;
   };
   /** The store's schema version now. */
   schema(): number;
   /** What the sessions hold now; `waiting` follows this. */
   held(): "approval" | "launch" | null;
-  /** Starts the detached run; throws when it cannot. */
-  startRun(request: RunRequest): void;
-  runAlive(run: UpdateRun): boolean;
+  /** Starts the detached run (or resumes the killed one); rejects when it cannot. */
+  startRun(request: RunRequest): Promise<void>;
+  /** The run's process is alive (pid and start time). */
+  runAlive(run: UpdateRun): Promise<boolean>;
   /** The new version's `install --dry-run` text; null when it cannot be had. */
   settingsPlan(version: string): Promise<string | null>;
   publish(status: UpdateStatus): void;
@@ -86,7 +94,13 @@ export interface UpdateDeps {
 
 export type UpdateOutcome =
   | { ok: true; status: UpdateStatus }
-  | { ok: false; httpStatus: number; code: string; message: string };
+  | {
+      ok: false;
+      httpStatus: number;
+      code: string;
+      message: string;
+      details?: Record<string, unknown>;
+    };
 
 export const FIRST_CHECK_MIN_MS = 60_000;
 export const FIRST_CHECK_MAX_MS = 600_000;
@@ -97,11 +111,10 @@ export const WAIT_POLL_MS = 5_000;
 export const RUN_POLL_MS = 2_000;
 /** A started run has this long to write its record before its absence means it left nothing. */
 export const RUN_START_GRACE_MS = 60_000;
-/** A run record older than this is dead whatever its pid says (a pid may be reused). */
-export const RUN_STALE_MS = 30 * 60_000;
 const RESTARTS_MAX = 2;
 
 const BUSY: readonly UpdateState[] = ["checking", "downloading", "installing"];
+const NO_CHECK: readonly UpdateState[] = ["installing", "waiting", "downloading"];
 
 export class UpdateService {
   private state: UpdateState;
@@ -116,6 +129,8 @@ export class UpdateService {
   private runTimer: unknown = null;
   private installingSince = 0;
   private restarts = 0;
+  /** When a run was last started or resumed: it is not judged again before it has had its grace. */
+  private runStartedAt = 0;
   private stopped = false;
   readonly enabled: boolean;
   private lastPublished = "";
@@ -135,7 +150,7 @@ export class UpdateService {
     const file = this.deps.files.read();
     if (file.run !== null) {
       this.installingSince = Date.parse(file.run.startedAt) || this.installingSince;
-      this.followRun(file);
+      void this.followRun(file);
     } else if (
       file.last !== null &&
       file.last.result !== "ok" &&
@@ -174,7 +189,7 @@ export class UpdateService {
 
   /** `updates.check` and the schedule: one check at a time; a request while one runs awaits it. */
   check(manual: boolean): Promise<UpdateStatus> {
-    if (!this.deps.enabled || this.state === "installing" || this.state === "waiting") {
+    if (!this.deps.enabled || NO_CHECK.includes(this.state)) {
       return Promise.resolve(this.status());
     }
     this.checking ??= this.runCheck(manual).finally(() => {
@@ -183,20 +198,39 @@ export class UpdateService {
     return this.checking;
   }
 
-  install(request: { version: string; acceptSettings?: boolean | undefined }): UpdateOutcome {
+  install(request: {
+    version: string;
+    acceptSettings?: boolean | undefined;
+  }): Promise<UpdateOutcome> {
     const blocked = this.refuse();
-    if (blocked) return blocked;
+    if (blocked) return Promise.resolve(blocked);
+    const offer = this.offer;
     if (
       (this.state !== "ready" && this.state !== "waiting") ||
-      this.offer?.version !== request.version
+      offer?.version !== request.version
     ) {
-      return failure(409, ErrorCodes.updateChanged, "Another version is offered now.");
+      return Promise.resolve(
+        failure(409, ErrorCodes.updateChanged, "Another version is offered now."),
+      );
     }
-    if (this.offer.settingsChanged && request.acceptSettings !== true) {
-      return failure(
-        409,
-        ErrorCodes.updateSettingsConsent,
-        "This version changes what the hub writes outside itself; confirm that first.",
+    if (offer.settingsChanged && offer.settingsPlan === null) {
+      // What would be written could not be listed, so there is nothing to agree to.
+      return Promise.resolve(
+        failure(
+          409,
+          ErrorCodes.updateSettingsConsent,
+          "The list of settings changes could not be made; check again.",
+          { reason: "no_plan" },
+        ),
+      );
+    }
+    if (offer.settingsChanged && request.acceptSettings !== true) {
+      return Promise.resolve(
+        failure(
+          409,
+          ErrorCodes.updateSettingsConsent,
+          "This version changes what the hub writes outside itself; confirm that first.",
+        ),
       );
     }
     return this.begin({
@@ -207,25 +241,42 @@ export class UpdateService {
     });
   }
 
-  rollback(request: { version: string; acceptDataLoss?: boolean | undefined }): UpdateOutcome {
+  rollback(request: {
+    version: string;
+    acceptDataLoss?: boolean | undefined;
+    acceptSettings?: boolean | undefined;
+  }): Promise<UpdateOutcome> {
     const blocked = this.refuse();
-    if (blocked) return blocked;
+    if (blocked) return Promise.resolve(blocked);
     const previous = this.previousOf(this.deps.files.read());
     if (previous === null || previous.version !== request.version) {
-      return failure(409, ErrorCodes.updateChanged, "The previous version is not that one.");
+      return Promise.resolve(
+        failure(409, ErrorCodes.updateChanged, "The previous version is not that one."),
+      );
+    }
+    if (previous.settingsChanged === true && request.acceptSettings !== true) {
+      return Promise.resolve(
+        failure(
+          409,
+          ErrorCodes.updateSettingsConsent,
+          "Going back changes what the hub writes outside itself; confirm that first.",
+        ),
+      );
     }
     if (previous.losesData && request.acceptDataLoss !== true) {
-      return failure(
-        409,
-        ErrorCodes.updateDataLoss,
-        "Going back restores an older database; confirm that first.",
+      return Promise.resolve(
+        failure(
+          409,
+          ErrorCodes.updateDataLoss,
+          "Going back restores an older database; confirm that first.",
+        ),
       );
     }
     return this.begin({
       kind: "rollback",
       from: this.deps.version,
       to: request.version,
-      acceptSettings: false,
+      acceptSettings: request.acceptSettings === true,
     });
   }
 
@@ -239,23 +290,24 @@ export class UpdateService {
     return null;
   }
 
-  private begin(request: RunRequest): UpdateOutcome {
+  private begin(request: RunRequest): Promise<UpdateOutcome> {
     const held = this.deps.held();
     if (held !== null) {
       this.pending = request;
       this.waitUntil = this.deps.now() + WAIT_MAX_MS;
       this.set("waiting", held);
       this.armWait();
-      return { ok: true, status: this.status() };
+      return Promise.resolve({ ok: true, status: this.status() });
     }
     return this.launch(request);
   }
 
-  private launch(request: RunRequest): UpdateOutcome {
+  private async launch(request: RunRequest): Promise<UpdateOutcome> {
     this.pending = null;
     this.clearTimer("waitTimer");
+    this.runStartedAt = this.deps.now();
     try {
-      this.deps.startRun(request);
+      await this.deps.startRun(request);
     } catch {
       this.deps.log.error("update_run_start_failed", { kind: request.kind });
       this.set("failed", "start");
@@ -278,7 +330,7 @@ export class UpdateService {
     if (this.stopped || this.pending === null) return;
     const held = this.deps.held();
     if (held === null) {
-      this.launch(this.pending);
+      void this.launch(this.pending);
       return;
     }
     if (this.deps.now() >= this.waitUntil) {
@@ -300,10 +352,10 @@ export class UpdateService {
   private runTick(): void {
     this.runTimer = null;
     if (this.stopped) return;
-    this.followRun(this.deps.files.read());
+    void this.followRun(this.deps.files.read());
   }
 
-  private followRun(file: UpdateFile): void {
+  private async followRun(file: UpdateFile): Promise<void> {
     const run = file.run;
     if (run === null) {
       const last = file.last;
@@ -320,32 +372,37 @@ export class UpdateService {
       }
       return;
     }
-    const stale = this.deps.now() - (Date.parse(run.startedAt) || 0) > RUN_STALE_MS;
-    if (!stale && this.deps.runAlive(run)) {
+    if (
+      (await this.deps.runAlive(run)) ||
+      this.deps.now() - this.runStartedAt < RUN_START_GRACE_MS
+    ) {
+      // Alive, or one was started a moment ago and has not written its own pid yet.
       this.set("installing", null);
       this.armRunPoll();
       return;
     }
-    // Killed on the way: the run itself decides whether to go on or back.
+    // Killed on the way: only resume it, its own decision (forward or back) stands.
     if (this.restarts >= RESTARTS_MAX) {
       this.deps.log.error("update_run_dead", { step: run.step });
       this.set("failed", "run");
       return;
     }
     this.restarts += 1;
+    this.runStartedAt = this.deps.now();
+    this.set("installing", null);
     try {
-      this.deps.startRun({
+      await this.deps.startRun({
         kind: run.kind,
         from: run.from,
         to: run.to,
         acceptSettings: run.acceptSettings,
+        resume: true,
       });
     } catch {
       this.deps.log.error("update_run_start_failed", { kind: run.kind });
       this.set("failed", "start");
       return;
     }
-    this.set("installing", null);
     this.armRunPoll();
   }
 
@@ -353,7 +410,8 @@ export class UpdateService {
     this.offer = null;
     if (last.result === "ok") {
       this.failedVersion = null;
-      this.set("current", null);
+      // A return asked for by the user says nothing about what is newest: look again.
+      this.set(last.kind === "rollback" ? "unknown" : "current", null);
     } else if (last.result === "rolled_back") {
       this.failedVersion = last.to;
       this.set("rolled_back", last.reason);
@@ -363,10 +421,15 @@ export class UpdateService {
     }
   }
 
-  /** The version the last update was rolled back from; the automatic check does not offer it again. */
+  /**
+   * The version the automatic check does not offer again: the one an update was returned from
+   * (by the run or by the user's rollback).
+   */
   private rolledBackVersion(): string | null {
     const last = this.deps.files.read().last;
-    return last?.kind === "update" && last.result === "rolled_back" ? last.to : null;
+    if (last?.kind === "update" && last.result === "rolled_back") return last.to;
+    if (last?.kind === "rollback" && last.result === "ok") return last.from;
+    return null;
   }
 
   private previousOf(file: UpdateFile): UpdateStatus["previous"] {
@@ -381,7 +444,13 @@ export class UpdateService {
     ) {
       return null;
     }
-    return { version, losesData: backup !== undefined && backup.schema !== this.deps.schema() };
+    const installed = this.deps.bundle.installedSettings();
+    const own = this.deps.bundle.settingsOf(version);
+    return {
+      version,
+      losesData: backup !== undefined && backup.schema !== this.deps.schema(),
+      settingsChanged: installed === null || own === null || own !== installed,
+    };
   }
 
   private scheduleCheck(ms: number): void {
@@ -437,20 +506,27 @@ export class UpdateService {
       settingsPlan: null,
     };
     this.set("downloading", null);
+    // The check is answered now; the download goes on and its end arrives as an event.
+    void this.download(manifest);
+    return this.status();
+  }
+
+  private async download(manifest: ReleaseManifest): Promise<void> {
+    const offer = this.offer;
     try {
       await this.deps.source.fetchBundle(this.deps.config.source, manifest);
     } catch (error) {
-      this.offer = null;
-      return this.cannotCheck(error);
+      this.cannotCheck(error);
+      return;
     }
-    const own = this.deps.bundle.settings();
-    const settingsChanged = own === null || own !== manifest.settings;
+    if (this.stopped || offer === null) return;
+    const installed = this.deps.bundle.installedSettings();
+    const settingsChanged = installed === null || installed !== manifest.settings;
     const plan = settingsChanged
       ? await this.deps.settingsPlan(manifest.version).catch(() => null)
       : null;
-    this.offer = { ...this.offer, settingsChanged, settingsPlan: plan };
+    this.offer = { ...offer, settingsChanged, settingsPlan: plan };
     this.set("ready", null);
-    return this.status();
   }
 
   private cannotCheck(error: unknown): UpdateStatus {
@@ -482,6 +558,11 @@ export class UpdateService {
   }
 }
 
-function failure(httpStatus: number, code: string, message: string): UpdateOutcome {
-  return { ok: false, httpStatus, code, message };
+function failure(
+  httpStatus: number,
+  code: string,
+  message: string,
+  details?: Record<string, unknown>,
+): UpdateOutcome {
+  return { ok: false, httpStatus, code, message, ...(details ? { details } : {}) };
 }

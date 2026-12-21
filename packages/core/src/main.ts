@@ -808,14 +808,18 @@ async function boot(): Promise<Running> {
           fetchBundle: () => Promise.resolve(),
         },
     files: updatePorts?.files ?? { read: () => readUpdateFile(paths.home), setCheckedAt: () => {} },
-    bundle: updatePorts?.bundle ?? { settings: () => null, hasVersion: () => false },
+    bundle: updatePorts?.bundle ?? {
+      installedSettings: () => null,
+      settingsOf: () => null,
+      hasVersion: () => false,
+    },
     schema: () => readUserVersion(db),
     held: () => {
       if (attentionRequests.openSummaries().length > 0) return "approval";
       return launching > 0 ? "launch" : null;
     },
-    startRun: updatePorts?.startRun ?? (() => {}),
-    runAlive: updatePorts?.runAlive ?? (() => false),
+    startRun: updatePorts?.startRun ?? (() => Promise.resolve()),
+    runAlive: updatePorts?.runAlive ?? (() => Promise.resolve(false)),
     settingsPlan: updatePorts?.settingsPlan ?? (() => Promise.resolve(null)),
     publish: (status) => bus.publish(EventTypes.updatesChanged, { updates: status }),
     now: Date.now,

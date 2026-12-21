@@ -47,8 +47,12 @@ export const UpdateStatus = z.object({
   checkedAt: Time.nullable(),
   offer: UpdateOffer.nullable(),
   /**
-   * `waiting`: `approval` or `launch`. `failed`, `cannot_check`, `rolled_back`: a code
-   * (`network`, `not_found`, `signature`, `hash`, `space`, `unpack`, `migration`, `start`, `return`, …).
+   * `waiting`: `approval` or `launch`. `failed`, `cannot_check`, `rolled_back`: a code. The codes
+   * are listed once in `UPDATE_REASONS` of `@agent-hub/platform/update-file` (what a download,
+   * the store steps and the run write: `network`, `not_found`, `signature`, `hash`, `space`,
+   * `migration`, `stop`, `settings`, `start`, `health`, `unstable`, `providers`, `interrupted`,
+   * `return`, …) and `CORE_UPDATE_REASONS` of the core's update service (`run`, …). A client
+   * shows an unknown code as such.
    */
   reason: z.string().nullable(),
   /** `rolled_back`: the version that did not start. */
@@ -58,6 +62,8 @@ export const UpdateStatus = z.object({
     .object({
       version: z.string(),
       /** Going back restores an older database. */ losesData: z.boolean(),
+      /** Going back changes what the install wrote outside the hub (needs `acceptSettings`). */
+      settingsChanged: z.boolean().optional(),
     })
     .nullable(),
 });

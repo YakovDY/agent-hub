@@ -14059,6 +14059,9 @@
                 },
                 "losesData": {
                   "type": "boolean"
+                },
+                "settingsChanged": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -14182,6 +14185,9 @@
                       "type": "string"
                     },
                     "losesData": {
+                      "type": "boolean"
+                    },
+                    "settingsChanged": {
                       "type": "boolean"
                     }
                   },
@@ -14333,6 +14339,9 @@
                           "type": "string"
                         },
                         "losesData": {
+                          "type": "boolean"
+                        },
+                        "settingsChanged": {
                           "type": "boolean"
                         }
                       },
@@ -14500,6 +14509,9 @@
                         },
                         "losesData": {
                           "type": "boolean"
+                        },
+                        "settingsChanged": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -14547,6 +14559,9 @@
           "maxLength": 64
         },
         "acceptDataLoss": {
+          "type": "boolean"
+        },
+        "acceptSettings": {
           "type": "boolean"
         }
       },
@@ -14665,6 +14680,9 @@
                           "type": "string"
                         },
                         "losesData": {
+                          "type": "boolean"
+                        },
+                        "settingsChanged": {
                           "type": "boolean"
                         }
                       },
