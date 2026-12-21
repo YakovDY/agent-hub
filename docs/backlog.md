@@ -101,8 +101,8 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-97 | Registering a project: choose the folder in a folder browser, not only by typing its path | Core (a folder listing for the signed-in user), web project form (desktop and `/m/`) | From the user 2026-12-19; build together with FB-96, on the user's word |
 | FB-98 | A simple installation of the hub on every system: installer scripts or packages for macOS, Windows, WSL and Linux | Release bundle, `agent-hub install`, docs; planned together with FB-64 | From the user 2026-12-19; plan first, on the user's word |
 | FB-99 | Easy and quick pairing between cores | FB-83 stories R2 and R7 (replaces the CLI-only step of design section 3.2) | From the user 2026-12-19; part of FB-83 |
-| FB-100 | The command and skill autocomplete works only when the message is nothing but the command; it must pick up a `/` anywhere in the message | Web `components/command-complete.ts`, `CommandTextarea.tsx` (chat and launch form, desktop and `/m/`) | Built 2026-12-21; awaiting the user's look |
-| FB-101 | A chat opened from Історія draws the limit battery and the status at the left, unlike a live chat; the project name and the session title are missing too | Web `ConversationTitle`, `ConversationPage`, `PhoneConversation`, header styles; the history item's project and title | Built 2026-12-21; awaiting the user's look |
+| FB-100 | The command and skill autocomplete works only when the message is nothing but the command; it must pick up a `/` anywhere in the message | Web `components/command-complete.ts`, `CommandTextarea.tsx` (chat and launch form, desktop and `/m/`) | Built and accepted by the user 2026-12-21 |
+| FB-101 | A chat opened from Історія draws the limit battery and the status at the left, unlike a live chat; the project name and the session title are missing too | Web `ConversationTitle`, `ConversationPage`, `PhoneConversation`, header styles; the history item's project and title | Built and accepted by the user 2026-12-21 |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
