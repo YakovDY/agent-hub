@@ -18,6 +18,16 @@ import { createPaths, envValue, isAbsoluteAnyOs } from "./paths.ts";
 
 export const TAILSCALE_MAC_APP = "/Applications/Tailscale.app/Contents/MacOS/Tailscale";
 /** The Windows installer's folder as WSL sees it. */
+/**
+ * The environment to run the Tailscale CLI with. The macOS app's binary decides from its
+ * environment whether it is the CLI or a second GUI: started by launchd with a bare environment it
+ * answers "Another instance is already running" (seen 2026-12-21 when the hub moved to a bundle).
+ * `TAILSCALE_BE_CLI=1` makes it the CLI; other builds ignore it.
+ */
+export function tailscaleEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  return { ...env, TAILSCALE_BE_CLI: "1" };
+}
+
 export const TAILSCALE_WSL_WINDOWS_CLI = "/mnt/c/Program Files/Tailscale/tailscale.exe";
 const LINUX_FOLDERS = [
   "/usr/bin/tailscale",

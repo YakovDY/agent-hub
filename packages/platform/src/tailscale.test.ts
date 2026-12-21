@@ -5,6 +5,7 @@ import {
   isWindowsHostCli,
   TAILSCALE_MAC_APP,
   TAILSCALE_WSL_WINDOWS_CLI,
+  tailscaleEnv,
 } from "./tailscale.ts";
 
 /** A file system of known paths: `exec` for POSIX X_OK, the same set for win32 `isFile`. */
@@ -168,5 +169,15 @@ describe("Windows", () => {
 
   it("none: null; a folder named tailscale.exe is not a CLI", () => {
     expect(findTailscale({ platform: "win32", env: { Path: "C:\\Tools" }, ...files() })).toBeNull();
+  });
+});
+
+describe("tailscaleEnv", () => {
+  it("makes the macOS app's binary answer as the CLI and keeps the rest", () => {
+    expect(tailscaleEnv({ HOME: "/h", PATH: "/p" })).toEqual({
+      HOME: "/h",
+      PATH: "/p",
+      TAILSCALE_BE_CLI: "1",
+    });
   });
 });

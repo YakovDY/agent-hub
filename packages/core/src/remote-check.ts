@@ -8,7 +8,12 @@
  */
 import { execFile } from "node:child_process";
 import type { RemoteHealth } from "@agent-hub/contract";
-import { findTailscale, isWindowsHostCli, type TailscaleDeps } from "@agent-hub/platform/tailscale";
+import {
+  findTailscale,
+  isWindowsHostCli,
+  type TailscaleDeps,
+  tailscaleEnv,
+} from "@agent-hub/platform/tailscale";
 
 const EXEC_TIMEOUT_MS = 5000;
 export const REMOTE_CHECK_INTERVAL_MS = 60_000;
@@ -46,7 +51,12 @@ export function tailscaleExecFor(bin: string): TailscaleExec {
       execFile(
         bin,
         [...args],
-        { timeout: EXEC_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024, windowsHide: true },
+        {
+          timeout: EXEC_TIMEOUT_MS,
+          maxBuffer: 4 * 1024 * 1024,
+          windowsHide: true,
+          env: tailscaleEnv(),
+        },
         (error, stdout) => {
           if (!error) return done({ code: 0, stdout: String(stdout) });
           const failure = error as NodeJS.ErrnoException & { killed?: boolean };

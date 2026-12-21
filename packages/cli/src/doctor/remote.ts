@@ -11,6 +11,7 @@ import {
   findTailscale as findTailscaleCli,
   isWindowsHostCli,
   LINUX_OPERATOR_HINT,
+  tailscaleEnv,
 } from "@agent-hub/platform/tailscale";
 import { hostPlatform, type InstallContext } from "../install/context.ts";
 import { skipped, TITLES } from "./checks.ts";
@@ -83,7 +84,13 @@ export function remoteExec(
       execFile(
         bin,
         [...args],
-        { timeout: EXEC_TIMEOUT_MS, maxBuffer: EXEC_MAX_BUFFER, windowsHide: true, shell: false },
+        {
+          timeout: EXEC_TIMEOUT_MS,
+          maxBuffer: EXEC_MAX_BUFFER,
+          windowsHide: true,
+          shell: false,
+          ...(role === "tailscale" ? { env: tailscaleEnv() } : {}),
+        },
         (error, stdout) => {
           if (!error) {
             done({ code: 0, stdout: String(stdout) });
