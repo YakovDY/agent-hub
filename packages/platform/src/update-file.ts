@@ -5,6 +5,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { type FileGuard, fileGuard } from "./fs.ts";
 
 /** The steps of a run in order; the record is written before the step's work begins. */
 export const UPDATE_STEPS = [
@@ -80,4 +81,30 @@ export function readUpdateFile(stateDir: string): UpdateFile {
   } catch {
     return EMPTY_UPDATE_FILE;
   }
+}
+
+/**
+ * Writes the record: a temp file beside it, fsync, one rename; 0600, and on Windows the access
+ * list of the other secret-adjacent state files (the file guard does both). Throws when it
+ * cannot write; the caller decides whether that stops a run.
+ */
+export function writeUpdateFile(
+  stateDir: string,
+  file: UpdateFile,
+  guard: Pick<FileGuard, "writeAtomic" | "prepareSecretSync"> = fileGuard,
+): void {
+  const path = updateFilePath(stateDir);
+  guard.prepareSecretSync(path);
+  guard.writeAtomic(path, Buffer.from(`${JSON.stringify(file, null, 2)}\n`, "utf8"), 0o600);
+}
+
+/** Reads, lets `change` edit a copy, writes it back, and returns what was written. */
+export function editUpdateFile(
+  stateDir: string,
+  change: (file: UpdateFile) => UpdateFile,
+  guard?: Pick<FileGuard, "writeAtomic" | "prepareSecretSync">,
+): UpdateFile {
+  const next = change(structuredClone(readUpdateFile(stateDir)) as UpdateFile);
+  writeUpdateFile(stateDir, next, guard);
+  return next;
 }

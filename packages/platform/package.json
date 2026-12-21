@@ -30,6 +30,21 @@
       "types": "./dist/layout.d.ts",
       "default": "./dist/layout.js"
     },
+    "./update-fetch": {
+      "development": "./src/update-fetch.ts",
+      "types": "./dist/update-fetch.d.ts",
+      "default": "./dist/update-fetch.js"
+    },
+    "./update-run": {
+      "development": "./src/update-run.ts",
+      "types": "./dist/update-run.d.ts",
+      "default": "./dist/update-run.js"
+    },
+    "./update-store": {
+      "development": "./src/update-store.ts",
+      "types": "./dist/update-store.d.ts",
+      "default": "./dist/update-store.js"
+    },
     "./lifecycle": {
       "development": "./src/lifecycle.ts",
       "types": "./dist/lifecycle.d.ts",
