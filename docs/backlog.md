@@ -781,7 +781,7 @@ To build:
 4. Enter and Tab belong to the menu only while it is open with a match, as today.
 Tests: the caret in the middle, two commands in one message, multi-line text, paths and URLs, IME, the phone, the launch form. A chat opened from Історія should offer the list as well (FB-24 noted that a session the roster lacks gets none; check whether that still holds).
 
-Built 2026-12-21: `commandToken` (word at the caret) and `applyCommand` replace the whole-text rules; `CommandTextarea` tracks the caret and inserts through `execCommand("insertText")` so undo works; the offered set comes from the new optional `SessionCommand.startOnly`, set by the Claude plugin for the CLI's own builtin commands. Spike result: bundled skills run anywhere, `/compact` and the other CLI commands only at the start. The history chat's list is unchanged by this item (check it in the live look).
+Built 2026-12-21: `commandToken` (word at the caret) and `applyCommand` replace the whole-text rules; `CommandTextarea` tracks the caret and inserts through `execCommand("insertText")` so undo works; the offered set comes from the new optional `SessionCommand.startOnly`, set by the Claude plugin for the CLI's own builtin commands. Spike result: bundled skills run anywhere, `/compact` and the other CLI commands only at the start. A chat opened from Історія gets the project's list (FB-101).
 
 ## FB-101 — The header of a chat from Історія differs from a live chat (2026-12-21)
 
