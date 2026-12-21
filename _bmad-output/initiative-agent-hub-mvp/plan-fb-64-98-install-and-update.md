@@ -1,6 +1,6 @@
 # FB-98 and FB-64: one plan for installing and updating the hub (2026-12-21, questions answered)
 
-Status: **questions answered; the build waits for the user's word; nothing is built.** Research with sources: `_bmad-output/research-fb64-fb98-install-update/research-fb64-fb98-install-update.md`.
+Status: **being built since 2026-12-21** (the user's word). Research with sources: `_bmad-output/research-fb64-fb98-install-update/research-fb64-fb98-install-update.md`.
 
 ## Goal
 
@@ -53,3 +53,32 @@ FB-83 with FB-99 does not depend on this, but its stories R1 and R7 would reach 
 2. **Consent:** the hub downloads an update by itself and installs it after one click; a change of hooks or Claude Code settings is asked separately.
 3. **The Mac's working hub** runs from a released bundle too; the checkout stays for development.
 4. **A release after each accepted batch**, by one command on the Mac.
+
+## Technical design (2026-12-21)
+
+### Folder of one version
+
+```
+<install root>/                      macOS, Linux, WSL: ~/.local/share/agent-hub   Windows: %LOCALAPPDATA%\agent-hub
+  current -> versions/<version>      symlink; junction on Windows; `AGENT_HUB_INSTALL_ROOT` moves the root (tests)
+  versions/<version>/
+    bundle.json                      {schema: 1, version, platform, commit, node}
+    node/bin/node   (node\node.exe)  the official binary, unchanged; node/LICENSE
+    node_modules/@agent-hub/<name>/  our packages as real folders, same inner layout as packages/<name>
+    node_modules/<dependency>/
+```
+
+- **No links inside a version** (a zip on Windows cannot carry them, a user there may not make them). Our packages find each other as siblings already (`../../../session-host/...`), so only the code that joins `<root>/packages/<name>` changes: it asks one function for the packages folder.
+- **Checkout or bundle:** a `bundle.json` beside `node_modules` means bundle. Then every recorded path (service, hook command, MCP entry, `agent-hub` link) is `<install root>/current/...`; in a checkout nothing changes.
+- **Session hosts** get the real path of the version folder, explicitly.
+- **Version:** the release's number (root `package.json`) is in `bundle.json`; the core reports it as its version.
+
+### Release
+
+- `scripts/release/` in plain Node, no new dependency. `npm run release:build` makes the three archives, `manifest.json` and `manifest.sig`; Node archives come from nodejs.org with their SHA-256 pinned in the repository. `tar.gz` for macOS and Linux, `zip` for Windows.
+- `manifest.json`: `{schema, version, commit, createdAt, notes?, settings, files: [{platform, name, size, sha256}]}`; `settings` is the fingerprint of the hook block, MCP entry, service definition and required permissions. `manifest.sig`: Ed25519 over the exact bytes.
+- Keys: `npm run release:keys` makes two pairs in `~/.agent-hub-release/` (0600), the public halves go into the source. Publishing uses `gh`; it needs the user's sign-in once on the Mac.
+
+### No token code at all
+
+The update source is an address or a folder (`updates.source` in the config, default: the latest GitHub release). While the repository is private, tests use a folder or a local server and the installer's `--from <folder>`. So no code for tokens is written, and none has to be removed later.

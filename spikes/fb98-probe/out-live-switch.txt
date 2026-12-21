@@ -1,0 +1,28 @@
+core of 1.0.0 up in 320 ms, pid 57273
+web client 200 1851 bytes
+launch 200 
+first turn done, alert null | host [ '57275 runs /private/tmp/ahb/versions/1.0.0/node/bin/node' ]
+core of 1.0.1 up in 1691 ms, pid 57345
+core main n/private/tmp/ahb/versions/1.0.1/node/bin/node
+after switch {"sessionId":"42f6277a-e039-452f-a8ee-c0411a83513b","provider":"claude","projectId":"prj_01MACTJRAQJH287BFSY8GRQQHY","hubTitle":null,"cwd":"/Users/someone/Projects/agent-hub/.claude/worktrees/fb-98-d1/sandbox/e2e/fb98-probe","relativeCwd":"","origin":"hub","holder":"host","state":"idle","stateSince":"2026-12-21T17:32:27.183Z","waitingFor":null,"activity":{"kind":"idle","since":"2026-12-21T17:32:27.183Z","tool":null},"live":true,"pid":57277,"backgroundId":null,"backgroundState":null,"startedAt":"2026-12-21T17:32:24.440Z","lastActivityAt":"2026-12-21T17:32:27.185Z","endReason":null
+message after the switch 200 host
+second turn done, alert null | host [ '57275 runs /private/tmp/ahb/versions/1.0.0/node/bin/node' ]
+stop 200
+log: {"at":"2026-12-21T17:32:24.205Z","level":"info","event":"hosts_reconciled","trigger":"start","linked":0,"relinked":0,"vanished":0,"ms":0}
+{"at":"2026-12-21T17:32:24.283Z","level":"info","event":"host_spawned","sessionId":"42f6277a-e039-452f-a8ee-c0411a83513b","hostPid":57275}
+{"at":"2026-12-21T17:32:24.491Z","level":"info","event":"host_link_up","sessionId":"42f6277a-e039-452f-a8ee-c0411a83513b","state":"starting","pending":0}
+{"at":"2026-12-21T17:32:24.498Z","level":"info","event":"host_command","sessionId":"42f6277a-e039-452f-a8ee-c0411a83513b","t":"message","id":"hc_1","ok":true,"code":null,"ms":1}
+{"at":"2026-12-21T17:32:24.616Z","level":"info","event":"session_commands","sessionId":"42f6277a-e039-452f-a8ee-c0411a83513b","source":"host","count":134}
+{"at":"2026-12-21T17:32:24.646Z","level":"info","event":"session_commands","sessionId":"42f6277a-e039-452f-a8ee-c0411a83513b","source":"host","count":134}
+{"at":"2026-12-21T17:32:24.648Z","level":"info","event":"launch_accepted","sessionId":"42f6277a-e039-452f-a8ee-c0411a83513b","projectId":"prj_01MACTJRAQJH287BFSY8GRQQHY","ms":366}
+{"at":"2026-12-21T17:32:24.648Z","level":"info","event":"command","name":"sessions.launch","commandId":"cmd_01MACTJRAR32CCJC1RTZNNGXP9","deviceId":"dev_01MACTJRAEGHAAHQ91YWZ7CXN9","status":200}
+{"at":"2026-12-21T17:32:25.527Z","level":"info","event":"session_commands","sessionId":"42f6277a-e039-452f-a8ee-c0411a83513b","source":"host","count":135}
+{"at":"2026-12-21T17:32:30.676Z","level":"info","event":"host_link_up","sessionId":"42f6277a-e039-452f-a8ee-c0411a83513b","state":"idle","pending":0}
+{"at":"2026-12-21T17:32:30.678Z","level":"info","event":"host_relinked","sessionId":"42f6277a-e039-452f-a8ee-c0411a83513b","ms":4}
+{"at":"2026-12-21T17:32:30.678Z","level":"info","event":"hosts_reconciled","trigger":"start","linked":1,"relinked":0,"vanished":0,"ms":5}
+{"at":"2026-12-21T17:32:30.753Z","level":"info","event":"session_commands","sessionId":"42f6277a-e039-452f-a8ee-c0411a83513b","source":"host","count":135}
+{"at":"2026-12-21T17:32:30.941Z","level":"info","event":"host_command","sessionId":"42f6277a-e039-452f-a8ee-c0411a83513b","t":"message","id":"hc_1","ok":true,"code":null,"ms":2}
+{"at":"2026-12-21T17:32:32.293Z","level":"info","event":"host_command","sessionId":"42f6277a-e039-452f-a8ee-c0411a83513b","t":"stop","id":"hc_2","ok":true,"code":null,"ms":2}
+{"at":"2026-12-21T17:32:32.817Z","level":"info","event":"host_exiting","sessionId":"42f6277a-e039-452f-a8ee-c0411a83513b","reason":"stop_command","code":0}
+{"at":"2026-12-21T17:32:32.818Z","level":"info","event":"host_record_ended","sessionId":"42f6277a-e039-452f-a8ee-c0411a83513b","reason":"stop_command"}
+{"at":"2026-12-21T17:32:32.820Z","level":"info","event":"host_link_down","sessionId":"42f6277a-e039-452f-a8ee-c0411a83513b","hostAlive":false}
