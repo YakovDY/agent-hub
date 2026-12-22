@@ -81,5 +81,10 @@ export const Project = z.object({
   groupAsleep: z.boolean().default(true).catch(true),
   createdAt: Time,
   updatedAt: Time,
+  /**
+   * FB-83: the id of the machine (a provider with `machine`) that owns the project; `rootPath` is
+   * then a path on that computer. Absent: this hub's own project.
+   */
+  provider: z.string().optional(),
 });
 export type Project = z.infer<typeof Project>;
