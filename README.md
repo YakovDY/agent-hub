@@ -91,7 +91,7 @@ irm https://github.com/YakovDY/agent-hub/releases/latest/download/install.ps1 | 
 
 ### What the installer does
 
-It downloads one archive, compares it with the checksum in the release, unpacks it and runs `agent-hub setup`. Setup checks Claude Code, picks free ports, **shows its plan and asks before it changes anything**, then opens the hub in your browser.
+It downloads one archive, compares it with the checksum in the release, unpacks it and runs `agent-hub setup`. The archive does not hold Anthropic's [Agent SDK](https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk) ("All rights reserved"): setup first fetches the one version the release names, about 1.5 MB, from the npm registry to your computer, checks its SHA-512 and says so, with a link to Anthropic's terms. An update does the same when the version changes, before the running hub is stopped. Without access to npm, the message names the address to download and the folder to put the file in. Setup then checks Claude Code, picks free ports, **shows its plan and asks before it changes anything**, then opens the hub in your browser.
 
 It changes these things on your computer:
 

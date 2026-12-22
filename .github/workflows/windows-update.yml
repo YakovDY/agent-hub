@@ -1,5 +1,8 @@
 # The published release files on a real Windows: install, update, restart, and what the logon task
 # looks like after each step (2026-12-22: a PC lost its task between an update and a restart).
+# FB-105: a release without the Agent SDK fetches it from the npm registry. Job `update` goes from
+# `from` to `to`; job `install` installs `to` on a fresh runner with its own install.ps1 and the
+# SDK's file beside the release. `to` may be a prerelease (x.y.z-rc.1).
 # By hand only. A stand-in `claude.exe` that knows nothing; no real Claude Code, no signing key.
 name: Windows update
 
@@ -8,13 +11,19 @@ on:
     inputs:
       from:
         description: Version to install first
-        default: "0.2.7"
+        default: "0.3.1"
       to:
-        description: Version to update to
-        default: "0.3.0"
+        description: Version to update to (for example 0.4.0-rc.1)
+        required: true
 
 permissions:
   contents: read
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  FROM: ${{ inputs.from }}
+  TO: ${{ inputs.to }}
 
 jobs:
   update:
@@ -23,11 +32,6 @@ jobs:
     defaults:
       run:
         shell: powershell
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      FROM: ${{ inputs.from }}
-      TO: ${{ inputs.to }}
     steps:
       - name: Release files, a stand-in claude.exe, the scheduler's own log
         run: |
@@ -69,6 +73,20 @@ jobs:
           Start-Sleep 20
           Show "20 s later"
           exit 0
+      - name: The new version runs and has the Agent SDK it pins
+        run: |
+          $ErrorActionPreference = "Stop"
+          $root = "$env:LOCALAPPDATA\agent-hub"; $dir = "$root\versions\$env:TO"
+          $m = Invoke-RestMethod http://127.0.0.1:47800/api/meta -TimeoutSec 10
+          if ($m.coreVersion -ne $env:TO) { throw "the core is $($m.coreVersion), not $env:TO" }
+          $pin = (Get-Content "$dir\bundle.json" -Raw | ConvertFrom-Json).npm[0]
+          if (-not $pin) { throw "$env:TO pins no package" }
+          $sdk = Get-Content "$dir\node_modules\@anthropic-ai\claude-agent-sdk\package.json" -Raw | ConvertFrom-Json
+          if ($sdk.version -ne $pin.version) { throw "the SDK is $($sdk.version), the pin $($pin.version)" }
+          if (-not (Test-Path "$root\npm\claude-agent-sdk-$($pin.version).tgz")) { throw "npm\ has no kept file" }
+          "core $($m.coreVersion), Agent SDK $($sdk.version)"
+          cmd.exe /c "$HOME\.local\bin\agent-hub.cmd doctor 2>&1"
+          exit 0
       - name: What the scheduler and the hub wrote
         if: always()
         run: |
@@ -76,3 +94,49 @@ jobs:
           foreach ($f in "update-run.log", "service.err.log") { "== $f"; Get-Content "$HOME\.agent-hub\logs\$f" -Tail 30 -ErrorAction SilentlyContinue }
           "== core log"; Get-ChildItem "$HOME\.agent-hub\logs\core-*.jsonl" | Get-Content | Select-String 'core_|admin_listening|boot'
           exit 0
+
+  install:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - name: Release files with the SDK's file beside them, a stand-in claude.exe
+        run: |
+          $ErrorActionPreference = "Stop"
+          $dir = "$env:RUNNER_TEMP\r$env:TO"
+          gh release download "v$env:TO" --dir $dir --pattern "manifest.*" --pattern "*win32-x64.zip" --pattern "install.ps1"
+          if ($LASTEXITCODE) { throw "download of $env:TO failed" }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [IO.Compression.ZipFile]::OpenRead((Get-Item "$dir\*win32-x64.zip").FullName)
+          try {
+            $reader = New-Object IO.StreamReader(($zip.Entries | Where-Object { $_.FullName -eq "$env:TO/bundle.json" }).Open())
+            $pin = ($reader.ReadToEnd() | ConvertFrom-Json).npm[0]
+            $reader.Dispose()
+          } finally { $zip.Dispose() }
+          $file = "claude-agent-sdk-$($pin.version).tgz"
+          Invoke-WebRequest -UseBasicParsing "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk/-/$file" -OutFile "$dir\$file"
+          $bin = "$HOME\.local\bin"; New-Item -ItemType Directory -Force $bin | Out-Null
+          Add-Type -OutputType ConsoleApplication -OutputAssembly "$bin\claude.exe" -TypeDefinition @"
+          using System;
+          static class P { static int Main(string[] a) {
+            string l = string.Join(" ", a);
+            if (l.Contains("--version")) { Console.WriteLine("2.1.355 (Claude Code)"); return 0; }
+            if (l.StartsWith("agents")) { Console.WriteLine("[]"); return 0; }
+            if (l.StartsWith("mcp add") || l.StartsWith("mcp remove")) return 0;
+            return 1;
+          } }
+          "@
+      - name: Install with install.ps1, the SDK taken from the folder
+        run: |
+          $dir = "$env:RUNNER_TEMP\r$env:TO"; $root = "$env:LOCALAPPDATA\agent-hub"
+          $out = cmd.exe /c "powershell -NoProfile -ExecutionPolicy Bypass -File $dir\install.ps1 -From $dir -Yes -NoOpen 2>&1"
+          $code = $LASTEXITCODE
+          $out
+          if ($code) { throw "install.ps1 exit $code" }
+          if (-not ($out | Select-String -SimpleMatch "from $root\npm\claude-agent-sdk-")) { throw "setup did not take the file that install.ps1 copied into npm\" }
+          $m = Invoke-RestMethod http://127.0.0.1:47800/api/meta -TimeoutSec 10
+          if ($m.coreVersion -ne $env:TO) { throw "the core is $($m.coreVersion), not $env:TO" }
+          if (-not (Test-Path "$root\versions\$env:TO\node_modules\@anthropic-ai\claude-agent-sdk\sdk.mjs")) { throw "no Agent SDK" }
+          "core $($m.coreVersion) installed with the Agent SDK from the folder"

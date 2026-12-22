@@ -35,7 +35,8 @@ export const UPDATE_USAGE = `Usage: agent-hub update [--check] [--yes] [--accept
   --yes              answer the question about the update itself
   --accept-settings  also accept a change of the hook and Claude Code settings entries
                      (always asked separately; --yes does not answer it)
-  --from <folder>    use the release files in a folder (manifest.json, manifest.sig, archives)
+  --from <folder>    use the release files in a folder (manifest.json, manifest.sig, archives);
+                     the Agent SDK still comes from npm unless its .tgz is there
   --to <version>     install this version; a lower one only with this option
 `;
 

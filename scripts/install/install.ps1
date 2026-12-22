@@ -23,7 +23,8 @@ function Install-AgentHub {
 Usage: install.ps1 [-Version x.y.z] [-From <folder>] [-Yes] [-NoOpen] [-Help]
 
   -Version x.y.z  install this release instead of the latest
-  -From <folder>  use manifest.json and the archive from this folder; no network
+  -From <folder>  use manifest.json and the archive from this folder. One package
+                  (the Agent SDK) still comes from npm, unless its .tgz is in the folder
   -Yes            do not ask; apply the plan
   -NoOpen         do not open the browser
 

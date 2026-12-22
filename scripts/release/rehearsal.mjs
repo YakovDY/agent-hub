@@ -1,15 +1,19 @@
 #!/usr/bin/env node
 // npm run release:rehearsal -- [--keep] [--continue] [--only a,b,...] [--reuse <kept folder>]
 // FB-98/FB-64 rehearsal: the installer and the updater against a real systemd (Docker, not part
-// of `npm test`; needs Docker; about 10 minutes, most of it the 150 s the updater gives a core
-// that never answers).
+// of `npm test`; needs Docker; about 15 minutes, most of it the 150 s the updater gives a core
+// that never answers). FB-105: releases leave the Agent SDK out, so a local server plays the npm
+// registry, and the step from the published 0.3.1 (which carried the SDK) is run.
 //
 // 1. A temporary clone of HEAD gets throwaway test keys (never ~/.agent-hub-release), is built
 //    once, and the release code packs and signs five linux-arm64 bundles from it: 0.1.1, 0.1.2
 //    (one more migration), 0.1.3 (its core exits at once), 0.1.4 (answers for 20 s, then exits),
-//    0.1.5 (a different settings fingerprint).
+//    0.1.5 (a different settings fingerprint); and 0.4.0, HEAD as it is. A second clone at tag
+//    v0.3.1 builds that version with its own release code. The pinned SDK file is downloaded
+//    from npm here, on the host, once.
 // 2. One container (Ubuntu 24.04, systemd as PID 1, user `tester` with a user session, no
-//    network, the bundles mounted read-only) runs the steps a to i and prints one line each.
+//    network, the bundles mounted read-only) runs the steps a to k and prints one line each.
+//    j1 to j6 are the step from 0.3.1; k is a first install with the SDK's file at hand.
 // 3. The container and every temporary file are removed, also after a failure, unless --keep.
 import { spawnSync } from "node:child_process";
 import { createHash, createPrivateKey } from "node:crypto";
@@ -26,15 +30,21 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { buildRelease, installDeps } from "./build.mjs";
 import { KEY_FILES, makeKeys, publicRaw, writePublicKeys } from "./lib/keys.mjs";
+import { SDK_PACKAGE, sdkPaths, sdkPin } from "./lib/sdk.mjs";
 
 const REPO = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const HERE = fileURLToPath(new URL("./rehearsal/", import.meta.url));
 const PLATFORM = "linux-arm64";
 const API = 47800;
+/** The stand-in for the npm registry, inside the container. */
+const REGISTRY = "http://127.0.0.1:8098";
+/** The last version that carried the SDK, and the first of this rehearsal without it. */
+const OLD = "0.3.1";
+const NEXT = "0.4.0";
 const USER = "tester";
 const UID = 1500;
 const T0 = Date.now();
@@ -58,8 +68,8 @@ function hostOk(cmd, args, options) {
   return r.stdout;
 }
 
-/** The five bundles: what each one changes in the code that the release code packs. */
-export const VERSIONS = ["0.1.1", "0.1.2", "0.1.3", "0.1.4", "0.1.5"];
+/** The bundles of HEAD: what each one changes in the code that the release code packs. */
+export const VERSIONS = ["0.1.1", "0.1.2", "0.1.3", "0.1.4", "0.1.5", NEXT];
 
 /** Prepends to the core's entry: it exits `afterMs` after the start, except for `--check-store`. */
 export function exitPatch(afterMs) {
@@ -145,7 +155,7 @@ async function buildBundles(T, log) {
       const dist = join(clone, "packages", name, "dist");
       if (existsSync(dist)) cpSync(dist, join(src, "packages", name, "dist"), { recursive: true });
     }
-    if (version !== "0.1.1") addMigration(src);
+    if (version !== "0.1.1" && version !== NEXT) addMigration(src);
     if (version === "0.1.3") patchCore(src, 0);
     if (version === "0.1.4") patchCore(src, 20_000);
   };
@@ -163,9 +173,82 @@ async function buildBundles(T, log) {
       ...(version === "0.1.5" ? { fingerprint: async () => fingerprint5 } : {}),
     });
     manifests[version] = built.manifest;
-    note(`bundle ${version}: ${seconds(started)}`);
+    const file = join(releases, version, built.manifest.files[0].name);
+    assert(sdkPaths(file).length === 0, `bundle ${version} holds the Agent SDK`);
+    note(
+      `bundle ${version}: ${seconds(started)}, ${built.manifest.files[0].size} bytes, no Agent SDK`,
+    );
   }
-  return { clone, head, manifests };
+  await buildOld(T, log, keysHome, signKey);
+  const pin = sdkPin(clone);
+  await registryFiles(T, pin);
+  return { clone, head, manifests, pin };
+}
+
+/** 0.3.1 as published: its own tree, lockfile and release code, only with the test keys. */
+async function buildOld(T, log, keysHome, signKey) {
+  const out = join(T, "mount", "old", OLD);
+  if (existsSync(join(out, "manifest.sig"))) return;
+  const old = join(T, "old");
+  const started = Date.now();
+  rmSync(old, { recursive: true, force: true });
+  hostOk("git", ["clone", "-q", "--no-hardlinks", "--branch", `v${OLD}`, REPO, old]);
+  const publics = KEY_FILES.map((file) =>
+    publicRaw(createPrivateKey(readFileSync(join(keysHome, file)))),
+  );
+  writePublicKeys(join(old, "packages/platform/src/release-keys.ts"), publics);
+  const git = ["-C", old, "-c", "user.name=rehearsal", "-c", "user.email=rehearsal@invalid"];
+  hostOk("git", [...git, "commit", "-q", "-am", "rehearsal: throwaway test keys"]);
+  for (const [what, args] of [
+    ["npm ci", ["ci", "--ignore-scripts", "--no-audit", "--no-fund"]],
+    ["npm run build", ["run", "build"]],
+  ]) {
+    const r = host("npm", args, { cwd: old });
+    writeFileSync(join(log, `old-${what.replaceAll(" ", "-")}.log`), r.stdout + r.stderr);
+    if (r.status !== 0) throw new Error(`${what} of v${OLD} failed; see ${log}`);
+  }
+  const release = await import(pathToFileURL(join(old, "scripts/release/build.mjs")).href);
+  const depsDir = join(T, "deps-old");
+  rmSync(depsDir, { recursive: true, force: true });
+  mkdirSync(depsDir);
+  release.installDeps(old, depsDir);
+  const built = await release.buildRelease({
+    repo: old,
+    version: OLD,
+    platforms: [PLATFORM],
+    out,
+    signKey,
+    depsDir,
+    prepare: async (src) => {
+      for (const name of readdirSync(join(old, "packages"))) {
+        const dist = join(old, "packages", name, "dist");
+        if (existsSync(dist))
+          cpSync(dist, join(src, "packages", name, "dist"), { recursive: true });
+      }
+    },
+  });
+  copyFileSync(join(old, "scripts/install/install.sh"), join(T, "mount", "kit", "install-old.sh"));
+  const file = join(out, built.manifest.files[0].name);
+  assert(sdkPaths(file).length > 0, `bundle ${OLD} should carry the Agent SDK`);
+  note(`bundle ${OLD} from v${OLD}: ${seconds(started)}, ${built.manifest.files[0].size} bytes`);
+}
+
+const sdkFile = (version) => `claude-agent-sdk-${version}.tgz`;
+
+/** The registry's one file, fetched here (the container has no network) and checked. */
+async function registryFiles(T, pin) {
+  const dir = join(T, "mount", "registry", ...SDK_PACKAGE.split("/"), "-");
+  const file = join(dir, sdkFile(pin.version));
+  const integrity = (bytes) => `sha512-${createHash("sha512").update(bytes).digest("base64")}`;
+  if (existsSync(file) && integrity(readFileSync(file)) === pin.integrity) return;
+  const url = `https://registry.npmjs.org/${SDK_PACKAGE}/-/${sdkFile(pin.version)}`;
+  const response = await fetch(url);
+  assert(response.ok, `${url} answered ${response.status}`);
+  const bytes = Buffer.from(await response.arrayBuffer());
+  assert(integrity(bytes) === pin.integrity, `${url} is not the file the lockfile pins`);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(file, bytes);
+  note(`${sdkFile(pin.version)} from npm: ${bytes.length} bytes`);
 }
 
 const IMAGE_PREFIX = "agent-hub-rehearsal-base";
@@ -285,11 +368,41 @@ async function startContainer(T, image) {
   box.bg(
     "exec python3 -m http.server 8099 --bind 127.0.0.1 --directory /home/tester/feed >/home/tester/feed.log 2>&1",
   );
+  registryOn(box);
   return box;
 }
 
+/** The registry is a second static server; off means nothing listens, as without a network. */
+function registryOn(box) {
+  box.bg(
+    "exec python3 -m http.server 8098 --bind 127.0.0.1 --directory /rehearsal/registry >>/home/tester/registry.log 2>&1",
+  );
+  const up = box.ex(
+    `for i in $(seq 50); do curl -s -o /dev/null ${REGISTRY}/ && exit 0; sleep 0.2; done; exit 1`,
+  );
+  assert(up.code === 0, "the registry did not start");
+}
+
+function registryOff(box) {
+  // The brackets keep pkill from matching the shell that runs it.
+  box.ex("pkill -f 'http[.]server 8098'; sleep 0.5");
+  assert(box.ex(`curl -s -o /dev/null ${REGISTRY}/`).code !== 0, "the registry still answers");
+}
+
+/** How many times the SDK's file was asked for. */
+const registryHits = (box) =>
+  Number(box.ex("grep -c 'GET /@anthropic-ai' ~/registry.log").out.split("\n")[0]) || 0;
+
 const STATE = "$HOME/.agent-hub";
 const ROOT = "$HOME/.local/share/agent-hub";
+
+const sdkDir = (version) => `${ROOT}/versions/${version}/node_modules/${SDK_PACKAGE}`;
+/** The version of the SDK inside a version folder, or "none". */
+const sdkIn = (box, version) =>
+  box.ex(
+    `sed -n 's/^ *"version": *"\\([^"]*\\)".*/\\1/p' ${sdkDir(version)}/package.json 2>/dev/null | head -1`,
+  ).out || "none";
+const keptFiles = (box) => box.ex(`ls ${ROOT}/npm 2>/dev/null`).out;
 
 /** The facts that must not change when the installer runs a second time. */
 const fingerprint = (box) =>
@@ -305,7 +418,8 @@ async function waitVersion(box, version, ms = 90_000) {
 }
 
 function setFeed(box, version) {
-  const r = box.ex(`rm -rf ~/feed/* && cp /rehearsal/releases/${version}/* ~/feed/ && ls ~/feed`);
+  const from = version === OLD ? "old" : "releases";
+  const r = box.ex(`rm -rf ~/feed/* && cp /rehearsal/${from}/${version}/* ~/feed/ && ls ~/feed`);
   assert(r.code === 0, `feed ${version}: ${r.out}`);
 }
 
@@ -349,6 +463,89 @@ const hostFacts = (box, pid, sessionId) => {
   };
 };
 
+/** The local update source and registry; agents are polled hourly (the stub lists none). */
+function configure(box) {
+  const first = box.meta();
+  const r = box.ex(
+    `python3 - <<'E'\nimport json,os\np=os.path.expanduser('~/.agent-hub/config.json')\nc=json.load(open(p))\nc['updates']={'source':'http://127.0.0.1:8099','auto':False,'npmRegistry':'${REGISTRY}'}\nc['pollBusyMs']=c['pollIdleMs']=3600000\njson.dump(c,open(p,'w'),indent=2)\nE\nagent-hub restart`,
+  );
+  assert(r.code === 0, `restart: ${r.out}`);
+  return until("a new epoch", 60_000, () => {
+    const m = box.meta();
+    return m && m.epoch !== first?.epoch ? m : null;
+  });
+}
+
+/** Launches a session and waits for its first turn: proof that the version's SDK works. */
+async function launch(box, title) {
+  const reg = box.drive(`command projects.register ${q('{"path":"/home/tester/proj"}')}`);
+  const projectId =
+    reg.body?.result?.project?.projectId ??
+    box.drive("get /api/v1/snapshot").body?.projects?.[0]?.projectId;
+  assert(projectId, `register ${reg.status} ${JSON.stringify(reg.body)}`);
+  const launched = box.drive(
+    `command sessions.launch ${q(JSON.stringify({ projectId, prompt: "Hello", title, trustFolder: true }))}`,
+  );
+  assert(launched.status === 200, `launch ${launched.status} ${JSON.stringify(launched.body)}`);
+  const sessionId = launched.body.result.sessionId;
+  let hostPid = 0;
+  await until("the first turn ends", 60_000, () => {
+    hostPid = hostPidOf(box, sessionId);
+    return (
+      hostPid > 1 &&
+      box.ex(`grep -l turn_ended ${STATE}/logs/host-${sessionId}-* 2>/dev/null`).out !== ""
+    );
+  });
+  return { sessionId, hostPid };
+}
+
+/** Installs the offered version by one click and waits for the end of the run. */
+async function oneClick(box, version) {
+  const offer = await checkAndOffer(box, version);
+  const accept = offer.offer.settingsChanged === true;
+  const inst = box.drive(
+    `command updates.install ${q(JSON.stringify({ version, ...(accept ? { acceptSettings: true } : {}) }))}`,
+  );
+  assert(inst.status === 200, `install ${inst.status} ${JSON.stringify(inst.body)}`);
+  return accept;
+}
+
+async function current(box, version) {
+  return until(`the state is current with ${version}`, 200_000, () => {
+    if (box.meta()?.coreVersion !== version) return null;
+    const s = box.updates();
+    return s?.state === "current" && s.version === version ? s : null;
+  });
+}
+
+/** The session of the older host is still there, with the same process. */
+function oldHostAlive(box, ctx) {
+  const f = hostFacts(box, ctx.hostPid, ctx.sessionId);
+  assert(f.alive && f.live, `the older host ${JSON.stringify(f)}`);
+  assert(hostPidOf(box, ctx.sessionId) === ctx.hostPid, "the older host's pid changed");
+}
+
+/** Ends the hosts and removes the hub with everything it left, for a clean start. */
+function wipe(box) {
+  box.ex(
+    "pkill -TERM -f 'agent-hub-hos[t]'; sleep 2; command -v agent-hub >/dev/null && agent-hub uninstall --yes; " +
+      "systemctl --user stop agent-hub-core 2>/dev/null; rm -rf ~/.local/share/agent-hub ~/.agent-hub ~/.claude ~/.claude-stub ~/rehearsal-device.json ~/rehearsal-token ~/given",
+    { timeout: 200_000 },
+  );
+}
+
+const rollbackOffline = async (box) => {
+  registryOff(box);
+  const hits = registryHits(box);
+  const r = box.ex("python3 /rehearsal/kit/pty-run.py y,y agent-hub rollback", {
+    timeout: 400_000,
+  });
+  assert(r.code === 0, `rollback exit ${r.code}\n${r.out.slice(-1500)}`);
+  await waitVersion(box, OLD, 90_000);
+  assert(registryHits(box) === hits, "the rollback asked the registry");
+  return /Went back[^\n]*/.exec(r.out)?.[0] ?? r.out.slice(-200);
+};
+
 const schemaOf = (box) =>
   Number(
     box.ex(
@@ -365,9 +562,9 @@ const updateFile = (box) => {
   }
 };
 
-async function runSteps(box, only, keepGoing) {
+async function runSteps(box, pin, only, keepGoing) {
   const results = [];
-  const ctx = { sessionId: "", hostPid: 0, schema0: 0 };
+  const ctx = { sessionId: "", hostPid: 0, schema0: 0, hits: 0, newPid: 0 };
   const step = async (id, title, fn) => {
     if (only && !only.includes(id)) return true;
     const started = Date.now();
@@ -392,12 +589,14 @@ async function runSteps(box, only, keepGoing) {
       "install.sh --from, clean home",
       async () => {
         const r = box.ex(
-          "sh /rehearsal/kit/install.sh --from /rehearsal/releases/0.1.1 --yes --no-open",
-          {
-            timeout: 300_000,
-          },
+          `AGENT_HUB_NPM_REGISTRY=${REGISTRY} sh /rehearsal/kit/install.sh --from /rehearsal/releases/0.1.1 --yes --no-open`,
+          { timeout: 300_000 },
         );
         assert(r.code === 0, `exit ${r.code}\n${r.out.slice(-1200)}`);
+        assert(r.out.includes(`Getting ${SDK_PACKAGE} ${pin.version}`), "setup did not say it");
+        assert(sdkIn(box, "0.1.1") === pin.version, `SDK ${sdkIn(box, "0.1.1")}`);
+        assert(keptFiles(box) === sdkFile(pin.version), `npm/ holds ${keptFiles(box)}`);
+        assert(registryHits(box) === 1, `${registryHits(box)} requests to the registry`);
         const m = await waitVersion(box, "0.1.1");
         const unit = box.ex("systemctl --user is-active agent-hub-core").out;
         assert(unit === "active", `unit ${unit}`);
@@ -406,7 +605,7 @@ async function runSteps(box, only, keepGoing) {
         const doctor = box.ex("agent-hub doctor", { timeout: 120_000 });
         const summary = /doctor: .*/.exec(doctor.out)?.[0] ?? doctor.out.slice(-300);
         assert(doctor.code === 0, `doctor exit ${doctor.code}: ${doctor.out.slice(-1500)}`);
-        return `/api/meta ${m.coreVersion}, unit ${unit}, status exit 0, ${summary}`;
+        return `/api/meta ${m.coreVersion}, unit ${unit}, status exit 0, ${summary}; SDK ${pin.version} fetched from the registry once`;
       },
     ],
     [
@@ -432,18 +631,10 @@ async function runSteps(box, only, keepGoing) {
     ],
     [
       "a3",
-      "update source in the config, core restarted",
+      "update source and registry in the config, core restarted",
       async () => {
-        const first = box.meta();
-        const r = box.ex(
-          `python3 - <<'E'\nimport json,os\np=os.path.expanduser('~/.agent-hub/config.json')\nc=json.load(open(p))\nc['updates']={'source':'http://127.0.0.1:8099','auto':False}\nc['pollBusyMs']=c['pollIdleMs']=3600000\njson.dump(c,open(p,'w'),indent=2)\nE\nagent-hub restart`,
-        );
-        assert(r.code === 0, `restart: ${r.out}`);
-        await until("a new epoch", 60_000, () => {
-          const m = box.meta();
-          return m && m.epoch !== first?.epoch ? m : null;
-        });
-        return "updates.source http://127.0.0.1:8099 (python http.server), auto off, agents poll hourly (the stub lists no sessions)";
+        await configure(box);
+        return `updates.source http://127.0.0.1:8099, updates.npmRegistry ${REGISTRY} (python http.server), auto off`;
       },
     ],
     [
@@ -497,6 +688,8 @@ async function runSteps(box, only, keepGoing) {
         const link = box.ex(`readlink ${ROOT}/current`).out;
         assert(link.endsWith("versions/0.1.2"), `current -> ${link}`);
         assert(box.meta()?.epoch !== epoch, "the core did not restart");
+        assert(sdkIn(box, "0.1.2") === pin.version, `SDK ${sdkIn(box, "0.1.2")}`);
+        assert(registryHits(box) === 1, "the same SDK was downloaded again");
         return `state ${u.state}, host pid ${ctx.hostPid} kept and linked (running from ${f.exe.split("/").slice(-4, -3)[0]}), schema ${ctx.schema0} -> ${schema}, current -> ${link.split("/").pop()}`;
       },
     ],
@@ -632,7 +825,7 @@ async function runSteps(box, only, keepGoing) {
       "no leftovers of the runs, copies or installs",
       async () => {
         const found = box.ex(
-          `find ${STATE} ${ROOT} \\( -name '*.part*' -o -name 'update.lock*' -o -name '*-wal.replaced' -o -name '.install.*' -o -name '*.restoring' -o -name '*.check*' -o -name 'hub-update-*-wal' -o -name 'hub-update-*-shm' -o -name 'hub-setup-check*' \\) 2>/dev/null`,
+          `find ${STATE} ${ROOT} \\( -name '*.part*' -o -name '.npm-*' -o -name 'update.lock*' -o -name '*-wal.replaced' -o -name '.install.*' -o -name '*.restoring' -o -name '*.check*' -o -name 'hub-update-*-wal' -o -name 'hub-update-*-shm' -o -name 'hub-setup-check*' \\) 2>/dev/null`,
         ).out;
         assert(found === "", `leftovers:\n${found}`);
         const copies = box.ex(`ls ${STATE}/backup | grep -c '^hub-update-.*\\.db$'`).out;
@@ -658,10 +851,149 @@ async function runSteps(box, only, keepGoing) {
           ),
           link: box.ex("test -e ~/.local/bin/agent-hub").code !== 0,
           versions: box.ex(`test -e ${ROOT}/versions`).code !== 0,
+          npm: box.ex(`test -e ${ROOT}/npm`).code !== 0,
           state: box.ex(`test -e ${STATE}/hub.db`).code !== 0,
         };
         assert(Object.values(parts).every(Boolean), `left: ${JSON.stringify(parts)}\n${left}`);
-        return `service, link, versions, database gone (${JSON.stringify(parts)})`;
+        return `service, link, versions, npm/, database gone (${JSON.stringify(parts)})`;
+      },
+    ],
+  ]);
+
+  await run([
+    [
+      "j1",
+      `${OLD} installed as published (it carries the SDK), a session launched`,
+      async () => {
+        wipe(box);
+        registryOn(box);
+        const r = box.ex(
+          `sh /rehearsal/kit/install-old.sh --from /rehearsal/old/${OLD} --yes --no-open`,
+          { timeout: 300_000 },
+        );
+        assert(r.code === 0, `exit ${r.code}\n${r.out.slice(-1200)}`);
+        await waitVersion(box, OLD);
+        await configure(box);
+        const paired = box.drive("pair");
+        assert(paired.status === 200, `pair ${paired.status}`);
+        Object.assign(ctx, await launch(box, "Older host"));
+        ctx.hits = registryHits(box);
+        return `core ${OLD}, SDK ${sdkIn(box, OLD)} inside, host pid ${ctx.hostPid}`;
+      },
+    ],
+    [
+      "j2",
+      `one click to ${NEXT} with the registry off: ${OLD} keeps running`,
+      async () => {
+        registryOff(box);
+        const epoch = box.meta()?.epoch;
+        const accepted = await oneClick(box, NEXT);
+        const u = await until("the run fails", 200_000, () => {
+          const s = box.updates();
+          return ["failed", "rolled_back", "current"].includes(s?.state) ? s : null;
+        });
+        assert(u.state === "failed" && u.reason === "network", `${u.state} ${u.reason}`);
+        const m = box.meta();
+        assert(m?.coreVersion === OLD && m.epoch === epoch, `the core was restarted: ${m?.epoch}`);
+        const link = box.ex(`readlink ${ROOT}/current`).out;
+        assert(link.endsWith(`versions/${OLD}`), `current -> ${link}`);
+        assert(sdkIn(box, NEXT) === "none", `SDK ${sdkIn(box, NEXT)} in ${NEXT}`);
+        oldHostAlive(box, ctx);
+        const line = box.ex(`grep 'package of' ${STATE}/logs/update-run.log | tail -1`).out;
+        assert(line.includes("Without access to npm"), `log: ${line}`);
+        return `state failed, reason network (${accepted ? "settings change accepted" : "no settings change"}); core not restarted, current -> ${OLD}, host kept; the log names the way out`;
+      },
+    ],
+    [
+      "j3",
+      "the file placed by hand in npm/, registry still off",
+      async () => {
+        const put = box.ex(
+          `mkdir -p ${ROOT}/npm && cp /rehearsal/registry/${SDK_PACKAGE}/-/${sdkFile(pin.version)} ${ROOT}/npm/`,
+        );
+        assert(put.code === 0, put.out);
+        await oneClick(box, NEXT);
+        await current(box, NEXT);
+        assert(sdkIn(box, NEXT) === pin.version, `SDK ${sdkIn(box, NEXT)}`);
+        assert(registryHits(box) === ctx.hits, "the registry was asked");
+        oldHostAlive(box, ctx);
+        const next = await launch(box, "Newer host");
+        ctx.newPid = next.hostPid;
+        const doctor = box.ex("agent-hub doctor", { timeout: 120_000 });
+        assert(doctor.code === 0, `doctor: ${doctor.out.slice(-1500)}`);
+        return `core ${NEXT}, SDK ${pin.version} from the placed file; a new session ran (host pid ${next.hostPid}), the ${OLD} host kept, ${/doctor: .*/.exec(doctor.out)?.[0]}`;
+      },
+    ],
+    [
+      "j4",
+      `rollback to ${OLD} without a network`,
+      async () => {
+        const text = await rollbackOffline(box);
+        oldHostAlive(box, ctx);
+        return `${text}; no request to the registry, host kept`;
+      },
+    ],
+    [
+      "j5",
+      "registry back: one click fetches the SDK",
+      async () => {
+        // The host of j3 runs from the folder that goes now.
+        const gone = box.ex(
+          `kill ${ctx.newPid} 2>/dev/null; rm -rf ${ROOT}/versions/${NEXT} ${ROOT}/npm`,
+        );
+        assert(gone.code === 0, gone.out);
+        registryOn(box);
+        const hits = registryHits(box);
+        await oneClick(box, NEXT);
+        await current(box, NEXT);
+        assert(sdkIn(box, NEXT) === pin.version, `SDK ${sdkIn(box, NEXT)}`);
+        assert(registryHits(box) === hits + 1, `${registryHits(box) - hits} requests`);
+        assert(keptFiles(box) === sdkFile(pin.version), `npm/ holds ${keptFiles(box)}`);
+        oldHostAlive(box, ctx);
+        return `core ${NEXT}, one request, the file kept in npm/, host kept`;
+      },
+    ],
+    [
+      "j6",
+      "agent-hub update in a terminal of 0.3.1, registry on",
+      async () => {
+        await rollbackOffline(box);
+        const gone = box.ex(`rm -rf ${ROOT}/versions/${NEXT} ${ROOT}/npm`);
+        assert(gone.code === 0, gone.out);
+        registryOn(box);
+        const hits = registryHits(box);
+        const r = box.ex(
+          `python3 /rehearsal/kit/pty-run.py y,y agent-hub update --from /rehearsal/releases/${NEXT}`,
+          { timeout: 400_000 },
+        );
+        assert(r.code === 0, `exit ${r.code}\n${r.out.slice(-1500)}`);
+        await waitVersion(box, NEXT, 90_000);
+        assert(sdkIn(box, NEXT) === pin.version, `SDK ${sdkIn(box, NEXT)}`);
+        assert(registryHits(box) === hits + 1, `${registryHits(box) - hits} requests`);
+        oldHostAlive(box, ctx);
+        const found = box.ex(
+          `find ${STATE} ${ROOT} \\( -name '*.part*' -o -name '.npm-*' -o -name 'update.lock*' -o -name '.install.*' \\) 2>/dev/null`,
+        ).out;
+        assert(found === "", `leftovers:\n${found}`);
+        return `${/Updated[^\n]*/.exec(r.out)?.[0] ?? r.out.slice(-200)}; one request, host kept, no leftovers`;
+      },
+    ],
+    [
+      "k",
+      "first install from a folder that holds the SDK's file, no registry",
+      async () => {
+        wipe(box);
+        registryOff(box);
+        const hits = registryHits(box);
+        const r = box.ex(
+          `mkdir ~/given && cp /rehearsal/releases/${NEXT}/* /rehearsal/registry/${SDK_PACKAGE}/-/${sdkFile(pin.version)} ~/given/ && sh /rehearsal/kit/install.sh --from ~/given --yes --no-open`,
+          { timeout: 300_000 },
+        );
+        assert(r.code === 0, `exit ${r.code}\n${r.out.slice(-1200)}`);
+        await waitVersion(box, NEXT);
+        assert(sdkIn(box, NEXT) === pin.version, `SDK ${sdkIn(box, NEXT)}`);
+        assert(registryHits(box) === hits, "the registry was asked");
+        return `install.sh --from copied the file into npm/; core ${NEXT} with SDK ${pin.version}, no request`;
       },
     ],
   ]);
@@ -698,12 +1030,12 @@ async function main() {
       join(T, "mount", "kit", "fake-claude.mjs"),
     );
     copyFileSync(join(REPO, "scripts/install/install.sh"), join(T, "mount", "kit", "install.sh"));
-    const { head } = await buildBundles(T, log);
+    const { head, pin } = await buildBundles(T, log);
     const image = ensureImage(T);
     box = await startContainer(T, image);
     say(`rehearsal of ${head.slice(0, 10)} (HEAD) on ${PLATFORM}, container ${box.name}`);
     const only = values.only?.split(",");
-    const results = await runSteps(box, only, Boolean(values.continue));
+    const results = await runSteps(box, pin, only, Boolean(values.continue));
     failed = results.some((r) => !r.ok) || results.length === 0;
     say(
       `${failed ? "FAILED" : "ALL PASSED"} in ${seconds(T0)}: ${results.map((r) => `${r.id} ${r.ok ? "ok" : "FAIL"}`).join(", ")}`,

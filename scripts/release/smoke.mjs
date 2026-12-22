@@ -1,9 +1,12 @@
 #!/usr/bin/env node
-// node scripts/release/smoke.mjs <archive or folder>: unpack, start the core from it on a throwaway
-// state folder and a free port offset, check /api/meta, the web client and `agent-hub --help`, stop it.
-// For the host's own platform.
+// node scripts/release/smoke.mjs <archive or folder>: unpack, fetch the Agent SDK the bundle pins
+// with its own Node from the npm registry (needs a network, FB-105), load the session host, start
+// the core from it on a throwaway state folder and a free port offset, check /api/meta, the web
+// client and `agent-hub --help`, stop it. For the host's own platform.
 import { spawn, spawnSync } from "node:child_process";
 import {
+  cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -15,12 +18,18 @@ import {
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { SDK_PACKAGE } from "./lib/sdk.mjs";
 import { readZip } from "./lib/zip.mjs";
 
+/** Puts a copy of the source at `<into>/<name>`: completing a version writes into it. */
 function unpack(source, into) {
-  if (statSync(source).isDirectory()) return source;
   mkdirSync(into, { recursive: true });
+  if (statSync(source).isDirectory()) {
+    const copy = join(into, "bundle");
+    cpSync(source, copy, { recursive: true, verbatimSymlinks: true });
+    return copy;
+  }
   if (source.endsWith(".zip")) {
     for (const [name, entry] of readZip(readFileSync(source))) {
       const target = join(into, name);
@@ -87,6 +96,42 @@ export async function smoke(source) {
       HOME: userHome,
       USERPROFILE: userHome,
     });
+
+    // FB-105: the archive carries no SDK; the bundle's own code and Node put the pinned one in.
+    const sdk = join(root, "node_modules", ...SDK_PACKAGE.split("/"));
+    check(
+      "no Agent SDK in the archive",
+      !existsSync(sdk) && bundle.npm?.length === 1,
+      `pin ${bundle.npm?.[0]?.version ?? "missing"}`,
+    );
+    const bundled = (code, ...args) =>
+      spawnSync(exe, ["--input-type=module", "-e", code, ...args], {
+        env,
+        encoding: "utf8",
+        timeout: 360000,
+      });
+    const url = (...parts) => pathToFileURL(join(...parts)).href;
+    const completed = bundled(
+      "const [dir, from] = process.argv.slice(1);\n" +
+        "const { completeVersion } = await import(from);\n" +
+        "console.log((await completeVersion(dir)).fetched.join());",
+      root,
+      url(pkg("platform"), "dist", "npm-package.js"),
+    );
+    check(
+      "Agent SDK from the npm registry",
+      completed.status === 0 && existsSync(join(sdk, "package.json")),
+      (completed.stdout || completed.stderr).trim().slice(-400),
+    );
+    const loaded = bundled(
+      "const [sdk, host] = process.argv.slice(1);\n" +
+        "const api = await import(sdk);\n" +
+        "if (typeof api.query !== 'function' || typeof api.listSessions !== 'function') process.exit(3);\n" +
+        "await import(host);",
+      url(sdk, "sdk.mjs"),
+      url(pkg("session-host"), "dist", "host.js"),
+    );
+    check("session host loads", loaded.status === 0, loaded.stderr.trim().slice(-400));
 
     const help = spawnSync(exe, [join(pkg("cli"), "bin", "agent-hub.mjs"), "--help"], {
       env,

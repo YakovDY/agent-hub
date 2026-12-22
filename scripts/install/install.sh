@@ -108,7 +108,8 @@ usage() {
 Usage: install.sh [--version x.y.z] [--from <folder>] [--yes] [--no-open] [--help]
 
   --version x.y.z  install this release instead of the latest
-  --from <folder>  use manifest.json and the archive from this folder; no network
+  --from <folder>  use manifest.json and the archive from this folder. One package
+                   (the Agent SDK) still comes from npm, unless its .tgz is in the folder
   --yes            do not ask; apply the plan
   --no-open        do not open the browser
   --help           this text
