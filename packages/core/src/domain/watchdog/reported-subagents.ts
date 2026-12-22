@@ -43,6 +43,8 @@ export interface ReportedSubagentsOptions {
   };
   /** One log line per provider, event and code (the caller dedupes). */
   drop: (provider: string, ev: string, code: string) => void;
+  /** False: a status ask cannot be passed on to this provider yet, so none is offered. */
+  canAsk?: (provider: string) => boolean;
   now?: () => number;
 }
 
@@ -139,6 +141,9 @@ export class ReportedSubagents implements WatchdogApi {
     let { inSession, inPlugin } = this.runningNow(provider, held);
     for (const summary of data.summaries) {
       const item: SubagentSummary = { ...summary, sessionId, projectId };
+      if (item.ask.possible && this.options.canAsk?.(provider) === false) {
+        item.ask = { possible: false, reason: "no_message_channel" };
+      }
       const before = held.items.get(item.agentId);
       const more = Number(running(item)) - Number(before !== undefined && running(before));
       if (

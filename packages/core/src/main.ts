@@ -524,6 +524,8 @@ async function boot(): Promise<Running> {
       return gatewayRef;
     },
     drop: (provider, ev, code) => pluginEvents.drop(provider, ev, code),
+    // Nothing is passed on to another computer's subagents yet (FB-83 R4).
+    canAsk: (provider) => !machineIds.has(provider),
   });
   const pluginEvents: PluginEvents = new PluginEvents({
     log,

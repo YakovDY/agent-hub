@@ -25,6 +25,7 @@ let live: boolean;
 let projectId: string | null;
 let caps: ProviderCapabilities | null;
 let fail: ApiError | null;
+let askable: boolean;
 let bus: EventBus;
 let reported: ReportedSubagents;
 
@@ -44,6 +45,7 @@ beforeEach(() => {
   live = true;
   projectId = "prj_1";
   fail = null;
+  askable = true;
   caps = { sessions: true, subagents: { reported: true } };
   bus = new EventBus({ epoch: "ep_test" });
   bus.subscribe((event) => events.push(event));
@@ -59,6 +61,7 @@ beforeEach(() => {
       },
     }),
     drop: (provider, ev, code) => drops.push(`${provider}:${ev}:${code}`),
+    canAsk: () => askable,
     now: () => Date.parse(AT),
   });
 });
@@ -291,5 +294,20 @@ describe("reported subagents", () => {
     expect(parse({ reported: true })).toBe(true);
     expect(parse({ watchdog: { signs: [] } })).toBe(true);
     expect(parse({ reported: true, watchdog: { signs: [] } })).toBe(false);
+  });
+});
+
+describe("a provider nothing can be passed on to yet (FB-83)", () => {
+  it("offers no status ask, whatever the report says", () => {
+    askable = false;
+    reported.report("pc", "pc:s1", {
+      sessionId: "s1",
+      complete: true,
+      summaries: [item("a1", { ask: { possible: true, reason: null } })],
+    });
+    expect(reported.summaries(Date.parse(AT))[0]?.ask).toEqual({
+      possible: false,
+      reason: "no_message_channel",
+    });
   });
 });

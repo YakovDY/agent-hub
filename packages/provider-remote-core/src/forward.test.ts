@@ -147,8 +147,18 @@ describe("forwarder", () => {
       state: "working",
       prompted: true,
       pid: null,
-      steer: { message: false, stop: false, reason: "machine_read_only" },
+      steer: {
+        message: false,
+        interrupt: false,
+        continue: false,
+        stop: false,
+        reason: "machine_read_only",
+      },
     });
+    // Every flag, also the optional ones the contract may hold.
+    for (const one of upserts()) {
+      expect(Object.values(one.steer).filter((flag) => flag === true)).toEqual([]);
+    }
     expect(last("p.codex.abc")).toBeDefined();
     expect(batches()[0]?.data.origin).toMatchObject({ source: "link", sampled: false });
   });

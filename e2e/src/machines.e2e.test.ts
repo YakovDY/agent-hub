@@ -180,6 +180,7 @@ describe.skipIf(process.platform === "win32")(
         live: true,
         steer: { message: false, stop: false, continue: false, reason: "machine_read_only" },
       });
+      expect(Object.values(seen.steer).filter((flag) => flag === true)).toEqual([]);
       // A's own project of the same folder holds nothing of B's.
       expect((await snap(a)).sessions.filter((s) => s.projectId === local[0]?.projectId)).toEqual(
         [],
@@ -266,8 +267,26 @@ describe.skipIf(process.platform === "win32")(
       await b.client.command("devices.revoke", { deviceId: core?.deviceId });
       await until("unpaired", async () => (await machines()).items[0]?.link === "unpaired");
       await until("asleep", async () => (await session(a, remote()))?.live !== true);
+      const theirSessions = (await snap(a)).sessions.map((one) => one.sessionId).sort();
+      expect(theirSessions).toHaveLength(MANY + 1);
+      const stream = await a.client.events();
       const removed = await a.client.command("machines.remove", { id: pc });
       expect(removed.status, JSON.stringify(removed.body)).toBe(200);
+      const gone = (event: { type: string; data: unknown }) =>
+        event.type === "machines.changed" && (event.data as MachineList).items.length === 0;
+      await stream.waitFor(gone, 15_000);
+      // Every session and project leaves before the machine does (the web forgets it then).
+      const before = stream.events.slice(0, stream.events.findIndex(gone));
+      expect(
+        before
+          .filter((event) => event.type === "session.removed")
+          .map((event) => event.data as { sessionId: string; reason: string })
+          .filter((data) => data.reason === "project_removed")
+          .map((data) => data.sessionId)
+          .sort(),
+      ).toEqual(theirSessions);
+      expect(before.filter((event) => event.type === "project.removed")).toHaveLength(2);
+      stream.close();
       const after = await snap(a);
       expect(after.projects.map((project) => project.rootPath)).toEqual([shared]);
       expect(after.projects[0]?.provider).toBeUndefined();
