@@ -2,6 +2,14 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-22 — FB-83 R4 review: one id, one content
+
+- **A request id stands for one content, now for every producer.** The R4 entry below assumed it, but Claude's own producer reopened any resolved row of the same tool call, whatever it asked now. Only a session host's replay of the same request (`hostRequestId`) reopens an id; another request of that tool call gets a new one and takes over the tool-use id. For plugins the title, the description and `cut` count as content too.
+- **An answer waits for nothing and is never sent late.** Answers and the detail they need pass the link's six places, and every request's time limit counts from the call: one that waited longer is not sent, because the user was already told that it failed.
+- **A push for a request that went offline within the delay is sent on return**, once. This replaces the accepted limit below.
+- **The link tells the core at most 100 open requests** (what the core takes from one plugin); the rest wait for a place instead of being lost.
+- Kept limits: a restart of this hub, or of the machine's worker, drops the cards of an unreachable computer until it returns, and its open requests are then pushed again; an answer with an unknown outcome that did arrive shows as "answered elsewhere".
+
 ## 2026-12-22 — FB-83 R4 built: reading and answering across two hubs
 
 - **A request's `rev` is its id on the other hub**, not id plus opening time as the stage plan had it. A hub opens a request again under its id only with the same content, and its own web answers by id alone; with the time in the `rev`, a restart of the other hub replaced the card here (the old one "gone", a new one with a new push). The command id of an answer still holds the opening time, so a request that opened again there takes a new command.

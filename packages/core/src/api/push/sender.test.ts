@@ -149,6 +149,36 @@ describe("push sender", () => {
     expect(r.send.sent).toHaveLength(0);
   });
 
+  it("pushes a request whose computer went away during the delay, once, when it returns", async () => {
+    opened(r, "att_1");
+    const at = r.timers.time;
+    const update = (away: boolean) => {
+      r.open[0] = { id: "att_1", openedAt: at, away };
+      r.bus.publish(EventTypes.attentionUpdated, { attention: {} });
+    };
+    await advance(r, 1000);
+    update(true);
+    await advance(r, 600_000);
+    expect(r.send.sent).toHaveLength(0);
+    update(false);
+    await advance(r, 500);
+    expect(r.send.sent).toHaveLength(2);
+    // Away and back again: it had its push.
+    update(true);
+    update(false);
+    await advance(r, 60_000);
+    expect(r.send.sent).toHaveLength(2);
+  });
+
+  it("does not push a request that ended while its computer was away", async () => {
+    r.open.push({ id: "att_1", openedAt: r.timers.time, away: true });
+    r.bus.publish(EventTypes.attentionOpened, { attention: {} });
+    await advance(r, 10_000);
+    resolved(r, "att_1");
+    await advance(r, 60_000);
+    expect(r.send.sent).toHaveLength(0);
+  });
+
   it("sends nothing for a request answered before the delay", async () => {
     opened(r, "att_1");
     await advance(r, 1000);

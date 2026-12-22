@@ -129,6 +129,8 @@ export class FakeHub {
   onReady: (socket: FakeSocket) => void = () => {};
   /** Held answers of other routes, for the request limit. */
   readonly held: Array<() => void> = [];
+  /** The routes whose answers are held. */
+  slow = (path: string): boolean => path.startsWith("/api/v1/slow/");
   private issued = 0;
   /**
    * Answers the other routes: a status and a body, `"lost"` (the connection breaks after the
@@ -227,7 +229,7 @@ export class FakeHub {
     }
     if (path === "/api/v1/snapshot") return json(this.snapshot());
     if (path === "/api/v1/huge") return new Response("x".repeat(9 * 1024 * 1024));
-    if (path.startsWith("/api/v1/slow/")) {
+    if (this.slow(path)) {
       await new Promise<void>((resolve) => this.held.push(resolve));
     }
     const url = new URL(String(input));

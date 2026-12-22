@@ -50,6 +50,7 @@ import {
   insertAttention,
   listOpenAttention,
   listRecentAttention,
+  releaseToolUse,
   reopenAttention,
   resolveAttention,
   type StoredInput,
@@ -322,6 +323,11 @@ function withoutText(outcome: DeliveryOutcome): DeliveryOutcome {
       ...(Object.keys(kept).length > 0 ? { details: kept } : {}),
     },
   };
+}
+
+/** The replay of one request of a session host: its content is what it was. */
+function sameHostRequest(earlier: AttentionRow, row: AttentionRow): boolean {
+  return earlier.hostRequestId !== null && earlier.hostRequestId === row.hostRequestId;
 }
 
 function storeFailed(log: Logger, id: string, error: unknown): void {
@@ -793,7 +799,7 @@ export class AttentionRequests implements AttentionService {
   /**
    * ≈ `attention.open`: stores a new open request, keeps it in memory and announces it. The
    * producer registers its own state first (bus subscribers may call back synchronously).
-   * Returns the request's id (an earlier row of the same tool call reopens under its own id).
+   * Returns the request's id (a request its host replays reopens under its earlier id).
    */
   open(input: AttentionOpenInput): string {
     const { db, log } = this.options;
@@ -820,8 +826,8 @@ export class AttentionRequests implements AttentionService {
     };
     try {
       inTransaction(db, () => {
-        // A row of the same tool call already resolved (a reconcile, a session end or an
-        // earlier answer, then the producer's replay) opens again under its own id.
+        // A row already resolved (a reconcile, a session end or an earlier answer) opens again
+        // under its own id when its host replays that very request.
         const earlier =
           input.reopenId !== undefined
             ? getAttention(db, input.reopenId)
@@ -830,6 +836,12 @@ export class AttentionRequests implements AttentionService {
           // Another request of the session holds this tool call (open, or resolved with other
           // content): this one is a new request and carries none.
           row.toolUseId = null;
+          insertAttention(db, row, input.detail, input.stored);
+        } else if (earlier && input.reopenId === undefined && !sameHostRequest(earlier, row)) {
+          // The same call asked again, maybe with other content: an id stands for one content (a
+          // card of the old one may still be shown, here or on another hub), so it gets its own.
+          if (earlier.state === "open") row.toolUseId = null;
+          else releaseToolUse(db, earlier.id);
           insertAttention(db, row, input.detail, input.stored);
         } else if (earlier) {
           row.id = earlier.id;

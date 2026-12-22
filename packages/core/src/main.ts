@@ -917,10 +917,9 @@ async function boot(): Promise<Running> {
       return attentionRequests.openSummaries().map((summary) => ({
         id: summary.id,
         openedAt: Date.parse(summary.openedAt),
-        // FB-83: no push for a request whose computer cannot be reached now.
-        quiet:
-          inactive.has(summary.projectId) ||
-          (!summary.answerable && summary.answerAtCode === "machine_offline"),
+        quiet: inactive.has(summary.projectId),
+        // FB-83: no push for a request whose computer cannot be reached now, until it returns.
+        away: !summary.answerable && summary.answerAtCode === "machine_offline",
       }));
     },
     accountAlerts: () => {

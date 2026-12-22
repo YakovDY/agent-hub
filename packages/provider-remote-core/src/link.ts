@@ -87,8 +87,16 @@ export interface LinkRequest {
   body?: unknown;
   /** Default true: a user waits for it; false for background reads. */
   interactive?: boolean;
+  /**
+   * An answer to a request, or the content it needs: waits for no other request. Six slow reads
+   * would else hold it past the time the user is told that it failed.
+   */
+  urgent?: boolean;
+  /** The whole time from the call on: a request that waited this long is never sent. */
   timeoutMs?: number;
 }
+
+type Lane = "interactive" | "background" | null;
 
 function versionNumbers(version: string): number[] {
   return (version.split(/[-+]/)[0] ?? "").split(".").map((part) => Number(part) || 0);
@@ -274,8 +282,9 @@ export class RemoteLink {
   }
 
   /**
-   * An authenticated request to the other hub, at most `MAX_REQUESTS` at once. Any status is
-   * returned; a `LinkError` when there is no answer or the link cannot be used.
+   * An authenticated request to the other hub, at most `MAX_REQUESTS` at once besides the
+   * urgent ones. Any status is returned; a `LinkError` when there is no answer or the link cannot
+   * be used.
    */
   async request(path: string, request: LinkRequest = {}): Promise<HttpResponse> {
     if (this.stopped) throw new LinkError("stopped");
@@ -293,17 +302,24 @@ export class RemoteLink {
   }
 
   /**
-   * `lane` null: the link's own sign-in and snapshot. They are one at a time and wait for no
-   * slot, or requests that hang on a frozen hub would keep the link from dialling again.
+   * `lane` null: the link's own sign-in and snapshot, and what is urgent. They wait for no slot,
+   * or requests that hang on a frozen hub would keep the link from dialling again.
+   * `until`: the time after which it is not sent any more.
    */
   private async http(
     path: string,
     request: HttpRequest,
-    lane: "interactive" | "background" | null,
+    lane: Lane,
+    until = Number.POSITIVE_INFINITY,
   ): Promise<HttpResponse> {
     const send = async () => {
       if (request.signal?.aborted) throw new LinkError("stopped");
-      const response = await httpRequest(this.fetchFn, this.timers, this.url(path), request);
+      const left = until - this.now();
+      if (left <= 0) throw new LinkError("timeout");
+      const response = await httpRequest(this.fetchFn, this.timers, this.url(path), {
+        ...request,
+        timeoutMs: Math.min(request.timeoutMs, left),
+      });
       // A 502 is the tunnel's answer, not the hub's.
       if (response.status < 500) this.lastSeen = this.now();
       return response;
@@ -315,10 +331,14 @@ export class RemoteLink {
     path: string,
     request: LinkRequest,
     signal: AbortSignal,
-    lane: "interactive" | "background" | null = request.interactive === false
-      ? "background"
-      : "interactive",
+    lane: Lane = request.urgent
+      ? null
+      : request.interactive === false
+        ? "background"
+        : "interactive",
   ): Promise<HttpResponse> {
+    const timeoutMs = request.timeoutMs ?? REQUEST_TIMEOUT_MS;
+    const until = this.now() + timeoutMs;
     for (let attempt = 0; ; attempt += 1) {
       const token = this.token ?? (await this.signIn(signal));
       const response = await this.http(
@@ -327,10 +347,11 @@ export class RemoteLink {
           method: request.method ?? "GET",
           ...(request.body === undefined ? {} : { body: request.body }),
           token,
-          timeoutMs: request.timeoutMs ?? REQUEST_TIMEOUT_MS,
+          timeoutMs,
           signal,
         },
         lane,
+        until,
       );
       if (response.status !== 401 || attempt > 0) return response;
       // Expired, or the other core restarted and forgot it.
@@ -448,8 +469,10 @@ export class RemoteLink {
     }
     const generatedAt = (answer.body as { generatedAt?: unknown }).generatedAt;
     const ahead = Date.parse(String(generatedAt)) - (sentAt + receivedAt) / 2;
-    this.offsetMs = Math.abs(ahead) > CLOCK_TOLERANCE_MS ? Math.round(ahead) : 0;
-    if (!this.mirror.load(answer.body, this.offsetMs)) throw new LinkError("bad_answer");
+    const offsetMs = Math.abs(ahead) > CLOCK_TOLERANCE_MS ? Math.round(ahead) : 0;
+    if (!this.mirror.load(answer.body, offsetMs)) throw new LinkError("bad_answer");
+    // Always the one the mirror's times were shifted by.
+    this.offsetMs = offsetMs;
     this.changed({ kind: "snapshot" });
   }
 

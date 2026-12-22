@@ -117,8 +117,8 @@ const row = (id: string) =>
 const detail: DetailOutcome = {
   kind: "ok",
   detail: {
-    title: null,
-    description: null,
+    title: `title ${SECRET}`,
+    description: `description ${SECRET}`,
     inputText: SECRET,
     cut: false,
     questions: [],
