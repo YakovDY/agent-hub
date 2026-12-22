@@ -125,9 +125,29 @@ export function updateFilePath(stateDir: string): string {
   return join(stateDir, "update.json");
 }
 
-export function readUpdateFile(stateDir: string): UpdateFile {
+/** Pauses before another try when the file is there but cannot be read (Windows, mid-replace). */
+const READ_RETRY_MS = [10, 20, 40, 80, 160];
+const HELD_CODES = new Set(["EPERM", "EBUSY", "EACCES"]);
+
+function readText(path: string, read: (path: string) => string): string {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return read(path);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code ?? "";
+      const delay = READ_RETRY_MS[attempt];
+      if (!HELD_CODES.has(code) || delay === undefined) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delay);
+    }
+  }
+}
+
+export function readUpdateFile(
+  stateDir: string,
+  read: (path: string) => string = (path) => readFileSync(path, "utf8"),
+): UpdateFile {
   try {
-    const raw = JSON.parse(readFileSync(updateFilePath(stateDir), "utf8")) as Partial<UpdateFile>;
+    const raw = JSON.parse(readText(updateFilePath(stateDir), read)) as Partial<UpdateFile>;
     if (raw === null || typeof raw !== "object" || raw.schema !== 1) return EMPTY_UPDATE_FILE;
     return {
       schema: 1,
@@ -143,24 +163,25 @@ export function readUpdateFile(stateDir: string): UpdateFile {
 
 /**
  * Writes the record: a temp file beside it, fsync, one rename; 0600, and on Windows the access
- * list of the other secret-adjacent state files (the file guard does both). Throws when it
- * cannot write; the caller decides whether that stops a run.
+ * list of the other secret-adjacent state files, set on the temp file. The record itself is never
+ * opened for writing: others read it all the time, and setting a list takes about a second, in
+ * which an emptied record would look like "no run". Throws when it cannot write; the caller
+ * decides whether that stops a run.
  */
 export function writeUpdateFile(
   stateDir: string,
   file: UpdateFile,
-  guard: Pick<FileGuard, "writeAtomic" | "prepareSecretSync"> = fileGuard,
+  guard: Pick<FileGuard, "writeAtomic"> = fileGuard,
 ): void {
-  const path = updateFilePath(stateDir);
-  guard.prepareSecretSync(path);
-  guard.writeAtomic(path, Buffer.from(`${JSON.stringify(file, null, 2)}\n`, "utf8"), 0o600);
+  const bytes = Buffer.from(`${JSON.stringify(file, null, 2)}\n`, "utf8");
+  guard.writeAtomic(updateFilePath(stateDir), bytes, 0o600);
 }
 
 /** Reads, lets `change` edit a copy, writes it back, and returns what was written. */
 export function editUpdateFile(
   stateDir: string,
   change: (file: UpdateFile) => UpdateFile,
-  guard?: Pick<FileGuard, "writeAtomic" | "prepareSecretSync">,
+  guard?: Pick<FileGuard, "writeAtomic">,
 ): UpdateFile {
   const next = change(structuredClone(readUpdateFile(stateDir)) as UpdateFile);
   writeUpdateFile(stateDir, next, guard);

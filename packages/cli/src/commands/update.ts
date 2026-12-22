@@ -150,7 +150,8 @@ export async function startAndFollow(
     } else if (file.last !== null && file.last.at !== previousEnd) {
       io.out(`${resultText(file.last)}\n`);
       return file.last.result === "ok" ? Exit.ok : Exit.error;
-    } else if (waited >= START_MS) {
+    } else if (shown === "" && waited >= START_MS) {
+      // Only when no step was ever seen: a record that cannot be read for a moment is not this.
       io.err("agent-hub update: the run did not start; read logs/update-run.log.\n");
       return Exit.error;
     }

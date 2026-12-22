@@ -44,8 +44,12 @@ Everything below is in `master` and runs on the user's hub; `main` equals `maste
 
 What works: projects and sessions of another computer in the lists, with its name; reading their conversations live; permission requests, questions and subagents, with answers from here; states when the other computer is offline; pairing from the pages with a six-digit code. What does not yet (R5, R6): launching and writing to agents there, their files, pictures and shared artifacts. Checked on two temporary cores on this Mac, also through a real `tailscale serve` (`spikes/fb83-probe/README.md`).
 
-**To check (about 15 minutes, needs the PC):**
-1. On the PC update both hubs, Windows and WSL, to 0.3.0: put the files of release v0.3.0 (`manifest.json`, `manifest.sig`, `agent-hub-0.3.0-win32-x64.zip`, `agent-hub-0.3.0-linux-x64.tar.gz`) into the folder set as the update source, then Налаштування → Оновлення → "Перевірити" and update, in each hub.
+**Confirmed by the user 2026-12-22:** the Windows hub runs 0.3.0 and is connected to the Mac's hub. Asked for on the way: FB-104 (add a project of another computer from here); new sessions there are R5.
+
+**Found on the PC 2026-12-22, fixed in 0.3.1:** on Windows every write of `update.json` emptied it for about a second, so `agent-hub update` said "the run did not start" after an update that had succeeded; the `agent-hub restart` that followed stopped the core while its logon task was gone, and nothing could start it (`agent-hub install --yes` brought it back). Now the record is never emptied, `restart` leaves the core alone when the task is missing, `install` and `restart` wait 60 s instead of 10 (a start on that PC takes about 14 s), and the service runner dates its log lines. **How the task vanished is not known:** the same files on a GitHub Windows machine (`.github/workflows/windows-update.yml`: install 0.2.7, update to 0.3.0, three restarts) kept it. If it happens again, turn on the Task Scheduler's own log first.
+
+**To check (about 15 minutes, needs the PC; the connection itself is confirmed for Windows):**
+1. On the PC update both hubs, Windows and WSL, to 0.3.1: put the files of release v0.3.1 (`manifest.json`, `manifest.sig`, `agent-hub-0.3.1-win32-x64.zip`, `agent-hub-0.3.1-linux-x64.tar.gz`) into the folder set as the update source, then Налаштування → Оновлення → "Перевірити" and update, in each hub.
 2. On the PC in each hub (`http://localhost:47800` and `http://localhost:47810`): Налаштування → Комп'ютери → turn on "Доступ з інших комп'ютерів". Never proven on Windows and WSL: send the text the card shows if it refuses.
 3. On the Mac: Налаштування → Комп'ютери → "Додати комп'ютер", choose the hub, compare the six digits, press "Дозволити" on the PC. Pair one hub at a time: both share one tailnet address.
 4. Rename them there ("Windows", "WSL") in the row menu. Their projects appear with that name beside the project.
@@ -54,7 +58,7 @@ What works: projects and sessions of another computer in the lists, with its nam
 
 **Known limits of the first stage:** a computer with a session idle for more than 24 h drops it from the list while it is offline; restarting the Mac's hub while the PC is offline hides the PC's open requests until it returns; more than 500 projects of one computer are cut without a word; desktop notifications and metrics name the project without its computer.
 
-**GitHub CI** was red before this work and had been for a long time; found and fixed 2026-12-22: tests that read this Mac's own folder trust, waits counted in event-loop turns, a formatter check broken by CRLF on Windows. The Linux sequence is green in the container. Still open, not caused by this stage: the Windows unit tests fail in great number and run over 25 minutes (does not block, the Windows half of FB-82 X11), and GitHub does not always give a macOS runner. No product code changed after 0.3.0.
+**GitHub CI** was red before this work and had been for a long time; found and fixed 2026-12-22: tests that read this Mac's own folder trust, waits counted in event-loop turns, a formatter check broken by CRLF on Windows. The Linux sequence is green in the container. Still open, not caused by this stage: the Windows unit tests fail in great number and run over 25 minutes (does not block, the Windows half of FB-82 X11), and GitHub does not always give a macOS runner. 
 
 **Old test cores:** about 57 orphaned `agent-hub-core` processes of earlier sessions (left by `update-bundle.test.ts`, fixed 2026-12-22) still hold ports between 47820 and 49150; they go with a restart of the Mac, or on the user's word.
 
