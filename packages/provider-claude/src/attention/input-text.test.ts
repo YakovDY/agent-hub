@@ -36,7 +36,7 @@ describe("inputText", () => {
 
   it("lists every key the short form does not show", () => {
     expect(inputText("Bash", { command: "ls", description: "List", timeout: 5 }).text).toBe(
-      'ls\n\n--- other input\ndescription: "List"\ntimeout: 5',
+      'ls\n\ndescription: "List"\n\n--- other input\ntimeout: 5',
     );
     for (const [tool, input] of [
       ["Bash", { command: "ls" }],
@@ -56,6 +56,23 @@ describe("inputText", () => {
     expect(inputText("Write", { file_path: "/p/a", content: ["x"] }).text).toContain(
       'content: ["x"]',
     );
+  });
+
+  it("keeps a Bash description to one quoted line without the other-input block", () => {
+    expect(inputText("Bash", { command: "ls", description: "List\nfiles" }).text).toBe(
+      'ls\n\ndescription: "List\\nfiles"',
+    );
+    expect(inputText("Bash", { command: "ls", description: ["x"] }).text).toBe(
+      'ls\n\n--- other input\ndescription: ["x"]',
+    );
+  });
+
+  it("says nothing of a known flag that is off, and quotes a key that is not a plain name", () => {
+    const edit = { file_path: "/p/a", old_string: "a", new_string: "b" };
+    expect(inputText("Edit", { ...edit, replace_all: false }).text).toBe(
+      inputText("Edit", edit).text,
+    );
+    expect(inputText("Bash", { command: "ls", "a\nb": 1 }).text).toContain('"a\\nb": 1');
   });
 
   it("puts flags that change how a call runs first", () => {
@@ -88,12 +105,13 @@ describe("inputText", () => {
   it("names every other key at the top of a text that is cut", () => {
     const long = inputText("Bash", {
       command: "x".repeat(70_000),
+      description: "d",
       timeout: 5,
       dangerouslyDisableSandbox: true,
     });
     expect(long.cut).toBe(true);
     expect(long.text).toMatch(
-      /^\[dangerouslyDisableSandbox: true\]\n\[other input keys: timeout\]\n\n/,
+      /^\[dangerouslyDisableSandbox: true\]\n\[other input keys: description, timeout\]\n\n/,
     );
     const other = inputText("Tool", { a: "x".repeat(70_000), run_in_background: true });
     expect(other.text).toMatch(/^\[run_in_background: true\]\n\[other input keys: a\]/);

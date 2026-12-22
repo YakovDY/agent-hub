@@ -2,8 +2,8 @@
  * A request's tool input as display text (`AttentionDetail.inputText`): the Bash command;
  * Edit, Write and MultiEdit as the file path plus the text they would write; anything else as
  * pretty JSON. Allow releases the whole input, so every key the short form does not show is
- * listed: flags that change how the call runs first, on their own lines, the rest under "other
- * input". At most `ATTENTION_INPUT_TEXT_BYTES` UTF-8 bytes, cut on a character boundary
+ * listed: flags that change how the call runs first, on their own lines, a Bash call's
+ * description on one line after the command, the rest under "other input". At most `ATTENTION_INPUT_TEXT_BYTES` UTF-8 bytes, cut on a character boundary
  * (`cut: true`); a text that will be cut names all its other keys at the top. The client
  * renders it as text only (AD-48).
  */
@@ -26,10 +26,17 @@ function pretty(value: unknown): string {
 /** Input flags that change how a call runs; any other key set to `true` is treated alike. */
 const RUN_FLAGS = ["dangerouslyDisableSandbox", "run_in_background", "replace_all"];
 
+/** A key as it is, or quoted when it could pass for more than a name. */
+function keyName(key: string): string {
+  return /^[\w.$-]+$/.test(key) ? key : JSON.stringify(key);
+}
+
 interface Short {
   /** `[key: value]` lines that go first. */
   flags: string[];
   body: string;
+  /** The agent's own words about the call: one quiet line after the body, not other input. */
+  note?: string;
   /** `key: value` of what the body does not show. */
   rest: string[];
   /** The names of `rest`, for a text that will be cut. */
@@ -44,12 +51,14 @@ function unshown(input: Json, shown: readonly string[], where = ""): Omit<Short,
   );
   for (const key of keys) {
     const value = input[key];
-    const line = `${key}: ${JSON.stringify(value) ?? "null"}`;
-    if (value === true || (RUN_FLAGS.includes(key) && value !== false && value !== null)) {
+    // A known flag set to false is the ordinary call.
+    if (value === false && RUN_FLAGS.includes(key)) continue;
+    const line = `${keyName(key)}: ${JSON.stringify(value) ?? "null"}`;
+    if (value === true || (RUN_FLAGS.includes(key) && value !== null)) {
       out.flags.push(`[${line}${where}]`);
     } else {
       out.rest.push(line);
-      out.names.push(`${key}${where}`);
+      out.names.push(`${keyName(key)}${where}`);
     }
   }
   return out;
@@ -68,7 +77,13 @@ function shortForm(toolName: string, input: Json): Short | null {
   switch (toolName) {
     case "Bash": {
       const command = str(input.command);
-      return command === null ? null : { ...unshown(input, ["command"]), body: command };
+      if (command === null) return null;
+      const note = str(input.description);
+      return {
+        ...unshown(input, ["command", "description"]),
+        body: command,
+        ...(note === null ? {} : { note: `description: ${JSON.stringify(note)}` }),
+      };
     }
     case "Write":
       if (path === null) return null;
@@ -102,13 +117,18 @@ function shortForm(toolName: string, input: Json): Short | null {
 function fullText(toolName: string, input: Json, maxBytes: number): string {
   const short = shortForm(toolName, input);
   // Pretty JSON shows every key itself; only a cut could hide one.
-  const { flags, body, rest, names } = short ?? { ...unshown(input, []), body: pretty(input) };
-  const join = (top: readonly string[], tail: string) =>
+  const { flags, body, note, rest, names }: Short = short ?? {
+    ...unshown(input, []),
+    body: pretty(input),
+  };
+  const tail = `${note === undefined ? "" : `\n\n${note}`}${otherInput(rest)}`;
+  const join = (top: readonly string[]) =>
     `${top.length === 0 ? "" : `${top.join("\n")}\n\n`}${body}${tail}`;
-  const whole = short === null ? body : join(flags, otherInput(rest));
+  const whole = short === null ? body : join(flags);
   if (Buffer.byteLength(whole, "utf8") <= maxBytes) return whole;
-  const listed = names.length === 0 ? [] : [`[other input keys: ${names.join(", ")}]`];
-  return join([...flags, ...listed], otherInput(rest));
+  const all = note === undefined ? names : ["description", ...names];
+  const listed = all.length === 0 ? [] : [`[other input keys: ${all.join(", ")}]`];
+  return join([...flags, ...listed]);
 }
 
 /** `text` cut to `maxBytes` UTF-8 bytes on a character boundary. */

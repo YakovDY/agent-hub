@@ -2709,6 +2709,16 @@ a.row-action:hover {
   border-radius: var(--radius-s);
 }
 
+/* What is approved is drawn in the order it is stored: right-to-left letters do not move the
+   rest of a line. */
+.attention-input,
+.attention-scope,
+.attention-tool,
+.attention-suggestion .dropbutton-item {
+  direction: ltr;
+  unicode-bidi: isolate-override;
+}
+
 .attention-actions,
 .attention-deny {
   display: flex;

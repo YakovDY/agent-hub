@@ -221,6 +221,18 @@ describe("attention requests of hub-launched agents", { timeout: 30_000 }, () =>
     expect((await read(`/api/v1/attention/${summary.id}`)).status).toBe(404);
     const refused = await answer(hub, { attentionId: summary.id, behavior: "allow" });
     expect(refused.status).toBe(404);
+
+    owned = "";
+    // Who of this hub answered is this hub's own matter.
+    expect((await answer(ctx.client, { attentionId: summary.id, behavior: "allow" })).status).toBe(
+      200,
+    );
+    const recent = await read("/api/v1/attention?state=recent");
+    expect(AttentionList.parse(recent.body).items).toMatchObject([
+      { id: summary.id, decision: "allow", deviceName: null },
+    ]);
+    const byId = Attention.parse((await read(`/api/v1/attention/${summary.id}`)).body);
+    expect(byId.summary).toMatchObject({ id: summary.id, deviceName: null });
   });
 
   it("opens a request: snapshot, event without input, attentionCount 1, detail by GET (criterion 1)", async () => {

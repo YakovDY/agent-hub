@@ -11,7 +11,7 @@ import {
 import type { FastifyInstance } from "fastify";
 import type { ConversationSubscriber } from "../domain/conversation-hub.ts";
 import type { RegisteredSocket } from "./auth/state.ts";
-import { eventForCore, NOTHING_FOREIGN } from "./depth.ts";
+import { eventAsCore, eventForCore, NOTHING_FOREIGN } from "./depth.ts";
 import { ApiError } from "./errors.ts";
 import { requireAllowedOrigin } from "./host-guard.ts";
 import type { ApiContext } from "./server.ts";
@@ -141,9 +141,10 @@ function serveSocket(socket: WsLike, ctx: ApiContext, timings: WsTimings, host: 
         return;
       }
       /** FB-83: the role is read for every event, so a change applies to this socket too. */
-      const carries = (event: EventEnvelope) => {
+      const carried = (event: EventEnvelope): EventEnvelope | null => {
         const role = auth.roleOf(deviceId);
-        return role === "person" || (role === "core" && eventForCore(foreign, event));
+        if (role === "person") return event;
+        return role === "core" && eventForCore(foreign, event) ? eventAsCore(event) : null;
       };
       registered = { deviceId, host, close };
       auth.sockets.add(registered);
@@ -155,7 +156,7 @@ function serveSocket(socket: WsLike, ctx: ApiContext, timings: WsTimings, host: 
         ? bus.resume(frame.resume.epoch, frame.resume.seq)
         : { events: [] };
       if ("events" in resumed) {
-        const replay = resumed.events.filter(carries);
+        const replay = resumed.events.map(carried).filter((event) => event !== null);
         send({ op: "ready", epoch: bus.epoch, seq: bus.seq, replayed: replay.length });
         for (const event of replay) send(event);
       } else {
@@ -163,7 +164,8 @@ function serveSocket(socket: WsLike, ctx: ApiContext, timings: WsTimings, host: 
         send({ op: "resync", epoch: bus.epoch, seq: bus.seq, reason: resumed.resync });
       }
       unsubscribe = bus.subscribe((event) => {
-        if (carries(event)) send(event);
+        const shown = carried(event);
+        if (shown !== null) send(shown);
       });
       // A reconcile ended (frames were held meanwhile): the client reloads the snapshot.
       unsubscribeControl = bus.onControl((reason) =>

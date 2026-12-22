@@ -8,7 +8,7 @@ import {
 } from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { foreignRecord } from "./depth.ts";
+import { foreignRecord, NOTHING_FOREIGN, requestForCore } from "./depth.ts";
 import { ApiError } from "./errors.ts";
 import { requireToken } from "./request-auth.ts";
 import type { ApiContext } from "./server.ts";
@@ -68,9 +68,12 @@ export function registerAttentionRoutes(app: FastifyInstance, ctx: ApiContext): 
         parsed.data.state ?? "open",
         parsed.data.limit ?? ATTENTION_LIST_LIMIT.default,
       );
-      const foreign = request.deviceRole === "core" ? ctx.foreign : undefined;
+      if (request.deviceRole !== "core") return { items };
+      const foreign = ctx.foreign ?? NOTHING_FOREIGN;
       // A summary names its project too, which is another machine's with or without its link.
-      return { items: foreign ? items.filter((item) => !foreignRecord(foreign, item)) : items };
+      return {
+        items: items.filter((item) => !foreignRecord(foreign, item)).map(requestForCore),
+      };
     },
   );
 
@@ -96,7 +99,10 @@ export function registerAttentionRoutes(app: FastifyInstance, ctx: ApiContext): 
       if (found === "unavailable") {
         throw new ApiError(503, ErrorCodes.channelFailed, "The request's detail did not come.");
       }
-      return shown(found);
+      const read = shown(found);
+      return request.deviceRole === "core"
+        ? { ...read, summary: requestForCore(read.summary) }
+        : read;
     },
   );
 }

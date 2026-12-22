@@ -3,7 +3,12 @@
  * do, never what came from another machine. So the Mac may show the PC and the PC the Mac, and
  * nothing circulates. Filtering never renumbers events: the other side expects the holes.
  */
-import { type EventEnvelope, EventTypes, type Snapshot } from "@agent-hub/contract";
+import {
+  type AttentionSummary,
+  type EventEnvelope,
+  EventTypes,
+  type Snapshot,
+} from "@agent-hub/contract";
 import { EVENT_ACCESS } from "./access.ts";
 
 /** What belongs to another machine. */
@@ -74,6 +79,24 @@ export function foreignRecord(foreign: Foreign, record: unknown): boolean {
   );
 }
 
+/**
+ * A request as another hub gets it: which of this hub's own devices answered is not named
+ * (another hub may not read the device list either).
+ */
+export function requestForCore(summary: AttentionSummary): AttentionSummary {
+  return summary.deviceName ? { ...summary, deviceName: null } : summary;
+}
+
+/** An event `eventForCore` lets through, as another hub gets it. */
+export function eventAsCore(event: EventEnvelope): EventEnvelope {
+  const { attention } = event.data;
+  if (typeof attention !== "object" || attention === null) return event;
+  return {
+    ...event,
+    data: { ...event.data, attention: requestForCore(attention as AttentionSummary) },
+  };
+}
+
 /** Whether a `core` device's socket carries this event (live or replayed). */
 export function eventForCore(foreign: Foreign, event: EventEnvelope): boolean {
   const type = event.type as keyof typeof EVENT_ACCESS;
@@ -95,7 +118,7 @@ export function snapshotForCore(foreign: Foreign, snapshot: Snapshot): Snapshot 
     ...snapshot,
     projects: snapshot.projects.filter(own),
     sessions: snapshot.sessions.filter(own),
-    attention: snapshot.attention.filter(own),
+    attention: snapshot.attention.filter(own).map(requestForCore),
     subagents: snapshot.subagents.filter(own),
     ...(snapshot.providers
       ? { providers: snapshot.providers.filter((info) => !foreign.provider(info.id)) }
