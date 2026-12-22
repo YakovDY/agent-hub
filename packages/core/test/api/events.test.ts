@@ -97,7 +97,7 @@ describe("event socket", { timeout: 15_000 }, () => {
   });
 
   it("replays the events missed since a resume position, in order, without resync", async () => {
-    api = await createTestApi({ listen: true });
+    api = await createTestApi({ syntheticEvents: true, listen: true });
     const mac = await signedIn(api);
     const token = mac.token ?? "";
     const first = await authed(api, token);
@@ -158,7 +158,7 @@ describe("event socket", { timeout: 15_000 }, () => {
   });
 
   it("answers a resume older than 2,000 events with gap", async () => {
-    api = await createTestApi({ listen: true });
+    api = await createTestApi({ syntheticEvents: true, listen: true });
     const mac = await signedIn(api);
     const token = mac.token ?? "";
     const from = api.bus.seq;
@@ -180,7 +180,7 @@ describe("event socket", { timeout: 15_000 }, () => {
   });
 
   it("answers a resume older than 15 minutes with gap", async () => {
-    api = await createTestApi({ listen: true, fakeClock: true });
+    api = await createTestApi({ syntheticEvents: true, listen: true, fakeClock: true });
     const mac = await signedIn(api);
     const token = mac.token ?? "";
     const from = api.bus.seq;
@@ -198,7 +198,7 @@ describe("event socket", { timeout: 15_000 }, () => {
   });
 
   it("holds event frames during a reconcile and sends resync {reason: reconcile} at its end", async () => {
-    api = await createTestApi({ listen: true });
+    api = await createTestApi({ syntheticEvents: true, listen: true });
     const mac = await signedIn(api);
     const token = mac.token ?? "";
     const { socket, ready } = await authed(api, token);

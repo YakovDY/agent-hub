@@ -886,6 +886,23 @@ export const v1Schemas = {
 };
 export { type ResolvedQuestion, resolveQuestion } from "./question-answers.ts";
 export {
+  type ApiAccess,
+  type ApiErrors,
+  COMMANDS,
+  COMMON_ERRORS,
+  type CommandSpec,
+  declaredErrors,
+  EVENTS,
+  type EventSpec,
+  type FrameSpec,
+  ROUTES,
+  type RouteKey,
+  type RouteSpec,
+  SOCKET,
+  TOPICS,
+  type Topic,
+} from "./routes.ts";
+export {
   UpdateOffer,
   UpdateState,
   UpdateStatus,

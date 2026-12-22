@@ -1,6 +1,7 @@
 /** WebSocket helpers for tests against a listening test API (`createTestApi({listen: true})`). */
 import { ReadyFrame } from "@agent-hub/contract";
 import type { TestApi } from "./api.ts";
+import { checkClose, checkFrame } from "./contract.ts";
 import { DeviceClient, fetchHttp } from "./device-client.ts";
 
 export interface Received {
@@ -19,6 +20,7 @@ export function connect(api: TestApi, headers?: Record<string, string>): Promise
     [];
   ws.addEventListener("message", (event) => {
     const frame = JSON.parse(String(event.data));
+    checkFrame(frame);
     frames.push(frame);
     for (const waiter of [...waiters]) {
       if (waiter.predicate(frame)) {
@@ -28,9 +30,10 @@ export function connect(api: TestApi, headers?: Record<string, string>): Promise
     }
   });
   const closed = new Promise<{ code: number; reason: string; at: number }>((resolve) =>
-    ws.addEventListener("close", (event) =>
-      resolve({ code: event.code, reason: event.reason, at: Date.now() }),
-    ),
+    ws.addEventListener("close", (event) => {
+      checkClose(event.code);
+      resolve({ code: event.code, reason: event.reason, at: Date.now() });
+    }),
   );
   let seen = 0;
   const next = (predicate: (frame: unknown) => boolean = () => true, ms = 2000) =>
