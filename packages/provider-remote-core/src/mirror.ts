@@ -37,6 +37,11 @@ export interface RemoteState {
   core: Snapshot["core"];
   health: Health;
   projects: Map<string, Project>;
+  /**
+   * `projects` holds every project the other hub named. False when one could not be read or kept:
+   * a project missing from the map is then no proof that it was deleted there.
+   */
+  projectsWhole: boolean;
   sessions: Map<string, Session>;
   /** Open requests by id. */
   attention: Map<string, AttentionSummary>;
@@ -103,14 +108,14 @@ export class Mirror {
     const providers = list(body.providers, ProviderInfo, offsetMs);
     this.foreignProviders = new Set(providers.filter((p) => p.machine).map((p) => p.id));
     this.foreignSessions = new Set();
+    const projects = list(body.projects, Project, offsetMs);
     const state: RemoteState = {
       epoch: head.data.epoch,
       seq: head.data.seq,
       core: shiftTimes(core, offsetMs),
       health: shiftTimes(health, offsetMs),
-      projects: new Map(
-        list(body.projects, Project, offsetMs).map((item) => [item.projectId, item]),
-      ),
+      projects: new Map(projects.map((item) => [item.projectId, item])),
+      projectsWhole: Array.isArray(body.projects) && projects.length === body.projects.length,
       sessions: new Map(),
       attention: new Map(),
       subagents: new Map(),
@@ -184,8 +189,11 @@ export class Mirror {
           type === EventTypes.projectRegistered ? ProjectRegisteredData : ProjectUpdatedData,
           raw,
         );
-        if (data === null) return null;
-        return keep(state.projects, data.project.projectId, data.project) ? change(data) : null;
+        if (data !== null && keep(state.projects, data.project.projectId, data.project)) {
+          return change(data);
+        }
+        state.projectsWhole = false;
+        return null;
       }
       case EventTypes.projectRemoved: {
         const data = this.data(ProjectRemovedData, raw);

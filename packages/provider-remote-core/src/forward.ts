@@ -78,6 +78,10 @@ function upsertOf(sessionId: string, session: Session): Upsert {
     activitySince: session.activity.since,
     lastActivityAt: session.lastActivityAt,
     lastTurnEndAt: session.lastTurnEndAt ?? null,
+    // At first sight only: a turn already seen there is no news here.
+    ...(session.lastTurnEndAt && session.unseenTurnEndAt === null
+      ? { seenTurnEndAt: session.lastTurnEndAt }
+      : {}),
     alert: session.alert,
     alertAt: session.alertAt,
     warning: session.warning,
@@ -122,22 +126,25 @@ interface Report {
   complete: boolean;
 }
 
-function reportOf(projects: Iterable<Project>): Report {
+function reportOf(projects: Iterable<Project>, whole: boolean): Report {
   const out: ReportedProject[] = [];
   let bytes = 0;
-  let complete = true;
+  // A complete report deletes what it leaves out, with the user's settings and the sessions.
+  let complete = whole;
   for (const project of projects) {
     // Depth one: a project the other hub itself got from a third one is not passed on.
     if (project.provider !== undefined) continue;
     const parsed = ReportedProject.safeParse({
       remoteId: project.projectId,
       root: project.rootPath,
-      name: project.name.slice(0, 64),
+      name: project.name.slice(0, 64) || "?",
       color: project.color,
       shape: project.shape,
       ignoredFolders: project.ignoredFolders.filter((folder) => folder.length <= 256).slice(0, 32),
       active: project.active,
     });
+    // Only an id or a root that the protocol cannot carry, and those never change: the core never
+    // had this project, so leaving it out deletes nothing.
     if (!parsed.success) continue;
     bytes += Buffer.byteLength(JSON.stringify(parsed.data)) + 1;
     if (out.length >= PROVIDER_V2_LIMITS.batchItems || bytes > BATCH_BYTES) {
@@ -152,6 +159,8 @@ function reportOf(projects: Iterable<Project>): Report {
 interface Held {
   upsert: Upsert;
   json: string;
+  /** The mirror's object it was made from: the same one again is no change. */
+  source: Session | null;
 }
 
 export interface ForwardOptions {
@@ -176,6 +185,7 @@ export function createForwarder(options: ForwardOptions = {}): Forwarder {
     /** The first picture and the one after a loss: not sampled for freshness. */
     let catchUp = true;
     let sentAt: number[] = [];
+    let lookedAt = Number.NEGATIVE_INFINITY;
     let sendTimer: NodeJS.Timeout | null = null;
     let lookTimer: NodeJS.Timeout | null = null;
 
@@ -186,7 +196,8 @@ export function createForwarder(options: ForwardOptions = {}): Forwarder {
         return;
       }
       const at = now();
-      sentAt = sentAt.filter((time) => at - time < WINDOW_MS);
+      // `abs`: a clock that was set back must not hold the batches until it catches up.
+      sentAt = sentAt.filter((time) => Math.abs(at - time) < WINDOW_MS);
       const last = sentAt.at(-1);
       const oldest = sentAt[0];
       const wait = Math.max(
@@ -239,8 +250,9 @@ export function createForwarder(options: ForwardOptions = {}): Forwarder {
       const state = link.state;
       // Never from a stale mirror: only a ready link says what is there.
       if (link.status.link !== "online" || state === null) return;
+      lookedAt = now();
 
-      const report = reportOf(state.projects.values());
+      const report = reportOf(state.projects.values(), state.projectsWhole);
       const json = JSON.stringify(report);
       if (json !== lastReport) {
         const ids = new Set(report.projects.map((project) => project.remoteId));
@@ -259,16 +271,25 @@ export function createForwarder(options: ForwardOptions = {}): Forwarder {
       for (const session of state.sessions.values()) {
         if (!reported.has(session.projectId)) continue;
         const id = ownSessionId(session.sessionId);
+        const before = id === null ? undefined : held.get(id);
+        if (id !== null && before?.source === session) {
+          seen.add(id);
+          continue;
+        }
         const upsert = id === null ? null : upsertOf(id, session);
-        if (id === null || !EventSchemas["session.upsert"].safeParse(upsert).success) {
+        const next = JSON.stringify(upsert);
+        if (
+          id === null ||
+          Buffer.byteLength(next) > BATCH_BYTES ||
+          !EventSchemas["session.upsert"].safeParse(upsert).success
+        ) {
           unwritable += 1;
           continue;
         }
         seen.add(id);
         seeded.delete(id);
-        const next = JSON.stringify(upsert);
-        if (held.get(id)?.json === next) continue;
-        held.set(id, { upsert: upsert as Upsert, json: next });
+        held.set(id, { upsert: upsert as Upsert, json: next, source: session });
+        if (before?.json === next) continue;
         // Restored there: the removal that came from there is undone here.
         const restored = removedThere.delete(id);
         queue(id, { upsert: { ...(upsert as Upsert), ...(restored ? { removed: false } : {}) } });
@@ -276,8 +297,15 @@ export function createForwarder(options: ForwardOptions = {}): Forwarder {
       for (const [id, one] of held) {
         if (seen.has(id)) continue;
         held.delete(id);
-        if (removedThere.has(id)) queue(id, { upsert: { ...one.upsert, removedByUser: true } });
-        else if (one.upsert.live === true) queue(id, { ended: { sessionId: id, state: "asleep" } });
+        if (removedThere.has(id)) {
+          // Only a resting session is removed there. Its last state may have come together with
+          // the removal, so a busy one is not repeated: the core would keep it, working for ever.
+          const { state: last } = one.upsert;
+          const busy = last === "working" || last === "waiting";
+          const upsert = busy ? asleepOf(one.upsert, new Date(now()).toISOString()) : one.upsert;
+          queue(id, { upsert: { ...upsert, removedByUser: true } });
+        } else if (one.upsert.live === true)
+          queue(id, { ended: { sessionId: id, state: "asleep" } });
       }
       for (const id of seeded) queue(id, { ended: { sessionId: id, state: "asleep" } });
       seeded.clear();
@@ -296,11 +324,10 @@ export function createForwarder(options: ForwardOptions = {}): Forwarder {
 
     const soon = (): void => {
       if (lookTimer) return;
-      const last = sentAt.at(-1);
-      lookTimer = setTimeout(
-        look,
-        last === undefined ? 0 : Math.max(0, last + BATCH_INTERVAL_MS - now()),
-      );
+      // Also when nothing but projects changes: a report is an event against the flood limit too.
+      const last = Math.max(lookedAt, sentAt.at(-1) ?? Number.NEGATIVE_INFINITY);
+      const wait = last + BATCH_INTERVAL_MS - now();
+      lookTimer = setTimeout(look, Math.min(BATCH_INTERVAL_MS, Math.max(0, wait)));
       lookTimer.unref();
     };
 
@@ -311,7 +338,7 @@ export function createForwarder(options: ForwardOptions = {}): Forwarder {
       for (const [id, one] of held) {
         if (one.upsert.live !== true) continue;
         const upsert = asleepOf(one.upsert, status.since);
-        held.set(id, { upsert, json: JSON.stringify(upsert) });
+        held.set(id, { upsert, json: JSON.stringify(upsert), source: null });
         queue(id, { upsert });
       }
       drain();
@@ -335,7 +362,7 @@ export function createForwarder(options: ForwardOptions = {}): Forwarder {
       } else if (change.type === "session.removed") {
         const data = change.data as { sessionId: string; reason: string };
         const id = data.reason === "user" ? ownSessionId(data.sessionId) : null;
-        if (id !== null) removedThere.add(id);
+        if (id !== null && held.has(id)) removedThere.add(id);
       }
       soon();
     });
@@ -345,7 +372,11 @@ export function createForwarder(options: ForwardOptions = {}): Forwarder {
         for (const id of sessionIds) if (!held.has(id)) seeded.add(id);
       },
       resend(sessionIds) {
-        for (const id of sessionIds) held.delete(id);
+        for (const id of sessionIds) {
+          held.delete(id);
+          // Gone there by now: it is ended like one of an earlier run.
+          seeded.add(id);
+        }
         soon();
       },
       seen(sessionId, turnEndAt) {
