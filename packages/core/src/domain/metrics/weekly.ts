@@ -406,7 +406,7 @@ function readByDeviceKind(db: Db, week: IsoWeek): WeeklyMetrics["byDeviceKind"] 
   const waits = db
     .prepare(
       `SELECT origin, device_kind AS kind, started_at, ended_at FROM metric_events
-       WHERE name = 'attention.wait' AND started_at >= ? AND started_at < ?`,
+       WHERE name = 'attention.wait' AND censored = 0 AND started_at >= ? AND started_at < ?`,
     )
     .all(week.from, week.to) as Array<{
     origin: string;

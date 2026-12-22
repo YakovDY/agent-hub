@@ -34,6 +34,8 @@ export interface MetricsOptions {
   memoryUsage?: () => { rss: number; heapUsed: number };
   now?: () => number;
   sampleIntervalMs?: number;
+  /** FB-83: whether this provider is a machine out of reach now. */
+  away?: (provider: string) => boolean;
 }
 
 function codeOf(error: unknown): string {
@@ -210,6 +212,7 @@ export class Metrics {
       this.guard("metrics_wait_failed", () =>
         this.waits.observe(change.record, source, sourceAt, {
           deferClose: source === "reconcile",
+          cutShort: this.options.away?.(change.record.provider) ?? false,
         }),
       );
     }

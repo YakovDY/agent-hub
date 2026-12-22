@@ -66,9 +66,15 @@ export class WaitTracker {
    * One changed session record: `waiting` with no open episode opens one at `at` from
    * `source`; not `waiting` with one open closes it at `max(start, at)`, unless `deferClose`
    * (a reconcile's own changes: `closeAtReconcile` decides at its end). A change of
-   * `waitingFor` while still waiting keeps the same episode.
+   * `waitingFor` while still waiting keeps the same episode. `cutShort`: the session's machine
+   * is out of reach, so its real end is not known and the close is censored.
    */
-  observe(record: WaitRecord, source: string, at: number, options: { deferClose: boolean }): void {
+  observe(
+    record: WaitRecord,
+    source: string,
+    at: number,
+    options: { deferClose: boolean; cutShort?: boolean },
+  ): void {
     const current = this.open.get(record.sessionId);
     if (record.state === "waiting") {
       if (current) return;
@@ -87,7 +93,9 @@ export class WaitTracker {
     if (!current || options.deferClose) return;
     // A previous run's episode closed before the start reconcile settled it: its real end
     // may lie in the downtime, so it is censored.
-    this.close(record.sessionId, current, at, current.fromPreviousRun && !this.previousRunSettled);
+    const censored =
+      options.cutShort === true || (current.fromPreviousRun && !this.previousRunSettled);
+    this.close(record.sessionId, current, at, censored);
   }
 
   /**

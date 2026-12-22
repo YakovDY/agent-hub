@@ -272,11 +272,13 @@ export class AnswerLedger {
     resolvedAt: number;
     origin: "hub" | "elsewhere";
     deviceId?: string | null;
+    /** The wait has a gap nobody here observed (its machine was offline). */
+    censored?: boolean;
   }): void {
     this.guard("answers_wait_failed", () => {
       this.db
         .prepare(
-          "INSERT INTO metric_events (name, session_id, project_id, started_at, ended_at, origin, detail, censored, device_kind) VALUES ('attention.wait', ?, ?, ?, ?, ?, NULL, 0, ?)",
+          "INSERT INTO metric_events (name, session_id, project_id, started_at, ended_at, origin, detail, censored, device_kind) VALUES ('attention.wait', ?, ?, ?, ?, ?, NULL, ?, ?)",
         )
         .run(
           details.sessionId,
@@ -284,6 +286,7 @@ export class AnswerLedger {
           details.openedAt,
           details.resolvedAt,
           details.origin,
+          details.censored === true ? 1 : 0,
           details.origin === "hub" ? this.kindOf(details.deviceId) : null,
         );
     });

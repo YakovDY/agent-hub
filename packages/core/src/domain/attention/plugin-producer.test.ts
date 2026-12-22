@@ -34,6 +34,7 @@ let calls: Call[];
 let drops: string[];
 let live: Map<string, { provider: string; live: boolean }>;
 let ids: number;
+let waits: Array<{ censored?: boolean }>;
 
 const roster = {
   entry: (sessionId: string) => {
@@ -96,6 +97,7 @@ beforeEach(async () => {
   calls = [];
   drops = [];
   ids = 0;
+  waits = [];
   const bus = new EventBus({ epoch: "ep_test" });
   bus.subscribe((event) => events.push(event));
   requests = new AttentionRequests({
@@ -107,6 +109,7 @@ beforeEach(async () => {
     deviceName: () => null,
     now: () => T,
     newId: () => `att_${++ids}`,
+    answers: { attention: () => undefined, attentionWait: (wait) => void waits.push(wait) },
     deliver: (provider, key, input, rev) =>
       new Promise((settle) =>
         calls.push({ provider, key, suggestionId: input.suggestionId, rev, settle }),
@@ -344,6 +347,19 @@ describe("plugin attention producer", () => {
     expect((requests.openSummaries()[0] as { answerAtCode?: string }).answerAtCode).toBe(
       "elsewhere",
     );
+  });
+
+  it("a wait with an offline gap of its machine is marked, another one is not", () => {
+    const p = producer("ref");
+    for (const key of ["gap", "whole"]) p.open("ref:s1", open({ key }));
+    const set = (answerable: boolean, answerAtCode: string | null) =>
+      p.update({ sessionId: "ref:s1", key: "gap", answerable, answerAtCode } as never);
+    set(false, "machine_offline");
+    set(true, null);
+    for (const key of ["gap", "whole"]) {
+      p.resolved({ sessionId: "ref:s1", key, by: "elsewhere" } as never);
+    }
+    expect(waits.map((wait) => wait.censored)).toEqual([true, false]);
   });
 
   it("kindGone ends only the withdrawn kind", () => {

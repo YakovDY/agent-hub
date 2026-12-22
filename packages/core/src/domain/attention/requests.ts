@@ -279,6 +279,8 @@ interface Req {
   source: string;
   /** Loaded from the store at boot and not yet settled by the reconcile. */
   reloaded: boolean;
+  /** FB-83: its machine was out of reach meanwhile, so the wait seen here is not the real one. */
+  gap?: boolean;
 }
 
 export function failure(
@@ -291,6 +293,9 @@ export function failure(
     ? { ok: false, status, code, message, details }
     : { ok: false, status, code, message };
 }
+
+/** `answerAtCode` of a request whose machine is out of reach (FB-83). */
+export const MACHINE_OFFLINE = "machine_offline";
 
 /** The producer said it no longer holds a request whose detail was asked. */
 const DETAIL_GONE: Held = { state: "gone", resolvedBy: "interrupt" };
@@ -912,6 +917,12 @@ export class AttentionRequests implements AttentionService {
     if (!req) return;
     const { db, log, bus } = this.options;
     req.row = { ...req.row, channel };
+    if (
+      channel === "none" &&
+      this.producerOf(provider)?.answerAtCode?.(req.row) === MACHINE_OFFLINE
+    ) {
+      req.gap = true;
+    }
     try {
       inTransaction(db, () => updateOpenAttention(db, req.row.id, { channel }));
     } catch (error) {
@@ -974,6 +985,7 @@ export class AttentionRequests implements AttentionService {
         resolvedAt: resolution.resolvedAt,
         origin: resolution.state === "answered_in_hub" ? "hub" : "elsewhere",
         deviceId: resolution.deviceId,
+        censored: req.gap === true,
       });
     }
     const resolved: AttentionRow = { ...row, ...resolution };

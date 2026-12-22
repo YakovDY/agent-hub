@@ -42,7 +42,7 @@ import { CLAUDE_PACKAGE, CLAUDE_PROVIDER_ID, REMOTE_PACKAGE } from "./config-def
 import { coreOs, readCoreInfo } from "./core-info.ts";
 import { ArtifactService } from "./domain/artifacts.ts";
 import { gatewayDelivery, gatewayDetail } from "./domain/attention/gateway-delivery.ts";
-import { AttentionRequests } from "./domain/attention/requests.ts";
+import { AttentionRequests, MACHINE_OFFLINE } from "./domain/attention/requests.ts";
 import { stampOf, systemClock } from "./domain/clock.ts";
 import { ConversationService, SessionNotFound } from "./domain/conversation.ts";
 import { ConversationHub } from "./domain/conversation-hub.ts";
@@ -352,7 +352,9 @@ async function boot(): Promise<Running> {
   // Step: metrics (open waits of the previous run load from the store; the reconcile settles
   // them), then epoch and event bus, so hooks apply (and publish) from the moment the port
   // binds. The bus samples freshness at the first socket write.
-  const metrics = new Metrics({ db, log });
+  // Set once the runtime below exists; no machine is known before it.
+  let awayMachine: (provider: string) => boolean = () => false;
+  const metrics = new Metrics({ db, log, away: (provider) => awayMachine(provider) });
   const epoch = `ep_${ulid()}`;
   const bus = new EventBus({ epoch, onSample: metrics.onSample });
 
@@ -722,6 +724,7 @@ async function boot(): Promise<Running> {
       }
     },
   });
+  awayMachine = machineAway;
   // FB-83: the machines; each is one instance of the link plugin, started with the workers.
   const coreId = coreIdOf(db);
   const snapshotCore = (): Snapshot["core"] => ({
@@ -919,7 +922,7 @@ async function boot(): Promise<Running> {
         openedAt: Date.parse(summary.openedAt),
         quiet: inactive.has(summary.projectId),
         // FB-83: no push for a request whose computer cannot be reached now, until it returns.
-        away: !summary.answerable && summary.answerAtCode === "machine_offline",
+        away: !summary.answerable && summary.answerAtCode === MACHINE_OFFLINE,
       }));
     },
     accountAlerts: () => {

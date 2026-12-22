@@ -227,6 +227,21 @@ describe("Metrics: wait sources and reconcile records", () => {
     ]);
   });
 
+  it("a wait cut by the loss of the session's machine is censored", () => {
+    let away = false;
+    metrics = new Metrics({
+      db,
+      log: createLogger({ dir: null, stderr: (l) => lines.push(l) }),
+      away: () => away,
+    });
+    metrics.observe(poll(T0 + 4000, T0), [change("waiting", "permission_prompt")]);
+    away = true;
+    metrics.observe(poll(T0 + 8000, T0 + 4000), [change("asleep")]);
+    expect(waitRows()).toEqual([
+      { started_at: T0, ended_at: T0 + 4000, origin: "poll", censored: 1 },
+    ]);
+  });
+
   it("during a reconcile, its signals count from the reconcile start and defer closes", () => {
     metrics.observe(
       {
