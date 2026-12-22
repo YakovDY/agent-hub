@@ -4,7 +4,13 @@
  * name, colour, shape, active, sweep and grouping are copied once and are the user's own here.
  * Nothing here touches the disk: a root of a machine is a string.
  */
-import { baseNameAnyOs, EventTypes, SLIME_SHAPES, type SlimeShape } from "@agent-hub/contract";
+import {
+  baseNameAnyOs,
+  EventTypes,
+  PALETTE,
+  SLIME_SHAPES,
+  type SlimeShape,
+} from "@agent-hub/contract";
 import type { EventData } from "@agent-hub/contract/provider/v2";
 import { ulid } from "ulid";
 import type { EventBus } from "../events/bus.ts";
@@ -18,12 +24,13 @@ import {
   listProjectsOf,
   localRoot,
   type ProjectRow,
+  paletteUsage,
   rosterSessionIds,
   toWireProject,
   updateForeignFacts,
 } from "../store/projects.ts";
 import { foreignBaseName } from "./foreign-paths.ts";
-import { paletteIndexOf } from "./projects.ts";
+import { paletteIndexOf, pickPaletteIndex } from "./projects.ts";
 import type { Roster } from "./roster.ts";
 
 export interface ForeignProjectsDeps {
@@ -95,6 +102,18 @@ function lookOf(
     : null;
 }
 
+/**
+ * The machine's own colour, unless it is one of the palette's that a project here has already:
+ * both hubs hand the palette out from its start, and the meadow tells projects apart by colour.
+ */
+function freeColor(db: Db, color: string): { color: string; paletteIndex: number | null } {
+  const index = paletteIndexOf(color);
+  if (index === null) return { color, paletteIndex: null };
+  const usage = paletteUsage(db);
+  const free = usage[index] ? pickPaletteIndex(usage) : index;
+  return { color: PALETTE[free] ?? color, paletteIndex: free };
+}
+
 export function applyProjectsReport(
   deps: ForeignProjectsDeps,
   owner: string,
@@ -137,8 +156,7 @@ export function applyProjectsReport(
       }
       locals ??= localLooks(db);
       const look = lookOf(locals, item.root, item.name) ?? {
-        color: item.color,
-        paletteIndex: paletteIndexOf(item.color),
+        ...freeColor(db, item.color),
         shape: (SLIME_SHAPES as readonly string[]).includes(item.shape)
           ? (item.shape as SlimeShape)
           : "dome",

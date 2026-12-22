@@ -6,7 +6,7 @@
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type ProviderInfo, Session } from "@agent-hub/contract";
+import { PALETTE, type ProviderInfo, Session } from "@agent-hub/contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { gatewayControl } from "../api/steer-control.ts";
 import { EventBus } from "../events/bus.ts";
@@ -225,6 +225,18 @@ describe("projects and sessions of a machine", () => {
   };
 
   const local = () => getProject(db, "prj_01ARZ3NDEKTSV4RRFFQ69G5FAV");
+
+  it("gives another project a free colour when a project here has the machine's", () => {
+    db.prepare("UPDATE projects SET color = '#0090FF', palette_index = ?").run(
+      PALETTE.indexOf("#0090FF"),
+    );
+    report([
+      { remoteId: "prj_1", root: "/there/one" },
+      { remoteId: "prj_2", root: "/there/two" },
+    ]);
+    const colors = ["prj_1", "prj_2"].map((id) => getForeignProject(db, "pc", id)?.color);
+    expect(new Set([...colors, "#0090FF"]).size).toBe(3);
+  });
 
   it("keeps both and touches nothing on this disk for the machine's one", async () => {
     report([{ remoteId: "prj_remote", root: shared, name: "shop" }]);

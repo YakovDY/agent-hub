@@ -7,6 +7,7 @@ Newest first. Each entry: date, decision, reason. Supersede an entry by adding a
 - **A project is deleted here only on proof.** A `projects.report` is `complete` only when every project of the other hub could be read; one unreadable project (a newer hub, a broken answer) deletes nothing, because a deletion takes the user's name, colour and sessions with it.
 - **The seen mark of the other hub counts once, at first sight** (`session.upsert` `seenTurnEndAt`), so pairing a computer does not mark every turn read long ago as new and keep those sessions from the sleep sweep. Afterwards the mark is this hub's own.
 - **Project reports are limited like session batches** (one look per 250 ms), so a burst of project changes there does not switch the link off as a flood.
+- **A project of a machine keeps its colour there unless a different project here has that palette colour** (seen on two real hubs: both hand the palette out from its start); then it takes the next free one. The same project still takes the colour of its copy here (the user's answer 2).
 
 ## 2026-12-22 — FB-83 R3 built: projects and sessions of another machine
 
