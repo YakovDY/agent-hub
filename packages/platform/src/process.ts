@@ -6,7 +6,7 @@
  */
 import { execFile, spawn } from "node:child_process";
 import { readdir, readFile } from "node:fs/promises";
-import { type OsKind, osKind } from "./os.ts";
+import { type OsKind, osKind, system32 } from "./os.ts";
 
 export const PS_TIMEOUT_MS = 5000;
 const PS_MAX_BUFFER = 8 * 1024 * 1024;
@@ -175,7 +175,7 @@ export interface HelperProcess {
 export function spawnPowerShell(): HelperProcess {
   const encoded = Buffer.from(WIN_SCRIPT, "utf16le").toString("base64");
   return spawn(
-    "powershell.exe",
+    system32("powershell.exe"),
     [
       "-NoLogo",
       "-NoProfile",

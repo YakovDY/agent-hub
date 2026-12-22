@@ -50,7 +50,9 @@ function recorder(
   script: (file: string, args: readonly string[]) => Partial<ToolResult> = () => ({}),
 ) {
   const calls: string[] = [];
-  const runTool: ToolRunner = async (file, args) => {
+  const runTool: ToolRunner = async (tool, args) => {
+    // Scripts and expectations name a tool without its Windows folder.
+    const file = tool.replace(/^C:\\Windows\\System32\\(WindowsPowerShell\\v1\.0\\)?/, "");
     calls.push([file, ...args].join(" "));
     return { ok: true, code: "0", stdout: "", stderr: "", ...script(file, args) };
   };

@@ -5,12 +5,14 @@
  * (its plan and its one question stay), then says where the hub runs and opens the browser with
  * a one-time pairing address. Any failure or a "no" puts `current` back. It removes nothing old.
  */
+
 import { execFile } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { delimiter, join } from "node:path";
 import { AdminPairingCode } from "@agent-hub/contract";
 import { readCurrent, removeCurrent, switchCurrent } from "@agent-hub/platform/layout";
+import { system32 } from "@agent-hub/platform/os";
 import { inWsl } from "@agent-hub/platform/tailscale";
 import { copyStore } from "@agent-hub/platform/update-store";
 import { adminRequest, adminSocketPath } from "../admin-client.ts";
@@ -97,7 +99,11 @@ function defaultHost(ctx: InstallContext): SetupHost {
     openBrowser: async (url) => {
       if (platform === "darwin") return start("open", [url], false);
       if (platform === "win32")
-        return start("rundll32", ["url.dll,FileProtocolHandler", url], false);
+        return start(
+          system32("rundll32.exe", ctx.env),
+          ["url.dll,FileProtocolHandler", url],
+          false,
+        );
       if (inWsl()) {
         return existsSync(WINDOWS_EXPLORER) ? start(WINDOWS_EXPLORER, [url], true) : false;
       }

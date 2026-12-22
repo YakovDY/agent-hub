@@ -4,11 +4,13 @@
  * SID (a trigger with no `UserId` means any user, which needs admin). A task has no environment
  * block and no log files, so it runs `service-runner.js`, which sets them and restarts the core.
  */
+
 import { mkdirSync, rmSync } from "node:fs";
 import { dirname, posix, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fileGuard } from "./fs.ts";
 import { detectLayout, stablePath } from "./layout.ts";
+import { system32 } from "./os.ts";
 import {
   escapeXml,
   hasControlChar,
@@ -219,12 +221,12 @@ export async function taskManager(
   const sys32 = tools?.sys32 ?? null;
   const exe = (name: string): string => {
     if (wsl) return posix.join(sys32 ?? "/mnt/c/Windows/System32", `${name}.exe`);
-    return `${name}.exe`;
+    return system32(`${name}.exe`, deps.env);
   };
   const schtasks = exe("schtasks");
   const powershell = wsl
     ? posix.join(sys32 ?? "/mnt/c/Windows/System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-    : "powershell.exe";
+    : system32("powershell.exe", deps.env);
   const distro = wsl
     ? (deps.env.WSL_DISTRO_NAME ??
       /^\\\\wsl[.$a-z]*\\([^\\]+)/i.exec(

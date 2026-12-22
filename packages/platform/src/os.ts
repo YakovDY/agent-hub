@@ -5,3 +5,16 @@ export function osKind(platform: string = process.platform): OsKind {
   if (platform === "darwin" || platform === "win32") return platform;
   return "linux";
 }
+
+/**
+ * A Windows system tool by full path under `%SystemRoot%\System32`. Every such tool is started
+ * this way: Windows looks up a bare name in the current folder before the system's, and a command
+ * may run in a folder that holds somebody else's files.
+ */
+export function system32(tool: string, env: NodeJS.ProcessEnv = process.env): string {
+  const key = Object.keys(env).find((name) => name.toLowerCase() === "systemroot");
+  const root = (key === undefined ? undefined : env[key]) || "C:\\Windows";
+  // PowerShell alone does not sit in `System32` itself.
+  const folder = tool.startsWith("powershell") ? "WindowsPowerShell\\v1.0\\" : "";
+  return `${root}\\System32\\${folder}${tool}`;
+}

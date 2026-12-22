@@ -824,7 +824,8 @@ describe("secureStateAcl and install on win32", () => {
         platform: "win32",
         env: { SystemRoot: "C:\\Windows", USER: "u" },
         runnerPath: "C:\\hub\\service-runner.js",
-        run: async (file, args) => {
+        run: async (tool, args) => {
+          const file = tool.replace(/^C:\\Windows\\System32\\(WindowsPowerShell\\v1\.0\\)?/, "");
           tools.push([file, ...args].join(" "));
           return {
             ok: true,
@@ -858,7 +859,8 @@ describe("secureStateAcl and install on win32", () => {
         platform: "win32",
         env: { SystemRoot: "C:\\Windows", USER: "u" },
         runnerPath: "C:\\hub\\service-runner.js",
-        run: async (file, args) => {
+        run: async (tool, args) => {
+          const file = tool.replace(/^C:\\Windows\\System32\\(WindowsPowerShell\\v1\.0\\)?/, "");
           tools.push([file, ...args].join(" "));
           return {
             ok: true,
@@ -893,7 +895,7 @@ describe("secureStateAcl and install on win32", () => {
           run: async (file) => ({
             ok: true,
             code: "0",
-            stdout: file === "whoami.exe" ? '"a","S-1-5-21-1-2-3-1001"' : "",
+            stdout: file.endsWith("whoami.exe") ? '"a","S-1-5-21-1-2-3-1001"' : "",
             stderr: "",
           }),
           release: () => "6.1.0",

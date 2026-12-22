@@ -9,9 +9,11 @@
  * cannot run (usage, an unreadable baseline, an unusable fixture dir, an unexpected throw).
  * Output holds names only (fields, keys, enum values, actions, versions).
  */
+
 import { join } from "node:path";
 import { isSetupCannotRun, SetupCannotRunError } from "@agent-hub/contract/provider/setup";
 import { winAcl } from "@agent-hub/platform/acl";
+import { system32 } from "@agent-hub/platform/os";
 import type { ServiceKind } from "@agent-hub/platform/service";
 import { aclCheck } from "../doctor/acl.ts";
 import { interfaceChecks, pushDeliveryCheck, serviceChecks, skipped } from "../doctor/checks.ts";
@@ -48,12 +50,6 @@ export const DOCTOR_USAGE = `Usage: agent-hub doctor [--json] [--fixture <dir>]
 interface DoctorFlags {
   json: boolean;
   fixture: string | null;
-}
-
-/** `%SystemRoot%\\System32\\netstat.exe`, by full path so no folder earlier on PATH can stand in. */
-function netstatPath(env: NodeJS.ProcessEnv): string {
-  const key = Object.keys(env).find((k) => k.toLowerCase() === "systemroot");
-  return `${(key === undefined ? undefined : env[key]) || "C:\\Windows"}\\System32\\netstat.exe`;
 }
 
 /** The service kind whose words the checks use; macOS is launchd without asking anything. */
@@ -156,7 +152,7 @@ async function liveReport(ctx: InstallContext): Promise<DoctorReport> {
   const tools: Record<RemoteRole, string> = {
     tailscale: tailscaleBin ?? "",
     lsof: ctx.lsof,
-    netstat: ctx.netstat ?? netstatPath(ctx.env),
+    netstat: ctx.netstat ?? system32("netstat.exe", ctx.env),
   };
   const exec: RemoteExec = (role, args) => remoteExec(role, tools[role], args);
   return buildReport("live", [
