@@ -12,7 +12,7 @@ import type {
   ResyncFrame,
 } from "@agent-hub/contract";
 import { describe, expect, it } from "vitest";
-import { appendNew, type ConversationSocket, ConversationStore } from "./conversation.ts";
+import { appendNew, type ConversationSocket, ConversationStore } from "../src/conversation.ts";
 
 const SESSION = "s-1";
 

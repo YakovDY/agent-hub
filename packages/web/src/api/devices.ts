@@ -1,6 +1,5 @@
+import { deviceAuthApi } from "@agent-hub/client";
 import {
-  AuthChallengeResponse,
-  AuthTokenResponse,
   CommandNames,
   type Device,
   DevicesCreatePairingCodeAccepted,
@@ -9,36 +8,10 @@ import {
   type FormFactor,
   type PairingCode,
   type PairingTarget,
-  PairResponse,
-  type PublicKeyJwk,
 } from "@agent-hub/contract";
 import { requestJson, sendCommand } from "./client.ts";
 
-/** `POST /api/v1/pair`: redeem a one-time code for this browser's public key. */
-export async function pairDevice(body: {
-  code: string;
-  name: string;
-  publicKey: PublicKeyJwk;
-  formFactor?: FormFactor;
-}): Promise<Device> {
-  const { device } = await requestJson("/api/v1/pair", { body, schema: PairResponse });
-  return device;
-}
-
-export function requestChallenge(deviceId: string): Promise<AuthChallengeResponse> {
-  return requestJson("/api/v1/auth/challenge", {
-    body: { deviceId },
-    schema: AuthChallengeResponse,
-  });
-}
-
-export function requestToken(body: {
-  deviceId: string;
-  nonce: string;
-  signature: string;
-}): Promise<AuthTokenResponse> {
-  return requestJson("/api/v1/auth/token", { body, schema: AuthTokenResponse });
-}
+export const { pairDevice, requestChallenge, requestToken } = deviceAuthApi();
 
 export async function listDevices(token: string): Promise<Device[]> {
   const { items } = await requestJson("/api/v1/devices", { token, schema: DevicesList });

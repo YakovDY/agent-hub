@@ -37,7 +37,14 @@ export class NetworkError extends Error {
   }
 }
 
-export interface RequestOptions<T> {
+/** Where the core is and what carries the request; both default to the page's own. */
+export interface Transport {
+  /** The hub's address, e.g. `http://127.0.0.1:47800`; empty or absent: the page's own. */
+  baseUrl?: string;
+  fetch?: typeof globalThis.fetch;
+}
+
+export interface RequestOptions<T> extends Transport {
   method?: "GET" | "POST";
   body?: unknown;
   token?: string;
@@ -75,7 +82,9 @@ export async function requestJson<T>(path: string, options: RequestOptions<T>): 
       ? AbortSignal.any([options.signal, timeout])
       : (options.signal ?? timeout);
   try {
-    response = await fetch(path, {
+    // Called bare: the browser's `fetch` refuses any other `this`.
+    const send = options.fetch ?? fetch;
+    response = await send(`${options.baseUrl ?? ""}${path}`, {
       method: options.method ?? (options.body === undefined ? "GET" : "POST"),
       headers,
       ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
@@ -95,6 +104,7 @@ export async function requestJson<T>(path: string, options: RequestOptions<T>): 
   return options.schema.parse(json);
 }
 
+/** A new `cmd_<ULID>`, the id of one command. */
 export function newCommandId(): string {
   return `cmd_${ulid()}`;
 }
@@ -109,7 +119,12 @@ export const COMMAND_RETRIES = 2;
 export async function sendCommand<T>(
   name: string,
   body: Record<string, unknown>,
-  options: { token: string; schema: Schema<T>; commandId?: string; timeoutMs?: number },
+  options: Transport & {
+    token: string;
+    schema: Schema<T>;
+    commandId?: string;
+    timeoutMs?: number;
+  },
 ): Promise<T> {
   const commandId = options.commandId ?? newCommandId();
   for (let attempt = 0; ; attempt += 1) {
@@ -119,6 +134,8 @@ export async function sendCommand<T>(
         body: { ...body, commandId },
         token: options.token,
         schema: options.schema,
+        ...(options.baseUrl === undefined ? {} : { baseUrl: options.baseUrl }),
+        ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
         ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
       });
     } catch (error) {

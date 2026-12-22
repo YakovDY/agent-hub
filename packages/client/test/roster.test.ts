@@ -6,9 +6,9 @@ import type {
   SubagentSummary,
 } from "@agent-hub/contract";
 import { afterEach, describe, expect, it } from "vitest";
-import { EventSocket } from "../api/events.ts";
-import { FakeSocket, tick } from "../testing/fake-socket.ts";
-import { bannerOf, RosterStore } from "./roster.ts";
+import { EventSocket } from "../src/events.ts";
+import { bannerOf, RosterStore } from "../src/roster.ts";
+import { FakeSocket, tick } from "./support/fake-socket.ts";
 
 const EPOCH = "ep_01J9Z3K5V7X8Y9Z0A1B2C3D4E5";
 const EPOCH_2 = "ep_01J9Z3K5V7X8Y9Z0A1B2C3D4E6";

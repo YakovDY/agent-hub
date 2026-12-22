@@ -4,9 +4,10 @@
  * and the hub is asked what became of that id until it knows. Only the user's own press sends a
  * new command. Commands of this computer never come here.
  */
+
+import { isUnsettled } from "@agent-hub/client";
 import { type CommandOutcomeResult, ErrorCodes } from "@agent-hub/contract";
 import { ApiError, newCommandId, toApiError } from "../api/client.ts";
-import { NotPairedError } from "../auth/session.ts";
 import { type DraftNotice, holdDraft, loadDraft, releaseDraft, removeDraft } from "./drafts.ts";
 
 /** `text` is what was sent: only that is cleared from a box when it was delivered. */
@@ -18,25 +19,12 @@ export type OutcomeState =
   | { phase: "rejected"; commandId: string; error: ApiError }
   | { phase: DraftNotice };
 
-/** Codes after which the command may or may not have run. */
-const UNSETTLED_CODES: ReadonlySet<string> = new Set([
-  ErrorCodes.unknownOutcome,
-  ErrorCodes.internal,
-  // No error envelope at all: a tunnel's or a proxy's own page.
-  "unknown",
-]);
-
-/** Whether a failed command may nevertheless have been delivered. */
-export function isUnsettled(error: unknown): boolean {
-  if (error instanceof ApiError) return UNSETTLED_CODES.has(error.code);
-  // A lost connection, a time limit, an answer that cannot be read.
-  return !(error instanceof NotPairedError);
-}
-
 /** Whether the command is on its way or its end is unknown: nothing new is sent meanwhile. */
 export function isHeld(state: OutcomeState | null): boolean {
   return state?.phase === "sending" || state?.phase === "unsettled";
 }
+
+export { isUnsettled };
 
 export interface OutcomeDeps {
   query: (commandId: string) => Promise<CommandOutcomeResult>;
