@@ -12,6 +12,7 @@
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import {
+  CORE_CONTROL_FEATURE,
   CORE_LINK_FEATURE,
   EventTypes,
   isAccountAlert,
@@ -1155,7 +1156,7 @@ async function boot(): Promise<Running> {
     coreVersion: info.coreVersion,
     epoch,
     remoteOrigin,
-    features: [CORE_LINK_FEATURE],
+    features: [CORE_LINK_FEATURE, CORE_CONTROL_FEATURE],
     os: coreOs(),
   };
   const remoteAccess = new RemoteAccessService({
@@ -1222,6 +1223,17 @@ async function boot(): Promise<Running> {
       bus,
       auth,
       foreign,
+      // FB-83 R5: whose a command is, and what that computer knows of it.
+      machineCommands: {
+        of: ({ sessionId, projectId }) =>
+          typeof sessionId === "string"
+            ? owners.ofSession(sessionId)
+            : typeof projectId === "string"
+              ? owners.ofProject(projectId)
+              : null,
+        outcome: (machine, commandId) =>
+          gateway.call({ provider: machine }, "command.outcome", { commandId }),
+      },
       // FB-83: the seen mark of a machine's session is passed on to it.
       seen: (sessionId, turnEndAt) => {
         const owner = owners.ofSession(sessionId);

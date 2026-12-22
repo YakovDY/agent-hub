@@ -52,6 +52,11 @@ describe("retention job", () => {
     );
     command.run("cmd_old", NOW - 25 * HOUR);
     command.run("cmd_new", NOW - 23 * HOUR);
+    const start = db.prepare(
+      "INSERT INTO command_starts (command_id, state, created_at) VALUES (?, 'closed', ?)",
+    );
+    start.run("cmd_old", NOW - 25 * HOUR);
+    start.run("cmd_new", NOW - 23 * HOUR);
     const sample = db.prepare("INSERT INTO load_samples (at) VALUES (?)");
     sample.run(NOW - 91 * DAY);
     sample.run(NOW - 89 * DAY);
@@ -132,6 +137,7 @@ describe("retention job", () => {
     expect(result.failedSteps).toEqual([]);
     expect(result.deleted).toEqual({
       commands: 1,
+      command_starts: 1,
       load_samples: 1,
       freshness_hourly: 1,
       metric_events: 1,
@@ -165,6 +171,7 @@ describe("retention job", () => {
       { id: "upl_recent" },
     ]);
     expect(count(db, "commands")).toBe(1);
+    expect(count(db, "command_starts")).toBe(1);
     expect(count(db, "load_samples")).toBe(1);
     expect(count(db, "freshness_hourly")).toBe(1);
     expect(count(db, "metric_events")).toBe(1);
@@ -233,6 +240,7 @@ describe("retention job", () => {
       "hub-pre-0027.db",
       "hub-pre-0028.db",
       "hub-pre-0029.db",
+      "hub-pre-0030.db",
     ]);
     expect(statSync(join(backupDir, "hub-2026-12-20.db")).size).toBeGreaterThan(0);
 

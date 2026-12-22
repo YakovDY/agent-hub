@@ -24,6 +24,8 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "GET /api/v1/providers/:provider/usage": "core",
   "GET /api/v1/attention": "core",
   "GET /api/v1/attention/:attentionId": "core",
+  // FB-83 R5: for its own commands only; the handler checks it.
+  "POST /api/v1/command-outcomes": "core",
 
   // The user's administration, and what later stories may open (files, uploads).
   "GET /api/v1/devices": "person",

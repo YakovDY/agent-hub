@@ -1,17 +1,30 @@
 import { createHash } from "node:crypto";
 import {
+  COMMAND_NEVER_MAX_AGE_MS,
   type CommandName,
   CommandNames,
+  CommandOutcomeQuery,
+  type CommandOutcomeResult,
   type CommandRejected,
   DevicesCreatePairingCode,
   DevicesRevoke,
   ErrorCodes,
 } from "@agent-hub/contract";
 import type { FastifyInstance, FastifyRequest } from "fastify";
+import { decodeTime } from "ulid";
 import type { z } from "zod";
-import { findCommand, insertCommand, inTransaction } from "../store/commands.ts";
+import {
+  type CommandStart,
+  findCommand,
+  findCommandStart,
+  insertCommand,
+  insertCommandStart,
+  inTransaction,
+  type StoredCommand,
+} from "../store/commands.ts";
 import { deleteDevice } from "../store/devices.ts";
 import { NOTHING_FOREIGN } from "./depth.ts";
+import { ApiError } from "./errors.ts";
 import type { OriginKind } from "./host-guard.ts";
 import { foreignNamed, parseBody, requireToken } from "./request-auth.ts";
 import type { ApiContext } from "./server.ts";
@@ -77,9 +90,51 @@ export function rejected(
   };
 }
 
+/** FB-83 R5: the steer commands of another computer's sessions and projects. */
+export interface MachineCommands {
+  /** The machine that owns what the command names; null: this computer. */
+  of(target: { sessionId?: unknown; projectId?: unknown }): string | null;
+  /**
+   * Asks that computer what became of a command passed on to it (op `command.outcome`). It may
+   * close the id there. Rejects when it cannot be asked now.
+   */
+  outcome(machine: string, commandId: string): Promise<CommandOutcomeResult>;
+}
+
+function reused(commandId: string): CommandOutcome {
+  return rejected(
+    commandId,
+    409,
+    ErrorCodes.commandIdReused,
+    "This commandId was already used with another command or body.",
+  );
+}
+
+function closed(commandId: string): CommandOutcome {
+  return rejected(
+    commandId,
+    409,
+    ErrorCodes.commandClosed,
+    "This command was reported as never run; it will not run under this id.",
+  );
+}
+
+/** What a repeat gets when only the start row is left: it is never run again. */
+function fromStart(start: CommandStart, name: string, bodyHash: string): CommandOutcome {
+  if (start.state === "closed") return closed(start.commandId);
+  if (start.name !== name || start.bodyHash !== bodyHash) return reused(start.commandId);
+  return rejected(
+    start.commandId,
+    502,
+    ErrorCodes.unknownOutcome,
+    "It is not known whether this command ran.",
+  );
+}
+
 interface InFlight {
   name: string;
   bodyHash: string;
+  deviceId: string | null;
   result: Promise<CommandOutcome>;
 }
 
@@ -100,6 +155,11 @@ export interface AsyncCommandSpec<S extends z.ZodType<{ commandId: string }>> {
   schema: S;
   /** A per-route body limit (default: the API's 64 KiB). */
   bodyLimit?: number;
+  /**
+   * FB-83 R5: it must never run twice. A start row is committed before the run (none: no run),
+   * and a repeat that finds only that row gets 502 `unknown_outcome`.
+   */
+  once?: boolean;
   /** Runs outside any transaction; its outcome (accepted or rejected) is persisted. */
   run(
     body: z.output<S>,
@@ -134,7 +194,8 @@ function foreignTarget(
  * Idempotency by `commandId` (AD-11): a stored answer (same name and body within 24 h) is
  * returned again, else 409 `command_id_reused`; a repeat while the first still runs awaits the
  * same result (another body: 409). The outcome is stored in its own transaction after the
- * run; no transaction is held across an await.
+ * run; no transaction is held across an await. A `once` command also survives a crash, a 500
+ * and a failed store between the two without running again.
  */
 export function registerAsyncCommand<S extends z.ZodType<{ commandId: string }>>(
   app: FastifyInstance,
@@ -155,31 +216,49 @@ export function registerAsyncCommand<S extends z.ZodType<{ commandId: string }>>
       const blocked = foreignTarget(ctx, request, body);
       if (blocked) return reply.code(blocked.httpStatus).send(blocked.body);
       const bodyHash = commandBodyHash(spec.name, body);
-      const reused = (): CommandOutcome =>
-        rejected(
-          commandId,
-          409,
-          ErrorCodes.commandIdReused,
-          "This commandId was already used with another command or body.",
-        );
 
       let outcome: CommandOutcome;
-      const stored = inTransaction(db, () => findCommand(db, commandId, auth.now()));
+      let stored: StoredCommand | null = null;
+      let start: CommandStart | null = null;
       const running = inFlight.get(commandId);
-      if (stored) {
+      // One transaction, and no await before the command is in flight: an outcome query sees the
+      // command either not at all (and may close its id first) or as started.
+      inTransaction(db, () => {
+        const now = auth.now();
+        stored = findCommand(db, commandId, now);
+        if (stored || running) return;
+        start = findCommandStart(db, commandId, now);
+        if (start || !spec.once) return;
+        insertCommandStart(db, {
+          commandId,
+          name: spec.name,
+          bodyHash,
+          deviceId: request.deviceId,
+          machine: ctx.machineCommands?.of(body as { sessionId?: unknown }) ?? null,
+          state: "started",
+          createdAt: now,
+        });
+      });
+      // (Assigned inside the callback, which the compiler does not see.)
+      const found = stored as StoredCommand | null;
+      const left = start as CommandStart | null;
+      if (found) {
         outcome =
-          stored.name !== spec.name || stored.bodyHash !== bodyHash
-            ? reused()
-            : { httpStatus: stored.httpStatus, body: stored.response as Record<string, unknown> };
+          found.name !== spec.name || found.bodyHash !== bodyHash
+            ? reused(commandId)
+            : { httpStatus: found.httpStatus, body: found.response as Record<string, unknown> };
       } else if (running) {
         outcome =
           running.name !== spec.name || running.bodyHash !== bodyHash
-            ? reused()
+            ? reused(commandId)
             : await running.result;
+      } else if (left) {
+        outcome = fromStart(left, spec.name, bodyHash);
       } else {
         const entry = {
           name: spec.name,
           bodyHash,
+          deviceId: request.deviceId,
           result: spec
             .run(body, { deviceId: request.deviceId, bodyHash, originKind: request.originKind })
             .catch((error: unknown) => {
@@ -254,26 +333,22 @@ export function registerCommand<S extends z.ZodType<{ commandId: string }>>(
       const bodyHash = commandBodyHash(spec.name, body);
       const now = auth.now();
 
-      const reused = (): CommandOutcome =>
-        rejected(
-          commandId,
-          409,
-          ErrorCodes.commandIdReused,
-          "This commandId was already used with another command or body.",
-        );
-
       const outcome = inTransaction(db, (): CommandOutcome => {
         const stored = findCommand(db, commandId, now);
         if (stored) {
-          if (stored.name !== spec.name || stored.bodyHash !== bodyHash) return reused();
+          if (stored.name !== spec.name || stored.bodyHash !== bodyHash) return reused(commandId);
           return {
             httpStatus: stored.httpStatus,
             body: stored.response as Record<string, unknown>,
           };
         }
+        const start = findCommandStart(db, commandId, now);
+        if (start) return fromStart(start, spec.name, bodyHash);
         const remembered = auth.getPairingCommand(commandId);
         if (remembered) {
-          if (remembered.name !== spec.name || remembered.bodyHash !== bodyHash) return reused();
+          if (remembered.name !== spec.name || remembered.bodyHash !== bodyHash) {
+            return reused(commandId);
+          }
           return accepted(commandId, remembered.code);
         }
         const result = spec.run(body, { deviceId: request.deviceId, bodyHash });
@@ -302,6 +377,84 @@ export function registerCommand<S extends z.ZodType<{ commandId: string }>>(
         status: outcome.httpStatus,
       });
       return reply.code(outcome.httpStatus).send(outcome.body);
+    },
+  );
+}
+
+/** The ULID time of `cmd_<ULID>`; null when it holds none. */
+function commandTime(commandId: string): number | null {
+  try {
+    return decodeTime(commandId.slice("cmd_".length));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * `POST /api/v1/command-outcomes` (FB-83 R5): what became of a command. It answers from the
+ * stored result, the running command and the start row; for a command of another computer it
+ * asks there, and keeps nothing of the answer. `never` closes the id. A `core` device is told
+ * of its own commands only. Meant for the `once` commands: others keep no start row.
+ */
+export function registerCommandOutcomesRoute(app: FastifyInstance, ctx: ApiContext): void {
+  const { auth, db, log } = ctx;
+  const inFlight = inFlightOf(app);
+  app.post(
+    "/api/v1/command-outcomes",
+    { onRequest: requireToken(ctx) },
+    async (request): Promise<CommandOutcomeResult> => {
+      const { commandId } = parseBody(CommandOutcomeQuery, request.body);
+      const running = inFlight.get(commandId);
+      const local = inTransaction(db, (): CommandOutcomeResult | { machine: string } => {
+        const now = auth.now();
+        const stored = findCommand(db, commandId, now);
+        const start = findCommandStart(db, commandId, now);
+        const record = stored ?? running ?? start;
+        if (record && request.deviceRole === "core" && record.deviceId !== request.deviceId) {
+          throw new ApiError(404, ErrorCodes.notFound, "Unknown command.");
+        }
+        if (running) return { state: "running" };
+        const response = stored?.response as
+          | (Record<string, unknown> & { error?: { code?: unknown } })
+          | undefined;
+        const settled = stored && response?.error?.code !== ErrorCodes.unknownOutcome;
+        // A stored answer that does not know is no answer: the other computer may.
+        if (start?.machine && !settled) return { machine: start.machine };
+        if (stored && response) {
+          return { state: "done", httpStatus: stored.httpStatus, response };
+        }
+        if (start) return { state: start.state === "closed" ? "never" : "unknown" };
+        const sentAt = commandTime(commandId);
+        if (sentAt === null || now - sentAt > COMMAND_NEVER_MAX_AGE_MS) return { state: "unknown" };
+        insertCommandStart(db, {
+          commandId,
+          name: null,
+          bodyHash: null,
+          deviceId: request.deviceId,
+          machine: null,
+          state: "closed",
+          createdAt: now,
+        });
+        return { state: "never" };
+      });
+      let result: CommandOutcomeResult;
+      if (!("machine" in local)) {
+        result = local;
+      } else if (ctx.machineCommands === undefined) {
+        result = { state: "unknown" };
+      } else {
+        try {
+          result = await ctx.machineCommands.outcome(local.machine, commandId);
+        } catch {
+          throw new ApiError(
+            502,
+            ErrorCodes.machineUnreachable,
+            "The other computer could not be asked.",
+          );
+        }
+      }
+      log.info("command_outcome", { commandId, deviceId: request.deviceId, state: result.state });
+      return result;
     },
   );
 }

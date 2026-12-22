@@ -81,6 +81,7 @@ export function registerSteerCommands(
     roster.entry(sessionId)?.record.projectId ?? null;
   registerAsyncCommand(app, ctx, {
     name: CommandNames.sessionsLaunch,
+    once: true,
     schema: SessionsLaunch,
     bodyLimit: LARGE_BODY_LIMIT_BYTES,
     async run(body, call) {
@@ -96,6 +97,7 @@ export function registerSteerCommands(
         options: body.options,
         trustFolder: body.trustFolder,
         deviceId: call.deviceId,
+        commandId: body.commandId,
       });
       if (!outcome.ok) {
         return rejected(
@@ -135,6 +137,7 @@ export function registerSteerCommands(
 
   registerAsyncCommand(app, ctx, {
     name: CommandNames.sessionsContinue,
+    once: true,
     schema: SessionsContinue,
     bodyLimit: LARGE_BODY_LIMIT_BYTES,
     async run(body, call) {
@@ -147,6 +150,7 @@ export function registerSteerCommands(
         model: body.model,
         effort: body.effort,
         deviceId: call.deviceId,
+        commandId: body.commandId,
       });
       if (!outcome.ok) {
         return rejected(
@@ -184,6 +188,7 @@ export function registerSteerCommands(
 
   registerAsyncCommand(app, ctx, {
     name: CommandNames.sessionsSendMessage,
+    once: true,
     schema: SessionsSendMessage,
     bodyLimit: LARGE_BODY_LIMIT_BYTES,
     async run(body, call) {
@@ -193,6 +198,7 @@ export function registerSteerCommands(
         attachments: body.attachments,
         origin: "user",
         deviceId: call.deviceId,
+        commandId: body.commandId,
       });
       // FB-26: a message from the hub means the user has seen the session's last update.
       // Best effort: the message is already sent, so a failed write must not turn into a 500
@@ -212,11 +218,13 @@ export function registerSteerCommands(
 
   registerAsyncCommand(app, ctx, {
     name: CommandNames.sessionsInterrupt,
+    once: true,
     schema: SessionsInterrupt,
     async run(body, call) {
       const outcome = await control.interrupt({
         sessionId: body.sessionId,
         deviceId: call.deviceId,
+        commandId: body.commandId,
       });
       if (!outcome.ok) return outcomeOf(body.commandId, outcome);
       return accepted(body.commandId, { delivery: outcome.delivery, messageId: null });
@@ -225,11 +233,13 @@ export function registerSteerCommands(
 
   registerAsyncCommand(app, ctx, {
     name: CommandNames.sessionsStop,
+    once: true,
     schema: SessionsStop,
     async run(body) {
       const outcome = await control.stop({
         sessionId: body.sessionId,
         interrupt: body.interrupt ?? true,
+        commandId: body.commandId,
       });
       if (!outcome.ok) return outcomeOf(body.commandId, outcome);
       return accepted(body.commandId, {});
@@ -238,6 +248,7 @@ export function registerSteerCommands(
 
   registerAsyncCommand(app, ctx, {
     name: CommandNames.sessionsSetModel,
+    once: true,
     schema: SessionsSetModel,
     async run(body, call) {
       const record = roster.entry(body.sessionId)?.record;
@@ -251,6 +262,7 @@ export function registerSteerCommands(
         sessionId: body.sessionId,
         model: body.model,
         effort: body.effort,
+        commandId: body.commandId,
       });
       if (!outcome.ok) {
         // A host switch whose model frame took and whose effort frame failed: the model is
