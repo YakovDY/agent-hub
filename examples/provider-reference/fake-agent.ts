@@ -66,6 +66,8 @@ const sessions = new Map<string, Sess>();
 const asks = new Map<string, Record<string, unknown>>();
 /** Background workers by `<session>/<worker>`, the last event of each. */
 const workers = new Map<string, Record<string, unknown>>();
+/** The agent's own watchdog verdicts by session, then by worker (`report` events). */
+const reports = new Map<string, Map<string, Record<string, unknown>>>();
 const watchers = new Set<Socket>();
 const inbox: Array<Record<string, unknown>> = [];
 let counter = 0;
@@ -125,6 +127,21 @@ function publish(event: Record<string, unknown>): void {
     broadcast({ ev: "session", ...view(sess) });
     return;
   }
+  if (event.ev === "report") {
+    const id = String(event.id);
+    const held = event.complete === true ? new Map() : (reports.get(id) ?? new Map());
+    // The agent stamps the times once, so sending its verdicts again changes nothing.
+    const workers = (event.workers as Array<Record<string, unknown>>).map((worker) => ({
+      startedAt: held.get(String(worker.workerId))?.startedAt ?? now(),
+      lastAt: now(),
+      ...worker,
+    }));
+    for (const worker of workers)
+      held.set(String((worker as { workerId?: unknown }).workerId), worker);
+    reports.set(id, held);
+    broadcast({ ...event, workers });
+    return;
+  }
   if (event.ev === "ask") asks.set(String(event.key), event);
   else if (event.ev === "ask_done") asks.delete(String(event.key));
   else if (event.ev === "worker") {
@@ -167,8 +184,8 @@ function startTurn(
   }
 }
 
-/** Commands of the plugin. */
-function handle(socket: Socket, request: Record<string, unknown>): Record<string, unknown> {
+/** Commands of the plugin; null: the agent never answers (a drill of a hung request). */
+function handle(socket: Socket, request: Record<string, unknown>): Record<string, unknown> | null {
   const cmd = String(request.cmd);
   const sess = typeof request.session === "string" ? sessions.get(request.session) : undefined;
   if (!cmd.startsWith("script.") && cmd !== "watch") inbox.push(request);
@@ -180,6 +197,7 @@ function handle(socket: Socket, request: Record<string, unknown>): Record<string
         sessions: [...sessions.values()].filter((s) => s.status !== "gone").map(view),
         asks: [...asks.values()],
         workers: [...workers.values()],
+        reports: [...reports].map(([id, held]) => ({ id, workers: [...held.values()] })),
         usage: usageNow(),
       };
     case "launch": {
@@ -261,6 +279,30 @@ function handle(socket: Socket, request: Record<string, unknown>): Record<string
       }
       return { ok: true, known };
     }
+    case "detail": {
+      const held = asks.get(String(request.key));
+      // `mute` on the ask: the agent holds the request but never answers for its content.
+      if (held?.mute) return null;
+      if (!held || held.rev !== request.rev) return { ok: true };
+      return { ok: true, ask: held };
+    }
+    case "worker_ask":
+      if (!reports.get(String(request.session))?.has(String(request.workerId))) {
+        return fail("not_found");
+      }
+      counter += 1;
+      return { ok: true, messageId: `ask-${counter}` };
+    case "worker_false_alarm": {
+      const held = reports.get(String(request.session))?.get(String(request.workerId));
+      if (held?.episodeId !== request.episodeId) return fail("not_found");
+      publish({
+        ev: "report",
+        id: request.session,
+        complete: false,
+        workers: [{ ...held, falseAlarm: request.value }],
+      });
+      return { ok: true };
+    }
     case "forget":
       sessions.delete(String(request.session));
       return { ok: true };
@@ -307,6 +349,10 @@ function handle(socket: Socket, request: Record<string, unknown>): Record<string
     case "doctor":
       return { ok: true, version: "1.0.0", checks: [{ id: "binary", ok: true }] };
     // --- script commands (the e2e test) ---
+    case "script.drop_ask":
+      // The request ends at the agent without a word to the plugin.
+      asks.delete(String(request.key));
+      return { ok: true };
     case "script.emit":
       publish(request.event as Record<string, unknown>);
       return { ok: true };
@@ -359,7 +405,8 @@ const server = createServer((socket) => {
       } catch {
         continue;
       }
-      socket.write(reply(request.rid, handle(socket, request)));
+      const body = handle(socket, request);
+      if (body) socket.write(reply(request.rid, body));
     }
   });
   socket.on("close", () => watchers.delete(socket));

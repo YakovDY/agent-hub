@@ -7783,6 +7783,10 @@
               "required": [
                 "signs"
               ]
+            },
+            "reported": {
+              "type": "boolean",
+              "const": true
             }
           }
         },
@@ -7939,6 +7943,10 @@
                   "required": [
                     "signs"
                   ]
+                },
+                "reported": {
+                  "type": "boolean",
+                  "const": true
                 }
               }
             },
@@ -8350,6 +8358,10 @@
                       "required": [
                         "signs"
                       ]
+                    },
+                    "reported": {
+                      "type": "boolean",
+                      "const": true
                     }
                   }
                 },
@@ -14567,6 +14579,10 @@
                         "required": [
                           "signs"
                         ]
+                      },
+                      "reported": {
+                        "type": "boolean",
+                        "const": true
                       }
                     }
                   },

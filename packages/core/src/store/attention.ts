@@ -1,7 +1,8 @@
 /**
  * The `attention_requests` table (E03 Data schema, AD-50, AD-59). Metadata, plus the display
  * detail (`detail_json`) while a row is `open` only (spine AD-18): every resolve sets it to
- * NULL in the same statement, and retention nulls any that a non-open row still holds.
+ * NULL in the same statement, and retention nulls any that a non-open row still holds. A request
+ * with its detail on demand (FB-83) never has either column.
  */
 import type {
   AttentionChannel,
@@ -89,12 +90,15 @@ function fromRaw(raw: RawAttentionRow): AttentionRow {
   };
 }
 
-/** Inserts an open request with its display detail. */
+const jsonOrNull = (value: object | null): string | null =>
+  value === null ? null : JSON.stringify(value);
+
+/** Inserts an open request with its display detail (null: on demand, nothing is stored). */
 export function insertAttention(
   db: Db,
   row: AttentionRow,
-  detail: AttentionDetail,
-  stored: StoredInput,
+  detail: AttentionDetail | null,
+  stored: StoredInput | null,
 ): void {
   db.prepare(
     `INSERT INTO attention_requests (id, session_id, project_id, agent_id, kind, tool_name,
@@ -120,8 +124,8 @@ export function insertAttention(
     row.decision,
     row.deviceId,
     row.desk ? 1 : 0,
-    JSON.stringify(detail),
-    JSON.stringify(stored),
+    jsonOrNull(detail),
+    jsonOrNull(stored),
   );
 }
 
@@ -217,8 +221,8 @@ export function endForeignOpenAttention(db: Db, keepProvider: string, at: number
 export function reopenAttention(
   db: Db,
   row: AttentionRow,
-  detail: AttentionDetail,
-  stored: StoredInput,
+  detail: AttentionDetail | null,
+  stored: StoredInput | null,
 ): void {
   db.prepare(
     `UPDATE attention_requests SET agent_id = ?, kind = ?, tool_name = ?, prompt_id = ?,
@@ -236,8 +240,8 @@ export function reopenAttention(
     row.state,
     row.openedAt,
     row.desk ? 1 : 0,
-    JSON.stringify(detail),
-    JSON.stringify(stored),
+    jsonOrNull(detail),
+    jsonOrNull(stored),
     row.id,
   );
 }

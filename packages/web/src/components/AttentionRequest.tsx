@@ -136,7 +136,8 @@ export function AttentionRequest({
         now={now}
         variant={variant}
         busy={busy || linkDown}
-        error={error}
+        // A detail that did not come (FB-83: 503) must not look like one still loading.
+        error={error ?? (loaded === null ? loadError : null)}
         onAllow={(suggestionId) =>
           void send(
             suggestionId === undefined

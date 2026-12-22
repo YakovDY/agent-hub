@@ -2010,3 +2010,9 @@ Windows' `tar.exe` (libarchive) failed on the one non-ASCII name in the win32 zi
 - **Depth one (AD-125).** One predicate (provider carries `machine`; projects from R3) filters the snapshot, live and replayed events (event numbers unchanged), subscriptions, reads and commands. Nothing is foreign before R2b.
 - **Pairing (FB-99).** Commit, nonce, reveal, then a six-digit code on both sides, confirmed by a person's device. Added beyond the plan: a request not revealed within 30 s ends, so unrevealed ones cannot hold the three places for 5 minutes; a new request with the same key replaces the older one; the status poll has its own rate bucket.
 - **The hub's own address.** `remoteOrigin` can change while the core runs. `remote.enable` uses a mapping of the hub that already exists without claiming it, and records the port it takes before it takes it.
+
+## 2026-12-22: FB-83 R1, content on demand and reported subagents
+
+- A plugin may open a request without its content (`onDemand` with `rev`). The core asks `attention.detail` for each read and each answer and keeps, stores and logs none of it, so another machine's content never reaches this disk (AD-123). The read is the only await before an answer's claim, and every check runs again after it. A detail that does not come refuses the answer with 503, a deny too.
+- A plugin whose agent has its own watchdog declares `subagents.reported` and sends verdicts (`subagent.report`). The core holds them in memory beside the two clocked watchdogs and never clocks, auto-asks, logs or counts them: a second clock would ask every silent subagent twice.
+- Both are additive to provider API v2 and API v1; no migration.

@@ -31,8 +31,10 @@ import {
   type EventName,
   type Manifest,
   type OpValue,
+  type PluginAttentionDetail,
   type ProviderContext,
   ProviderError,
+  type ReportedSubagent,
 } from "@agent-hub/contract/provider/v2";
 
 // --- the agent link ------------------------------------------------------------------------
@@ -137,6 +139,9 @@ const manifest: Manifest = {
   // Every capability on. Delete the key (and the ops it gates) your agent lacks.
   capabilities: {
     sessions: true,
+    // Either the hub clocks your subagents (`watchdog`), or your agent has its own watchdog and
+    // you send its verdicts (`reported: true`, with `subagent.report`, `subagent.ask` and
+    // `subagent.falseAlarm`). Never both; the `caps` drill switches this plugin over.
     subagents: { watchdog: { signs: ["event", "output", "cpu"] } },
     conversation: { outline: true, subagentTraces: true, live: true },
     history: true,
@@ -314,6 +319,8 @@ interface AgentAsk {
   input?: string;
   /** A revision of the content under this key; the hub echoes it back in the answer (P13). */
   rev?: string;
+  /** The agent keeps the content to itself until asked (`attention.detail`); needs `rev`. */
+  onDemand?: boolean;
   /** "Always allow" offers the agent makes with a permission request. */
   rules?: Array<{ id: string; label: string; scope: string; subject?: string | null }>;
   /** Questions of a `question` request. */
@@ -335,7 +342,33 @@ interface AgentWorker {
   openTool?: string | null;
 }
 
-/** The request as `attention.open`: the one place the hub keeps content, and only while open. */
+/** The content of a request, sent with it or when the hub asks (`attention.detail`). */
+function detailOf(ask: AgentAsk): PluginAttentionDetail {
+  return {
+    inputText: String(ask.input ?? ""),
+    suggestions: (ask.rules ?? []).map((rule) => ({
+      suggestionId: rule.id,
+      label: rule.label,
+      scope: rule.scope,
+      subject: rule.subject ?? null,
+    })),
+    questions: (ask.questions ?? []).map((q) => ({
+      question: q.text,
+      header: q.header ?? null,
+      multiSelect: q.multi === true,
+      options: q.options.map((option) =>
+        typeof option === "string"
+          ? { label: option, description: null }
+          : { label: option.label, description: option.note ?? null },
+      ),
+    })),
+  };
+}
+
+/**
+ * The request as `attention.open`. Its content goes with it, the one place the hub keeps content
+ * and only while open, or stays with the agent (`onDemand`) and the hub stores none of it.
+ */
 function openOf(ask: AgentAsk): EventData<"attention.open"> {
   return {
     key: String(ask.key),
@@ -348,26 +381,59 @@ function openOf(ask: AgentAsk): EventData<"attention.open"> {
     // The agent changes the content under a reused key and bumps `rev`; the hub then treats it as
     // another request, and an answer meant for the earlier content is refused below.
     ...(ask.rev === undefined ? {} : { rev: ask.rev }),
-    detail: {
-      inputText: String(ask.input ?? ""),
-      suggestions: (ask.rules ?? []).map((rule) => ({
-        suggestionId: rule.id,
-        label: rule.label,
-        scope: rule.scope,
-        subject: rule.subject ?? null,
-      })),
-      questions: (ask.questions ?? []).map((q) => ({
-        question: q.text,
-        header: q.header ?? null,
-        multiSelect: q.multi === true,
-        options: q.options.map((option) =>
-          typeof option === "string"
-            ? { label: option, description: null }
-            : { label: option.label, description: option.note ?? null },
-        ),
-      })),
-    },
+    ...(ask.onDemand ? { onDemand: true as const } : { detail: detailOf(ask) }),
   };
+}
+
+/** A helper judged by the agent's own watchdog, in the agent's own shape. */
+interface AgentReport {
+  workerId: string;
+  kind?: string;
+  phase: "running" | "silent" | "stuck" | "done";
+  startedAt: string;
+  lastAt: string;
+  episodeId?: string;
+  falseAlarm?: boolean;
+}
+
+/** The agent's verdict as one `subagent.report` summary: translate, never judge again. */
+function reportOf(w: AgentReport): ReportedSubagent {
+  const done = w.phase === "done";
+  const quiet = w.phase === "silent" || w.phase === "stuck";
+  return {
+    agentId: w.workerId,
+    agentType: w.kind ?? "worker",
+    shape: "background",
+    parentToolUseId: null,
+    state: w.phase === "stuck" ? "flagged_stuck" : w.phase === "done" ? "finished" : w.phase,
+    activity: { kind: "thinking", since: w.startedAt, tool: null },
+    inTool: null,
+    longRunning: false,
+    startedAt: w.startedAt,
+    endedAt: done ? w.lastAt : null,
+    endReason: done ? "stopped" : null,
+    lastSignAt: w.lastAt,
+    silentSince: quiet ? w.lastAt : null,
+    episode:
+      w.episodeId === undefined
+        ? null
+        : {
+            episodeId: w.episodeId,
+            silentSince: w.lastAt,
+            askedAt: null,
+            askSkipped: null,
+            flaggedAt: w.phase === "stuck" ? w.lastAt : null,
+            flagReason: w.phase === "stuck" ? "no_output" : null,
+            falseAlarm: w.falseAlarm === true,
+            endedAt: null,
+            outcome: null,
+          },
+    ask: { possible: quiet, reason: quiet ? null : "not_silent" },
+  };
+}
+
+function emitReport(id: string, workers: AgentReport[], complete: boolean): void {
+  emit("subagent.report", { sessionId: id, summaries: workers.map(reportOf), complete });
 }
 
 /** A worker as `subagent.upsert`. A worker reports its shape; without one it runs in the background. */
@@ -450,6 +516,10 @@ function onAgentEvent(e: Record<string, unknown>): void {
       // capability subagents: a helper the agent started inside a session.
       emit("subagent.upsert", workerOf(e as unknown as AgentWorker));
       break;
+    case "report":
+      // capability subagents.reported: the agent's own verdicts, the whole list or a change.
+      emitReport(id, e.workers as AgentReport[], e.complete === true);
+      break;
     case "worker_beat":
       emit("subagent.sign", {
         sessionId: id,
@@ -525,6 +595,9 @@ async function resync(): Promise<void> {
   for (const ask of (answer.asks ?? []) as AgentAsk[]) emit("attention.open", openOf(ask));
   for (const worker of (answer.workers ?? []) as AgentWorker[]) {
     emit("subagent.upsert", workerOf(worker));
+  }
+  for (const report of (answer.reports ?? []) as Array<{ id: string; workers: AgentReport[] }>) {
+    emitReport(report.id, report.workers, true);
   }
   const usage = answer.usage as Record<string, unknown> | undefined;
   if (usage) emit("usage.updated", usageOf(usage));
@@ -874,6 +947,41 @@ export default defineProvider({
       // The agent no longer holds the request (answered at its terminal, or never asked): say
       // so, and the hub closes the card as answered elsewhere instead of calling it a failure.
       if (!reply.known) return { gone: { code: "not_holding", resolvedBy: "elsewhere" as const } };
+      return {};
+    },
+
+    // The content of an `onDemand` request, asked for one read or one answer.
+    "attention.detail": async (args) => {
+      const reply = await link.ask("detail", { key: args.key, rev: args.rev });
+      // Not held any more, or held with other content: the hub ends the request it shows.
+      return reply.ask ? { detail: detailOf(reply.ask as AgentAsk) } : { gone: true as const };
+    },
+
+    // --- capability subagents.reported --------------------------------------------------------
+    "subagent.ask": async (args) => {
+      const reply = await link.ask("worker_ask", {
+        session: args.sessionId,
+        workerId: args.agentId,
+      });
+      // A refusal of the agent's own watchdog reaches the user as the hub's own would.
+      if (reply.busy) {
+        throw new ProviderError("refused", "busy", {
+          details: {
+            status: 422,
+            code: "ask_not_possible",
+            message: "A status ask cannot go now.",
+          },
+        });
+      }
+      return { delivery: "reference-agent", messageId: String(reply.messageId ?? "") };
+    },
+    "subagent.falseAlarm": async (args) => {
+      await link.ask("worker_false_alarm", {
+        session: args.sessionId,
+        workerId: args.agentId,
+        episodeId: args.episodeId,
+        value: args.value,
+      });
       return {};
     },
 
