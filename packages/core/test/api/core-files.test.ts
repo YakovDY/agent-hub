@@ -231,6 +231,11 @@ describe("files for another hub (FB-83 R6)", () => {
     const theirs = await upload(person, S1);
     expect((await call(hub, "GET", `${uploadOf(theirs)}/content`)).status).toBe(200);
     expect((await call(hub, "HEAD", `${uploadOf(theirs)}/content`)).status).toBe(200);
+    // Asked for as part of one conversation, an image of another one is not there.
+    const inS1 = await call(hub, "GET", `${uploadOf(theirs)}/content?sessionId=${S1}`);
+    expect(inS1.status).toBe(200);
+    const inS3 = await call(hub, "GET", `${uploadOf(theirs)}/content?sessionId=${S3}`);
+    expect(inS3.status).toBe(404);
     expect((await call(hub, "DELETE", `${uploadOf(staged)}?sessionId=${S1}`)).status).toBe(204);
     expect((await call(hub, "DELETE", uploadOf(theirs))).status).toBe(404);
     expect(api.uploads.get(theirs)?.deletedAt).toBeNull();

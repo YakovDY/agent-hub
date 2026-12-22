@@ -22,6 +22,7 @@ export const E2E_FILES = [
   "launch",
   "machines",
   "machines-control",
+  "machines-files",
   "metrics",
   "outlive",
   "providers",
@@ -119,10 +120,10 @@ export const RULES: readonly Rule[] = [
   {
     name: "machines and the link to another hub",
     match: new RegExp(
-      `^(packages/provider-remote-core/|${CORE}(domain/(machines[^/]*|foreign-[^/]*|owners)|api/(machines-routes|depth|core-files))\\.ts$)`,
+      `^(packages/provider-remote-core/|${CORE}(domain/(machines[^/]*|machine-bytes|foreign-[^/]*|owners)|api/(machines-routes|depth|core-files))\\.ts$)`,
     ),
     gate: NONE,
-    files: ["machines", "machines-control", "providers"],
+    files: ["machines", "machines-control", "machines-files", "providers"],
   },
   // FB-95: the sign-in state, the folder-trust answer and what reads them.
   {

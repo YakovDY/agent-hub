@@ -14,6 +14,7 @@
  * No text of a command and nothing the other hub wrote goes into an error or a log.
  */
 import {
+  CORE_BYTES_FEATURE,
   CommandOutcomeResult,
   ErrorCodes,
   type OptionDescriptor,
@@ -22,6 +23,7 @@ import {
   Session,
 } from "@agent-hub/contract";
 import { type OpArgs, type OpValue, ProviderError } from "@agent-hub/contract/provider/v2";
+import { assertFilesThere } from "./bytes.ts";
 import { isOnline, newCommandId, offline, REASON_OFFLINE, sendThere } from "./call.ts";
 import {
   controllable,
@@ -71,6 +73,7 @@ export interface Control {
   launch(args: OpArgs<"session.launch">): Promise<OpValue<"session.launch">>;
   continue(args: OpArgs<"session.continue">): Promise<OpValue<"session.continue">>;
   outcome(args: OpArgs<"command.outcome">): Promise<OpValue<"command.outcome">>;
+  removeUpload(args: OpArgs<"upload.remove">): Promise<OpValue<"upload.remove">>;
   stop(): void;
 }
 
@@ -89,12 +92,14 @@ export function createControl(
     ...fields,
   });
 
-  /** R6: no file of this computer goes there. */
-  const noFiles = (attachments: readonly unknown[]): void => {
-    if (attachments.length === 0) return;
-    throw refusal(422, ErrorCodes.unsupported, "Files cannot be sent to another computer yet.", {
-      reason: "machine_project",
-    });
+  /**
+   * FB-83 R6: the files of a command are uploads made there before, named by their ids. They
+   * are part of the body, so of its hash too: the same id never runs with other files.
+   */
+  const files = (uploadIds: readonly string[] | undefined): Raw => {
+    if (uploadIds === undefined || uploadIds.length === 0) return {};
+    if (!link.features.includes(CORE_BYTES_FEATURE)) throw outdated();
+    return { attachments: [...uploadIds] };
   };
 
   /** The session of an accepted command, handed to the core before the op answers. */
@@ -196,10 +201,13 @@ export function createControl(
     },
 
     async message(args) {
-      noFiles(args.attachments);
       const result = await send(
         "sessions.sendMessage",
-        bodyOf(args.commandId, { sessionId: remoteSessionId(args.sessionId), text: args.text }),
+        bodyOf(args.commandId, {
+          sessionId: remoteSessionId(args.sessionId),
+          text: args.text,
+          ...files(args.uploadIds),
+        }),
         COMMAND_MS,
       );
       return {
@@ -247,7 +255,6 @@ export function createControl(
     },
 
     async launch(args) {
-      noFiles(args.attachments);
       const projectId = projectThere(link, args.projectRoot);
       if (projectId === null) {
         throw isOnline(link)
@@ -267,6 +274,7 @@ export function createControl(
         bodyOf(args.commandId, {
           projectId,
           prompt: args.prompt,
+          ...files(args.uploadIds),
           ...(args.title !== undefined ? { title: args.title } : {}),
           ...(args.model !== undefined ? { model: args.model } : {}),
           ...(args.effort !== undefined ? { effort: args.effort } : {}),
@@ -280,7 +288,6 @@ export function createControl(
     },
 
     async continue(args) {
-      noFiles(args.attachments);
       // The other hub's `sessions.continue` reads `permissionMode`, not `options`.
       const mode = PermissionMode.safeParse(args.options.permissions);
       const result = await send(
@@ -288,6 +295,7 @@ export function createControl(
         bodyOf(args.commandId, {
           sessionId: remoteSessionId(args.sessionId),
           text: args.text,
+          ...files(args.uploadIds),
           ...(mode.success ? { permissionMode: mode.data } : {}),
           ...(args.model !== undefined ? { model: args.model } : {}),
           ...(args.effort !== undefined ? { effort: args.effort } : {}),
@@ -296,6 +304,28 @@ export function createControl(
         LAUNCH_MS,
       );
       return { sessionId: adopted(result) };
+    },
+
+    async removeUpload(args) {
+      assertFilesThere(link);
+      if (!isOnline(link)) throw notSent();
+      const response = await sendThere(
+        link,
+        `/api/v1/uploads/${encodeURIComponent(args.uploadId)}`,
+        { method: "DELETE", timeoutMs: OUTCOME_MS },
+      );
+      if (response.status === 204) return {};
+      const code = errorCodeOf(response);
+      if (code === ErrorCodes.uploadNotFound) {
+        throw refusal(404, code, "Unknown upload.");
+      }
+      if (code === ErrorCodes.uploadSent) {
+        throw refusal(409, code, "The upload was already sent.");
+      }
+      if (code === ErrorCodes.rateLimited) {
+        throw refusal(429, code, "Too many requests; try again later.");
+      }
+      throw new ProviderError("internal", "bad_answer");
     },
 
     async outcome(args) {

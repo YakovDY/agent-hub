@@ -153,13 +153,13 @@ export function gatewayControl(options: {
     return provider === null ? null : (options.ledger?.(provider) ?? null);
   };
   const delivery = new AttachmentDelivery(uploads);
-  /** FB-83: no file of this computer is staged for, or moved into, a machine's session (R6). */
-  const noFilesForMachines = (): SendRefused =>
-    refusedOf(
-      new ApiError(422, ErrorCodes.unsupported, "Files cannot be sent to another computer yet.", {
-        reason: "machine_project",
-      }),
-    );
+  /**
+   * FB-83 R6: the files of a machine's session or project were uploaded to that computer. Their
+   * ids go on as they are and are never looked for in this hub's store, which would say
+   * `upload_not_found`; that computer checks, binds and marks them.
+   */
+  const uploadsThere = (ids: readonly string[] | undefined): { uploadIds?: string[] } =>
+    ids === undefined || ids.length === 0 ? {} : { uploadIds: [...ids] };
   /**
    * FB-95: the first launch in a folder the agent asks about is refused until the user said yes
    * (`trustFolder`). Own records first; else the plugin's answer. A plugin that cannot answer
@@ -284,13 +284,9 @@ export function gatewayControl(options: {
         if (root === null) {
           return refusedOf(new ApiError(404, ErrorCodes.projectNotFound, "Unknown project."));
         }
-        if (
-          (input.attachments?.length ?? 0) > 0 &&
-          (options.machineOf?.project(input.projectId) ?? null) !== null
-        ) {
-          return noFilesForMachines();
-        }
-        let files = await deliverable("", input.attachments);
+        const far = (options.machineOf?.project(input.projectId) ?? null) !== null;
+        const local = far ? undefined : input.attachments;
+        let files = await deliverable("", local);
         if (isRefusal(files)) return files;
         const provider = await options.launch.pick(input.projectId, input.provider);
         const asked = await folderTrust(input, provider, root);
@@ -298,7 +294,7 @@ export function gatewayControl(options: {
         const ledger = options.ledger?.(provider) ?? null;
         // FB-49 P13: a plugin whose ledger the core keeps gets its launch files reserved (a
         // concurrent use is `upload_sent`), linked into the new session and marked sent.
-        const ids = ledger === null ? [] : [...new Set(input.attachments ?? [])];
+        const ids = ledger === null ? [] : [...new Set(local ?? [])];
         if (ids.length > 0) {
           try {
             uploads.reserve(ids);
@@ -313,7 +309,7 @@ export function gatewayControl(options: {
         try {
           // Checked again under the reservation: another message may have taken them meanwhile.
           if (ids.length > 0) {
-            files = await deliverable("", input.attachments);
+            files = await deliverable("", local);
             if (isRefusal(files)) return files;
           }
           const merged: Record<string, string> = { ...input.options };
@@ -327,15 +323,13 @@ export function gatewayControl(options: {
               projectRoot: root,
               prompt: input.prompt,
               attachments: files,
+              ...(far ? uploadsThere(input.attachments) : {}),
               ...(input.title !== undefined ? { title: input.title } : {}),
               ...(input.model !== undefined ? { model: input.model } : {}),
               ...(input.effort !== undefined ? { effort: input.effort } : {}),
               options: merged,
               ...(input.deviceId !== undefined ? { deviceId: input.deviceId } : {}),
-              ...(input.trustFolder !== undefined &&
-              (options.machineOf?.project(input.projectId) ?? null) !== null
-                ? { trustFolder: input.trustFolder }
-                : {}),
+              ...(input.trustFolder !== undefined && far ? { trustFolder: input.trustFolder } : {}),
               ...commandOf(input),
             });
           } catch (error) {
@@ -399,12 +393,13 @@ export function gatewayControl(options: {
         if (known === null && byPrefix === null && input.sessionId.includes(":")) {
           return refusedOf(new ApiError(404, ErrorCodes.sessionNotFound, "Unknown session."));
         }
-        if ((input.attachments?.length ?? 0) > 0 && machine !== null) return noFilesForMachines();
+        const local = machine === null ? input.attachments : undefined;
         const send = (files: OpArgs<"session.message">["attachments"]) =>
           gateway.call(target, "session.continue", {
             sessionId: input.sessionId,
             text: input.text,
             attachments: files,
+            ...(machine === null ? {} : uploadsThere(input.attachments)),
             ...(input.model !== undefined ? { model: input.model } : {}),
             ...(input.effort !== undefined ? { effort: input.effort } : {}),
             options:
@@ -421,7 +416,7 @@ export function gatewayControl(options: {
               kind: "continue",
               sessionId: input.sessionId,
               text: input.text,
-              ids: input.attachments,
+              ids: local,
               messageId: `msg_${ulid()}`,
               deviceId: input.deviceId,
             },
@@ -430,7 +425,7 @@ export function gatewayControl(options: {
           if (isRefusal(done)) return done;
           return { ok: true, sessionId: done.sessionId, firstUuid: null } as LaunchOutcome;
         }
-        const files = await deliverable(input.sessionId, input.attachments);
+        const files = await deliverable(input.sessionId, local);
         if (isRefusal(files)) return files;
         const value = await send(files);
         return { ok: true, sessionId: value.sessionId, firstUuid: null } as LaunchOutcome;
@@ -438,18 +433,15 @@ export function gatewayControl(options: {
     },
     async message(input) {
       return guard(async () => {
-        if (
-          (input.attachments?.length ?? 0) > 0 &&
-          (options.machineOf?.session(input.sessionId) ?? null) !== null
-        ) {
-          return noFilesForMachines();
-        }
+        const far = (options.machineOf?.session(input.sessionId) ?? null) !== null;
+        const local = far ? undefined : input.attachments;
         const hubMessageId = `msg_${ulid()}`;
         const send = (files: OpArgs<"session.message">["attachments"]) =>
           gateway.call({ sessionId: input.sessionId }, "session.message", {
             sessionId: input.sessionId,
             text: input.text,
             attachments: files,
+            ...(far ? uploadsThere(input.attachments) : {}),
             origin: input.origin ?? "user",
             hubMessageId,
             ...(input.deviceId !== undefined ? { deviceId: input.deviceId } : {}),
@@ -464,7 +456,7 @@ export function gatewayControl(options: {
               kind: input.origin === "watchdog" ? "watchdog" : "message",
               sessionId: input.sessionId,
               text: input.text,
-              ids: input.attachments,
+              ids: local,
               messageId: hubMessageId,
               deviceId: input.deviceId,
             },
@@ -473,7 +465,7 @@ export function gatewayControl(options: {
           if (isRefusal(done)) return done;
           value = done;
         } else {
-          const files = await deliverable(input.sessionId, input.attachments);
+          const files = await deliverable(input.sessionId, local);
           if (isRefusal(files)) return files;
           value = await send(files);
         }

@@ -194,6 +194,8 @@ export interface TestApiOptions {
   webDist?: string;
   /** FB-106: the state of the folder of one's own interface. */
   ownInterface?: NonNullable<ApiContext["ownInterface"]>;
+  /** FB-83 R6: files of other computers' sessions. */
+  machineFiles?: NonNullable<ApiContext["machineFiles"]>;
   allowedHosts?: string[];
   /** The tunnel origin (AD-71); shows in `meta` and joins the guard's remote set. */
   remoteOrigin?: string;
@@ -650,6 +652,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     log: capture,
     webDist: options.webDist ?? join(dir, "no-web"),
     ...(options.ownInterface ? { ownInterface: options.ownInterface } : {}),
+    ...(options.machineFiles ? { machineFiles: options.machineFiles } : {}),
     db,
     bus,
     auth,

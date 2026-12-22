@@ -20,6 +20,7 @@ import type { ConversationHub } from "../domain/conversation-hub.ts";
 import type { FolderRunner } from "../domain/folders-child.ts";
 import type { ProjectHistory } from "../domain/history.ts";
 import type { OwnInterface } from "../domain/interface-child.ts";
+import type { MachineFiles } from "../domain/machine-bytes.ts";
 import type { Metrics } from "../domain/metrics/index.ts";
 import type { Roster } from "../domain/roster.ts";
 import type { UploadService } from "../domain/uploads.ts";
@@ -163,6 +164,8 @@ export interface ApiContext {
   artifacts: ArtifactService;
   /** FB-62: uploaded files, kept 12 h in the state dir (the upload routes). */
   uploads: UploadService;
+  /** FB-83 R6: files of other computers' sessions; absent: there are none. */
+  machineFiles?: MachineFiles;
   /** Web Push (E06 story 3, AD-74): the key, the subscription checks and the sender. */
   push: PushContext;
   /** FB-49 (AD-111): `Snapshot.providers`, from the provider runtime; absent leaves the field out. */
