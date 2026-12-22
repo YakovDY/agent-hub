@@ -88,6 +88,7 @@ main() {
   if [ -n "$TTY_IN" ]; then
     exec "$NODE" "$CLI" setup $PASS <"$TTY_IN"
   fi
+  # shellcheck disable=SC2086  # as above
   exec "$NODE" "$CLI" setup $PASS
 }
 

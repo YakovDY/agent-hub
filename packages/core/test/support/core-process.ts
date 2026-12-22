@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Meta } from "@agent-hub/contract";
 import { ipc } from "@agent-hub/platform/ipc";
+import { SANDBOX } from "./sandbox.ts";
 
 export const CORE_MAIN = fileURLToPath(new URL("../../src/main.ts", import.meta.url));
 export const BASE_API = 47800;
@@ -29,6 +30,18 @@ export interface StartCoreOptions {
   env?: Record<string, string>;
 }
 
+/**
+ * A Claude Code profile of the test's own that trusts `sandbox/` (FB-95). Without it a launch would
+ * read the trust and the transcripts of whoever runs the tests, and pass on that Mac only.
+ */
+function testProfile(home: string): string {
+  const dir = join(home, "claude-profile");
+  mkdirSync(dir, { recursive: true });
+  const projects = { [SANDBOX.replace(/[\\/]+$/, "")]: { hasTrustDialogAccepted: true } };
+  writeFileSync(join(dir, ".claude.json"), JSON.stringify({ projects }));
+  return dir;
+}
+
 export function startCore(
   home: string,
   offset: number,
@@ -40,6 +53,7 @@ export function startCore(
       AGENT_HUB_HOME: home,
       AGENT_HUB_PORT_OFFSET: String(offset),
       AGENT_HUB_DEV: options.dev ? "1" : "",
+      CLAUDE_CONFIG_DIR: testProfile(home),
       ...options.env,
     },
     stdio: ["ignore", "ignore", "pipe"],

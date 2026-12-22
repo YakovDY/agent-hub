@@ -25,7 +25,10 @@ afterEach(() => {
 
 /** Lets real promises (key signing, response bodies) run without moving the clock. */
 async function settle(done?: () => boolean): Promise<void> {
-  for (let i = 0; i < 500; i += 1) {
+  // Signing runs on a thread of its own, so a wait is bounded by real time (`performance` is not
+  // faked), never by a number of turns: 500 of them pass in a few milliseconds.
+  const until = performance.now() + 5000;
+  for (let i = 0; performance.now() < until; i += 1) {
     await new Promise((resolve) => setImmediate(resolve));
     if (done ? done() : i > 30) return;
   }

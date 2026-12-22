@@ -8,7 +8,7 @@
  * re-reads hosts whose frames were lost.
  */
 import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
 import type { PermissionRequestFrame, ReadyFrame } from "@agent-hub/contract/host";
@@ -685,11 +685,17 @@ describe("host watcher", { timeout: 20_000 }, () => {
     });
     watching.start();
     cleanup.push(() => watching.stop());
-    // macOS starts the directory's event stream asynchronously; under a loaded parallel run its
-    // events can take seconds (the 10 s rescan covers that in the core).
+    // macOS starts the directory's event stream asynchronously, on a loaded machine only after the
+    // socket is there: that event is then lost for good (the 10 s rescan covers it in the core), so
+    // the directory is changed until the watch notices.
     await sleep(200);
     await fake(S1);
-    await until("linked", () => h.links.get(S1) !== undefined, 8000);
+    const nudge = setInterval(() => writeFileSync(join(dir, "nudge.tmp"), ""), 250);
+    try {
+      await until("linked", () => h.links.get(S1) !== undefined, 8000);
+    } finally {
+      clearInterval(nudge);
+    }
     expect(h.wire(S1)).toMatchObject({ holder: "host" });
   });
 });

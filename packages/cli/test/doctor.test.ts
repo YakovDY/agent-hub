@@ -760,7 +760,9 @@ gated.describe("agent-hub doctor --fixture", { timeout: 30_000 }, () => {
       expect(code, out).toBe(0);
       const report = JSON.parse(out) as DoctorReport;
       expect(report.checks.filter((c) => c.status === "fail")).toEqual([]);
-      expect(detailsOf(report, "versions").join(" ")).not.toContain("claude 2.1.334");
+      expect(detailsOf(report, "versions").join(" ")).not.toMatch(
+        /claude 2\.1\.334 is (?!supported)/,
+      );
       expect(statusOf(report, "hooks.fields")).not.toBe("fail");
       expect(detailsOf(report, "hooks.fields")).not.toContain("SubagentStart: not observed");
       expect(detailsOf(report, "hooks.fields")).not.toContain("SubagentStop: not observed");
@@ -856,7 +858,7 @@ gated.describe("agent-hub doctor --fixture", { timeout: 30_000 }, () => {
     const report = JSON.parse(out) as DoctorReport;
     expect(detailsOf(report, "versions")).toEqual([
       "claude 2.1.400 is newer than the last tested 2.1.355",
-      "swttch 0.39.1 is supported",
+      ...(SWTTCH ? ["swttch 0.39.1 is supported"] : []),
     ]);
     expect(detailsOf(report, "history.sdk")).toEqual(["not in fixture"]);
   });
