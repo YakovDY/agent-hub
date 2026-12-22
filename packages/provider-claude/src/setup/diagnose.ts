@@ -5,12 +5,14 @@
  * baseline. The CLI reads the core's census and status and passes them in; the generic checks
  * (service, push, remote) stay in the CLI.
  */
+
 import {
   type DiagnoseInput,
   SetupCannotRunError,
   type SetupCheck,
   type SetupContext,
 } from "@agent-hub/contract/provider/setup";
+import { readNpmPins } from "@agent-hub/platform/npm-package";
 import { swttchSupported } from "../swttch/supported.ts";
 import {
   agentsCensusCheck,
@@ -111,6 +113,15 @@ function fixtureChecks(ctx: SetupContext, dir: string): SetupCheck[] {
   ];
 }
 
+/** FB-105: the version the bundle pins, or null (a checkout, a bundle without a pin). */
+function sdkPin(ctx: SetupContext): string | null {
+  try {
+    return readNpmPins(ctx.repoRoot)[0]?.version ?? null;
+  } catch {
+    return null;
+  }
+}
+
 async function liveChecks(ctx: SetupContext, input: DiagnoseInput): Promise<SetupCheck[]> {
   const inputs = claudeInputs(ctx);
   const paths = claudePaths(ctx);
@@ -163,7 +174,9 @@ async function liveChecks(ctx: SetupContext, input: DiagnoseInput): Promise<Setu
     checks.push(historyCheck(census.census.history));
     checks.push(subagentTraceCheck(census.census.subagentMetaKeys, "live"));
     checks.push(permissionPromptCheck(recordedPrompt, NO_RECORDED_PROMPT));
-    checks.push(sdkVersionCheck(readSdkVersion(inputs.sdkPackagePath), supported.sdk, "live"));
+    checks.push(
+      sdkVersionCheck(readSdkVersion(inputs.sdkPackagePath), supported.sdk, "live", sdkPin(ctx)),
+    );
     checks.push(
       conversationSdkCheck(recorded, "no recorded conversation for this Claude Code version"),
     );
@@ -180,7 +193,9 @@ async function liveChecks(ctx: SetupContext, input: DiagnoseInput): Promise<Setu
     checks.push(skipped("history.sdk", why));
     checks.push(skipped("subagents.trace", why));
     checks.push(permissionPromptCheck(recordedPrompt, NO_RECORDED_PROMPT));
-    checks.push(sdkVersionCheck(readSdkVersion(inputs.sdkPackagePath), supported.sdk, "live"));
+    checks.push(
+      sdkVersionCheck(readSdkVersion(inputs.sdkPackagePath), supported.sdk, "live", sdkPin(ctx)),
+    );
     checks.push(
       conversationSdkCheck(recorded, "no recorded conversation for this Claude Code version"),
     );

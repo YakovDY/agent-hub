@@ -391,6 +391,13 @@ describe("doctor checks (pure)", () => {
     });
     expect(sdkVersionCheck(null, SDK_RANGE, "live").status).toBe("fail");
     expect(sdkVersionCheck("0.3.100", SDK_RANGE, "fixture").status).toBe("warn");
+    // FB-105: in a bundle with a pin, anything but the pinned version names the remedy.
+    expect(sdkVersionCheck("0.3.333", SDK_RANGE, "live", "0.3.333").status).toBe("pass");
+    for (const found of [null, "0.3.400"]) {
+      const check = sdkVersionCheck(found, SDK_RANGE, "live", "0.3.333");
+      expect(check.status).toBe("fail");
+      expect(check.details.join(" ")).toContain('run "agent-hub setup"');
+    }
     expect(sdkVersionCheck(null, SDK_RANGE, "fixture")).toMatchObject({
       status: "warn",
       details: ["not in fixture"],

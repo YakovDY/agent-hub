@@ -10,7 +10,7 @@ Everything runs on your own computer. There is no agent-hub server and no accoun
 
 *Invented projects and a fake agent. The interface is in Ukrainian only today.*
 
-**Contents:** [Is it for you?](#is-it-for-you) · [What it does](#what-it-does-today) · [How it looks](#how-it-looks) · [Install](#install) · [Security](#security) · [Similar projects](#similar-projects) · [How it is built](#how-it-is-built) · [Extend it](#extend-it) · [Develop](#develop-and-test) · [Status](#project-status)
+**Contents:** [Is it for you?](#is-it-for-you) · [What it does](#what-it-does-today) · [How it looks](#how-it-looks) · [Install](#install) · [Security](#security) · [Your account and Anthropic's terms](#claude-code-your-account-and-anthropics-terms) · [Similar projects](#similar-projects) · [How it is built](#how-it-is-built) · [Extend it](#extend-it) · [Develop](#develop-and-test) · [Status](#project-status)
 
 ## Is it for you?
 
@@ -91,7 +91,7 @@ irm https://github.com/YakovDY/agent-hub/releases/latest/download/install.ps1 | 
 
 ### What the installer does
 
-It downloads one archive, compares it with the checksum in the release, unpacks it and runs `agent-hub setup`. Setup checks Claude Code, picks free ports, **shows its plan and asks before it changes anything**, then opens the hub in your browser.
+It downloads one archive, compares it with the checksum in the release, unpacks it and runs `agent-hub setup`. The archive does not hold Anthropic's [Agent SDK](https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk) ("All rights reserved"): setup first fetches the one version the release names, about 1.5 MB, from the npm registry to your computer, checks its SHA-512 and says so, with a link to Anthropic's terms. An update does the same when the version changes, before the running hub is stopped. Without access to npm, the message names the address to download and the folder to put the file in. Setup then checks Claude Code, picks free ports, **shows its plan and asks before it changes anything**, then opens the hub in your browser.
 
 It changes these things on your computer:
 
@@ -155,6 +155,13 @@ An install from the code runs from this folder, so keep the folder. It does not 
 - **Plugins run with your rights.** Connect only those you have read.
 
 Details and how to report a problem: [SECURITY.md](SECURITY.md).
+
+## Claude Code, your account and Anthropic's terms
+
+- **Your own Claude Code.** The hub starts the Claude Code that you installed and signed in to yourself. It does this through Anthropic's [Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview).
+- **Your sign-in stays with Claude Code.** The hub never asks for it, stores it or passes it on to anyone. Of your account it uses only this: whether you are signed in, which plan you have and how much of its limits is used. If the hub's own environment holds an API key (`ANTHROPIC_API_KEY`), the Claude Code it starts gets it, as from a terminal.
+- **The terms.** Your use of Claude Code stays under Anthropic's terms: [Legal and compliance](https://code.claude.com/docs/en/legal-and-compliance), [Agent SDK overview](https://code.claude.com/docs/en/agent-sdk/overview). For products built on the Agent SDK they name an API key as the way to sign in; they do not describe a tool that you run only for yourself.
+- **Independent.** agent-hub is not a product of Anthropic and is not endorsed by it.
 
 ## Similar projects
 

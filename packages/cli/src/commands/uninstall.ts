@@ -17,6 +17,7 @@ import { join, relative, sep } from "node:path";
 import { CLAUDE_PACKAGE } from "@agent-hub/core/internal/config-defaults";
 import { ipc as defaultIpc } from "@agent-hub/platform/ipc";
 import { installRoot, listVersions, readCurrent, removeCurrent } from "@agent-hub/platform/layout";
+import { NPM_DIR } from "@agent-hub/platform/npm-package";
 import type { ServiceManager } from "@agent-hub/platform/service";
 import {
   hostPlatform,
@@ -173,6 +174,9 @@ function bundleLines(
     ];
   }
   const lines = [`Bundle: ${current} (${pointer ? "remove" : "not our link: leave"})`];
+  if (existsSync(join(root, NPM_DIR))) {
+    lines.push(`Kept package files: ${join(root, NPM_DIR)} (remove)`);
+  }
   if (hostPlatform(ctx) === "win32") {
     lines.push(
       `Bundle versions stay (this node.exe runs from one): ${removeFoldersCommand(folders)}`,
@@ -399,12 +403,14 @@ export async function uninstallCommand(
         );
       } else if (hostPlatform(ctx) === "win32") {
         removeCurrent(root);
+        rmSync(join(root, NPM_DIR), { recursive: true, force: true });
         io.out(
           `Left the version folders (this node.exe runs from one). Remove them with:\n  ${removeFoldersCommand(folders)}\n`,
         );
       } else {
         removeCurrent(root);
         for (const folder of folders) rmSync(folder, { recursive: true, force: true });
+        rmSync(join(root, NPM_DIR), { recursive: true, force: true });
         for (const dir of [join(root, "versions"), root]) {
           try {
             rmdirSync(dir);

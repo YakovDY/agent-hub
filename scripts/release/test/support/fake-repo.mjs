@@ -3,7 +3,17 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { SDK_PACKAGE, SDK_USERS } from "../../lib/sdk.mjs";
 import { BUNDLE_PACKAGES } from "../../lib/stage.mjs";
+
+export const SDK_VERSION = "0.3.333";
+export const SDK_INTEGRITY = `sha512-${"A".repeat(86)}==`;
+
+/** The lockfile's part that the build reads. */
+export const fakeLock = (version = SDK_VERSION) =>
+  JSON.stringify({
+    packages: { [`node_modules/${SDK_PACKAGE}`]: { version, integrity: SDK_INTEGRITY } },
+  });
 
 export function put(path, text = "x", mode = 0o644) {
   mkdirSync(dirname(path), { recursive: true });
@@ -19,11 +29,16 @@ export function tmp(prefix = "rel-test-") {
 export function fakeRepo(version = "1.2.3") {
   const repo = tmp("rel-repo-");
   put(join(repo, "package.json"), JSON.stringify({ name: "x", version }));
+  put(join(repo, "package-lock.json"), fakeLock());
   for (const { name, dist = true, extra = [] } of BUNDLE_PACKAGES) {
     const dir = join(repo, "packages", name);
     put(
       join(dir, "package.json"),
-      JSON.stringify({ name: `@agent-hub/${name}`, version: "0.0.0" }),
+      JSON.stringify({
+        name: `@agent-hub/${name}`,
+        version: "0.0.0",
+        ...(SDK_USERS.includes(name) ? { dependencies: { [SDK_PACKAGE]: SDK_VERSION } } : {}),
+      }),
     );
     if (dist) {
       put(join(dir, "dist", "main.js"), `// ${name}`);
@@ -61,6 +76,16 @@ export function fakeDeps(extra = {}) {
   put(
     join(m, "@s", "pkg", "package.json"),
     pkg({ name: "@s/pkg", version: "2.0.0", license: "ISC" }),
+  );
+  // Installed with the rest, left out of the bundle; its peers stay.
+  put(
+    join(m, "@anthropic-ai", "claude-agent-sdk", "package.json"),
+    pkg({ name: SDK_PACKAGE, version: SDK_VERSION, license: "SEE LICENSE IN README.md" }),
+  );
+  put(join(m, "@anthropic-ai", "claude-agent-sdk", "sdk.mjs"), "export {}");
+  put(
+    join(m, "@anthropic-ai", "sdk", "package.json"),
+    pkg({ name: "@anthropic-ai/sdk", version: "3.0.0", license: "Apache-2.0" }),
   );
   put(join(m, ".package-lock.json"), "{}");
   mkdirSync(join(m, "@agent-hub"), { recursive: true });

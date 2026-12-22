@@ -601,7 +601,9 @@ export function resumeDecision(run: UpdateRun | null): "none" | "forward" | "ret
 /**
  * Finishes a run that was killed on the way (called by `agent-hub update` and by the core at its
  * start): from `start` or `watch` the new version is only watched (and started when it is not
- * running); from any earlier step, or from the way back itself, it returns.
+ * running); from any earlier step, or from the way back itself, it returns. Killed in `prepare`
+ * (which may wait minutes for npm) with the old core still answering, nothing was touched yet:
+ * the record is only closed, and the core is not stopped.
  */
 export async function resumeRun(deps: RunDeps): Promise<RunOutcome> {
   const file = readUpdateFile(deps.stateDir);
@@ -617,6 +619,18 @@ export async function resumeRun(deps: RunDeps): Promise<RunOutcome> {
       acceptSettings: record.acceptSettings,
     });
     await run.adopt();
+    if (
+      record.step === "prepare" &&
+      deps.currentVersion() === record.from &&
+      (await deps.meta())?.coreVersion === record.from
+    ) {
+      try {
+        deps.removeFile(`${deps.backupPath(record.from, record.to)}.check`);
+      } catch {
+        // a leftover copy is harmless
+      }
+      return run.finish("failed", "interrupted");
+    }
     return decision === "forward"
       ? await forward(deps, run)
       : await giveBack(deps, run, "interrupted");

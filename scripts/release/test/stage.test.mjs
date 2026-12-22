@@ -1,9 +1,20 @@
 import { chmodSync, existsSync, lstatSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+import { sdkPin } from "../lib/sdk.mjs";
 import { copyTree, productionProblems, stageVersion } from "../lib/stage.mjs";
 import { walk } from "../lib/util.mjs";
-import { fakeDeps, fakeNode, fakeRepo, link, put, tmp } from "./support/fake-repo.mjs";
+import {
+  fakeDeps,
+  fakeLock,
+  fakeNode,
+  fakeRepo,
+  link,
+  put,
+  SDK_INTEGRITY,
+  SDK_VERSION,
+  tmp,
+} from "./support/fake-repo.mjs";
 
 const made = [];
 const track = (d) => {
@@ -45,6 +56,13 @@ describe("stageVersion", () => {
       commit: "abc",
       node: "26.0.0",
       settings: "s".repeat(64),
+      npm: [
+        {
+          name: "@anthropic-ai/claude-agent-sdk",
+          version: SDK_VERSION,
+          integrity: SDK_INTEGRITY,
+        },
+      ],
     });
     expect(rel).toContain("node/bin/node");
     expect(rel).toContain("node/LICENSE");
@@ -75,6 +93,16 @@ describe("stageVersion", () => {
     expect(text).toContain("@s/pkg 2.0.0");
     expect(text).toContain("Node licence");
   });
+  it("leaves the Agent SDK out, keeps its peers and says where it comes from", () => {
+    expect(rel.filter((r) => r.includes("claude-agent-sdk"))).toEqual([]);
+    expect(rel).toContain("node_modules/@anthropic-ai/sdk/package.json");
+    const text = readFileSync(join(out, "THIRD-PARTY-LICENSES.txt"), "utf8");
+    expect(text).toContain("@anthropic-ai/sdk 3.0.0");
+    const [before, after] = text.split("Not in this archive");
+    expect(before).not.toContain("claude-agent-sdk");
+    expect(after).toContain(`@anthropic-ai/claude-agent-sdk ${SDK_VERSION}`);
+    expect(after).toContain("All rights reserved");
+  });
   it("puts node.exe under node/ on Windows", () => {
     const win = walk(stage("win32-x64")).map((i) => i.rel);
     expect(win).toContain("node/node.exe");
@@ -100,6 +128,23 @@ describe("stageVersion", () => {
 });
 
 describe("what a bundle cannot carry", () => {
+  it("refuses the SDK's platform package and a second copy of the SDK", () => {
+    for (const path of [
+      "@anthropic-ai/claude-agent-sdk-linux-x64/claude",
+      "pkg/node_modules/@anthropic-ai/claude-agent-sdk/package.json",
+    ]) {
+      const { deps } = fakeDeps({ [path]: "{}" });
+      expect(() => stage("linux-x64", deps)).toThrow(/must not be in a bundle/);
+    }
+  });
+  it("refuses a lockfile and package.json files that name different versions", () => {
+    const { repo } = fakeRepo();
+    track(repo);
+    put(join(repo, "package-lock.json"), fakeLock("0.3.334"));
+    expect(() => sdkPin(repo)).toThrow(/names .* 0\.3\.333, package-lock\.json has 0\.3\.334/);
+    put(join(repo, "package-lock.json"), JSON.stringify({ packages: {} }));
+    expect(() => sdkPin(repo)).toThrow(/no version and SHA-512/);
+  });
   it("refuses a link", () => {
     const dir = track(tmp());
     put(join(dir, "real"), "x");

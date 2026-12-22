@@ -135,6 +135,15 @@ describe("install.sh", () => {
     expect(readdirSync(join(r.root, "versions"))).toEqual(["1.0.0"]);
   });
 
+  it("copies the SDK's file from the release folder into npm/, and no other package", async () => {
+    const dir = release();
+    writeFileSync(join(dir, "claude-agent-sdk-0.3.333.tgz"), "x");
+    writeFileSync(join(dir, "claude-agent-sdk-linux-x64-0.3.333.tgz"), "x");
+    const r = await install(["--from", dir, "--yes"]);
+    expect(r.code).toBe(0);
+    expect(readdirSync(join(r.root, "npm"))).toEqual(["claude-agent-sdk-0.3.333.tgz"]);
+  });
+
   it("downloads from a server, and a second run reuses the version without fetching the archive", async () => {
     const dir = release();
     const hits = [];
