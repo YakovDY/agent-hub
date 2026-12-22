@@ -25,11 +25,12 @@ import {
 } from "node:http";
 import { request as httpsRequest } from "node:https";
 import type { Writable } from "node:stream";
-import { CORE_BYTES_FEATURE, ErrorCodes } from "@agent-hub/contract";
+import { CORE_BYTES_FEATURE, ErrorCodes, UPLOAD_NAME_HEADER, Upload } from "@agent-hub/contract";
 import { BYTES_TICKET_HEADER, type OpArgs, type OpValue } from "@agent-hub/contract/provider/v2";
 import { REASON_OUTDATED, remoteSessionId } from "./forward.ts";
 import { SYSTEM_TIMERS, type Timers } from "./http.ts";
 import type { RemoteLink } from "./link.ts";
+import { shiftTimes, tolerantParse } from "./parse.ts";
 import { notSent, refusal } from "./send.ts";
 
 export const TICKET_MS = 60_000;
@@ -45,6 +46,7 @@ export const DOWNLOAD_SLOTS = 4;
 export const QUEUE_MAX = 20;
 const MAX_TICKETS = 64;
 const MAX_ERROR_BYTES = 4096;
+const MAX_UPLOAD_ANSWER_BYTES = 64 * 1024;
 const CHANGED_HEADER = "x-agent-hub-changed";
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
@@ -60,6 +62,7 @@ const CODES_THERE: ReadonlySet<string> = new Set([
   ErrorCodes.uploadBoundElsewhere,
   ErrorCodes.uploadTooLarge,
   ErrorCodes.uploadQuota,
+  ErrorCodes.lengthRequired,
   ErrorCodes.rateLimited,
 ]);
 
@@ -492,6 +495,57 @@ export function createBytes(link: RemoteLink, options: BytesOptions = {}): Bytes
     }
   };
 
+  /** Sends the body there once: what is gone cannot be sent again, not even after a 401. */
+  const upload = async (
+    transfer: Transfer,
+    args: Extract<Args, { kind: "upload" }>,
+    request: IncomingMessage,
+  ): Promise<void> => {
+    if (request.headers["content-length"] !== String(args.length)) {
+      return transfer.fail(ErrorCodes.channelFailed);
+    }
+    const made = await call(transfer, args, "POST", {
+      "content-type": "application/octet-stream",
+      "content-length": args.length,
+      [UPLOAD_NAME_HEADER]: encodeURIComponent(args.name.toWellFormed()),
+    });
+    if (made === null) return;
+    const sending = transfer.pipe(request, made.upstream, args.length, "sink").then(
+      () => {
+        made.upstream.end();
+        return "sent";
+      },
+      (error: Error) => error.message,
+    );
+    // The other hub may refuse the file before it took all of it.
+    const first = await Promise.race([sending, made.response.then(() => "answered")]);
+    if (first === "silent" || first === "length") {
+      return transfer.fail(ErrorCodes.transferInterrupted);
+    }
+    // Also after a broken write: its refusal may still be on the way.
+    const there = await answerThere(transfer, made.response, ANSWER_MS);
+    if (there === null) return transfer.fail(ErrorCodes.transferInterrupted);
+    there.on("error", () => {});
+    if (there.statusCode === 401) {
+      link.forgetToken(made.token);
+      return transfer.fail(ErrorCodes.transferInterrupted);
+    }
+    // It waited too long for the body: the link, not the file.
+    if (there.statusCode === 408) return transfer.fail(ErrorCodes.transferInterrupted);
+    if (there.statusCode !== 201) return transfer.fail(await codeThere(transfer, there));
+    let stored: Upload | null = null;
+    try {
+      stored = tolerantParse(
+        Upload,
+        JSON.parse(await readSmall(transfer, there, MAX_UPLOAD_ANSWER_BYTES)),
+      );
+    } catch {
+      stored = null;
+    }
+    if (stored === null) return transfer.fail(ErrorCodes.channelFailed);
+    answer(transfer.response, 200, shiftTimes(stored, link.clockOffsetMs));
+  };
+
   const run = async (
     args: Args,
     request: IncomingMessage,
@@ -504,7 +558,7 @@ export function createBytes(link: RemoteLink, options: BytesOptions = {}): Bytes
     try {
       release = await (args.kind === "upload" ? slots.upload : slots.download).take(transfer);
       if (release === null) return transfer.fail(ErrorCodes.rateLimited);
-      if (args.kind === "upload") transfer.fail(ErrorCodes.channelFailed);
+      if (args.kind === "upload") await upload(transfer, args, request);
       else await download(transfer, args);
     } catch {
       transfer.fail(transfer.sent ? ErrorCodes.transferInterrupted : ErrorCodes.machineUnreachable);

@@ -16,11 +16,13 @@ import {
   openSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
   writeSync,
 } from "node:fs";
+import { request as httpRequest } from "node:http";
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -100,6 +102,12 @@ class FakeAgent {
     return reply;
   }
 
+  /** What the plugin sent the agent for the command that carried `text`. */
+  async got(cmd: string, text: string): Promise<Array<Record<string, unknown>>> {
+    const inbox = (await this.script("script.inbox")).inbox as Array<Record<string, unknown>>;
+    return inbox.filter((one) => one.cmd === cmd && (one.text === text || one.prompt === text));
+  }
+
   stop(): void {
     this.child?.kill();
     rmSync(this.dir, { recursive: true, force: true });
@@ -160,6 +168,70 @@ async function digest(response: Response): Promise<{ bytes: number; sha256: stri
   return { bytes, sha256: hash.digest("hex") };
 }
 
+interface Answer {
+  status: number;
+  body: { uploadId?: string; bytes?: number; name?: string; sessionId?: string | null } & {
+    error?: { code: string };
+  };
+}
+
+/** The first bytes of an MP4: a video may be 200 MB, anything else 50. */
+const VIDEO_HEAD = Buffer.from("00000018667479706d70343200000000", "hex");
+
+/**
+ * An upload sent piece by piece, as a browser does. `stopAt`: after that many bytes nothing
+ * more is sent until the caller ends the request.
+ */
+function send(
+  url: string,
+  token: string,
+  file: { name: string; size: number; head?: Buffer; stopAt?: number },
+) {
+  const made = httpRequest(url, {
+    method: "POST",
+    agent: false,
+    headers: {
+      authorization: `Bearer ${token}`,
+      "x-upload-name": encodeURIComponent(file.name),
+      "content-length": file.size,
+    },
+  });
+  const hash = createHash("sha256");
+  const answer = new Promise<Answer>((resolve, reject) => {
+    made.on("error", reject);
+    made.on("response", (response) => {
+      let text = "";
+      response.setEncoding("utf8");
+      response.on("data", (chunk: string) => {
+        text += chunk;
+      });
+      response.on("end", () =>
+        resolve({ status: response.statusCode ?? 0, body: JSON.parse(text) }),
+      );
+      response.on("error", reject);
+    });
+  });
+  const head = file.head ?? VIDEO_HEAD;
+  const piece = Buffer.alloc(MB, 7);
+  let sent = 0;
+  const limit = file.stopAt ?? file.size;
+  const more = (): void => {
+    while (sent < limit && !made.destroyed && !made.writableEnded) {
+      const next = Buffer.from(piece.subarray(0, Math.min(MB, limit - sent)));
+      if (sent === 0) head.copy(next);
+      sent += next.length;
+      hash.update(next);
+      if (!made.write(next)) {
+        made.once("drain", more);
+        return;
+      }
+    }
+    if (sent === file.size) made.end();
+  };
+  more();
+  return { made, answer, sent: () => sent, sha256: () => hash.digest("hex") };
+}
+
 interface Hub {
   core: DevCore;
   client: HubClient;
@@ -177,6 +249,7 @@ describe.skipIf(process.platform === "win32")(
     let b: Hub;
     let proxy: CutProxy;
     let pc: string;
+    let project: string;
 
     async function hub(config: Record<string, unknown>): Promise<Hub> {
       const core = await startDevCore({ ...config, artifactMaxBytes: 700 * MB });
@@ -258,6 +331,10 @@ describe.skipIf(process.platform === "win32")(
       });
       await online();
       await until("their session", () => session(s1()));
+      project = await until("their project", async () => {
+        const found = (await a.client.snapshot()).projects.find((one) => one.provider === pc);
+        return found?.projectId;
+      });
     }, 90_000);
 
     afterAll(async () => {
@@ -371,6 +448,180 @@ describe.skipIf(process.platform === "win32")(
       proxy.restore();
       await online();
       expect((await digest(await get(fileUrl("half.bin")))).bytes).toBe(4 * MB);
+    });
+
+    const uploadsThere = () => filesUnder(join(b.core.home, "uploads"));
+    const upload = (
+      file: Parameters<typeof send>[2],
+      query = `?sessionId=${encodeURIComponent(s1())}`,
+    ) => send(`${a.core.baseUrl}/api/v1/uploads${query}`, a.client.token, file);
+    const stored = async (name: string, query?: string): Promise<string> => {
+      const answer = await upload({ name, size: 64, head: Buffer.from(MARK.bytes) }, query).answer;
+      expect(answer.status, JSON.stringify(answer.body)).toBe(201);
+      return answer.body.uploadId as string;
+    };
+    const command = (name: string, body: Record<string, unknown>) => a.client.command(name, body);
+    const say = (text: string, attachments: string[]) =>
+      command("sessions.sendMessage", { sessionId: s1(), text, attachments });
+    const accepted = async (answer: Promise<{ status: number; body: unknown }>) => {
+      const got = await answer;
+      expect(got.status, JSON.stringify(got.body)).toBe(200);
+      return (got.body as { result: { sessionId?: string } }).result;
+    };
+    /** The files the agent over there got with its command, read from where it was told. */
+    const delivered = async (cmd: string, text: string) => {
+      const got = await agent.got(cmd, text);
+      expect(got, `${cmd} ${text}`).toHaveLength(1);
+      return (got[0]?.attachments as Array<{ uploadId: string; path: string }>) ?? [];
+    };
+
+    it("sends the files of a message, a launch and a continue to that computer", async () => {
+      const id = await stored(`${MARK.name}.txt`);
+      await accepted(say("with a file", [id]));
+      const [file] = await delivered("message", "with a file");
+      expect(file?.uploadId).toBe(id);
+      expect(file?.path.startsWith(realpathSync(join(b.core.home, "uploads")))).toBe(true);
+      expect(readFileSync(file?.path as string, "utf8").startsWith(MARK.bytes)).toBe(true);
+      expect(await codeOfAnswer(say("again", [id]))).toEqual([409, "upload_sent"]);
+
+      const staged = await stored("plan.txt", `?projectId=${project}`);
+      const launched = await accepted(
+        command("sessions.launch", {
+          projectId: project,
+          prompt: "start with a file",
+          attachments: [staged],
+          options: { mode: "fast" },
+        }),
+      );
+      expect(launched.sessionId).toMatch(new RegExp(`^${pc}:`));
+      expect((await delivered("launch", "start with a file"))[0]?.uploadId).toBe(staged);
+
+      await accepted(command("sessions.stop", { sessionId: s1() }));
+      await until("resting", async () => (await session(s1()))?.live === false);
+      const resumed = await stored("more.txt");
+      await accepted(
+        command("sessions.continue", { sessionId: s1(), text: "go on", attachments: [resumed] }),
+      );
+      expect((await delivered("continue", "go on"))[0]?.uploadId).toBe(resumed);
+      await online();
+    });
+
+    it("takes no id of the other computer's store", async () => {
+      const here = await stored("here.txt", "");
+      expect(await codeOfAnswer(say("a file of the wrong computer", [here]))).toEqual([
+        404,
+        "upload_not_found",
+      ]);
+      expect(await agent.got("message", "a file of the wrong computer")).toEqual([]);
+      // It stays usable here: removed by this hub from its own store.
+      expect((await remove(here, "")).status).toBe(204);
+    });
+
+    const codeOfAnswer = async (answer: Promise<{ status: number; body: unknown }>) => {
+      const got = await answer;
+      return [got.status, (got.body as { error?: { code: string } }).error?.code];
+    };
+    const remove = (uploadId: string, query = `?sessionId=${encodeURIComponent(s1())}`) =>
+      fetch(`${a.core.baseUrl}/api/v1/uploads/${uploadId}${query}`, {
+        method: "DELETE",
+        headers: { authorization: `Bearer ${a.client.token}` },
+      });
+
+    it("drops a file that was not sent", async () => {
+      const before = uploadsThere().length;
+      const id = await stored("drop.txt");
+      expect(uploadsThere()).toHaveLength(before + 1);
+      expect((await remove(id)).status).toBe(204);
+      expect(uploadsThere()).toHaveLength(before);
+    });
+
+    it("delivers one message with one file when the answer is lost", async () => {
+      const id = await stored("once.txt");
+      const cuts = proxy.cuts();
+      proxy.cut({ match: "sessions.sendMessage", lose: "answer" });
+      await accepted(say("sent once", [id]));
+      expect(proxy.cuts()).toBe(cuts + 1);
+      expect(await delivered("message", "sent once")).toHaveLength(1);
+    });
+
+    it("passes 200 MB up without holding it", async () => {
+      await online();
+      const made = { current: null as ReturnType<typeof send> | null };
+      const { value, before, peak } = await watched(a.core.child.pid as number, () => {
+        made.current = upload({ name: "film.mp4", size: 200 * MB });
+        return made.current.answer;
+      });
+      report("upload 200 MB", before, peak);
+      expect(value.status, JSON.stringify(value.body)).toBe(201);
+      expect(value.body).toMatchObject({ bytes: 200 * MB, sessionId: s1(), name: "film.mp4" });
+      expect(peak - before).toBeLessThan(MEMORY_ROOM);
+      const name = uploadsThere().find((one) => one.endsWith("film.mp4")) as string;
+      const onDisk = createHash("sha256").update(readFileSync(join(b.core.home, "uploads", name)));
+      expect(onDisk.digest("hex")).toBe(made.current?.sha256());
+      expect((await remove(value.body.uploadId as string)).status).toBe(204);
+    });
+
+    it("refuses a file that is too large for its kind before it is all sent", async () => {
+      const big = upload({ name: "data.bin", size: 60 * MB, head: Buffer.from("plain text") });
+      const got = await big.answer;
+      expect([got.status, got.body.error?.code]).toEqual([413, "upload_too_large"]);
+      big.made.destroy();
+      const huge = upload({ name: "huge.mp4", size: 200 * MB + 1, stopAt: MB });
+      const refused = await huge.answer;
+      expect([refused.status, refused.body.error?.code]).toEqual([413, "upload_too_large"]);
+      huge.made.destroy();
+    });
+
+    it("lets four uploads at once all arrive", async () => {
+      const all = [1, 2, 3, 4, 5].map((n) => upload({ name: `n${n}.mp4`, size: 20 * MB }));
+      const answers = await Promise.all(all.map((one) => one.answer));
+      expect(answers.map((one) => one.status)).toEqual([201, 201, 201, 201, 201]);
+      for (const one of answers)
+        expect((await remove(one.body.uploadId as string)).status).toBe(204);
+    });
+
+    it("leaves no part of a cancelled upload there", async () => {
+      const before = uploadsThere().length;
+      // More than one round, more than there are slots.
+      for (let round = 0; round < 3; round += 1) {
+        const all = [1, 2, 3, 4, 5].map((n) =>
+          upload({ name: `gone${n}.mp4`, size: 30 * MB, stopAt: 8 * MB }),
+        );
+        for (const one of all) one.answer.catch(() => {});
+        await until("under way", async () => uploadsThere().length === before + 3);
+        for (const one of all) one.made.destroy();
+        await until("cleaned", async () => uploadsThere().length === before);
+      }
+      const answer = await upload({ name: "after.mp4", size: MB }).answer;
+      expect(answer.status).toBe(201);
+      await remove(answer.body.uploadId as string);
+    });
+
+    it("says an upload cut in the middle broke, and keeps no part of it", async () => {
+      await online();
+      const before = uploadsThere().length;
+      const cuts = proxy.cuts();
+      proxy.cut({ match: "cut.mp4", lose: "request", after: 4 * MB, away: true });
+      const got = await upload({ name: "cut.mp4", size: 40 * MB }).answer;
+      expect([got.status, got.body.error?.code]).toEqual([502, "transfer_interrupted"]);
+      expect(proxy.cuts()).toBe(cuts + 1);
+      await until("cleaned", async () => uploadsThere().length === before);
+      proxy.restore();
+      await online();
+    });
+
+    it("keeps the link up through an upload on a slow line", async () => {
+      await online();
+      proxy.throttle(2 * MB);
+      try {
+        const answer = await upload({ name: "slow.mp4", size: 40 * MB }).answer;
+        expect(answer.status, JSON.stringify(answer.body)).toBe(201);
+        expect(await link()).toBe("online");
+        proxy.throttle(0);
+        await remove(answer.body.uploadId as string);
+      } finally {
+        proxy.throttle(0);
+      }
     });
 
     it("keeps nothing of those files", () => {

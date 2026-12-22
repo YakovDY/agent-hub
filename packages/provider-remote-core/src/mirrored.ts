@@ -59,7 +59,21 @@ function capabilitiesThere(link: RemoteLink, own: ProviderCapabilities): Provide
         models: { effort: true },
       };
   if (!link.features.includes(CORE_BYTES_FEATURE)) return steered;
-  return { ...steered, artifacts: true };
+  const uploads = controllable(link) ? uploadsThere(link) : undefined;
+  return { ...steered, artifacts: true, ...(uploads ? { uploads } : {}) };
+}
+
+/** What every agent there that takes messages takes; undefined when there is no such kind. */
+function uploadsThere(link: RemoteLink): ProviderCapabilities["uploads"] {
+  const agents = [...(link.state?.providers.values() ?? [])].filter(
+    // Depth one: an agent the other hub itself got from a third one is not passed on.
+    (info) => info.machine === undefined && info.capabilities.message === true,
+  );
+  const all = (kind: "images" | "files") =>
+    agents.length > 0 && agents.every((info) => info.capabilities.uploads?.[kind] === true);
+  const images = all("images");
+  const files = all("files");
+  return images || files ? { images, files } : undefined;
 }
 
 export function mirrorDescription(
@@ -85,7 +99,9 @@ export function mirrorDescription(
     ctx.emit("capabilities.changed", { capabilities: next });
   };
   link.onChange((change) => {
-    if (change.kind === "snapshot" || change.type === "provider.updated") sendTexts();
+    if (change.kind !== "snapshot" && change.type !== "provider.updated") return;
+    sendTexts();
+    if (link.status.link === "online") sendCapabilities();
   });
   link.onStatus((status) => {
     if (status.link === "online") sendCapabilities();

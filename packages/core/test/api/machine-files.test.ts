@@ -3,7 +3,12 @@
  * real loopback socket that may answer anything; the type, the name and every header are
  * decided here. Requests go over a real socket.
  */
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import {
+  createServer,
+  request as httpRequest,
+  type IncomingMessage,
+  type ServerResponse,
+} from "node:http";
 import { BYTES_TICKET_HEADER, type OpArgs } from "@agent-hub/contract/provider/v2";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { MachineFiles } from "../../src/domain/machine-bytes.ts";
@@ -85,6 +90,7 @@ describe("files of another computer (FB-83 R6)", () => {
       ownerOfProject: (id) => (id === "prj_far" ? "pc" : null),
       projectOfSession: () => "prj_far",
       maxBytes: 1000,
+      idleMs: 500,
       log: createLogger({
         dir: null,
         mirrorToStderr: true,
@@ -255,6 +261,118 @@ describe("files of another computer (FB-83 R6)", () => {
     early.abort();
     await pending;
     expect(await closed()).toBe(0);
+  });
+
+  const stored = {
+    uploadId: UPL,
+    name: "..\\evil\u202Egnp.sh",
+    kind: "text",
+    mime: "text/html\r\nx: 1",
+    bytes: 8,
+    sessionId: "s1",
+    expiresAt: "2026-12-23T10:00:00.000Z",
+  };
+  /** The plugin takes the whole body and answers with `value`. */
+  const takes = (value: unknown = stored) => {
+    const bodies: string[] = [];
+    answer = (request, response) => {
+      let text = "";
+      request.on("data", (piece) => {
+        text += piece;
+      });
+      request.on("end", () => {
+        bodies.push(text);
+        response.writeHead(200).end(JSON.stringify(value));
+      });
+    };
+    return bodies;
+  };
+  const post = (query: string, body: string) =>
+    fetch(`${origin}/api/v1/uploads${query}`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "x-upload-name": "MARK-NAME%20a.txt" },
+      body,
+    });
+
+  it("passes an upload on and trusts nothing of the answer", async () => {
+    const bodies = takes();
+    const response = await post(`?sessionId=${SID}`, "the file");
+    expect([response.status, await response.json()]).toEqual([
+      201,
+      { ...stored, name: "evilgnp.sh", mime: "application/octet-stream", sessionId: SID },
+    ]);
+    expect(bodies).toEqual(["the file"]);
+    expect(opened).toEqual([
+      { kind: "upload", name: "MARK-NAME a.txt", length: 8, sessionId: SID },
+    ]);
+    // Staged on the project's computer.
+    takes({ ...stored, sessionId: null });
+    expect((await (await post("?projectId=prj_far", "the file")).json()).sessionId).toBeNull();
+    expect(opened.at(-1)).toEqual({ kind: "upload", name: "MARK-NAME a.txt", length: 8 });
+    expect(await codeOf(await post("?projectId=prj_none", "x"))).toEqual([
+      404,
+      "project_not_found",
+    ]);
+
+    takes({ ...stored, bytes: 3 });
+    expect(await codeOf(await post(`?sessionId=${SID}`, "the file"))).toEqual([
+      502,
+      "channel_failed",
+    ]);
+    refuse("upload_quota");
+    expect(await codeOf(await post(`?sessionId=${SID}`, "the file"))).toEqual([
+      507,
+      "upload_quota",
+    ]);
+    expect(logs.join("")).not.toMatch(/MARK-|evil/);
+  });
+
+  /** An upload the test writes by hand, for what `fetch` does not send. */
+  const raw = (headers: Record<string, string | number>) => {
+    const made = httpRequest(`${origin}/api/v1/uploads?sessionId=${SID}`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, ...headers },
+    });
+    const got = new Promise<[number, string]>((resolve, reject) => {
+      made.on("error", reject);
+      made.on("response", (response) => {
+        let text = "";
+        response.on("data", (piece) => {
+          text += piece;
+        });
+        response.on("end", () => resolve([response.statusCode ?? 0, JSON.parse(text).error.code]));
+      });
+    });
+    return { made, got };
+  };
+
+  it("refuses too large or unmeasured before it dials", async () => {
+    const huge = raw({ "content-length": 200 * 1024 * 1024 + 1 });
+    huge.made.flushHeaders();
+    expect(await huge.got).toEqual([413, "upload_too_large"]);
+    const chunked = raw({ "transfer-encoding": "chunked" });
+    chunked.made.write("x");
+    expect(await chunked.got).toEqual([411, "length_required"]);
+    huge.made.destroy();
+    chunked.made.destroy();
+    expect(opened).toEqual([]);
+  });
+
+  it("gives up a browser that sends nothing, and drops the other side", async () => {
+    let cut = false;
+    answer = (request) => {
+      request.on("aborted", () => {
+        cut = true;
+      });
+      request.resume();
+    };
+    const silent = raw({ "content-length": 100 });
+    silent.made.write("part");
+    expect(await silent.got).toEqual([408, "bad_request"]);
+    silent.made.destroy();
+    const end = Date.now() + 3000;
+    while (!cut && Date.now() < end) await new Promise((r) => setTimeout(r, 10));
+    expect(cut).toBe(true);
   });
 
   it("logs no name, path or title", async () => {

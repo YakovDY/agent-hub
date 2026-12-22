@@ -8,6 +8,7 @@ import { CORE_BYTES_FEATURE, type MachineLinkStatus } from "@agent-hub/contract"
 import { BYTES_TICKET_HEADER, type OpArgs } from "@agent-hub/contract/provider/v2";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  ANSWER_MS,
   type Bytes,
   createBytes,
   DOWNLOAD_SLOTS,
@@ -15,6 +16,7 @@ import {
   QUEUE_MAX,
   SILENCE_MS,
   TICKET_MS,
+  UPLOAD_SLOTS,
 } from "./bytes.ts";
 import type { Timers } from "./http.ts";
 import type { RemoteLink } from "./link.ts";
@@ -380,5 +382,160 @@ describe("the way of the bytes", () => {
     for (const response of responses) response.end("x");
     const got = await Promise.all(all.map((one) => one.got));
     expect(got.map((one) => one.status)).toEqual(Array(24).fill(200));
+  });
+
+  const upload = (length: number, name = "a b.txt"): OpArgs<"bytes.open"> => ({
+    kind: "upload",
+    sessionId: SID,
+    name,
+    length,
+  });
+  const UPLOADED = {
+    uploadId: "upl_01J9Z3K5V7X8Y9Z0A1B2C3D4E5",
+    name: "a b.txt",
+    kind: "text",
+    mime: "text/plain",
+    bytes: 8,
+    sessionId: "codex:s1",
+    expiresAt: "2026-12-23T10:00:00.000Z",
+  };
+
+  /** One upload as the core sends it: `body` goes out, `length` is declared. */
+  async function post(length: number, body: string | null, args = upload(length)) {
+    const address = await bytes.open(args);
+    const made = request({
+      host: "127.0.0.1",
+      port: address.port,
+      method: "POST",
+      agent: false,
+      headers: { [BYTES_TICKET_HEADER]: address.ticket, "content-length": length },
+    });
+    const got = new Promise<{ status: number; body: Record<string, unknown> }>(
+      (resolve, reject) => {
+        made.on("error", reject);
+        made.on("response", (response) => {
+          let text = "";
+          response.on("data", (piece) => {
+            text += piece;
+          });
+          response.on("end", () =>
+            resolve({ status: response.statusCode ?? 0, body: JSON.parse(text) }),
+          );
+        });
+      },
+    );
+    if (body !== null) made.end(body);
+    return { made, got };
+  }
+
+  /** The other hub reads the whole body and answers as it does. */
+  const stores = () => {
+    const bodies: string[] = [];
+    answer = (incoming, response) => {
+      let text = "";
+      incoming.on("data", (piece) => {
+        text += piece;
+      });
+      incoming.on("end", () => {
+        bodies.push(text);
+        response.writeHead(201).end(JSON.stringify(UPLOADED));
+      });
+    };
+    return bodies;
+  };
+
+  it("sends an upload once, with its name, length and session", async () => {
+    const bodies = stores();
+    const got = await (await post(8, "the file", upload(8, "a b\uD800.txt"))).got;
+    expect([got.status, got.body.uploadId]).toEqual([200, UPLOADED.uploadId]);
+    expect(bodies).toEqual(["the file"]);
+    expect(seen[0]?.url).toBe("/api/v1/uploads?sessionId=codex%3As1");
+    expect(seen[0]?.headers).toMatchObject({
+      "content-length": "8",
+      "content-type": "application/octet-stream",
+      "x-upload-name": "a%20b%EF%BF%BD.txt",
+    });
+  });
+
+  it("does not send an upload again after a 401", async () => {
+    answer = (incoming, response) => {
+      incoming.resume();
+      response.writeHead(401).end();
+    };
+    const got = await (await post(8, "the file")).got;
+    expect([got.status, got.body.code]).toEqual([502, "transfer_interrupted"]);
+    expect(seen).toHaveLength(1);
+    expect(link.forgotten).toEqual(["token-1"]);
+  });
+
+  it("passes the refusal that comes before the body is all there", async () => {
+    answer = (_incoming, response) => {
+      response
+        .writeHead(413, { connection: "close" })
+        .end(JSON.stringify({ error: { code: "upload_too_large" } }));
+    };
+    const { made, got } = await post(4 * 1024 * 1024, null);
+    made.write(Buffer.alloc(64 * 1024));
+    expect((await got).body).toEqual({ code: "upload_too_large" });
+    made.destroy();
+    await until(() => sockets.size === 0);
+  });
+
+  it("gives up a hub that takes nothing, or has all and does not answer", async () => {
+    answer = () => {};
+    const size = 32 * 1024 * 1024;
+    const stuck = await post(size, null);
+    stuck.made.end(Buffer.alloc(size));
+    await until(() => seen.length === 1);
+    // Until the buffers on the way are full and nothing moves.
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    clock.advance(SILENCE_MS);
+    expect((await stuck.got).body).toEqual({ code: "transfer_interrupted" });
+    stuck.made.destroy();
+
+    const mute = await post(8, "the file");
+    await until(() => seen.length === 2);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    clock.advance(ANSWER_MS);
+    expect((await mute.got).body).toEqual({ code: "transfer_interrupted" });
+  });
+
+  it("lets a slow upload run past five minutes", async () => {
+    const bodies = stores();
+    const { made, got } = await post(8, null);
+    for (const piece of "the file") {
+      made.write(piece);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      clock.advance(50_000);
+    }
+    made.end();
+    expect((await got).status).toBe(200);
+    expect(bodies).toEqual(["the file"]);
+    expect(clock.now).toBeGreaterThan(5 * 60_000);
+  });
+
+  it("ends an upload the core drops, and keeps its slots", async () => {
+    let cut = 0;
+    answer = (incoming) => {
+      incoming.on("aborted", () => {
+        cut += 1;
+      });
+      incoming.resume();
+    };
+    for (let round = 0; round < 3; round += 1) {
+      const all = [];
+      for (let i = 0; i < 9; i += 1) all.push(await post(1000, null));
+      for (const one of all) {
+        one.got.catch(() => {});
+        one.made.write("part");
+      }
+      await until(() => sockets.size === UPLOAD_SLOTS);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      for (const one of round === 1 ? [...all].reverse() : all) one.made.destroy();
+      await until(() => sockets.size === 0);
+    }
+    expect(cut).toBeGreaterThanOrEqual(3 * UPLOAD_SLOTS);
+    stores();
+    expect((await (await post(8, "the file")).got).status).toBe(200);
   });
 });

@@ -230,6 +230,7 @@ export function createRemotePlugin(instance: string, deps: PluginDeps = {}): Pro
       "session.launch": (args) => steer().launch(args),
       "session.continue": (args) => steer().continue(args),
       "command.outcome": (args) => part(control).outcome(args),
+      "upload.remove": (args) => part(control).removeUpload(args),
       "usage.refresh": () => part(reads).usage(),
       "bytes.open": (args) => part(bytes).open(args),
       "artifacts.list": (args) => part(reads).artifacts(args),
