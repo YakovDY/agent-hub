@@ -842,6 +842,14 @@ The first scan found private data in the tracked files (screenshots of real sess
 
 Order: files first, then a cleaned copy of the history prepared beside the repository (nothing pushed), a second scan of that copy, then the user's word for the push, the old branches and the releases.
 
+**Done 2026-12-22 (evening):** private data out of the current files (names, session texts, 53 screenshots, the IDE's folder); README with a comparison, CONTRIBUTING, SECURITY, `docs/plugins/` with a tested tutorial plugin, a README in each package and example; `THIRD-PARTY-NOTICES.md` for the BMad copies (MIT).
+
+**Anthropic's terms, read 2026-12-22** ([Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview), [legal and compliance](https://code.claude.com/docs/en/legal-and-compliance), the SDK's [licence](https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/LICENSE.md)); a reading, not legal advice:
+
+- *The SDK in our archive.* Its licence is "All rights reserved", subject to the Commercial Terms; no page allows or forbids putting the package into someone's archive. Our release bundles carry it. Before a public release: leave it out, and let the installer and the update fetch the pinned version from npm with its hash checked. The older releases that carry it are removed or made again.
+- *The user's own subscription.* Third-party developers may not offer claude.ai login or its limits in their products without approval, nor hold its credentials. An end user may sign in to the unmodified Claude Code with their own subscription. The hub never asks for or stores a sign-in and starts the user's own installed Claude Code, but it does so through the Agent SDK, for which the pages name an API key as the documented way. No page speaks about a free tool that one runs for oneself. The README must say this plainly, and the user decides whether to ask Anthropic before opening.
+- *Names.* "Claude Code" stays out of the product's name and logo; the README says that this is not an Anthropic product.
+
 ## FB-106 — A whole interface of one's own (2026-12-22)
 
 From the user, correcting the first reading of this item: it is not about choosing or tuning a meadow in the settings. A client must be able, in code, by hand or with AI, to build a completely different interface for their own needs from zero, through a described API from and to the core, with no hard tie to today's meadow and sidebar. A clear split of core and interface was one of the first points of this project (AD-11, AD-12, AD-21). Nothing special appears in the settings.
