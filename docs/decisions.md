@@ -2080,3 +2080,9 @@ Windows' `tar.exe` (libarchive) failed on the one non-ASCII name in the win32 zi
 - **A refused request**, also one refused from a second page, and a right just taken back: the hub cannot put the question on the screen for 60 s (`rate_limited`). `right_missing` carries `pending`, so the other computer's page offers to ask again as soon as the question was refused or ran out.
 - **Registration uses S2's sender** (`provider-remote-core/src/send.ts`): after a lost answer, a 401/403/429 at the door or a tunnel's page is not the outcome; it stays `unknown_outcome`.
 - **Paths of another computer** go from the request to the link plugin as strings (`domain/machine-projects.ts`); they are never logged or given to a file call.
+
+## 2026-12-22: FB-106 S5, the start kit
+
+- **The kit needs nothing.** `client/types/` carries the contract's and zod's declaration files (reachable from the main entry only, imports made relative), so a consumer installs no package; the plan had zod as an outside dependency. `packages/client` got `vite` as a dev dependency (the version the web client uses).
+- **Where it is:** `interface-kit/` in a version folder of a release (built with the release's version, which is also its `CLIENT_VERSION`), `packages/client/dist/kit` in a checkout. The bundle's only `.d.ts` files are under `interface-kit/client/types/`.
+- `docs/interface/{README,AI-BRIEF}.md` and `examples/interface-minimal/` are short starts that S7 and S6 replace; the kit copies whatever is there.
