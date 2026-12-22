@@ -24,6 +24,8 @@ const TURN_MS = 180_000;
 const HOOK_TO_CLIENT_MS = 1000;
 /** An event published this long after a hook's receipt came from that hook (not the poll). */
 const SAME_APPLY_MS = 50;
+/** How long the permission prompt waits before it is allowed. */
+const ALLOW_AFTER_MS = 3000;
 
 function filesUnder(dir: string): string[] {
   return readdirSync(dir, { recursive: true, withFileTypes: true })
@@ -104,7 +106,7 @@ describe.skipIf(!ENABLED)("hooks fast path (harness, real claude)", { timeout: 4
       cwd: dir,
       settingsPath,
       extraArgs: ["--include-hook-events"],
-      onPermission: () => ({ behavior: "allow", delayMs: 3000 }),
+      onPermission: () => ({ behavior: "allow", delayMs: ALLOW_AFTER_MS }),
     });
     sessions.push(session);
     const sid = session.sessionId;
@@ -202,11 +204,15 @@ describe.skipIf(!ENABLED)("hooks fast path (harness, real claude)", { timeout: 4
       const publishedAt = Date.parse(event.at);
       const cause = hooks.filter((h) => h.receivedAt <= publishedAt).at(-1);
       expect(cause, `${name}: no hook received before its publish`).toBeDefined();
-      expect(
-        publishedAt - (cause?.receivedAt ?? 0),
-        `${name} came from a hook`,
-      ).toBeLessThanOrEqual(SAME_APPLY_MS);
-      const lag = (events.receivedAt[index] ?? 0) - (cause?.receivedAt ?? 0);
+      // Between the allow and the end of the tool the harness sends no hook. A poll that falls
+      // there is the first to know that the session works again, and rightly says so.
+      const polled =
+        name === "working" &&
+        ["PermissionRequest", "Notification"].includes(cause?.hook ?? "") &&
+        publishedAt - (cause?.receivedAt ?? 0) >= ALLOW_AFTER_MS;
+      const causedAt = polled ? publishedAt : (cause?.receivedAt ?? 0);
+      expect(publishedAt - causedAt, `${name} came from a hook`).toBeLessThanOrEqual(SAME_APPLY_MS);
+      const lag = (events.receivedAt[index] ?? 0) - causedAt;
       expect(lag, `${name}: client lag`).toBeLessThanOrEqual(HOOK_TO_CLIENT_MS);
       cursor = index + 1;
     }
