@@ -97,10 +97,13 @@ export interface MachineCommands {
   of(target: { sessionId?: unknown; projectId?: unknown }): string | null;
   /**
    * Asks that computer what became of a command passed on to it (op `command.outcome`). It may
-   * close the id there. Rejects when it cannot be asked now.
+   * close the id there. Rejects when it cannot be asked now. `startedAt`: when it was passed on.
    */
-  outcome(machine: string, commandId: string): Promise<CommandOutcomeResult>;
+  outcome(machine: string, commandId: string, startedAt: number): Promise<CommandOutcomeResult>;
 }
+
+/** A command only another computer can tell of, and when it was passed on. */
+type AskThere = { machine: string; at: number };
 
 function reused(commandId: string): CommandOutcome {
   return rejected(
@@ -436,7 +439,7 @@ export function registerCommandOutcomesRoute(app: FastifyInstance, ctx: ApiConte
     async (request): Promise<CommandOutcomeResult> => {
       const { commandId } = parseBody(CommandOutcomeQuery, request.body);
       const running = inFlight.get(commandId);
-      const local = inTransaction(db, (): CommandOutcomeResult | { machine: string } => {
+      const local = inTransaction(db, (): CommandOutcomeResult | AskThere => {
         const now = auth.now();
         const stored = findCommand(db, commandId, now);
         const start = findCommandStart(db, commandId, now);
@@ -450,7 +453,7 @@ export function registerCommandOutcomesRoute(app: FastifyInstance, ctx: ApiConte
           | undefined;
         const settled = stored && response?.error?.code !== ErrorCodes.unknownOutcome;
         // A stored answer that does not know is no answer: the other computer may.
-        if (start?.machine && !settled) return { machine: start.machine };
+        if (start?.machine && !settled) return { machine: start.machine, at: start.createdAt };
         if (stored && response) {
           // Nobody else to ask (this computer's command, or its start row is gone).
           return settled
@@ -479,7 +482,7 @@ export function registerCommandOutcomesRoute(app: FastifyInstance, ctx: ApiConte
       } else {
         try {
           result = withSession(
-            await ctx.machineCommands.outcome(local.machine, commandId),
+            await ctx.machineCommands.outcome(local.machine, commandId, local.at),
             (sessionId) => ctx.roster.wireSession(sessionId),
           );
         } catch {

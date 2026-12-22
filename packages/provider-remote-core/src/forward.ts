@@ -49,6 +49,11 @@ export interface ForwardHandle {
    * cannot be.
    */
   adopt(session: unknown): string | null;
+  /**
+   * Hands over at once a session (the other hub's id) as the mirror holds it. Null: it holds
+   * none, or it cannot be sent.
+   */
+  present(remoteId: string): string | null;
   /** Whether the core was last told of this session as a live one. */
   delivered(sessionId: string): boolean;
   /**
@@ -430,6 +435,28 @@ export function createForwarder(options: ForwardOptions = {}): Forwarder {
       soon();
     });
 
+    /** Sends the session at once; its id here, or null when it cannot be sent. */
+    const handOver = (session: Session): string | null => {
+      if (!reported.has(session.projectId)) return null;
+      const id = ownSessionId(session.sessionId);
+      if (id === null) return null;
+      const fresh = upsertOf(id, session, controllable(link));
+      if (!EventSchemas["session.upsert"].safeParse(fresh).success) return null;
+      seeded.delete(id);
+      removedThere.delete(id);
+      // The link may have been lost since the answer came: it is then handed over asleep.
+      const upsert = offline ? asleepOf(fresh, link.status.since) : fresh;
+      held.set(id, {
+        upsert,
+        json: JSON.stringify(upsert),
+        source: offline ? null : session,
+      });
+      pending.delete(id);
+      // Now, not with the next batch: the op's answer follows.
+      send([{ upsert }], now(), false);
+      return id;
+    };
+
     return {
       seed(sessionIds) {
         for (const id of sessionIds) if (!held.has(id)) seeded.add(id);
@@ -462,24 +489,11 @@ export function createForwarder(options: ForwardOptions = {}): Forwarder {
       },
       adopt(raw) {
         const session = link.adoptSession(raw);
-        if (session === null || !reported.has(session.projectId)) return null;
-        const id = ownSessionId(session.sessionId);
-        if (id === null) return null;
-        const fresh = upsertOf(id, session, controllable(link));
-        if (!EventSchemas["session.upsert"].safeParse(fresh).success) return null;
-        seeded.delete(id);
-        removedThere.delete(id);
-        // The link may have been lost since the answer came: it is then handed over asleep.
-        const upsert = offline ? asleepOf(fresh, link.status.since) : fresh;
-        held.set(id, {
-          upsert,
-          json: JSON.stringify(upsert),
-          source: offline ? null : session,
-        });
-        pending.delete(id);
-        // Now, not with the next batch: the op's answer follows.
-        send([{ upsert }], now(), false);
-        return id;
+        return session === null ? null : handOver(session);
+      },
+      present(remoteId) {
+        const session = link.state?.sessions.get(remoteId);
+        return session === undefined ? null : handOver(session);
       },
       delivered: (sessionId) => liveThere.has(sessionId),
       onLive(listener) {

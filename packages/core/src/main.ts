@@ -1232,8 +1232,8 @@ async function boot(): Promise<Running> {
               ? owners.ofProject(projectId)
               : null,
         // A computer removed here can never be asked: it is not waited for.
-        outcome: async (machine, commandId) =>
-          machines.gone(machine)
+        outcome: async (machine, commandId, startedAt) =>
+          machines.gone(machine, startedAt)
             ? { state: "unknown" }
             : gateway.call({ provider: machine }, "command.outcome", { commandId }),
       },

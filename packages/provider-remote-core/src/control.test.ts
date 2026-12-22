@@ -50,6 +50,8 @@ let send: (message: unknown) => void;
 let nextId: number;
 /** `drop`: the request never arrives (the fetch fails, the hub sees nothing). */
 let drop: (path: string) => boolean;
+/** Holds a request back until it resolves. */
+let hold: (path: string) => Promise<void> | undefined;
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
@@ -62,6 +64,7 @@ beforeEach(() => {
   results = new Map();
   nextId = 1;
   drop = () => false;
+  hold = () => undefined;
 });
 
 afterEach(async () => {
@@ -83,6 +86,8 @@ async function start(): Promise<void> {
     const given = new Promise<never>((_, reject) => {
       init?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
     });
+    const held = hold(new URL(String(input)).pathname);
+    if (held) await Promise.race([held, given]);
     return Promise.race([hub.fetch(input, init), given]);
   };
   const module = createRemotePlugin("pc", { fetch: fetchFn, WebSocket: hub.WebSocket() });
@@ -251,6 +256,43 @@ describe("a command passed on", () => {
     await pass(8000);
     expect((await call.done()).ok).toBe(true);
     expect(bodies()).toHaveLength(2);
+  });
+
+  it("asks again when the link is back while the old connection still hangs", async () => {
+    await start();
+    commandAnswers(delivered());
+    let first = true;
+    hold = (path) => {
+      if (path !== SEND || !first) return undefined;
+      first = false;
+      return new Promise<void>(() => {});
+    };
+    const call = begin("session.message", message());
+    await settle(() => !first);
+    hub.socket.drop(1006);
+    await pass(4000);
+    expect(call.answered()).toBe(true);
+    expect((await call.done()).ok).toBe(true);
+    expect(bodies()).toHaveLength(1);
+  });
+
+  it("is over at its deadline although a sign-in hangs, and is not sent after it", async () => {
+    await start();
+    // The other core forgot the token: the first command is turned away and signs in again.
+    hub.tokens.clear();
+    hold = (path) =>
+      path.startsWith("/api/v1/auth/")
+        ? new Promise<void>((resolve) => setTimeout(resolve, 8000))
+        : undefined;
+    const first = begin("session.interrupt", { sessionId: UUID });
+    await pass(1000);
+    const call = begin("session.message", message());
+    await pass(13_500);
+    expect(call.answered()).toBe(true);
+    expect(told(await call.done())).toEqual(UNREACHABLE);
+    await pass(20_000);
+    expect(bodies()).toHaveLength(0);
+    await first.done();
   });
 
   it("signs in again after a 401 and sends the same body", async () => {
@@ -501,6 +543,43 @@ describe("command.outcome", () => {
       code: "session_live",
       message: "The other computer refused the command.",
     });
+  });
+
+  it("does not bring back a session, or its old state, from a stored answer", async () => {
+    hub.sessions = [session(UUID, { steer, title: "new title" })];
+    await start();
+    const stored = (one: ReturnType<typeof session>) => ({
+      state: "done",
+      httpStatus: 200,
+      response: {
+        commandId: COMMAND,
+        status: "accepted",
+        result: { sessionId: one.sessionId, session: one },
+      },
+    });
+    const upserts = () =>
+      events
+        .filter((e) => e.ev === "session.batch")
+        .flatMap((e) => e.data.items)
+        .flatMap((item: Json) => (item.upsert ? [item.upsert] : []));
+    // Removed there since: only its id is told.
+    events = [];
+    const gone = await outcome(stored(session(NEW_ID, { steer, state: "working" })));
+    expect(gone.value.response.result.sessionId).toBe(`pc:${NEW_ID}`);
+    await pass(1000);
+    expect(upserts()).toEqual([]);
+    const at = (hub.sessions[0] as ReturnType<typeof session>).stateSince;
+    const old = { stateSince: at, lastActivityAt: at, title: "old title" };
+    await outcome(stored(session(UUID, { steer, ...old })));
+    await pass(1000);
+    expect(upserts().map((one: Json) => one.title)).toEqual(["new title"]);
+  });
+
+  it("takes a tunnel's 404 for no answer", async () => {
+    await start();
+    hub.answer = (url) =>
+      url.pathname === "/api/v1/command-outcomes" ? { status: 404, body: "no page" } : undefined;
+    expect((await op("command.outcome", { commandId: COMMAND })).ok).toBe(false);
   });
 
   it("relays never and running, and takes a stored unknown for unknown", async () => {

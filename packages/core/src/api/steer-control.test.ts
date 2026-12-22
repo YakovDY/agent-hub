@@ -352,6 +352,31 @@ describe("gatewayControl: continuing a session only a history knows (FB-49 P14)"
     expect(order).toEqual(["locate", "ledger", "call"]);
   });
 
+  it("leaves the look for a machine's session to that computer (FB-83 R5)", async () => {
+    const locate = vi.fn(async () => {
+      throw new TranscriptUnavailable();
+    });
+    const port = gatewayControl({
+      ...launchOptions,
+      gateway: {
+        call: async () => {
+          throw new ApiError(502, ErrorCodes.machineUnreachable, "away");
+        },
+        providerOf: () => null,
+        providerByPrefix: () => "pc",
+      } as never,
+      machineOf: { project: () => "pc", session: () => "pc" },
+      locate,
+    });
+    // Away: "unreachable", not a history that could not be read.
+    await expect(port.continue({ sessionId: "pc:h1", text: "t" })).resolves.toMatchObject({
+      ok: false,
+      status: 502,
+      code: ErrorCodes.machineUnreachable,
+    });
+    expect(locate).not.toHaveBeenCalled();
+  });
+
   it("falls back to Claude for an id no other provider owns, and refuses a provider without continue", async () => {
     const call = vi.fn(async () => ({ sessionId: "old" }));
     const port = gatewayControl({

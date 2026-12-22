@@ -216,9 +216,14 @@ export class Machines {
     };
   }
 
-  /** Whether no record of this computer is left (removed here): nothing can be asked of it. */
-  gone(id: string): boolean {
-    return this.loaded && !this.records.has(id);
+  /**
+   * Whether the pairing of `since` (ms) is over: removed here, also when another one took its id
+   * later. That one may be another computer, which would truly say it never got the command.
+   */
+  gone(id: string, since: number): boolean {
+    if (!this.loaded) return false;
+    const record = this.records.get(id);
+    return record === undefined || Date.parse(record.addedAt) > since;
   }
 
   list(): MachineList {

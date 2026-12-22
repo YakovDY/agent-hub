@@ -367,7 +367,10 @@ export function gatewayControl(options: {
         const known = gateway.providerOf?.(input.sessionId) ?? null;
         const byPrefix =
           known === null ? (gateway.providerByPrefix?.(input.sessionId) ?? null) : null;
-        if (byPrefix !== null && options.locate) {
+        const machine = options.machineOf?.session(input.sessionId) ?? null;
+        // FB-83 R5: the other computer looks for its own session, and says when it has none.
+        // Reading its history from here first would answer "unknown" while it is away.
+        if (byPrefix !== null && machine === null && options.locate) {
           try {
             await options.locate(input.sessionId);
           } catch (error) {
@@ -396,12 +399,7 @@ export function gatewayControl(options: {
         if (known === null && byPrefix === null && input.sessionId.includes(":")) {
           return refusedOf(new ApiError(404, ErrorCodes.sessionNotFound, "Unknown session."));
         }
-        if (
-          (input.attachments?.length ?? 0) > 0 &&
-          (options.machineOf?.session(input.sessionId) ?? null) !== null
-        ) {
-          return noFilesForMachines();
-        }
+        if ((input.attachments?.length ?? 0) > 0 && machine !== null) return noFilesForMachines();
         const send = (files: OpArgs<"session.message">["attachments"]) =>
           gateway.call(target, "session.continue", {
             sessionId: input.sessionId,

@@ -116,7 +116,7 @@ export interface Control {
 export function createControl(
   link: RemoteLink,
   instance: string,
-  sessions: Pick<ForwardHandle, "adopt">,
+  sessions: Pick<ForwardHandle, "adopt" | "present">,
 ): Control {
   /** The agent offered first for a root, when that computer has several. */
   const defaults = new Map<string, string>();
@@ -135,6 +135,53 @@ export function createControl(
       const timer = setTimeout(done, ms);
       const unlisten = onStatus ? link.onStatus(done) : null;
       waits.add(done);
+    });
+
+  /**
+   * One attempt: the other hub's response, or null when none came. It is given up when its time
+   * is over, whatever holds it (also a sign-in), and when the link was lost and is back: the old
+   * connection may hang until the deadline, and the same id can be asked for again. An attempt
+   * given up sends nothing any more.
+   */
+  const attemptOnce = (
+    name: string,
+    body: Body,
+    timeoutMs: number,
+    onSend: () => void,
+  ): Promise<HttpResponse | null> =>
+    new Promise((resolve, reject) => {
+      let open = true;
+      let broken = false;
+      const close = (): boolean => {
+        if (!open) return false;
+        open = false;
+        clearTimeout(timer);
+        unlisten();
+        return true;
+      };
+      const end = (response: HttpResponse | null) => {
+        if (close()) resolve(response);
+      };
+      const timer = setTimeout(() => end(null), timeoutMs);
+      const unlisten = link.onStatus((status) => {
+        if (status.link !== "online") broken = true;
+        else if (broken) end(null);
+      });
+      link
+        .request(`/api/v1/commands/${name}`, {
+          method: "POST",
+          body,
+          urgent: true,
+          timeoutMs,
+          onSend: () => {
+            if (!open) throw new LinkError("timeout");
+            onSend();
+          },
+        })
+        .then(end, (error: unknown) => {
+          if (error instanceof LinkError) end(null);
+          else if (close()) reject(error);
+        });
     });
 
   /** The other hub's 200 answer to the command, or the refusal to throw. */
@@ -160,20 +207,14 @@ export function createControl(
         continue;
       }
       let leaving = false;
-      let response: HttpResponse | null = null;
+      let response: HttpResponse | null;
       try {
-        response = await link.request(`/api/v1/commands/${name}`, {
-          method: "POST",
-          body,
-          urgent: true,
-          timeoutMs: left,
-          onSend: () => {
-            sent = true;
-            leaving = true;
-          },
+        response = await attemptOnce(name, body, left, () => {
+          sent = true;
+          leaving = true;
         });
-      } catch (error) {
-        if (!(error instanceof LinkError)) throw unknownOutcome();
+      } catch {
+        throw unknownOutcome();
       }
       if (response !== null) {
         const answer = record(response.body);
@@ -244,7 +285,9 @@ export function createControl(
     const { session, sessionId, ...result } = record(response.result);
     const parsed = tolerantParse(Session, session);
     const there = typeof sessionId === "string" ? sessionId : (parsed?.sessionId ?? null);
-    const own = sessions.adopt(session) ?? (there === null ? null : ownSessionId(there));
+    // The session as it is now, never as this answer kept it: it may be hours old.
+    if (there !== null) sessions.present(there);
+    const own = there === null ? null : ownSessionId(there);
     const here = own === null ? null : `${instance}:${own}`;
     return {
       commandId,
@@ -429,7 +472,10 @@ export function createControl(
         urgent: true,
       });
       // Asked by another pairing than the one that sent it: it cannot be told.
-      if (response.status === 404) return { state: "unknown" };
+      // (A 404 without that hub's code is a tunnel's, and says nothing.)
+      if (response.status === 404 && errorCodeOf(response) === ErrorCodes.notFound) {
+        return { state: "unknown" };
+      }
       if (response.status !== 200) throw new ProviderError("internal", "bad_answer");
       const parsed = CommandOutcomeResult.safeParse(response.body);
       if (!parsed.success) throw new ProviderError("internal", "bad_answer");
