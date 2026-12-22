@@ -473,7 +473,7 @@ describe("hub agents outlive the core (spawned core, real host, fake CLI)", {
     await stopHostDirectly(join(home, "hosts", `${dead}.sock`), token);
     await until("dead host gone", 10_000, () => !alive(hostPidOf(dead)));
 
-    // Put the store back as the previous build left it: open `hosts` rows, no host keys, v24 (the restart then runs 0025 to 0027).
+    // Put the store back as the previous build left it: open `hosts` rows, no host keys, v24 (the restart then runs 0025 to 0028).
     const store = new DatabaseSync(join(home, "hub.db"));
     try {
       const keyed = store
@@ -513,9 +513,8 @@ describe("hub agents outlive the core (spawned core, real host, fake CLI)", {
         );
       }
       store.exec("DELETE FROM provider_state WHERE provider = 'claude' AND key LIKE 'host/%'");
-      // 0027 (FB-95) adds a column the restart adds again.
+      // 0027 (FB-95), 0028 and 0029 (FB-83) add columns the restart adds again.
       store.exec("ALTER TABLE projects DROP COLUMN folder_trusted_at");
-      // 0028 and 0029 (FB-83) add columns the restart adds again.
       store.exec("ALTER TABLE devices DROP COLUMN role");
       store.exec("DROP INDEX projects_owner_remote");
       store.exec("ALTER TABLE projects DROP COLUMN owner");

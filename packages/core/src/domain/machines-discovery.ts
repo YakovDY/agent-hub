@@ -11,6 +11,8 @@ import { HubClient, type HubMeta } from "./machines-client.ts";
 export const DISCOVERY_PORTS = [47843, 47844, 47845, 47846] as const;
 export const DISCOVERY_TIMEOUT_MS = 2500;
 const AT_ONCE = 8;
+/** At most this many computers are asked; the dialog waits for the slowest. */
+const MAX_COMPUTERS = 50;
 const PHONES = new Set(["android", "ios", "tvos"]);
 
 export interface Computer {
@@ -48,7 +50,7 @@ export function computersOf(status: unknown): Computer[] | { problem: string } {
   return [
     ...(self ? [self] : []),
     ...peers.map(computerOf).filter((computer): computer is Computer => computer !== null),
-  ];
+  ].slice(0, MAX_COMPUTERS);
 }
 
 export interface DiscoveryOptions {

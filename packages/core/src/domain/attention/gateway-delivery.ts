@@ -2,12 +2,14 @@
  * FB-49 P6b: the store's delivery through the provider gateway. One call to the plugin's
  * `attention.answer` op carries the plugin's own checks and the delivery; its value says which of
  * the three outcomes it was, and a refusal (a bad suggestion, pins that no longer hold) is a
- * `refused` result the gateway maps to a 4xx.
+ * `refused` result the gateway maps to a 4xx. `gatewayDetail` is the same road for the content
+ * of an on-demand request (FB-83, `attention.detail`).
  */
 import { ErrorCodes } from "@agent-hub/contract";
 import type { OpArgs, OpName, OpValue } from "@agent-hub/contract/provider/v2";
 import { ApiError } from "../../api/errors.ts";
-import type { AttentionDelivery, DeliveryOutcome } from "./requests.ts";
+import { detailOf } from "./plugin-producer.ts";
+import type { AttentionDelivery, AttentionDetailRead, DeliveryOutcome } from "./requests.ts";
 
 /** The part of `ProviderGateway` the delivery uses. */
 export interface DeliveryGateway {
@@ -50,6 +52,22 @@ export function gatewayDelivery(gateway: () => DeliveryGateway): AttentionDelive
           },
         };
       }
+      const code = error.details?.code;
+      return { kind: "failed", why: typeof code === "string" ? code.slice(0, 64) : "error" };
+    }
+  };
+}
+
+export function gatewayDetail(gateway: () => DeliveryGateway): AttentionDetailRead {
+  return async (provider, key, rev) => {
+    try {
+      const value = await gateway().call({ provider }, "attention.detail", {
+        key,
+        ...(rev !== null ? { rev } : {}),
+      });
+      return "gone" in value ? { kind: "gone" } : { kind: "ok", detail: detailOf(value.detail) };
+    } catch (error) {
+      if (!(error instanceof ApiError)) throw error;
       const code = error.details?.code;
       return { kind: "failed", why: typeof code === "string" ? code.slice(0, 64) : "error" };
     }

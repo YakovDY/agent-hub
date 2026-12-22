@@ -257,6 +257,8 @@ interface Entry {
   /** FB-83: first-party package with `ownsProjects`: its sessions are another computer's. */
   ownsProjects: boolean;
   link: MachineLinkStatus | null;
+  /** Taken out by `removeInstance`: it only still answers its `stop`. */
+  removed: boolean;
   protocol: 1 | 2 | null;
   name: string | null;
   manifest: Manifest | null;
@@ -439,15 +441,10 @@ export class ProviderRuntime {
   async removeInstance(id: string): Promise<boolean> {
     const entry = this.findInstance(id);
     if (!entry) return false;
+    // Everything the core sees ends here, before the first await: the id is free at once.
     this.entries.splice(this.entries.indexOf(entry), 1);
-    if (entry.worker && !entry.off && entry.id !== null) {
-      await this.callEntry(entry, "stop", { graceMs: STOP_GRACE_MS }, STOP_GRACE_MS).catch(
-        () => undefined,
-      );
-    }
+    entry.removed = true;
     const wasOn = !entry.off && entry.id !== null;
-    entry.off = true;
-    entry.gen += 1;
     for (const timer of [entry.timer, entry.restartTimer, entry.storageTimer]) {
       if (timer) clearTimeout(timer);
     }
@@ -457,6 +454,14 @@ export class ProviderRuntime {
     this.failPending(entry, "gone");
     entry.sessions.clear();
     if (wasOn) this.options.onOff(id);
+    if (wasOn && entry.worker) {
+      await this.callEntry(entry, "stop", { graceMs: STOP_GRACE_MS }, STOP_GRACE_MS).catch(
+        () => undefined,
+      );
+    }
+    entry.off = true;
+    entry.gen += 1;
+    this.failPending(entry, "gone");
     await entry.worker?.terminate();
     return true;
   }
@@ -469,9 +474,18 @@ export class ProviderRuntime {
     const entry = this.findInstance(id);
     if (!entry?.instance) return false;
     if (entry.off) {
+      // Replaced in one step, so a removal meanwhile finds the new entry.
       const spec = entry.instance;
-      await this.removeInstance(id);
-      return this.addInstance(spec);
+      const old = this.removeInstance(id);
+      const added = this.addInstance(spec);
+      await old;
+      return added;
+    }
+    if (entry.restartTimer) {
+      clearTimeout(entry.restartTimer);
+      entry.restartTimer = null;
+      this.spawn(entry);
+      return true;
     }
     if (entry.id !== null && !entry.awaitingHello) {
       await this.callEntry(entry, "reconcile", { trigger: "wake", budgetMs: 1000 }, 2000).catch(
@@ -534,6 +548,7 @@ export class ProviderRuntime {
       machine: false,
       ownsProjects: false,
       link: null,
+      removed: false,
       protocol: null,
       name: null,
       manifest: null,
@@ -853,6 +868,10 @@ export class ProviderRuntime {
 
   private onExit(entry: Entry, gen: number): void {
     if (entry.gen !== gen || this.stopping || entry.off) return;
+    if (entry.removed) {
+      this.failPending(entry, "gone");
+      return;
+    }
     if (entry.protocol === 2 && entry.id !== null) {
       this.crash(entry, entry.errored ? "error" : "exit");
     } else {
@@ -946,6 +965,7 @@ export class ProviderRuntime {
       this.onResult(entry, message);
       return;
     }
+    if (entry.removed) return;
     // A hook admitted before the ingress closed still stores its session's last state, and a
     // host that ends while the core shuts down still deletes its record (an inline plugin's
     // `storage.put`/`storage.delete` apply until `stop()` flushes them).
@@ -1824,7 +1844,7 @@ export class ProviderRuntime {
   }
 
   private publish(entry: Entry): void {
-    const info = this.infoOf(entry);
+    const info = entry.removed ? null : this.infoOf(entry);
     if (info) this.options.onProviderUpdated?.(info);
   }
 

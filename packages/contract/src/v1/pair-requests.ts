@@ -3,14 +3,17 @@
  * a person's device on this one confirms; no code is typed and no link carried.
  *
  * 1. `POST /api/v1/pair/requests` with the key and `commit = pairRequestCommit(clientNonce)`.
- * 2. `POST /api/v1/pair/requests/{requestId}/reveal` with `clientNonce`.
+ *    The answer holds `nonceCommit = pairRequestCommit(nonce)`, not the nonce.
+ * 2. `POST /api/v1/pair/requests/{requestId}/reveal` with `clientNonce`; the answer holds `nonce`,
+ *    which the requester checks against `nonceCommit`.
  * 3. Both sides show `pairRequestCode(publicKey, clientNonce, nonce)`; the code is never sent by
  *    this exchange. The requester polls `POST /api/v1/pair/requests/{requestId}/status`.
  * 4. A person's device reads `GET /api/v1/pair/requests` (and `pairRequests.changed`) and sends
  *    `devices.answerPairRequest`.
  *
- * The order commit, nonce, reveal stops a computer in the middle from choosing values that give
- * both sides the same code.
+ * Both sides are bound before either value is known, and the requester learns the code only when
+ * the request is on the user's screen: a computer in the middle can neither choose values that
+ * give both sides the same code nor drop, unseen, the tries whose code does not fit.
  */
 import { z } from "zod";
 import { DeviceId, Time } from "./common.ts";
@@ -34,7 +37,7 @@ export type PairRequestCreate = z.infer<typeof PairRequestCreate>;
 
 export const PairRequestCreated = z.object({
   requestId: PairRequestId,
-  nonce: Bytes32,
+  nonceCommit: Bytes32,
   expiresAt: Time,
 });
 export type PairRequestCreated = z.infer<typeof PairRequestCreated>;
@@ -46,7 +49,11 @@ export type PairRequestState = z.infer<typeof PairRequestState>;
 export const PairRequestProof = z.object({ clientNonce: Bytes32 });
 export type PairRequestProof = z.infer<typeof PairRequestProof>;
 
-export const PairRequestRevealed = z.object({ status: PairRequestState });
+/** `nonce` is absent when the request ended before it was shown to anybody. */
+export const PairRequestRevealed = z.object({
+  status: PairRequestState,
+  nonce: Bytes32.optional(),
+});
 export type PairRequestRevealed = z.infer<typeof PairRequestRevealed>;
 
 /** `device` is present when `status` is `accepted`: sign in with its `deviceId`. */
@@ -89,9 +96,9 @@ function base64url(bytes: Uint8Array): string {
     .replaceAll("=", "");
 }
 
-/** SHA-256 over the UTF-8 bytes of the `clientNonce` string, base64url. */
-export async function pairRequestCommit(clientNonce: string): Promise<string> {
-  return base64url(await sha256(clientNonce));
+/** SHA-256 over the UTF-8 bytes of a nonce string (either side's), base64url. */
+export async function pairRequestCommit(nonce: string): Promise<string> {
+  return base64url(await sha256(nonce));
 }
 
 /**

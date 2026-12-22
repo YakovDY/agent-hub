@@ -321,28 +321,35 @@ function releaseClaims(): void {
   claimed.clear();
 }
 
-async function osFreeOffset(): Promise<number> {
+async function osFreeOffset(steps: readonly number[]): Promise<number> {
   mkdirSync(CLAIM_DIR, { recursive: true });
   if (claimed.size === 0) process.once("exit", releaseClaims);
   for (let attempt = 0; attempt < 500; attempt += 1) {
-    const offset = 2 + Math.floor(Math.random() * 1348);
-    const api = BASE_API + offset;
-    const hook = BASE_HOOK + offset;
-    if (!claimPort(api)) continue;
-    if (!claimPort(hook)) {
-      rmSync(claimFile(api), { force: true });
-      claimed.delete(claimFile(api));
+    const offset = 2 + Math.floor(Math.random() * (1348 - Math.max(0, ...steps)));
+    const ports = [0, ...steps].flatMap((step) => [
+      BASE_API + offset + step,
+      BASE_HOOK + offset + step,
+    ]);
+    const taken: number[] = [];
+    if (!ports.every((port) => claimPort(port) && taken.push(port) > 0)) {
+      for (const port of taken) {
+        rmSync(claimFile(port), { force: true });
+        claimed.delete(claimFile(port));
+      }
       continue;
     }
-    if ((await canBind(api)) && (await canBind(hook))) return offset;
+    if ((await Promise.all(ports.map(canBind))).every(Boolean)) return offset;
     // Held by an unrelated program: the claims stay (never retried by this run).
   }
   throw new Error("no free port pair");
 }
 
-/** A free offset (OS-assigned API port, hook port checked free); never 0. */
-export function freeInstallOffset(): Promise<number> {
-  return osFreeOffset();
+/**
+ * A free offset (API and hook ports claimed and checked free); never 0. `steps`: the pairs that
+ * many ports further are claimed too, for a test that expects the setup to take one of them.
+ */
+export function freeInstallOffset(steps: readonly number[] = []): Promise<number> {
+  return osFreeOffset(steps);
 }
 
 /** Settings fixtures for the byte-equality round trip (story note: absent, `{}`, foreign). */

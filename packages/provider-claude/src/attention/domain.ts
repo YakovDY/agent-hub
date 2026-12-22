@@ -404,6 +404,11 @@ export class AttentionDomain {
     return this.requests.get(id);
   }
 
+  /** The API's read: a Claude request always holds its detail, so nothing is asked (FB-83). */
+  read(id: string): Promise<Attention | "unavailable" | null> {
+    return this.requests.read(id);
+  }
+
   /**
    * A removed project's rows went with it (cascade): its open requests leave memory without
    * events (clients drop them on `project.removed`). An answer in flight still finishes.

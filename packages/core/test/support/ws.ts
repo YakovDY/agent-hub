@@ -10,8 +10,10 @@ export interface Received {
   closed: Promise<{ code: number; reason: string; at: number }>;
 }
 
-export function connect(api: TestApi): Promise<Received> {
-  const ws = new WebSocket(`ws://${api.host}/api/v1/events`);
+export function connect(api: TestApi, headers?: Record<string, string>): Promise<Received> {
+  // Node's own WebSocket takes headers; the DOM type does not know it.
+  const options = headers ? ({ headers } as unknown as string[]) : undefined;
+  const ws = new WebSocket(`ws://${api.host}/api/v1/events`, options);
   const frames: unknown[] = [];
   const waiters: Array<{ predicate: (frame: unknown) => boolean; resolve: (f: unknown) => void }> =
     [];
@@ -64,8 +66,13 @@ export async function signedIn(api: TestApi, name = "Device"): Promise<DeviceCli
   return client;
 }
 
-export async function authed(api: TestApi, token: string, resume?: { epoch: string; seq: number }) {
-  const socket = await connect(api);
+export async function authed(
+  api: TestApi,
+  token: string,
+  resume?: { epoch: string; seq: number },
+  headers?: Record<string, string>,
+) {
+  const socket = await connect(api, headers);
   socket.ws.send(JSON.stringify({ op: "auth", token, ...(resume ? { resume } : {}) }));
   const ready = ReadyFrame.parse(await socket.next());
   return { socket, ready };

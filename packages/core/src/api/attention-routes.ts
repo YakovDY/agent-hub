@@ -25,7 +25,8 @@ const ListQuery = z.object({
 /**
  * `GET /api/v1/attention` (summaries only, AD-51) and `GET /api/v1/attention/{attentionId}`
  * (the display detail while the request is open, else `detail: null`; 404
- * `attention_not_found` for an unknown id). Both need a paired device's token.
+ * `attention_not_found` for an unknown id). Both need a paired device's token. A request with
+ * its detail on demand (FB-83) asks its provider here; 503 `channel_failed` when it did not come.
  */
 export function registerAttentionRoutes(app: FastifyInstance, ctx: ApiContext): void {
   app.get<{ Querystring: Record<string, unknown> }>(
@@ -50,15 +51,21 @@ export function registerAttentionRoutes(app: FastifyInstance, ctx: ApiContext): 
     { onRequest: requireToken(ctx) },
     async (request): Promise<Attention> => {
       const { attentionId } = request.params;
-      const found = AttentionId.safeParse(attentionId).success
+      const known = AttentionId.safeParse(attentionId).success
         ? ctx.attention.get(attentionId)
         : null;
+      // Decided before the read: a request of another machine is not there for a hub, and its
+      // content is never asked for on that hub's behalf.
       const hidden =
         request.deviceRole === "core" &&
-        found !== null &&
-        (ctx.foreign?.session(found.summary.sessionId) ?? false);
-      if (found === null || hidden) {
+        known !== null &&
+        (ctx.foreign?.session(known.summary.sessionId) ?? false);
+      const found = known === null || hidden ? null : await ctx.attention.read(attentionId);
+      if (found === null) {
         throw new ApiError(404, ErrorCodes.attentionNotFound, "Unknown attention request.");
+      }
+      if (found === "unavailable") {
+        throw new ApiError(503, ErrorCodes.channelFailed, "The request's detail did not come.");
       }
       return found;
     },

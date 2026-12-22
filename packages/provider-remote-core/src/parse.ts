@@ -69,6 +69,14 @@ const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 /** Keys that hold a time: `createdAt`, `stateSince`, `since`. */
 const TIME_KEY = /(?:At|Since)$|^since$/;
 
+/** A time that does not exist, or would leave the years 0 to 9999, stays as it is. */
+function shiftTime(time: string, offsetMs: number): string {
+  const at = Date.parse(time) - offsetMs;
+  if (Number.isNaN(at)) return time;
+  const shifted = new Date(at).toISOString();
+  return TIME.test(shifted) ? shifted : time;
+}
+
 /**
  * Moves every time of a parsed value into this computer's clock: `offsetMs` is how far the other
  * clock runs ahead.
@@ -79,9 +87,10 @@ export function shiftTimes<T>(value: T, offsetMs: number): T {
   if (typeof value !== "object" || value === null) return value;
   const out: Record<string, unknown> = {};
   for (const [key, item] of Object.entries(value)) {
+    if (key === "__proto__") continue;
     out[key] =
       typeof item === "string" && TIME_KEY.test(key) && TIME.test(item)
-        ? new Date(Date.parse(item) - offsetMs).toISOString()
+        ? shiftTime(item, offsetMs)
         : shiftTimes(item, offsetMs);
   }
   return out as T;

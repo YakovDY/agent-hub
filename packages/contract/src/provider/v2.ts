@@ -36,7 +36,12 @@ import {
 } from "../v1/sessions.ts";
 import { ConversationOutline, ConversationPage, SteerCapabilities } from "../v1/steer.ts";
 import { UploadId, UploadKind } from "../v1/uploads.ts";
-import { SubagentEndReason, SubagentShape } from "../v1/watchdog.ts";
+import {
+  SubagentEndReason,
+  SubagentEpisode,
+  SubagentShape,
+  SubagentSummary,
+} from "../v1/watchdog.ts";
 
 /** Same rules as v1 (copied, not imported: v1 is frozen). */
 export const ProviderId = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/);
@@ -76,6 +81,9 @@ export const OP_TIMEOUT_MS = Object.freeze({
   "session.continue": null,
   "session.setModel": null,
   "attention.answer": 10_000,
+  "attention.detail": 10_000,
+  "subagent.ask": null,
+  "subagent.falseAlarm": 10_000,
   "conversation.page": 10_000,
   "conversation.outline": 10_000,
   "history.list": 10_000,
@@ -204,6 +212,37 @@ export const DiagnoseCheck = z.object({
 });
 export type DiagnoseCheck = z.infer<typeof DiagnoseCheck>;
 
+/** `AttentionQuestion` with the bounds a plugin's question keeps. */
+const PluginQuestion = z.object({
+  question: z.string().min(1).max(4000),
+  header: z.string().max(300).nullable(),
+  multiSelect: z.boolean(),
+  options: z
+    .array(
+      z.object({
+        label: z.string().min(1).max(300),
+        description: z.string().max(4000).nullable(),
+      }),
+    )
+    .max(20),
+});
+
+const PluginAttentionDetail = z.object({
+  inputText: z.string(),
+  suggestions: z
+    .array(
+      z.object({
+        suggestionId: z.string().min(1).max(200),
+        label: z.string().max(300),
+        scope: z.string().max(64),
+        subject: z.string().max(1000).nullable(),
+      }),
+    )
+    .max(20),
+  questions: z.array(PluginQuestion).max(10),
+});
+export type PluginAttentionDetail = z.infer<typeof PluginAttentionDetail>;
+
 /** FB-49 P13: an opaque revision of a request's content; echoed back in its `attention.answer`. */
 const PluginRev = z.string().min(1).max(64);
 
@@ -234,6 +273,9 @@ const AttentionAnswerValue = z.object({
     .optional(),
   failed: z.object({ why: z.string().max(64) }).optional(),
 });
+
+/** The form `subagents.markFalseAlarm` takes, so another one could never be marked. */
+const EpisodeId = z.string().regex(/^epi_[0-9A-HJKMNP-TV-Z]{26}$/);
 
 // --- operations (core -> plugin, expect one result) ---------------------------------------
 
@@ -309,6 +351,32 @@ export const OpSchemas = {
     }),
   },
   "attention.answer": { args: AttentionAnswerArgs, value: AttentionAnswerValue },
+  /**
+   * FB-83: the content of an `onDemand` request. `gone`: the plugin no longer holds this key
+   * with this `rev`.
+   */
+  "attention.detail": {
+    args: z.object({ key: z.string().min(1).max(200), rev: PluginRev.optional() }),
+    value: z.union([
+      z.object({ gone: z.literal(true) }),
+      z.object({ detail: PluginAttentionDetail }),
+    ]),
+  },
+  /** FB-83: the manual status ask of a reported subagent; refusals as `refused` results. */
+  "subagent.ask": {
+    args: z.object({ sessionId: OwnSessionId, agentId: z.string().min(1).max(200) }),
+    value: Delivery,
+  },
+  /** FB-83: marks (or unmarks) a flagged episode of a reported subagent as a false alarm. */
+  "subagent.falseAlarm": {
+    args: z.object({
+      sessionId: OwnSessionId,
+      agentId: z.string().min(1).max(200),
+      episodeId: EpisodeId,
+      value: z.boolean(),
+    }),
+    value: NoArgs,
+  },
   "conversation.page": {
     args: z.object({
       sessionId: OwnSessionId,
@@ -584,54 +652,55 @@ const PluginToolName = z.string().min(1).max(256);
 /** A SHA-256 as lower-case hex. */
 const PromptHash = z.string().regex(/^[0-9a-f]{64}$/);
 
-/** `AttentionQuestion` with the bounds a plugin's question keeps. */
-const PluginQuestion = z.object({
-  question: z.string().min(1).max(4000),
-  header: z.string().max(300).nullable(),
-  multiSelect: z.boolean(),
-  options: z
-    .array(
-      z.object({
-        label: z.string().min(1).max(300),
-        description: z.string().max(4000).nullable(),
-      }),
-    )
-    .max(20),
-});
+const AttentionOpen = z
+  .object({
+    key: PluginKey,
+    sessionId: OwnSessionId,
+    agentId: z.string().min(1).max(200).optional(),
+    kind: z.enum(["permission", "question"]),
+    toolName: PluginToolName,
+    toolUseId: z.string().min(1).max(200).optional(),
+    answerable: z.boolean(),
+    /** A code from the plugin's texts naming where it can be answered (AD-114). */
+    answerAtCode: TextCode.nullable().optional(),
+    /**
+     * FB-49 P13: an opaque revision (at most 64 characters). The core echoes it as `rev` in the
+     * `attention.answer` of this request, so a plugin can refuse an answer meant for earlier content
+     * under a reused key. Part of what makes a request "the same content": another `rev` under the
+     * same key is another request. Absent: nothing changes and no `rev` is sent.
+     */
+    rev: PluginRev.optional(),
+    /** Content-bearing: kept only while open (AD-18 exception). Absent with `onDemand`. */
+    detail: PluginAttentionDetail.optional(),
+    /**
+     * FB-83: the content is not sent. The core asks `attention.detail` when a client reads or
+     * answers the request and keeps none of it. `rev` is then required: it alone says whether the
+     * content under a key is still the same.
+     */
+    onDemand: z.literal(true).optional(),
+  })
+  .refine((open) => (open.detail === undefined) === (open.onDemand === true), {
+    message: "exactly one of detail and onDemand",
+  })
+  .refine((open) => open.onDemand !== true || open.rev !== undefined, {
+    message: "onDemand needs rev",
+  });
 
-const AttentionOpen = z.object({
-  key: PluginKey,
-  sessionId: OwnSessionId,
-  agentId: z.string().min(1).max(200).optional(),
-  kind: z.enum(["permission", "question"]),
-  toolName: PluginToolName,
-  toolUseId: z.string().min(1).max(200).optional(),
-  answerable: z.boolean(),
-  /** A code from the plugin's texts naming where it can be answered (AD-114). */
-  answerAtCode: TextCode.nullable().optional(),
-  /**
-   * FB-49 P13: an opaque revision (at most 64 characters). The core echoes it as `rev` in the
-   * `attention.answer` of this request, so a plugin can refuse an answer meant for earlier content
-   * under a reused key. Part of what makes a request "the same content": another `rev` under the
-   * same key is another request. Absent: nothing changes and no `rev` is sent.
-   */
-  rev: PluginRev.optional(),
-  /** Content-bearing: kept only while open (AD-18 exception). */
-  detail: z.object({
-    inputText: z.string(),
-    suggestions: z
-      .array(
-        z.object({
-          suggestionId: z.string().min(1).max(200),
-          label: z.string().max(300),
-          scope: z.string().max(64),
-          subject: z.string().max(1000).nullable(),
-        }),
-      )
-      .max(20),
-    questions: z.array(PluginQuestion).max(10),
+/** FB-83: one subagent of another watchdog's verdict; the core adds the session and project. */
+const ReportedSubagent = SubagentSummary.omit({ sessionId: true, projectId: true }).extend({
+  agentId: z.string().min(1).max(200),
+  parentToolUseId: z.string().min(1).max(200).nullable(),
+  activity: z.object({
+    kind: z.string().min(1).max(64),
+    since: Time,
+    tool: z.string().max(256).nullable(),
   }),
+  inTool: z
+    .object({ name: z.string().min(1).max(256), since: Time, cpuActive: z.boolean() })
+    .nullable(),
+  episode: SubagentEpisode.extend({ episodeId: EpisodeId }).nullable(),
 });
+export type ReportedSubagent = z.infer<typeof ReportedSubagent>;
 
 /** Data of every event (AD-99). */
 export const EventSchemas = {
@@ -686,6 +755,15 @@ export const EventSchemas = {
     kind: z.enum(["event", "output", "cpu"]),
     at: Time,
     toolBusy: z.boolean().optional(),
+  }),
+  /**
+   * FB-83: finished verdicts of the agent's own watchdog (capability `subagents.reported`).
+   * `complete`: the list replaces what was held for this session; else it adds to it.
+   */
+  "subagent.report": z.object({
+    sessionId: OwnSessionId,
+    summaries: z.array(ReportedSubagent).max(PROVIDER_V2_LIMITS.batchItems),
+    complete: z.boolean(),
   }),
   "attention.open": AttentionOpen,
   "attention.update": z.object({

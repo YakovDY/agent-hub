@@ -51,7 +51,13 @@ class OtherHub {
   commit: string | null = null;
   publicKey: unknown = null;
   clientNonce: string | null = null;
+  /** What the reveal answers: a computer in the middle could swap it. */
+  nonce: string | null = NONCE;
   role: unknown = null;
+  expiresAt = "2099-01-01T00:00:00.000Z";
+  deviceId: unknown = DEVICE;
+  /** Paths that get no answer. */
+  readonly dead = new Set<string>();
   readonly calls: string[] = [];
   readonly revoked: string[] = [];
 
@@ -59,7 +65,8 @@ class OtherHub {
     const url = new URL(String(input));
     const path = url.pathname;
     this.calls.push(`${url.origin}${path}`);
-    if (this.down) throw new TypeError("fetch failed");
+    if (this.down || [...this.dead].some((end) => path.endsWith(end)))
+      throw new TypeError("fetch failed");
     if (this.redirect) {
       return new Response(null, { status: 302, headers: { location: "https://evil.example/" } });
     }
@@ -77,16 +84,22 @@ class OtherHub {
       this.commit = body.commit;
       this.publicKey = body.publicKey;
       this.role = body.role;
-      return json({ requestId: REQUEST, nonce: NONCE, expiresAt: "2099-01-01T00:00:00.000Z" });
+      return json({
+        requestId: REQUEST,
+        nonceCommit: await pairRequestCommit(NONCE),
+        expiresAt: this.expiresAt,
+      });
     }
     if (path.endsWith("/reveal")) {
       this.clientNonce = body.clientNonce;
-      return json({ status: "pending" });
+      return json(
+        this.nonce === null ? { status: "expired" } : { status: "pending", nonce: this.nonce },
+      );
     }
     if (path.endsWith("/status")) {
       return json({
         status: this.status,
-        ...(this.status === "accepted" ? { device: { deviceId: DEVICE } } : {}),
+        ...(this.status === "accepted" ? { device: { deviceId: this.deviceId } } : {}),
       });
     }
     if (path === "/api/v1/auth/challenge") return json({ nonce: NONCE });
@@ -203,6 +216,16 @@ describe("Machines: matching code", () => {
     expect(JSON.stringify(lines)).not.toMatch(/ts\.net|dev_|token/);
   });
 
+  it.each([
+    ["another nonce than the one promised", "x".repeat(43), "pair_request_mismatch"],
+    ["no nonce", null, "expired"],
+  ])("refuses %s and shows no code", async (_what, nonce, code) => {
+    other.nonce = nonce;
+    const service = machines();
+    await expect(service.pair({ origin: PC })).rejects.toMatchObject({ details: { code } });
+    expect(service.list().pairings).toEqual([]);
+  });
+
   it("says declined and leaves nothing behind", async () => {
     const service = machines();
     await service.pair({ origin: PC });
@@ -271,6 +294,103 @@ describe("Machines: matching code", () => {
   });
 });
 
+describe("Machines: pairing that breaks half way", () => {
+  it("finishes a pairing that was accepted just before the hub went away", async () => {
+    const service = machines();
+    await service.pair({ origin: PC });
+    other.dead.add("/auth/challenge");
+    other.status = "accepted";
+    const asked = () => other.calls.filter((call) => call.endsWith("/challenge")).length;
+    await until("tried", () => asked() >= 2);
+    expect(service.list().pairings[0]?.state).toBe("pending");
+    other.dead.clear();
+    await until("added", () => service.list().items.length === 1);
+    expect(other.revoked).toEqual([]);
+  });
+
+  it("revokes later when the hub was away at the moment of the failure", async () => {
+    other.coreId = OWN_CORE;
+    other.status = "accepted";
+    other.dead.add("devices.revoke");
+    const service = machines({ cleanupMs: [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5] });
+    await service.pair({ origin: PC });
+    await until("failed", () => service.list().pairings[0]?.state === "failed");
+    other.dead.clear();
+    await until("revoked", () => other.revoked.length === 1);
+  });
+
+  it("watches a request whose reveal got no answer, and revokes an acceptance", async () => {
+    other.dead.add("/reveal");
+    const service = machines();
+    await expect(service.pair({ origin: PC })).rejects.toMatchObject({
+      code: "machine_unreachable",
+    });
+    expect(service.list().pairings).toEqual([]);
+    other.status = "accepted";
+    await until("revoked", () => other.revoked.length === 1);
+    expect(files()).toEqual([]);
+  });
+
+  it("does not take the other hub's clock for the end of the request", async () => {
+    other.expiresAt = "2020-01-01T00:00:00.000Z";
+    const service = machines();
+    const { pairing } = await service.pair({ origin: PC });
+    expect(Date.parse(String(pairing?.expiresAt))).toBeGreaterThan(Date.now());
+    other.status = "accepted";
+    await until("added", () => service.list().items.length === 1);
+  });
+
+  it.each(["pending", "accepted"] as const)(
+    "ends a request after 5 minutes whatever the other hub says (%s)",
+    async (late) => {
+      // The fake answers `expiresAt` in 2099.
+      let now = Date.now();
+      const created = now;
+      const service = machines({ now: () => now });
+      const { pairing } = await service.pair({ origin: PC });
+      now = created + 5 * 60_000 - 1000;
+      const polls = () => other.calls.filter((call) => call.endsWith("/status")).length;
+      const before = polls();
+      await until("polled", () => polls() > before + 1);
+      expect(service.list().pairings[0]?.state).toBe("pending");
+      now = created + 5 * 60_000;
+      other.status = late;
+      await until("expired", () => service.list().pairings[0]?.state === "expired", 2000);
+      expect(Date.parse(String(pairing?.expiresAt))).toBe(created + 5 * 60_000);
+      expect(files()).toEqual([]);
+      expect(other.revoked).toEqual(late === "accepted" ? [DEVICE] : []);
+    },
+  );
+
+  it("opens one request for two presses at once", async () => {
+    const service = machines();
+    const [a, b] = await Promise.all([service.pair({ origin: PC }), service.pair({ origin: PC })]);
+    expect(a.pairing?.pairingId).toBe(b.pairing?.pairingId);
+    expect(other.calls.filter((call) => call.endsWith("/pair/requests"))).toHaveLength(1);
+  });
+
+  it("never writes a record it could not read again", async () => {
+    other.deviceId = "../../evil";
+    other.status = "accepted";
+    const service = machines();
+    await service.pair({ origin: PC });
+    await until("polled", () => other.calls.filter((c) => c.endsWith("/status")).length > 2);
+    expect(files()).toEqual([]);
+    expect(other.calls.some((call) => call.endsWith("/challenge"))).toBe(false);
+  });
+
+  it("leaves neither file nor record when the link cannot start", async () => {
+    runtime.add = () => {
+      throw new Error("no worker");
+    };
+    const service = machines();
+    await expect(service.pair({ link: `${PC}/pair#code=K7QM-2XRT` })).rejects.toThrow();
+    expect(files()).toEqual([]);
+    expect(service.list().items).toEqual([]);
+    expect(other.revoked).toEqual([DEVICE]);
+  });
+});
+
 describe("Machines: link and records", () => {
   const LINK = `${PC}/pair#code=K7QM-2XRT`;
 
@@ -319,6 +439,37 @@ describe("Machines: link and records", () => {
     expect([...runtime.added.keys()]).toEqual(["pc"]);
     expect(lines.filter((line) => line.event === "machine_file_skipped")).toHaveLength(1);
     expect(files()).toEqual(["broken.json", "pc.json"]);
+  });
+
+  it("starts no link for a file somebody edited, nor for this hub itself", async () => {
+    await machines().pair({ link: LINK });
+    const good = JSON.parse(readFileSync(join(dir, "pc.json"), "utf8"));
+    const put = (name: string, change: object) =>
+      writeFileSync(join(dir, `${name}.json`), JSON.stringify({ ...good, id: name, ...change }));
+    const id = (n: number) => `core_01ARZ3NDEKTSV4RRFFQ69G5FA${n}`;
+    put("plain", { origin: "http://pc.example.ts.net:47843", coreId: id(1) });
+    put("path", { origin: `${PC}/x`, coreId: id(2) });
+    put("user", { origin: "https://pc.example.ts.net@evil.example", coreId: id(3) });
+    put("renamed", { id: "other", coreId: id(4) });
+    put("self", { origin: "https://self.example", coreId: OWN_CORE });
+    writeFileSync(join(dir, "pc.json.99999.tmp"), "half");
+    runtime = new FakeRuntime();
+    lines = [];
+    const service = machines();
+    service.load();
+    expect([...runtime.added.keys()]).toEqual(["pc"]);
+    expect(lines.filter((line) => line.event === "machine_file_skipped")).toHaveLength(5);
+    expect(files()).not.toContain("pc.json.99999.tmp");
+  });
+
+  it("removes once when asked twice, and gives the name away only afterwards", async () => {
+    const service = machines();
+    await service.pair({ link: LINK });
+    const [a, b] = await Promise.all([service.remove("pc"), service.remove("pc")]);
+    expect(a).toEqual({ revoked: true });
+    expect(b).toEqual(a);
+    expect(other.revoked).toEqual([DEVICE]);
+    expect(forgotten).toEqual(["pc"]);
   });
 
   it("answers machine_not_found for an unknown id", async () => {
@@ -404,6 +555,43 @@ describe("discovery", () => {
       [PC, "ready", "pc"],
     ]);
     expect(found.silent).toEqual([{ name: "quiet", os: "linux" }]);
+  });
+
+  it("asks a bounded number of computers, and once for two dialogs", async () => {
+    const Peer = Object.fromEntries(
+      Array.from({ length: 300 }, (_, n) => [`p${n}`, node(`pc${n}`)]),
+    );
+    let runs = 0;
+    const exec = async () => {
+      runs += 1;
+      return { code: 0, stdout: JSON.stringify({ ...STATUS, Peer }) };
+    };
+    let asked = 0;
+    const fetchFn: typeof fetch = async () => {
+      asked += 1;
+      throw new TypeError("fetch failed");
+    };
+    const service = machines({ fetch: fetchFn, tailscale: () => exec });
+    await Promise.all([service.discover(), service.discover()]);
+    expect(runs).toBe(1);
+    expect(asked).toBeLessThanOrEqual(50 * 4);
+  });
+
+  it("does not read a huge answer to /api/meta", async () => {
+    let sent = 0;
+    const fetchFn: typeof fetch = async () =>
+      new Response(
+        new ReadableStream({
+          pull(controller) {
+            sent += 65_536;
+            controller.enqueue(new Uint8Array(65_536));
+          },
+        }),
+      );
+    const exec = async () => ({ code: 0, stdout: JSON.stringify({ ...STATUS, Peer: {} }) });
+    const found = await machines({ fetch: fetchFn, tailscale: () => exec }).discover();
+    expect(found.hubs).toEqual([]);
+    expect(sent).toBeLessThan(4 * 1024 * 1024);
   });
 
   it("says why it could not look", async () => {

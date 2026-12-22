@@ -25,12 +25,18 @@ export interface ForeignSources {
   /** A session's provider: the roster's, else the one its id's prefix names; null unknown. */
   providerOfSession: (sessionId: string) => string | null;
   project?: (projectId: string) => boolean;
+  /**
+   * Ids of every machine started since the core began, filled as each one starts: a machine
+   * that came and went while no `core` device was connected still has events to replay.
+   */
+  machineIds?: ReadonlySet<string>;
 }
 
 export function foreignFrom(sources: ForeignSources): Foreign {
   // Only grows: what a removed machine leaves behind (its last events) stays foreign.
   const seen = new Set<string>();
   const provider = (id: string): boolean => {
+    if (seen.has(id) || sources.machineIds?.has(id)) return true;
     for (const info of sources.providers()) if (info.machine !== undefined) seen.add(info.id);
     return seen.has(id);
   };

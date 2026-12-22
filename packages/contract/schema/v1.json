@@ -6332,7 +6332,7 @@
           "type": "string",
           "pattern": "^pr_[0-9A-HJKMNP-TV-Z]{26}$"
         },
-        "nonce": {
+        "nonceCommit": {
           "type": "string",
           "pattern": "^[A-Za-z0-9_-]{43}$"
         },
@@ -6344,7 +6344,7 @@
       },
       "required": [
         "requestId",
-        "nonce",
+        "nonceCommit",
         "expiresAt"
       ]
     },
@@ -6421,6 +6421,10 @@
             "declined",
             "expired"
           ]
+        },
+        "nonce": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
         }
       },
       "required": [
@@ -7783,6 +7787,10 @@
               "required": [
                 "signs"
               ]
+            },
+            "reported": {
+              "type": "boolean",
+              "const": true
             }
           }
         },
@@ -7939,6 +7947,10 @@
                   "required": [
                     "signs"
                   ]
+                },
+                "reported": {
+                  "type": "boolean",
+                  "const": true
                 }
               }
             },
@@ -8350,6 +8362,10 @@
                       "required": [
                         "signs"
                       ]
+                    },
+                    "reported": {
+                      "type": "boolean",
+                      "const": true
                     }
                   }
                 },
@@ -14567,6 +14583,10 @@
                         "required": [
                           "signs"
                         ]
+                      },
+                      "reported": {
+                        "type": "boolean",
+                        "const": true
                       }
                     }
                   },

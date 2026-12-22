@@ -2,6 +2,7 @@ import type { MachineLinkStatus } from "@agent-hub/contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type LinkOptions, newerVersion, RemoteLink } from "./link.ts";
 import type { MirrorChange } from "./mirror.ts";
+import { shiftTimes } from "./parse.ts";
 import { EPOCH_2, FakeHub, session, testRecord } from "./test-support.ts";
 
 let hub: FakeHub;
@@ -320,6 +321,171 @@ describe("RemoteLink", () => {
     await pass(120_000);
     expect(hub.calls.length).toBe(calls);
     await expect(link?.request("/api/v1/x")).rejects.toMatchObject({ code: "stopped" });
+  });
+});
+
+/** A hub that lies, floods or hangs half way (FB-83 review): the link must end up dialling again. */
+describe("RemoteLink against a hostile or broken hub", () => {
+  it("gives up when a frame came but `ready` never does", async () => {
+    await online();
+    hub.authenticate = (socket) => {
+      socket.push({ op: "ping" });
+      socket.push({ epoch: hub.meta.epoch, seq: 99, type: "x", at: "bad", data: {} });
+    };
+    hub.socket.drop(1006);
+    await pass(1000);
+    await settle(() => hub.sockets.length === 2);
+    await pass(11_000);
+    expect(hub.sockets[1]?.closed).toBe(true);
+    await pass(2000);
+    expect(hub.sockets.length).toBeGreaterThan(2);
+  });
+
+  it("applies nothing before `ready`", async () => {
+    hub.authenticate = (socket) => {
+      hub.event("session.added", { session: session("early") });
+      socket.push({ op: "resync", epoch: hub.meta.epoch, seq: 99, reason: "gap" });
+    };
+    await start();
+    await settle(() => hub.sockets.length === 1 && hub.socket.sent.length === 1);
+    await settle();
+    expect(ids()).toEqual([]);
+    expect(hub.count("/api/v1/snapshot")).toBe(1);
+  });
+
+  it("asks for a snapshot itself when `ready` names another epoch and no resync follows", async () => {
+    hub.authenticate = (socket) => {
+      hub.meta.epoch = EPOCH_2;
+      socket.push({ op: "ready", epoch: EPOCH_2, seq: 1, replayed: 0 });
+    };
+    await start();
+    await settle(() => hub.sockets.length === 1);
+    await pass(16_000);
+    await settle(() => linkState() === "online");
+    expect(link?.state?.epoch).toBe(EPOCH_2);
+  });
+
+  it("does not read snapshots in a loop when the epoch never settles", async () => {
+    await online();
+    let n = 0;
+    hub.snapshot = () => {
+      n += 1;
+      const epoch = `ep_01ARZ3NDEKTSV4RRFFQ${String(n).padStart(7, "0")}`;
+      // The next event is of yet another boot.
+      queueMicrotask(() => hub.event("session.removed", { sessionId: "a" }));
+      return { ...FakeHub.prototype.snapshot.call(hub), epoch };
+    };
+    hub.socket.push({ op: "resync", epoch: hub.meta.epoch, seq: 1, reason: "gap" });
+    for (let i = 0; i < 20; i += 1) {
+      hub.socket.push({ op: "resync", epoch: hub.meta.epoch, seq: 1, reason: "gap" });
+      await settle();
+    }
+    await pass(60_000);
+    expect(n).toBeLessThan(20);
+  });
+
+  it("backs off from a hub that accepts and closes again", async () => {
+    await online();
+    hub.onReady = (socket) => queueMicrotask(() => socket.drop(1006));
+    hub.socket.drop(1006);
+    await pass(60_000);
+    // 1, 2, 5, 10, 30 s, not once a second.
+    expect(hub.sockets.length).toBeLessThan(8);
+  });
+
+  it("drops the socket when too much arrives while a snapshot is read", async () => {
+    await online();
+    const socket = hub.socket;
+    hub.mode = "freeze";
+    socket.push({ op: "resync", epoch: hub.meta.epoch, seq: 1, reason: "gap" });
+    for (let i = 0; i < 12; i += 1) {
+      hub.sockets[0]?.push({
+        epoch: hub.meta.epoch,
+        seq: 100 + i,
+        type: "x",
+        at: "2026-12-22T10:00:00.000Z",
+        data: { filler: "x".repeat(1024 * 1024) },
+      });
+    }
+    expect(socket.closed).toBe(true);
+  });
+
+  it("tries again after an error code that sounds like a state of its own", async () => {
+    const real = hub.fetch;
+    let refuse = true;
+    await start({
+      fetch: async (input, init) =>
+        refuse && String(input).endsWith("/challenge")
+          ? new Response(JSON.stringify({ error: { code: "unpaired" } }), { status: 400 })
+          : real(input, init),
+    });
+    await settle(() => hub.count("/api/meta") === 1);
+    await settle();
+    refuse = false;
+    await pass(1000);
+    await settle(() => linkState() === "online");
+  });
+
+  it("takes an unreadable core for a broken answer, not for a revoked pairing", async () => {
+    hub.extra = { core: "?" };
+    await start();
+    await settle(() => hub.count("/api/v1/snapshot") === 1);
+    await settle();
+    expect(linkState()).toBe("connecting");
+    hub.extra = {};
+    await pass(1000);
+    await settle(() => linkState() === "online");
+  });
+
+  it("dials on although slow requests hold every slot", async () => {
+    await online();
+    const all = Array.from({ length: 12 }, (_, n) =>
+      link?.request(`/api/v1/slow/${n}`).catch(() => undefined),
+    );
+    await settle(() => hub.held.length === 6);
+    hub.socket.drop(1006);
+    await pass(1000);
+    await settle(() => linkState() === "online");
+    for (let i = 0; i < 20; i += 1) {
+      hub.held.shift()?.();
+      await settle();
+    }
+    await Promise.all(all);
+  });
+
+  it("does not let an event listener's error end the worker", async () => {
+    await online();
+    link?.onChange((change) => {
+      if (change.kind === "event") throw new RangeError("boom");
+    });
+    expect(() => hub.event("session.added", { session: session("a") })).not.toThrow();
+    expect(linkState()).toBe("connecting");
+    await pass(1000);
+    await settle(() => linkState() === "online");
+  });
+});
+
+describe("Mirror limits", () => {
+  it("keeps at most 5000 sessions, from the snapshot and from events", async () => {
+    hub.sessions = Array.from({ length: 5100 }, (_, n) => session(`s${n}`));
+    await online();
+    expect(link?.state?.sessions.size).toBe(5000);
+    hub.event("session.added", { session: session("more") });
+    expect(link?.state?.sessions.size).toBe(5000);
+    hub.event("session.updated", { session: session("s1", { state: "working" }) });
+    expect(link?.state?.sessions.get("s1")?.state).toBe("working");
+  });
+});
+
+describe("shiftTimes", () => {
+  it("leaves a time it cannot move, and never touches a prototype", () => {
+    const hostile = JSON.parse(
+      '{"at":1,"createdAt":"2026-13-45T99:99:99.999Z","since":"0000-01-01T00:00:00.000Z","__proto__":{"admin":true}}',
+    );
+    const out = shiftTimes(hostile, 5000);
+    expect(out.createdAt).toBe("2026-13-45T99:99:99.999Z");
+    expect(out.since).toBe("0000-01-01T00:00:00.000Z");
+    expect(out.admin).toBeUndefined();
   });
 });
 

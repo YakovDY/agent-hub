@@ -53,6 +53,8 @@ suite("agent-hub update, rollback and the run", { timeout: 180_000 }, () => {
   let release: string;
   let ctx: InstallContext;
   let child: ChildProcess | null = null;
+  /** Every core a test started: `afterEach` leaves none behind. */
+  let spawned: ChildProcess[] = [];
   let running: Promise<unknown>[] = [];
   let publicKey = "";
   let privateKey: ReturnType<typeof generateKeyPairSync>["privateKey"];
@@ -76,6 +78,9 @@ suite("agent-hub update, rollback and the run", { timeout: 180_000 }, () => {
       async start() {
         const version = readCurrent(installRoot)?.version ?? "";
         await beforeStart?.(version);
+        // Like a real service manager: a second start replaces the running core. Without this the
+        // first one was lost and outlived the test.
+        await manager.stop();
         child = spawn(
           join(installRoot, "current", "node", "bin", "node"),
           [join(installRoot, "current", "node_modules", "@agent-hub", "core", "dist", "main.js")],
@@ -90,6 +95,7 @@ suite("agent-hub update, rollback and the run", { timeout: 180_000 }, () => {
             stdio: "ignore",
           },
         );
+        spawned.push(child);
         return { ok: true };
       },
       async stop() {
@@ -267,11 +273,14 @@ suite("agent-hub update, rollback and the run", { timeout: 180_000 }, () => {
 
   afterEach(async () => {
     await Promise.allSettled(running);
-    const live = child as ChildProcess | null;
-    if (live !== null && live.exitCode === null) {
+    for (const live of spawned) {
+      if (live.exitCode !== null || live.signalCode !== null) continue;
+      const gone = new Promise((done) => live.once("exit", done));
       live.kill("SIGKILL");
-      await new Promise((done) => live.once("exit", done));
+      await gone;
     }
+    spawned = [];
+    child = null;
     removeBundles(installRoot);
     t.cleanup();
   });

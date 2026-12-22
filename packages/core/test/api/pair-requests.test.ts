@@ -6,6 +6,7 @@ import {
   EventTypes,
   PairRequestCreated,
   PairRequestList,
+  PairRequestRevealed,
   PairRequestStatus,
   PairResponse,
   pairRequestCode,
@@ -24,7 +25,8 @@ describe("pair requests", () => {
   });
   afterEach(() => api.close());
 
-  const post = (url: string, body: unknown) => api.http({ method: "POST", url, body });
+  const post = (url: string, body: unknown, headers?: Record<string, string>) =>
+    api.http({ method: "POST", url, body, ...(headers ? { headers } : {}) });
   const code = (body: unknown) => ErrorEnvelope.parse(body).error.code;
 
   async function ask(client?: DeviceClient, name = "Mac") {
@@ -77,13 +79,17 @@ describe("pair requests", () => {
     const early = await answer(person, request.requestId, true);
     expect(early.status).toBe(404);
 
-    expect((await reveal(request.requestId, request.clientNonce)).body).toEqual({
-      status: "pending",
-    });
+    const revealed = PairRequestRevealed.parse(
+      (await reveal(request.requestId, request.clientNonce)).body,
+    );
+    expect(revealed.status).toBe("pending");
+    // The nonce comes only now, and it is the one promised at the start.
+    const hubNonce = String(revealed.nonce);
+    expect(await pairRequestCommit(hubNonce)).toBe(request.nonceCommit);
     const [shown] = await waiting(person);
     expect(shown).toMatchObject({ requestId: request.requestId, name: "Mac" });
     expect(shown?.code).toBe(
-      await pairRequestCode(request.other.publicKey, request.clientNonce, request.nonce),
+      await pairRequestCode(request.other.publicKey, request.clientNonce, hubNonce),
     );
     expect(seen).toHaveLength(1);
     // A repeat of the reveal changes nothing.
@@ -104,7 +110,7 @@ describe("pair requests", () => {
     const again = await ask(request.other);
     expect([again.response.status, code(again.response.body)]).toEqual([409, "key_already_paired"]);
     expect(api.logLines.join("\n")).not.toContain(request.clientNonce);
-    expect(api.logLines.join("\n")).not.toContain(request.nonce);
+    expect(api.logLines.join("\n")).not.toContain(hubNonce);
   });
 
   it("tells a declined request so", async () => {
@@ -157,6 +163,8 @@ describe("pair requests", () => {
     // The same key again replaces its older request.
     const replaced = await asked(first.other);
     expect((await status(first.requestId, first.clientNonce)).body).toEqual({ status: "expired" });
+    // It was never shown, so its nonce (and with it the code) stays unknown.
+    expect((await reveal(first.requestId, first.clientNonce)).body).toEqual({ status: "expired" });
     await reveal(replaced.requestId, replaced.clientNonce);
 
     api.clock.now += 31_000;
@@ -168,6 +176,86 @@ describe("pair requests", () => {
     expect(await waiting(person)).toEqual([]);
     expect((await answer(person, next.requestId, true)).status).toBe(404);
     expect((await status(next.requestId, next.clientNonce)).body).toEqual({ status: "expired" });
+  });
+
+  it("takes the characters out of a name that could mislead", async () => {
+    const person = await pairedDevice(api);
+    const trick = "Mac\u202e\u200b\n\n  of\u0007 mine\u2066";
+    const { response, clientNonce } = await ask(undefined, trick);
+    const { requestId } = PairRequestCreated.parse(response.body);
+    await reveal(requestId, clientNonce);
+    expect((await waiting(person)).map((item) => item.name)).toEqual(["Mac of mine"]);
+    const empty = await ask(undefined, "\u200b \u202e");
+    expect([empty.response.status, code(empty.response.body)]).toEqual([400, "bad_request"]);
+  });
+
+  it("tells the pages when a request they show is replaced", async () => {
+    const person = await pairedDevice(api);
+    const first = await asked();
+    await reveal(first.requestId, first.clientNonce);
+    const seen: unknown[] = [];
+    api.bus.subscribe((event) => seen.push(event.data));
+    await asked(first.other);
+    expect(await waiting(person)).toEqual([]);
+    expect(seen).toEqual([{ items: [] }]);
+  });
+
+  describe("through the tunnel", () => {
+    const HOST = "desk.tail-test.ts.net:47843";
+    beforeEach(async () => {
+      await api.close();
+      api = await createTestApi({ fakeClock: true, remoteOrigin: `https://${HOST}` });
+    });
+
+    async function from(address: string) {
+      const headers = { "x-forwarded-host": HOST, "x-forwarded-for": address };
+      const other = await DeviceClient.create(api.http);
+      const clientNonce = nonce();
+      const response = await post(
+        "/api/v1/pair/requests",
+        {
+          name: address,
+          publicKey: other.publicKey,
+          role: "core",
+          commit: await pairRequestCommit(clientNonce),
+        },
+        headers,
+      );
+      if (response.status !== 200) return response.status;
+      const { requestId } = PairRequestCreated.parse(response.body);
+      const url = `/api/v1/pair/requests/${requestId}`;
+      return {
+        reveal: async () => (await post(`${url}/reveal`, { clientNonce }, headers)).status,
+        status: async () => (await post(`${url}/status`, { clientNonce }, headers)).status,
+      };
+    }
+
+    it("one computer that floods cannot keep another from being paired", async () => {
+      const person = await pairedDevice(api);
+      const statuses: number[] = [];
+      for (let i = 0; i < 20; i += 1) {
+        // What a client puts in front of the header changes nothing: the proxy's own is last.
+        const asked = await from(`10.0.0.${i}, 100.64.0.66`);
+        statuses.push(typeof asked === "number" ? asked : await asked.reveal());
+      }
+      expect(statuses.filter((it) => it === 200)).toHaveLength(5);
+      const mine = await from("100.64.0.2");
+      if (typeof mine === "number") throw new Error(`refused: ${mine}`);
+      expect(await mine.reveal()).toBe(200);
+      expect((await waiting(person)).map((item) => item.name)).toContain("100.64.0.2");
+      expect(await waiting(person)).toHaveLength(2);
+    });
+
+    it("a flood of polls does not use up another computer's", async () => {
+      await pairedDevice(api);
+      const mine = await from("100.64.0.2");
+      const flood = await from("100.64.0.66");
+      if (typeof mine === "number" || typeof flood === "number") throw new Error("refused");
+      let last = 200;
+      for (let i = 0; i < 400 && last === 200; i += 1) last = await flood.status();
+      expect(last).toBe(429);
+      expect(await mine.status()).toBe(200);
+    });
   });
 
   it("limits how fast anybody may ask", async () => {

@@ -13,9 +13,10 @@ import {
   PairRequestProof,
   type PairRequestRevealed,
   type PairRequestStatus,
+  pairRequestCommit,
   toTime,
 } from "@agent-hub/contract";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import { ulid } from "ulid";
 import { z } from "zod";
 import {
@@ -28,14 +29,53 @@ import {
 } from "../store/devices.ts";
 import { KeyInvalidError, validatePublicKey } from "./auth/keys.ts";
 import type { PairRequestEntry } from "./auth/pair-requests.ts";
+import type { SourceBuckets, TokenBucket } from "./auth/rate-limit.ts";
 import { accepted, registerCommand, rejected } from "./commands.ts";
 import { ApiError } from "./errors.ts";
 import { parseBody, rateLimited, requireToken } from "./request-auth.ts";
 import type { ApiContext } from "./server.ts";
 
+/**
+ * The name another hub gives itself, without what could mislead the one who confirms: control
+ * characters, direction marks and invisible characters are dropped, line breaks and runs of
+ * spaces become one space.
+ */
+function plainName(name: string): string {
+  return name
+    .replace(/\s+/gu, " ")
+    .replace(/[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}]/gu, "")
+    .replace(/ {2,}/g, " ")
+    .trim();
+}
+
+/**
+ * The computer behind a request that came through the tunnel: the last `X-Forwarded-For`
+ * entry, which the proxy on this computer writes itself. Null for a direct request.
+ */
+function sourceOf(request: FastifyRequest): string | null {
+  if (request.originKind !== "remote") return null;
+  const last = String(request.headers["x-forwarded-for"] ?? "")
+    .split(",")
+    .at(-1)
+    ?.trim();
+  return last ? last.slice(0, 64) : null;
+}
+
+/** The computer's own bucket first, so its flood takes nothing from the shared one. */
+function limitedBySource(own: SourceBuckets, shared: TokenBucket) {
+  const takeShared = rateLimited(shared);
+  return async (request: FastifyRequest): Promise<void> => {
+    const source = sourceOf(request);
+    if (source !== null && !own.take(source)) {
+      throw new ApiError(429, ErrorCodes.rateLimited, "Too many requests; try again later.");
+    }
+    await takeShared();
+  };
+}
+
 /** As `PairRequestCreate`, but a malformed key is `key_invalid`, not `bad_request`. */
 const CreateBody = z.object({
-  name: DeviceName,
+  name: DeviceName.transform(plainName).pipe(DeviceName),
   publicKey: z.record(z.string(), z.unknown()),
   role: z.literal("core"),
   commit: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
@@ -45,6 +85,10 @@ export function registerPairRequestRoutes(app: FastifyInstance, ctx: ApiContext)
   const { auth, db, bus, log } = ctx;
   const changed = () =>
     bus.publish(EventTypes.pairRequestsChanged, { items: auth.pairRequests.list() });
+
+  const { limits } = auth;
+  const limitCreate = limitedBySource(limits.pairRequestBySource, limits.pairRequest);
+  const limitProof = limitedBySource(limits.pairStatusBySource, limits.pairStatus);
 
   /** The request whose commit the body's `clientNonce` opens, else 404 or 403. */
   async function proven(
@@ -64,7 +108,7 @@ export function registerPairRequestRoutes(app: FastifyInstance, ctx: ApiContext)
 
   app.post(
     "/api/v1/pair/requests",
-    { onRequest: rateLimited(auth.limits.pairRequest) },
+    { onRequest: limitCreate },
     async (request): Promise<PairRequestCreated> => {
       const body = parseBody(CreateBody, request.body);
       let key: Awaited<ReturnType<typeof validatePublicKey>>;
@@ -84,19 +128,23 @@ export function registerPairRequestRoutes(app: FastifyInstance, ctx: ApiContext)
           "Nobody could confirm: no device of yours is paired with this hub.",
         );
       }
+      const shown = auth.pairRequests.list().length;
       const entry = auth.pairRequests.create({
         name: body.name,
         key,
         origin: request.originKind,
+        source: sourceOf(request),
         commit: body.commit,
       });
       if (entry === null) {
         throw new ApiError(429, ErrorCodes.pairRequestsFull, "Too many pair requests are open.");
       }
       log.info("pair_request_created", { requestId: entry.requestId });
+      // It replaced one that a page shows.
+      if (auth.pairRequests.list().length < shown) changed();
       return {
         requestId: entry.requestId,
-        nonce: entry.nonce,
+        nonceCommit: await pairRequestCommit(entry.nonce),
         expiresAt: toTime(entry.expiresAt),
       };
     },
@@ -104,17 +152,19 @@ export function registerPairRequestRoutes(app: FastifyInstance, ctx: ApiContext)
 
   app.post<{ Params: { requestId: string } }>(
     "/api/v1/pair/requests/:requestId/reveal",
-    { onRequest: rateLimited(auth.limits.pairRequest) },
+    { onRequest: limitProof },
     async (request): Promise<PairRequestRevealed> => {
       const { entry, clientNonce } = await proven(request.params.requestId, request.body);
       if (await auth.pairRequests.reveal(entry, clientNonce)) changed();
-      return { status: auth.pairRequests.stateOf(entry) };
+      const status = auth.pairRequests.stateOf(entry);
+      // Only for a request a person was shown: until then the requester cannot know the code.
+      return entry.code === null ? { status } : { status, nonce: entry.nonce };
     },
   );
 
   app.post<{ Params: { requestId: string } }>(
     "/api/v1/pair/requests/:requestId/status",
-    { onRequest: rateLimited(auth.limits.pairStatus) },
+    { onRequest: limitProof },
     async (request): Promise<PairRequestStatus> => {
       const { entry } = await proven(request.params.requestId, request.body);
       const status = auth.pairRequests.stateOf(entry);

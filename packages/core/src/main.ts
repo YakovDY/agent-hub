@@ -41,7 +41,7 @@ import { type Config, ConfigError, loadConfig } from "./config.ts";
 import { CLAUDE_PACKAGE, CLAUDE_PROVIDER_ID, REMOTE_PACKAGE } from "./config-defaults.ts";
 import { coreOs, readCoreInfo } from "./core-info.ts";
 import { ArtifactService } from "./domain/artifacts.ts";
-import { gatewayDelivery } from "./domain/attention/gateway-delivery.ts";
+import { gatewayDelivery, gatewayDetail } from "./domain/attention/gateway-delivery.ts";
 import { AttentionRequests } from "./domain/attention/requests.ts";
 import { stampOf, systemClock } from "./domain/clock.ts";
 import { ConversationService, SessionNotFound } from "./domain/conversation.ts";
@@ -65,6 +65,7 @@ import { UpdateService } from "./domain/updates/service.ts";
 import { bundlePorts, fetchSource } from "./domain/updates/wiring.ts";
 import { UploadService } from "./domain/uploads.ts";
 import { PluginSubagents, routedWatchdog } from "./domain/watchdog/plugin-subagents.ts";
+import { ReportedSubagents } from "./domain/watchdog/reported-subagents.ts";
 import { SubagentWatchdog, subagentKey } from "./domain/watchdog/watchdog.ts";
 import { EventBus } from "./events/bus.ts";
 import { ExitCode } from "./exit-codes.ts";
@@ -434,6 +435,11 @@ async function boot(): Promise<Running> {
       if (gatewayRef === null) throw new Error("provider gateway not ready");
       return gatewayRef;
     }),
+    // FB-83: the content of an on-demand request, asked for one read or answer.
+    readDetail: gatewayDetail(() => {
+      if (gatewayRef === null) throw new Error("provider gateway not ready");
+      return gatewayRef;
+    }),
   });
   roster.setAttentionCounter((sessionId) => attentionRequests.count(sessionId));
   // FB-49 P12: requests another plugin left open end `gone` now, before anything is served; the
@@ -508,6 +514,17 @@ async function boot(): Promise<Running> {
     capabilities: (provider) => runtime.capabilities(provider),
     drop: (provider, ev, code) => pluginEvents.drop(provider, ev, code),
   });
+  // FB-83: subagents another watchdog judged; memory only, never clocked.
+  const reportedSubagents = new ReportedSubagents({
+    bus,
+    roster,
+    capabilities: (provider) => runtime.capabilities(provider),
+    gateway: () => {
+      if (gatewayRef === null) throw new Error("provider gateway not ready");
+      return gatewayRef;
+    },
+    drop: (provider, ev, code) => pluginEvents.drop(provider, ev, code),
+  });
   const pluginEvents: PluginEvents = new PluginEvents({
     log,
     hasOwnProducer: (provider) => provider === CLAUDE_PROVIDER_ID,
@@ -515,6 +532,7 @@ async function boot(): Promise<Running> {
     roster,
     requests: attentionRequests,
     subagents: pluginSubagents,
+    reported: reportedSubagents,
     turns: pluginTurns,
   });
 
@@ -704,12 +722,15 @@ async function boot(): Promise<Running> {
     reconciledAt:
       reconciler.reconciledAt === null ? lock.startedAt : toTime(reconciler.reconciledAt),
   });
+  /** Every machine of this run, also a removed one: its events may still be replayed. */
+  const machineIds = new Set<string>();
   const machines = new Machines({
     dir: paths.machines,
     log,
     runtime: {
-      add: (record) =>
-        runtime.addInstance({
+      add: (record) => {
+        machineIds.add(record.id);
+        return runtime.addInstance({
           specifier: REMOTE_PACKAGE,
           instance: record.id,
           label: record.label,
@@ -719,7 +740,8 @@ async function boot(): Promise<Running> {
             privateKeyJwk: record.privateKeyJwk,
             coreId: record.coreId,
           },
-        }),
+        });
+      },
       remove: async (id) => {
         await runtime.removeInstance(id);
       },
@@ -830,6 +852,7 @@ async function boot(): Promise<Running> {
   const watchdogApi = routedWatchdog({
     primary: claude.watchdog,
     plugins: pluginWatchdog,
+    reported: reportedSubagents,
     isPrimary: (sessionId) => owners.providerOfSession(sessionId) === CLAUDE_PROVIDER_ID,
   });
   roster.setSubagentCounter((sessionId) => watchdogApi.counts(sessionId));
@@ -1160,10 +1183,10 @@ async function boot(): Promise<Running> {
     continue: (input) => counted(() => plainControl.continue(input)),
   };
   controlRef = control;
-  // FB-83 (AD-125): sessions and providers of another machine stay off a `core` device. No
-  // provider carries `machine` before FB-83 R2b.
+  // FB-83 (AD-125): sessions and providers of another machine stay off a `core` device.
   const foreign = foreignFrom({
     providers: () => runtime.info(),
+    machineIds,
     providerOfSession: (sessionId) =>
       gateway.providerOf(sessionId) ?? gateway.providerByPrefix(sessionId),
     project: (projectId) => owners.isForeignProject(projectId),

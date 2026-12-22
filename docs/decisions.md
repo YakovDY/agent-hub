@@ -11,6 +11,12 @@ Plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-83-stage-1.md`.
 - **A pairing that fails or is cancelled leaves nothing:** a device accepted over there, even after the cancel, is revoked. A cancelled request is therefore watched until the other side decides or it expires.
 - **A value an older hub does not know is mapped to a neutral one**, object by object, so a newer core never empties the whole list.
 
+## 2026-12-22 — Claude Code 2.1.355 supported
+
+- **`testedUpTo` raised from 2.1.353 to 2.1.355** (it updated itself on this Mac at 12:00) after `agent:drift` (every probe passes against the 2.1.353 baseline), new fixtures in `packages/core/fixtures/claude-2.1.355/` (the key paths with value types of all five files are those of 2.1.353) and the gate. Nothing in the changelogs of 2.1.354 and 2.1.355 touches what the hub reads.
+- **Gate step E02.10 no longer expects a warning** when the installed version has no fixtures of its own: since FB-64 the doctor compares with the nearest older fixtures, so the step failed on every self-update of Claude Code.
+- **Timing steps need a quiet Mac.** After a permission is allowed, `PostToolUse` arrives when the tool has run: about 0.8 s on 2.1.355 and 3 s on 2.1.353 in the same minutes, by the load, not by the version. With three builds beside it one step of E03 and once `hooks.e2e` passed their 5 s limits; both pass alone.
+
 ## 2026-12-21 — FB-98 and FB-64 built: bundles, installer, updates, following Claude Code
 
 - **One folder per version with its own Node, no links inside** (a zip cannot carry them and a Windows user may not make them): our packages lie as real folders in `node_modules/@agent-hub/`, where they already find each other as siblings. `current` points to the running version; every recorded path names `current`, session hosts their real version folder.
@@ -2004,3 +2010,9 @@ Windows' `tar.exe` (libarchive) failed on the one non-ASCII name in the win32 zi
 - **Depth one (AD-125).** One predicate (provider carries `machine`; projects from R3) filters the snapshot, live and replayed events (event numbers unchanged), subscriptions, reads and commands. Nothing is foreign before R2b.
 - **Pairing (FB-99).** Commit, nonce, reveal, then a six-digit code on both sides, confirmed by a person's device. Added beyond the plan: a request not revealed within 30 s ends, so unrevealed ones cannot hold the three places for 5 minutes; a new request with the same key replaces the older one; the status poll has its own rate bucket.
 - **The hub's own address.** `remoteOrigin` can change while the core runs. `remote.enable` uses a mapping of the hub that already exists without claiming it, and records the port it takes before it takes it.
+
+## 2026-12-22: FB-83 R1, content on demand and reported subagents
+
+- A plugin may open a request without its content (`onDemand` with `rev`). The core asks `attention.detail` for each read and each answer and keeps, stores and logs none of it, so another machine's content never reaches this disk (AD-123). The read is the only await before an answer's claim, and every check runs again after it. A detail that does not come refuses the answer with 503, a deny too.
+- A plugin whose agent has its own watchdog declares `subagents.reported` and sends verdicts (`subagent.report`). The core holds them in memory beside the two clocked watchdogs and never clocks, auto-asks, logs or counts them: a second clock would ask every silent subagent twice.
+- Both are additive to provider API v2 and API v1; no migration.
