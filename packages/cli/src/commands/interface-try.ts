@@ -10,7 +10,16 @@
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer, type IncomingHttpHeaders } from "node:http";
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
@@ -79,6 +88,9 @@ interface Library {
   };
   memoryStore(): unknown;
 }
+
+/** A first start in a fresh Windows profile takes far longer than one on a Mac (about 1 s). */
+const START_MS = 90_000;
 
 const PROJECTS = ["garden-shop", "recipe-box", "trail-maps"];
 const SESSIONS = [
@@ -267,6 +279,17 @@ export async function tryInterface(
     const local = `http://localhost:${port}`;
     const adminSock = adminSocketPath(env);
 
+    /** The end of the core's log: why it did not start or stopped. */
+    const lastLog = () => {
+      try {
+        const dir = join(tmp, "s", "logs");
+        const newest = readdirSync(dir).sort().at(-1);
+        return newest ? `\n${readFileSync(join(dir, newest), "utf8").slice(-2500).trim()}` : "";
+      } catch {
+        return "";
+      }
+    };
+
     let core: ChildProcess | null = null;
     let restarting = false;
     const startCore = async () => {
@@ -285,18 +308,20 @@ export async function tryInterface(
       child.once("exit", () => {
         children.delete(child);
         if (core !== child || restarting) return;
-        io.err(`agent-hub interface try: the throwaway hub stopped. ${said.trim()}\n`);
+        io.err(`agent-hub interface try: the throwaway hub stopped. ${said.trim()}${lastLog()}\n`);
         stop(Exit.error);
       });
-      const deadline = Date.now() + 30_000;
+      const deadline = Date.now() + START_MS;
       for (;;) {
-        if (child.exitCode !== null) throw new Error(`the throwaway hub did not start. ${said}`);
+        if (child.exitCode !== null)
+          throw new Error(`the throwaway hub did not start. ${said}${lastLog()}`);
         try {
           if ((await fetch(`http://127.0.0.1:${port}/api/meta`)).ok) return;
         } catch {
           // not up yet
         }
-        if (Date.now() > deadline) throw new Error(`the throwaway hub did not answer. ${said}`);
+        if (Date.now() > deadline)
+          throw new Error(`the throwaway hub did not answer. ${said}${lastLog()}`);
         await new Promise((done) => setTimeout(done, 100));
       }
     };
