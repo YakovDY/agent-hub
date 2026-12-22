@@ -1,5 +1,6 @@
 import { STATUS_PROMPT } from "@agent-hub/contract";
 import { runsOnMachine } from "../../providers/machines.ts";
+import { isUnsettled } from "../../state/outcomes.ts";
 import { slimeId, subId } from "./select.ts";
 
 /**
@@ -45,7 +46,7 @@ export interface PromptRoster {
   subagents: readonly PromptSubagent[];
   /** Open attention requests. */
   attention: readonly PromptAttention[];
-  /** FB-83: a provider with `machine` is another computer: its sessions take nothing from here. */
+  /** FB-83: a provider with `machine` is another computer. */
   providers?: readonly { id: string; machine?: unknown }[] | null;
 }
 
@@ -94,10 +95,12 @@ export function decide(target: PromptTarget, roster: PromptRoster): Outcome {
     // on background work is `idle`, which already takes the message branch below).
     return { kind: "open", attentionId: newest?.id ?? null };
   }
-  if (runsOnMachine(roster.providers, session)) {
-    return { kind: "refuse", reason: { kind: "steer", code: "machine_read_only" } };
-  }
   const { steer } = session;
+  // FB-83 R5: another computer's session follows `steer`; a refusal for the computer's own
+  // reason (away, too old) says that, never where its agent was started.
+  if (runsOnMachine(roster.providers, session) && steer.reason?.startsWith("machine_")) {
+    return { kind: "refuse", reason: { kind: "steer", code: steer.reason } };
+  }
   if ((session.state === "idle" || session.state === "asleep") && steer.message) {
     return { kind: "send", command: "message", title: session.title };
   }
@@ -256,6 +259,11 @@ export class PromptQueue {
         this.#finish(key, { kind: "asked", until: at + INFO_MS });
       },
       (error: unknown) => {
+        // FB-83 R5: it may have reached the other computer: an immediate second nudge waits.
+        const session = roster.sessions.find((s) => s.sessionId === sessionId);
+        if (session && runsOnMachine(roster.providers, session) && isUnsettled(error)) {
+          this.#cooldownUntil.set(key, this.#clock() + COOLDOWN_MS);
+        }
         this.#finish(key, { kind: "failed", until: this.#clock() + ERROR_MS, error });
       },
     );

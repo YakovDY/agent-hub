@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { NetworkError } from "../../api/client.ts";
 import {
   CONFIRM_MS,
   COOLDOWN_MS,
@@ -40,19 +41,24 @@ describe("prompt outcome table (AD-92)", () => {
     expect(decide(main, roster([session({ state: "working" })]))).toEqual({ kind: "bounce" });
   });
 
-  it("another computer's session takes no message and no continue, but its request opens", () => {
+  it("another computer's session follows steer; its own refusals say the computer", () => {
     const providers = [{ id: "pc", machine: {} }, { id: "claude" }];
     const at = (over: Partial<PromptSession>): PromptRoster => ({
       ...roster([session({ provider: "pc", ...over })]),
       providers,
     });
-    const refused = { kind: "refuse", reason: { kind: "steer", code: "machine_read_only" } };
-    expect(decide(main, at({ state: "idle" }))).toEqual(refused);
+    const off = (reason: string) => ({ message: false, continue: false, reason });
+    const refused = { kind: "refuse", reason: { kind: "steer", code: "machine_offline" } };
+    expect(decide(main, at({ state: "idle" }))).toMatchObject({ command: "message" });
     const resting = { message: false, continue: true, reason: null };
-    expect(decide(main, at({ state: "asleep", steer: resting }))).toEqual(refused);
-    expect(decide(main, at({ state: "asleep", origin: "plugin", steer: resting }))).toEqual(
-      refused,
-    );
+    expect(decide(main, at({ state: "asleep", steer: resting }))).toMatchObject({
+      command: "continue",
+    });
+    // Not "started in PhpStorm": the computer is away.
+    for (const state of ["idle", "asleep"]) {
+      const away = at({ state, origin: "plugin", steer: off("machine_offline") });
+      expect(decide(main, away)).toEqual(refused);
+    }
     expect(decide(main, at({ state: "waiting" }))).toEqual({ kind: "open", attentionId: null });
     expect(decide(main, at({ provider: "claude" }))).toMatchObject({ kind: "send" });
   });
@@ -302,5 +308,36 @@ describe("prompt queue: cancel, re-check, cooldown", () => {
     h.nudge();
     h.queue.cancel("s:s1");
     expect(n).toBe(2);
+  });
+});
+
+describe("a lost answer from another computer (FB-83 R5)", () => {
+  it("nothing is sent again, and an immediate second nudge waits", async () => {
+    let now = 0;
+    const sent: string[] = [];
+    const queue = new PromptQueue({
+      clock: () => now,
+      commands: {
+        message: async (id) => {
+          sent.push(id);
+          throw new NetworkError("lost");
+        },
+        continue: async () => {},
+        ask: async () => {},
+      },
+    });
+    const state: PromptRoster = {
+      ...roster([session({ provider: "pc" })]),
+      providers: [{ id: "pc", machine: {} }],
+    };
+    queue.nudge(main, state, now);
+    now = CONFIRM_MS;
+    queue.tick(now, state);
+    await Promise.resolve();
+    await Promise.resolve();
+    now = CONFIRM_MS + 10_000;
+    queue.tick(now, state);
+    expect(queue.nudge(main, state, now)).toMatchObject({ kind: "cooldown" });
+    expect(sent).toEqual(["s1"]);
   });
 });

@@ -268,6 +268,23 @@
   min-height: 0;
 }
 
+/* The message gets its own line, or three letters of it show beside the two buttons. */
+.phone .history-continue-form {
+  flex-wrap: wrap;
+}
+.phone .history-continue-form input {
+  flex-basis: 100%;
+}
+
+/* The word about an unsettled message is never pushed under the tab bar of a small phone, nor the
+   header's buttons cut: the conversation gives way further. */
+.phone-fill .conversation-panel:has(.outcome-notice) .conversation-scroll-wrap {
+  min-height: 0;
+}
+.phone-fill .conversation-panel:has(.outcome-notice) .phone-conversation-head {
+  flex-shrink: 0;
+}
+
 .phone .outline-entry {
   min-height: 44px;
 }

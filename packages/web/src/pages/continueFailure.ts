@@ -1,4 +1,5 @@
 import { ApiError, NetworkError } from "../api/client.ts";
+import { machineFailureText } from "../command-text.ts";
 import { type PlainKey, t } from "../i18n/uk.ts";
 import { LEGACY_PROVIDER, providerText, type WebProvider } from "../providers/capabilities.ts";
 
@@ -29,6 +30,8 @@ export async function continueAndOpen(
  * (`launch_failed`) when the core gave one.
  */
 export function continueFailureText(error: unknown): string {
+  const machine = machineFailureText(error);
+  if (machine !== null) return machine;
   if (error instanceof ApiError) {
     const detail = error.details?.holder ?? error.details?.stage;
     const code = typeof detail === "string" ? `${error.code}: ${detail}` : error.code;

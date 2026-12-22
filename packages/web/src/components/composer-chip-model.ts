@@ -14,6 +14,7 @@ import type {
   Session,
 } from "@agent-hub/contract";
 import { ApiError } from "../api/client.ts";
+import { steerReasonText } from "../command-text.ts";
 import { t } from "../i18n/uk.ts";
 import { LEGACY_PROVIDER, providerText, type WebProvider } from "../providers/capabilities.ts";
 import {
@@ -123,6 +124,10 @@ export function settingsReasonText(
   provider: WebProvider = LEGACY_PROVIDER,
 ): string {
   if (reason === null || reason === undefined) return t("chip.reason.other");
+  // FB-83 R5: another computer's own reasons are worded as for its controls.
+  if (reason.startsWith("machine_")) {
+    return steerReasonText(reason, provider) ?? t("chip.reason.other");
+  }
   // `plugin_no_effort` reads like `plugin_no_set_model`: both mean the IDE plugin holds the setting.
   const code = reason === "plugin_no_effort" ? "plugin_no_set_model" : reason;
   return providerText(provider, `settings_reason.${code}`) ?? t("chip.reason.other");

@@ -235,10 +235,13 @@ function bodyExceedsLimit(
   });
 }
 
-/** Last path segment has a file extension (`/assets/x.js`), unlike client routes. */
+/**
+ * Last path segment has a file extension (`/assets/x.js`), unlike client routes. A plugin's
+ * session id may hold dots (`<machine>:p.codex.s1`, FB-83); its colon tells it from a file.
+ */
 function looksLikeFile(url: string): boolean {
-  const path = url.split("?", 1)[0] ?? "";
-  return /\.[A-Za-z0-9]+$/.test(path.split("/").at(-1) ?? "");
+  const last = (url.split("?", 1)[0] ?? "").split("/").at(-1) ?? "";
+  return /\.[A-Za-z0-9]+$/.test(last) && !/:|%3a/i.test(last);
 }
 
 /** The interface API on the API port: `/api/meta`, the error envelope and the web client. */

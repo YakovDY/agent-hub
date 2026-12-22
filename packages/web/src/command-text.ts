@@ -2,6 +2,7 @@ import type { AskReason, ProviderInfo } from "@agent-hub/contract";
 import { ApiError, NetworkError } from "./api/client.ts";
 import { type PlainKey, t } from "./i18n/uk.ts";
 import { LEGACY_PROVIDER, providerText } from "./providers/capabilities.ts";
+import { isOutdatedReason } from "./providers/machines.ts";
 
 // Texts for refused or failed steer and ask commands, shared by the conversation page, the
 // subagent rows and the meadow's bubbles (E05 story 3). They live here so the lazy meadow chunk
@@ -9,7 +10,6 @@ import { LEGACY_PROVIDER, providerText } from "./providers/capabilities.ts";
 
 const STEER_REASON_TEXT: Record<string, PlainKey> = {
   not_live: "errors.steerReason.not_live",
-  machine_read_only: "errors.steerReason.machine_read_only",
   machine_offline: "errors.steerReason.machine_offline",
 };
 
@@ -22,6 +22,12 @@ export function steerReasonText(
   provider: ProviderInfo = LEGACY_PROVIDER,
 ): string | null {
   if (reason === null) return null;
+  // FB-83 R5: a hub too old to be controlled; the line names the computer.
+  const machine = (provider as ProviderInfo).machine;
+  if (machine && isOutdatedReason(reason)) {
+    const text = t("machines.state.outdated", { name: machine.label });
+    return `${text[0]?.toUpperCase()}${text.slice(1)}.`;
+  }
   const fromProvider = providerText(provider, `steer_reason.${reason}`);
   const key = Object.hasOwn(STEER_REASON_TEXT, reason) ? STEER_REASON_TEXT[reason] : undefined;
   // With words for the reason, show only the words; the code is an internal detail. When only the
@@ -40,8 +46,29 @@ const STEER_CODE_TEXT: Record<string, PlainKey> = {
   not_hub_held: "errors.steer.not_hub_held",
 };
 
+/** FB-83 R5: the refusals a command to another computer can end with, in any of them. */
+export function machineFailureText(error: unknown): string | null {
+  if (!(error instanceof ApiError)) return null;
+  // A link that is down and a hub too old say so in `details.reason`.
+  const reason = error.details?.reason;
+  const code = reason === "machine_offline" || reason === "machine_outdated" ? reason : error.code;
+  const key = Object.hasOwn(MACHINE_CODE_TEXT, code) ? MACHINE_CODE_TEXT[code] : undefined;
+  return key === undefined ? null : t("errors.withCode", { text: t(key), code });
+}
+
+const MACHINE_CODE_TEXT: Record<string, PlainKey> = {
+  unknown_outcome: "outcome.error.unknown_outcome",
+  command_closed: "outcome.error.command_closed",
+  right_missing: "outcome.error.right_missing",
+  machine_offline: "outcome.error.machine_offline",
+  machine_unreachable: "outcome.error.machine_unreachable",
+  machine_outdated: "outcome.error.machine_outdated",
+};
+
 /** What a failed steer command means to the user; the core's code is always shown. */
 export function steerFailureText(error: unknown): string {
+  const machine = machineFailureText(error);
+  if (machine !== null) return machine;
   if (error instanceof ApiError) {
     const key = Object.hasOwn(STEER_CODE_TEXT, error.code)
       ? STEER_CODE_TEXT[error.code]

@@ -26,10 +26,16 @@ export interface DraftUpload {
   previewable: boolean;
 }
 
+/** FB-83 R5: what became of a command whose answer was lost, once it cannot be found out more. */
+export type DraftNotice = "never" | "unknown";
+
 export interface Draft {
   text: string;
   uploads: DraftUpload[];
   updatedAt: number;
+  /** FB-83 R5: a command of another computer sent with this text and not settled yet. */
+  pending?: { commandId: string };
+  notice?: DraftNotice;
 }
 
 type Store = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
@@ -81,7 +87,14 @@ export function parseDraft(raw: string | null): Draft | null {
     const uploads = v.uploads
       .slice(0, UPLOAD_LIMITS.perMessageFiles)
       .flatMap((u) => parseUpload(u) ?? []);
-    return { text: v.text, uploads, updatedAt: v.updatedAt };
+    const id = (v.pending as { commandId?: unknown } | undefined)?.commandId;
+    return {
+      text: v.text,
+      uploads,
+      updatedAt: v.updatedAt,
+      ...(typeof id === "string" && id !== "" ? { pending: { commandId: id } } : {}),
+      ...(v.notice === "never" || v.notice === "unknown" ? { notice: v.notice } : {}),
+    };
   } catch {
     return null;
   }
@@ -101,7 +114,11 @@ export function loadDraft(
   try {
     const key = keyOf(sessionId);
     const draft = parseDraft(store.getItem(key));
-    if (draft === null || now - draft.updatedAt > MAX_DRAFT_AGE_MS || isEmptyDraft(draft)) {
+    const gone =
+      draft === null ||
+      now - draft.updatedAt > MAX_DRAFT_AGE_MS ||
+      (isEmptyDraft(draft) && draft.pending === undefined);
+    if (gone) {
       if (store.getItem(key) !== null) store.removeItem(key);
       return null;
     }
@@ -129,16 +146,23 @@ function prune(store: Store, keep: string, now: number): void {
     if (key === null || !key.startsWith(DRAFT_KEY_PREFIX) || key === keep) continue;
     const draft = parseDraft(store.getItem(key));
     if (draft === null || now - draft.updatedAt > MAX_DRAFT_AGE_MS) doomed.push(key);
-    else found.push({ key, updatedAt: draft.updatedAt });
+    // An unsettled command is never pushed out by newer drafts.
+    else if (draft.pending === undefined) found.push({ key, updatedAt: draft.updatedAt });
   }
   found.sort((a, b) => b.updatedAt - a.updatedAt);
   for (const extra of found.slice(MAX_DRAFTS - 1)) doomed.push(extra.key);
   for (const key of doomed) store.removeItem(key);
 }
 
+function writeDraft(sessionId: string, draft: Draft, now: number, store: Store): void {
+  prune(store, keyOf(sessionId), now);
+  store.setItem(keyOf(sessionId), JSON.stringify(draft));
+}
+
 /**
- * Stores the draft of `sessionId`; an empty one removes the key. A full or unavailable
- * storage is ignored (the draft is lost, the composer is not).
+ * Stores the draft of `sessionId`; an empty one removes the key. A pending command and its
+ * notice stay with it. A full or unavailable storage is ignored (the draft is lost, the
+ * composer is not).
  */
 export function saveDraft(
   sessionId: string,
@@ -148,14 +172,68 @@ export function saveDraft(
 ): void {
   if (store === null) return;
   try {
+    const held = parseDraft(store.getItem(keyOf(sessionId)));
+    // While a command is unsettled its text is the one that was sent: nothing replaces it.
+    if (held?.pending !== undefined) return;
     if (isEmptyDraft(value)) {
       store.removeItem(keyOf(sessionId));
       return;
     }
-    const draft: Draft = { text: value.text, uploads: [...value.uploads], updatedAt: now };
-    prune(store, keyOf(sessionId), now);
-    store.setItem(keyOf(sessionId), JSON.stringify(draft));
+    writeDraft(
+      sessionId,
+      {
+        text: value.text,
+        uploads: [...value.uploads],
+        updatedAt: now,
+        ...(held?.notice === undefined ? {} : { notice: held.notice }),
+      },
+      now,
+      store,
+    );
   } catch {
     // Quota or private mode: carry on without a draft.
+  }
+}
+
+/** FB-83 R5: keeps `text` with the id of the command about to be sent with it. */
+export function holdDraft(
+  sessionId: string,
+  text: string,
+  commandId: string,
+  now: number = Date.now(),
+  store: Store | null = defaultStore(),
+): void {
+  if (store === null) return;
+  try {
+    writeDraft(
+      sessionId,
+      { text, uploads: [], updatedAt: now, pending: { commandId } },
+      now,
+      store,
+    );
+  } catch {
+    // Quota or private mode: the id lives in memory only.
+  }
+}
+
+/** FB-83 R5: the command is settled and its text stays; `notice` says what is known. */
+export function releaseDraft(
+  sessionId: string,
+  notice: DraftNotice | null,
+  now: number = Date.now(),
+  store: Store | null = defaultStore(),
+): void {
+  if (store === null) return;
+  try {
+    const held = parseDraft(store.getItem(keyOf(sessionId)));
+    if (held === null) return;
+    const { pending: _pending, notice: _notice, ...rest } = held;
+    if (isEmptyDraft(rest)) {
+      store.removeItem(keyOf(sessionId));
+      return;
+    }
+    writeDraft(sessionId, { ...rest, ...(notice ? { notice } : {}) }, now, store);
+  } catch {
+    // Storage unavailable: nothing was held.
   }
 }

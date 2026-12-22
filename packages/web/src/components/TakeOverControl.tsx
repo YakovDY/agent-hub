@@ -4,6 +4,11 @@ import { t } from "../i18n/uk.ts";
 import { takeOverFailureText } from "../pages/continueFailure.ts";
 import { LEGACY_PROVIDER, providerText, type WebProvider } from "../providers/capabilities.ts";
 import { navigate } from "../router.ts";
+import { loadDraft } from "../state/drafts.ts";
+import { isHeld, type OutcomeState, sessionIdOf } from "../state/outcomes.ts";
+import { useDraftSaver } from "../state/use-draft-saver.ts";
+import { outcomes, useOutcome } from "../state/use-outcome.ts";
+import { OutcomeNotice } from "./OutcomeNotice.tsx";
 
 /** "Continue in hub" is offered only while the core's `steer.takeOver` says so (INV-1). */
 export function canTakeOver(session: Pick<Session, "steer"> | undefined): boolean {
@@ -46,7 +51,17 @@ export function TakeOverForm({
   onSubmit,
   onCancel,
   provider = LEGACY_PROVIDER,
+  outcome = null,
+  onDrop = () => {},
+  onDismiss = () => {},
+  blocked = false,
 }: {
+  onDrop?: () => void;
+  onDismiss?: () => void;
+  /** The session offers no take-over now (its computer is away). */
+  blocked?: boolean;
+  /** FB-83 R5: a tracked take-over whose answer is pending or lost. */
+  outcome?: OutcomeState | null;
   /** The session's provider: its texts word the explanation and the progress line (FB-49). */
   provider?: WebProvider;
   text: string;
@@ -56,6 +71,7 @@ export function TakeOverForm({
   onSubmit: (event: FormEvent) => void;
   onCancel: () => void;
 }) {
+  const held = isHeld(outcome);
   const progress = providerText(provider, "take_over.progress") ?? t("takeOver.progress");
   return (
     <form
@@ -71,15 +87,16 @@ export function TakeOverForm({
         value={text}
         maxLength={MESSAGE_TEXT_MAX}
         disabled={busy}
+        readOnly={held}
         placeholder={t("takeOver.placeholder")}
         aria-label={t("takeOver.messageLabel")}
         onChange={(e) => onText(e.target.value)}
       />
       <div className="composer-actions">
-        <button type="submit" disabled={busy || text.trim().length === 0}>
+        <button type="submit" disabled={busy || held || blocked || text.trim().length === 0}>
           {busy ? progress : t("takeOver.confirm")}
         </button>
-        <button type="button" disabled={busy} onClick={onCancel}>
+        <button type="button" disabled={busy || held} onClick={onCancel}>
           {t("takeOver.cancel")}
         </button>
       </div>
@@ -88,6 +105,13 @@ export function TakeOverForm({
           {progress}
         </p>
       )}
+      <OutcomeNotice
+        state={outcome}
+        machine={provider.machine}
+        text={text}
+        onDrop={onDrop}
+        onDismiss={onDismiss}
+      />
       {error && (
         <p className="error small" role="alert">
           {error}
@@ -110,27 +134,55 @@ export function TakeOverControl({
   initialOpen = false,
   provider = LEGACY_PROVIDER,
 }: {
-  session: Pick<Session, "steer">;
+  session: Pick<Session, "steer"> & { sessionId?: string };
   /** The session's provider (FB-49): its texts word the confirm step and its failures. */
   provider?: WebProvider;
-  onTakeOver: (text: string) => Promise<{ sessionId: string }>;
+  onTakeOver: (text: string, commandId?: string) => Promise<{ sessionId: string }>;
   onDone?: (sessionId: string) => void;
   /** The session row's action opens the conversation with the confirm step already open. */
   initialOpen?: boolean;
 }) {
+  // FB-83 R5: a take-over on another computer carries text, so it is tracked like a message.
+  const key =
+    provider.machine !== undefined && session.sessionId !== undefined
+      ? `takeover:${session.sessionId}`
+      : null;
   const [open, setOpen] = useState(initialOpen);
-  const [text, setText] = useState("");
+  const [text, setText] = useState(() => (key === null ? "" : (loadDraft(key)?.text ?? "")));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  if (!canTakeOver(session) && !busy && error === null) return null;
+  const outcome = useOutcome(key, provider.machine, {
+    onDelivered: (response, sent) => {
+      if (sent === text) {
+        discard();
+        setText("");
+      }
+      setOpen(false);
+      const id = sessionIdOf(response);
+      if (id !== null) onDone?.(id);
+    },
+    onRejected: (failure) => setError(takeOverFailureText(failure, provider)),
+  });
+  const discard = useDraftSaver(key ?? undefined, text, []);
+  // "Скасувати" closes the form; its text and the word about it come back when reopened.
+  const [closed, setClosed] = useState(false);
+  const kept = outcome.state !== null && !closed;
+  if (!canTakeOver(session) && !busy && error === null && !kept) return null;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (busy || text.trim().length === 0) return;
+    if (busy || outcome.held || text.trim().length === 0) return;
     setBusy(true);
     setError(null);
     try {
-      const { sessionId } = await onTakeOver(text);
+      let sessionId: string;
+      if (key === null) {
+        ({ sessionId } = await onTakeOver(text));
+      } else {
+        const sent = await outcomes.send(key, text, (id) => onTakeOver(text, id));
+        if (!sent.delivered) return;
+        sessionId = sent.value.sessionId;
+      }
       setText("");
       setOpen(false);
       onDone?.(sessionId);
@@ -141,9 +193,16 @@ export function TakeOverControl({
     }
   }
 
-  if (!open) {
+  if (!open && !kept) {
     return (
-      <button type="button" className="take-over" onClick={() => setOpen(true)}>
+      <button
+        type="button"
+        className="take-over"
+        onClick={() => {
+          setClosed(false);
+          setOpen(true);
+        }}
+      >
         {t("takeOver.action")}
       </button>
     );
@@ -151,12 +210,17 @@ export function TakeOverControl({
   return (
     <TakeOverForm
       provider={provider}
+      outcome={outcome.state}
+      onDrop={outcome.drop}
+      onDismiss={outcome.dismiss}
+      blocked={key !== null && !canTakeOver(session)}
       text={text}
       busy={busy}
       error={error}
       onText={setText}
       onSubmit={(event) => void submit(event)}
       onCancel={() => {
+        setClosed(true);
         setOpen(false);
         setError(null);
       }}
