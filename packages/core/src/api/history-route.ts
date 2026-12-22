@@ -43,10 +43,11 @@ export function registerHistoryRoute(app: FastifyInstance, ctx: ApiContext): voi
           throw new ApiError(400, ErrorCodes.badRequest, "Invalid limit or cursor.");
         }
         if (error instanceof HistoryUnavailable) {
+          const agent = ctx.historyName?.() ?? null;
           throw new ApiError(
             503,
             ErrorCodes.historyUnavailable,
-            "Claude Code's session list could not be read.",
+            `${agent === null ? "The" : `${agent}'s`} session list could not be read.`,
           );
         }
         throw error;

@@ -125,7 +125,7 @@ describe("projects and sessions of a machine", () => {
     );
     now = T;
     machine = { link: "online", since: new Date(T - HOUR).toISOString() };
-    owners = new Owners(db, "claude");
+    owners = new Owners(db, () => "claude");
     roster = new Roster({
       roots: () =>
         listProjects(db).flatMap((row) => {
@@ -276,6 +276,7 @@ describe("projects and sessions of a machine", () => {
       },
     });
     const conversation = new ConversationService({
+      defaultProvider: () => "claude",
       gateway: { call } as never,
       session: (sessionId) => roster.entry(sessionId)?.record,
       project: (id) => {
@@ -287,6 +288,7 @@ describe("projects and sessions of a machine", () => {
       log,
     });
     const artifacts = new ArtifactService({
+      defaultProvider: () => "claude",
       db,
       bus,
       log,
@@ -314,6 +316,7 @@ describe("projects and sessions of a machine", () => {
       ownerOf: (id) => owners.ofProject(id),
     });
     const control = gatewayControl({
+      defaultProvider: () => "claude",
       gateway: {
         providerOf: (sessionId) => roster.entry(sessionId)?.record.provider ?? null,
         call: call as never,

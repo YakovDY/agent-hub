@@ -80,14 +80,21 @@ describe("owner routing (FB-83, AD-119)", () => {
   });
 
   it("the default provider is taken for a session or project only where listed", () => {
-    expect(uses(BOTH, /\bCLAUDE_PROVIDER(_ID)?\b/g)).toEqual({
+    // FB-94: the default is data: the unprefixed provider of this run, or the bridged one.
+    const taken =
+      /\bCLAUDE_PROVIDER(_ID)?\b|\bunprefixedProvider\(|\boptions\??\.defaultProvider\b|(?<!this\.|private )\bdefaultProvider\(\)|\bisBridged\b/g;
+    expect(uses(BOTH, taken)).toEqual({
       // An unknown id is the default's only without a prefix.
-      "core/src/api/steer-control.ts": 2,
-      "core/src/domain/conversation.ts": 3,
-      "core/src/config-defaults.ts": 1,
-      "core/src/main.ts": 12,
+      "core/src/api/steer-control.ts": 1,
+      "core/src/domain/artifacts.ts": 1,
+      "core/src/domain/conversation.ts": 2,
+      "core/src/domain/history.ts": 4,
+      // Which provider a session is, and what only the bridged one does.
+      "core/src/main.ts": 15,
+      "core/src/providers/first-party.ts": 3,
       // Project lists: main and the route pass a machine as the provider for its projects.
-      "core/src/providers/gateway-reads.ts": 3,
+      "core/src/providers/gateway-reads.ts": 2,
+      "core/src/providers/runtime/runtime.ts": 1,
       // Inside Claude's own plugin: its own id.
       "provider-claude/src/attention/domain.ts": 3,
       "provider-claude/src/conversation.ts": 2,

@@ -7,7 +7,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { ProviderSetup, SetupContext } from "@agent-hub/contract/provider/setup";
-import { CLAUDE_PACKAGE, explicitProviderConfig } from "@agent-hub/core/internal/config-defaults";
+import { defaultPackages, explicitProviderConfig } from "@agent-hub/core/internal/config-defaults";
 import { editAtomically, readState, writeAtomic } from "./atomic.ts";
 import type { InstallContext, InstallPaths } from "./context.ts";
 
@@ -124,9 +124,9 @@ export async function connectedSetups(
       continue;
     }
     if (mod === NO_SETUP) {
-      // A package that wrote manifest fields, or the first-party Claude plugin (it always ships
+      // A package that wrote manifest fields, or a default one (it always ships
       // one), must have a setup: a missing one (e.g. an unbuilt dist) is a failure, never a skip.
-      if (recorded.includes(specifier) || specifier === CLAUDE_PACKAGE) {
+      if (recorded.includes(specifier) || defaultPackages().includes(specifier)) {
         failures.push({ specifier, message: `${specifier}/setup is missing (run npm run build)` });
       }
       continue;

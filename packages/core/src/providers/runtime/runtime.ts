@@ -46,11 +46,12 @@ import {
   type StoredOwnSession,
 } from "@agent-hub/contract/provider/v2";
 import { z } from "zod";
+import { defaultProviders } from "../../config-defaults.ts";
 import type { ProviderBatchItem, ProviderUpsert, ProviderView } from "../../domain/roster.ts";
 import type { Logger } from "../../log.ts";
 import { type CoreEnd, inlineChannel, type WorkerEnd, workerEnd } from "./channel.ts";
 import { MarkerMatcher } from "./markers.ts";
-import { type ResolvedProvider, resolveProvider } from "./resolve.ts";
+import { mayBeUnprefixed, type ResolvedProvider, resolveProvider } from "./resolve.ts";
 import { endedItemOf, memoryView, type SessionMemory, upsertItemOf } from "./session-memory.ts";
 import { adaptV1Report, V1_CAPABILITIES } from "./v1-adapter.ts";
 
@@ -58,7 +59,8 @@ const V1Hello = z.object({
   id: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/),
   name: z.string().min(1).max(64),
 });
-const RESERVED_ID = "claude";
+/** FB-94: how long a `resume` worker has to confirm its sessions at its first `reconcile`. */
+const RESUME_BUDGET_MS = 5000;
 const FLOOD_WINDOW_MS = 10_000;
 const STOP_GRACE_MS = 1000;
 const INLINE_STOP_GRACE_MS = 2000;
@@ -183,6 +185,16 @@ export interface RuntimeOptions {
   onSession: (change: SessionChange) => void | readonly string[];
   /** The plugin is off or restarting: its live sessions go asleep. */
   onOff: (provider: string) => void;
+  /**
+   * FB-94: a `resume` worker has started and answered (or missed) its first `reconcile`: the live
+   * sessions it keeps that are not in `confirmed` (core ids) go asleep.
+   */
+  onResumed?: (provider: string, confirmed: ReadonlySet<string>) => void;
+  /**
+   * FB-94: ids only the package that declares one (or the unprefixed plugin) may take, also while
+   * that package is not listed. Default: the ids of the default providers.
+   */
+  reservedIds?: readonly string[];
   onProviderUpdated?: (info: ProviderInfo) => void;
   onUsage?: (provider: string, usage: UsageSnapshot | null) => void;
   /** FB-83: `projects.report` of an `ownsProjects` package. */
@@ -259,6 +271,8 @@ interface Entry {
   required: boolean;
   /** The one plugin allowed to keep unprefixed session ids (AD-104). */
   unprefixed: boolean;
+  /** FB-94: the package says its sessions outlive the hub. */
+  resume: boolean;
   /** The accepted id, after a valid hello that no other plugin holds. */
   id: string | null;
   /** A valid hello whose id is not decided yet. */
@@ -365,6 +379,8 @@ export class ProviderRuntime {
   private initialized = false;
   private workersStarted = false;
   private nextIndex = 0;
+  /** Ids only the package that declares them (or the unprefixed plugin) may take. */
+  private readonly reserved: ReadonlySet<string>;
 
   constructor(options: RuntimeOptions) {
     this.options = options;
@@ -381,6 +397,9 @@ export class ProviderRuntime {
       markers: (provider) => this.find(provider)?.manifest?.projectMarkers,
       now: this.now,
     });
+    this.reserved = new Set(
+      options.reservedIds ?? defaultProviders().flatMap(({ id }) => (id === null ? [] : [id])),
+    );
     let unprefixedGranted = false;
     options.specifiers.forEach((specifier, index) => {
       this.nextIndex = index + 1;
@@ -399,7 +418,7 @@ export class ProviderRuntime {
         if (resolved?.firstParty && resolved.meta.transport !== "worker") {
           entry.transport = "inline";
           entry.required = resolved.meta.required === true;
-          if (resolved.meta.unprefixedIds === true && !unprefixedGranted) {
+          if (mayBeUnprefixed(resolved) && !unprefixedGranted) {
             unprefixedGranted = true;
             entry.unprefixed = true;
           }
@@ -416,6 +435,7 @@ export class ProviderRuntime {
         resolveModule: this.options.resolveModule,
       });
       entry.machine = entry.resolved.meta.machine === true;
+      entry.resume = entry.resolved.meta.resume === true && entry.instance === null;
       entry.ownsProjects = entry.resolved.firstParty && entry.resolved.meta.ownsProjects === true;
     } catch {
       entry.resolveFailed = true;
@@ -428,7 +448,7 @@ export class ProviderRuntime {
   addInstance(spec: ProviderInstance): boolean {
     const id = spec.instance;
     const taken =
-      id === RESERVED_ID ||
+      this.reserved.has(id) ||
       this.entries.some((other) => (other.instance?.instance ?? other.id) === id);
     if (taken) {
       this.log.warn("provider_instance_refused", { provider: id, reason: "id_taken" });
@@ -523,7 +543,7 @@ export class ProviderRuntime {
       const id = entry.instance?.instance ?? entry.id ?? entry.pendingId;
       return id === null ? [] : [id];
     });
-    return [RESERVED_ID, ...ids];
+    return [...this.reserved, ...ids];
   }
 
   /** The link of a machine instance as `ProviderInfo` shows it; null for anything else. */
@@ -557,6 +577,7 @@ export class ProviderRuntime {
       builtin: null,
       required: false,
       unprefixed: false,
+      resume: false,
       id: null,
       pendingId: null,
       instance: null,
@@ -1074,6 +1095,12 @@ export class ProviderRuntime {
       entry.protocol = 1;
       entry.name = hello.data.name;
     }
+    // FB-94: the id the core already relied on (kept sessions, reserved ids) must be the one.
+    const declared = entry.resolved?.meta.id;
+    if (!entry.instance && declared !== undefined && id !== declared) {
+      this.switchOff(entry, "bad_hello");
+      return;
+    }
     if (entry.instance && id !== entry.instance.instance) {
       this.switchOff(entry, "bad_hello");
       return;
@@ -1121,7 +1148,7 @@ export class ProviderRuntime {
       const id = entry.pendingId;
       if (id === null) return; // no hello yet: every later entry waits for it
       const taken =
-        (id === RESERVED_ID && !entry.unprefixed) ||
+        (this.reserved.has(id) && !entry.unprefixed && this.declaredId(entry) !== id) ||
         this.entries.some(
           (other) => other !== entry && !other.off && (other.instance?.instance ?? other.id) === id,
         );
@@ -1132,6 +1159,11 @@ export class ProviderRuntime {
       this.accept(entry, id);
       if (this.stopping) return;
     }
+  }
+
+  /** The id a first-party package declares for itself; null otherwise. */
+  private declaredId(entry: Entry): string | null {
+    return entry.resolved?.firstParty ? (entry.resolved.meta.id ?? null) : null;
   }
 
   private accept(entry: Entry, id: string): void {
@@ -1221,6 +1253,29 @@ export class ProviderRuntime {
     this.publish(entry);
     this.matcher.invalidateProvider(entry.id ?? "");
     this.startPing(entry);
+    if (entry.transport === "worker" && entry.resume) await this.settleResumed(entry, gen);
+  }
+
+  /**
+   * FB-94: asks a `resume` worker for its picture and settles what it did not confirm; events it
+   * sends arrive before its answer. A first-party plugin on the core's thread settles its own.
+   */
+  private async settleResumed(entry: Entry, gen: number): Promise<void> {
+    try {
+      await this.callEntry(
+        entry,
+        "reconcile",
+        { trigger: "start", budgetMs: RESUME_BUDGET_MS },
+        RESUME_BUDGET_MS + RECONCILE_SLACK_MS,
+      );
+    } catch (error) {
+      this.log.info("provider_worker_reconcile_failed", {
+        provider: entry.id,
+        code: error instanceof ProviderCallError ? error.code : "internal",
+      });
+    }
+    if (entry.gen !== gen || entry.off || this.stopping || entry.id === null) return;
+    this.options.onResumed?.(entry.id, new Set(entry.sessions.keys()));
   }
 
   private markStarted(entry: Entry): void {
@@ -1270,6 +1325,10 @@ export class ProviderRuntime {
     } else if (entry.instance) {
       // It is listed before it says hello, so its end shows too.
       this.publish(entry);
+    } else if (entry.resume && reason !== "id_taken") {
+      // FB-94: its sessions were kept live for it and it will not come.
+      const declared = entry.resolved?.meta.id;
+      if (declared !== undefined) this.options.onOff(declared);
     }
     this.settle();
   }
@@ -1839,6 +1898,12 @@ export class ProviderRuntime {
   /** FB-83: a first-party `machine` package: its ops go to another computer. */
   isMachine(provider: string): boolean {
     return this.find(provider)?.machine === true;
+  }
+
+  /** The one provider whose session ids carry no prefix; null when none is listed. */
+  unprefixedProvider(): string | null {
+    const entry = this.entries.find((one) => one.unprefixed && !one.resolveFailed);
+    return entry?.id ?? entry?.resolved?.meta.id ?? null;
   }
 
   has(provider: string): boolean {

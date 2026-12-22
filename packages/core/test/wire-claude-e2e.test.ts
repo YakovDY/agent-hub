@@ -39,7 +39,7 @@ import { createSandbox, type Sandbox } from "./support/sandbox.ts";
 const FAKE_CLAUDE = fileURLToPath(
   new URL("../../session-host/test/fake-claude.mjs", import.meta.url),
 );
-const FIXTURE = fileURLToPath(new URL("./fixtures/wire-claude.json", import.meta.url));
+const FIXTURE = fileURLToPath(new URL("./fixtures/wire-claude.txt", import.meta.url));
 const OLD_SESSION = "0d5b2c1e-4f3a-4c8e-9a1b-2e7f6d5c4b3a";
 const TERMINAL_SESSION = "7a1f9e2d-3b4c-4d5e-8f6a-1b2c3d4e5f60";
 
@@ -275,5 +275,67 @@ describe("the wire of a hub with Claude alone (FB-94)", { timeout: 120_000 }, ()
     ])}\n`;
     if (process.env.AGENT_HUB_RECORD_WIRE === "1") writeFileSync(FIXTURE, wire);
     expect(wire).toBe(readFileSync(FIXTURE, "utf8"));
+  });
+
+  it("with Claude taken out of `providers`: its sessions sleep and nothing launches", async () => {
+    const offset = await freeOffset();
+    const apiPort = BASE_API + offset;
+    const boot = async (config: Record<string, unknown>) => {
+      writeFileSync(join(home, "config.json"), JSON.stringify(config));
+      core = startCore(home, offset, { dev: true, env: { CLAUDECODE: "" } });
+      await waitForMeta(apiPort, core, 20_000);
+    };
+    await boot({
+      claudeBin: FAKE_CLAUDE,
+      launchTimeoutMs: 15_000,
+      swttch: { registryDir: join(root, "no-registry") },
+      updates: { check: false },
+    });
+    const code = AdminPairingCode.parse(
+      (await adminRequest(join(home, "admin.sock"), "POST", "/admin/v1/pairing-codes")).body,
+    );
+    const client = await DeviceClient.create(fetchHttp(`http://127.0.0.1:${apiPort}`));
+    await client.pair(code.code, "Test");
+    await client.signIn();
+    const snapshot = async () =>
+      Snapshot.parse(
+        (await client.http({ method: "GET", url: "/api/v1/snapshot", token: client.token ?? "" }))
+          .body,
+      );
+    const project = sandbox.dir("proj");
+    const registered = await client.command("projects.register", {
+      commandId: newCommandId(),
+      path: project,
+    });
+    const { projectId } = ProjectsRegisterAccepted.parse(registered.body).result.project;
+    const launched = await client.command("sessions.launch", {
+      commandId: newCommandId(),
+      projectId,
+      prompt: "Hello",
+    });
+    const { sessionId } = SessionsLaunchAccepted.parse(launched.body).result;
+    expect(await stopCore(core as unknown as CoreProcess)).toBe(0);
+
+    await boot({ configVersion: 2, providers: [], updates: { check: false } });
+    await client.signIn();
+    const after = await snapshot();
+    expect(after.providers).toEqual([]);
+    expect(after.sessions.find((s) => s.sessionId === sessionId)).toMatchObject({
+      live: false,
+      state: "asleep",
+    });
+    const refused = await client.command("sessions.launch", {
+      commandId: newCommandId(),
+      projectId,
+      prompt: "Hello",
+    });
+    expect(refused.status).toBeGreaterThanOrEqual(400);
+    expect(refused.status).toBeLessThan(500);
+    const history = await client.http({
+      method: "GET",
+      url: `/api/v1/projects/${projectId}/history`,
+      token: client.token ?? "",
+    });
+    expect(history.status).toBe(200);
   });
 });

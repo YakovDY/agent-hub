@@ -100,6 +100,42 @@ describe("ProviderRuntime with v2 workers", { timeout: 30_000 }, () => {
     lines.filter((l) => l.event === "provider_off" && l.fields.reason === reason);
   const stateOf = () => runtime?.info()[0]?.state;
 
+  it("FB-94: settles what a resume plugin did not confirm at its first reconcile", async () => {
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({ agentHub: { id: "demo", resume: true } }),
+    );
+    const resumed: Array<[string, string[]]> = [];
+    const path = plugin(
+      "resume",
+      `{
+        manifest: manifest("demo"),
+        ops: {
+          start: () => ({}),
+          reconcile: (args, ctx) => {
+            ctx.emit("session.upsert", { sessionId: "kept", cwd: ROOT, state: "idle" });
+            return { poll: "ok" };
+          },
+        },
+      }`,
+    );
+    run([path], {
+      onResumed: (provider, confirmed) => resumed.push([provider, [...confirmed]]),
+    });
+    await until("settled", () => resumed.length > 0);
+    expect(resumed).toEqual([["demo", ["demo:kept"]]]);
+  });
+
+  it("FB-94: refuses another id than the package declares, and lets its kept sessions sleep", async () => {
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({ agentHub: { id: "demo", resume: true } }),
+    );
+    run([plugin("other", `{ manifest: manifest("other"), ops: { start: () => ({}) } }`)]);
+    await until("off", () => off("bad_hello").length > 0);
+    expect(offs).toEqual(["demo"]);
+  });
+
   it("hello, welcome, start, and a session upsert admitted with its steer and view", async () => {
     const golden = plugin(
       "golden",

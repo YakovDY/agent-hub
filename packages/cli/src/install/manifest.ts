@@ -5,7 +5,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { CLAUDE_PACKAGE } from "@agent-hub/core/internal/config-defaults";
+import { defaultPackages } from "@agent-hub/core/internal/config-defaults";
 import type { ServiceKind } from "@agent-hub/platform/service";
 
 /** The keys the CLI writes itself; a setup's fields must not use them. */
@@ -106,7 +106,7 @@ export function readManifest(path: string): InstallManifest | null {
     service,
     setups: Array.isArray(m.setups)
       ? m.setups.filter((entry): entry is string => typeof entry === "string")
-      : [CLAUDE_PACKAGE],
+      : defaultPackages(),
     record: m,
   };
 }

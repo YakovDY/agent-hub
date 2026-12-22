@@ -5,7 +5,6 @@
  */
 import { readFileSync } from "node:fs";
 import { Manifest, ProviderPackageMeta } from "@agent-hub/contract/provider/v2";
-import { CLAUDE_LEGACY_KEYS } from "@agent-hub/core/internal/config-defaults";
 import { describe, expect, it } from "vitest";
 import { PERMISSIONS_OPTION } from "./control-ops.ts";
 import plugin, { manifest } from "./plugin.ts";
@@ -42,8 +41,8 @@ describe("provider-claude plugin", () => {
     };
     const meta = ProviderPackageMeta.parse(pkg.agentHub);
     expect(meta).toMatchObject({ firstParty: true, required: true, unprefixedIds: true });
-    // The core's lift (`config-defaults.ts`) and the package's own list must not drift apart.
-    expect(meta.legacyConfigKeys).toEqual([...CLAUDE_LEGACY_KEYS]);
+    // The core knows the id before `hello` and lifts these keys into the options.
+    expect(meta).toMatchObject({ id: "claude", resume: true });
     expect(meta.legacyConfigKeys).toEqual(
       expect.arrayContaining(["hookPort", "claudeBin", "swttch"]),
     );

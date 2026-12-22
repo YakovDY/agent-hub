@@ -303,7 +303,7 @@ describe("sessions.restore", () => {
     api.roster.load(loadSessions(api.db), now);
     expect((await restore("s-ghost")).status).toBe(200);
     expect(api.roster.store.entry("s-ghost")?.record.prompted).toBeNull();
-    expect(removePromptlessGhosts(api.db, now + 1000)).toBe(0);
+    expect(removePromptlessGhosts(api.db, now + 1000, "claude")).toBe(0);
     expect(stored("s-ghost").removed_at).toBeNull();
   });
 });

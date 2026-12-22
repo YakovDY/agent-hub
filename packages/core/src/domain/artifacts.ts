@@ -253,6 +253,8 @@ async function hashBounded(handle: FileHandle, maxBytes: number): Promise<string
 }
 
 export interface ArtifactServiceOptions {
+  /** The unprefixed provider: its share keys are stored as they come. */
+  defaultProvider: () => string | null;
   db: Db;
   bus: EventBus;
   log: Logger;
@@ -347,12 +349,12 @@ export class ArtifactService {
     const entry = this.options.roster.entry(sessionId);
     if (!entry) return;
     const { record } = entry;
-    // The store's `tool_use_id` is unique: Claude's keys are raw tool-use ids (as before),
-    // another provider's are scoped by their session so two plugins can reuse a key.
+    // The store's `tool_use_id` is unique: the unprefixed provider's keys are raw tool-use ids
+    // (as before), another provider's are scoped by their session so two plugins can reuse a key.
     share.toolUseId =
       shared.key === undefined
         ? `share_${this.newId()}`
-        : record.provider === "claude"
+        : record.provider === this.options.defaultProvider()
           ? shared.key
           : `${sessionId}#${shared.key}`;
     const root = this.options.projectRoot(record.projectId);

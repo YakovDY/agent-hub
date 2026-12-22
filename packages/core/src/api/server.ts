@@ -141,6 +141,8 @@ export interface ApiContext {
   roster: Roster;
   /** Project history (read on request, cached 30 s per project). */
   history: ProjectHistory;
+  /** FB-94: the name of the agent whose history is waited for, for its error message. */
+  historyName?: () => string | null;
   /** Conversation pages (read on request through the transcript adapter, never stored). */
   conversation: ConversationService;
   /** Live conversation subscriptions of event sockets (unsequenced frames, AD-38). */

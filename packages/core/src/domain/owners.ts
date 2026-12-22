@@ -34,13 +34,13 @@ export interface OwnerSources {
 
 export class Owners {
   private readonly db: Db;
-  /** The provider of an id that carries no prefix. */
-  private readonly defaultProvider: string;
+  /** The provider of an id that carries no prefix; null when none is connected. */
+  private readonly defaultProvider: () => string | null;
   private sources: OwnerSources | null = null;
   /** Ids of machines' projects, removed ones included: their last events stay foreign. */
   private readonly foreignProjects = new Set<string>();
 
-  constructor(db: Db, defaultProvider: string) {
+  constructor(db: Db, defaultProvider: () => string | null) {
     this.db = db;
     this.defaultProvider = defaultProvider;
   }
@@ -75,14 +75,15 @@ export class Owners {
 
   /**
    * The provider a session id belongs to: the roster's, else the one its prefix names. A prefixed
-   * id is never Claude's, also when nothing of that name is connected.
+   * id is never the unprefixed provider's, also when nothing of that name is connected. Null for
+   * an unprefixed id nobody is connected to own.
    */
-  providerOfSession(sessionId: string): string {
+  providerOfSession(sessionId: string): string | null {
     const known =
       this.sources?.providerOf(sessionId) ?? this.sources?.providerByPrefix(sessionId) ?? null;
     if (known !== null) return known;
     const colon = sessionId.indexOf(":");
-    return colon > 0 ? sessionId.slice(0, colon) : this.defaultProvider;
+    return colon > 0 ? sessionId.slice(0, colon) : this.defaultProvider();
   }
 
   /** The machine a session belongs to; null for a session of this computer's agents. */

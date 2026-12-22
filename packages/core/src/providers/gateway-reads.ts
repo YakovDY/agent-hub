@@ -1,13 +1,12 @@
 /**
  * FB-49 P5: the API's listing ports (`SessionCommandsPort`, `ProjectModelsPort`) on the provider
- * gateway. Commands and models are Claude's today (no other provider declares them), so a
- * project-level read goes to the provider the request names, else `claude`; a session-level read goes to the session's
- * own provider. With no Claude connected the answers stay the empty ones the API always gave
- * (`source: "none"`), also for a named provider (`?provider=`, P14) that is unknown or not connected;
+ * gateway. A project-level read goes to the provider the request names, else the unprefixed one;
+ * a session-level read goes to the session's own provider. With no such provider connected the
+ * answers stay the empty ones the API always gave (`source: "none"`), also for a named provider
+ * (`?provider=`, P14) that is unknown or not connected;
  * a provider that lacks the capability is the gateway's 422 `unsupported`.
  */
 import { ErrorCodes, type ProjectModels, type SessionCommands } from "@agent-hub/contract";
-import { CLAUDE_PROVIDER } from "@agent-hub/contract/provider";
 import type { OpArgs, OpName, OpValue } from "@agent-hub/contract/provider/v2";
 import { ApiError } from "../api/errors.ts";
 import type { ProjectModelsPort, SessionCommandsPort } from "../api/steer-ports.ts";
@@ -22,10 +21,12 @@ export interface GatewayReadsOptions {
   gateway: ReadGateway;
   /** True while the provider is connected and not off. */
   connected: (provider: string) => boolean;
+  /** The provider of a read that names none; null when none is connected. */
+  defaultProvider: () => string | null;
 }
 
 export function gatewayCommandsPort(options: GatewayReadsOptions): SessionCommandsPort {
-  const { gateway, connected } = options;
+  const { gateway, connected, defaultProvider } = options;
   return {
     async get(sessionId) {
       try {
@@ -38,8 +39,9 @@ export function gatewayCommandsPort(options: GatewayReadsOptions): SessionComman
       }
     },
     async getByCwd(cwd, options): Promise<SessionCommands> {
-      const provider = options?.provider ?? CLAUDE_PROVIDER;
-      if (!connected(provider)) return { source: "none", fetchedAt: null, commands: [] };
+      const provider = options?.provider ?? defaultProvider();
+      if (provider === null || !connected(provider))
+        return { source: "none", fetchedAt: null, commands: [] };
       return gateway.call({ provider }, "commands.list", {
         projectRoot: cwd,
         ...(options?.refresh ? { refresh: true } : {}),
@@ -50,11 +52,11 @@ export function gatewayCommandsPort(options: GatewayReadsOptions): SessionComman
 }
 
 export function gatewayModelsPort(options: GatewayReadsOptions): ProjectModelsPort {
-  const { gateway, connected } = options;
+  const { gateway, connected, defaultProvider } = options;
   return {
     async get(cwd, options): Promise<ProjectModels> {
-      const provider = options?.provider ?? CLAUDE_PROVIDER;
-      if (!connected(provider)) {
+      const provider = options?.provider ?? defaultProvider();
+      if (provider === null || !connected(provider)) {
         return { source: "none", fetchedAt: null, models: [], defaultEffort: null };
       }
       return gateway.call({ provider }, "models.list", {

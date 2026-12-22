@@ -31,7 +31,7 @@ import {
   type StoredOwnSession,
 } from "@agent-hub/contract/provider/v2";
 import { buildCensus } from "@agent-hub/core/internal/api/census";
-import type { ClaudeCoreDeps, ClaudeWiring } from "@agent-hub/core/internal/providers/claude-seam";
+import type { ClaudeCoreDeps, ClaudeWiring } from "@agent-hub/core/internal/providers/first-party";
 import { getAttentionByToolUse } from "@agent-hub/core/internal/store/attention";
 import { getMeta, setMeta } from "@agent-hub/core/internal/store/db";
 import { getProject, listProjects, localRoot } from "@agent-hub/core/internal/store/projects";

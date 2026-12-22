@@ -5,7 +5,7 @@ import { RemoteOrigin, UPLOAD_LIMITS } from "@agent-hub/contract";
 import { parseInterfaceDir } from "@agent-hub/platform/interface-folder";
 import { resolveProgram } from "@agent-hub/platform/paths";
 import { z } from "zod";
-import { CLAUDE_LEGACY_KEYS, CLAUDE_PACKAGE, UPDATE_SOURCE } from "./config-defaults.ts";
+import { type DefaultProvider, defaultProviders, UPDATE_SOURCE } from "./config-defaults.ts";
 import { expandHome } from "./settings.ts";
 
 const port = z.number().int().min(0).max(65535);
@@ -229,71 +229,80 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * AD-117, v2 lowering: with `configVersion: 2`, Claude's keys found in `providerOptions.claude`
- * are copied to the top level before parsing, so today's wiring reads them; a key in both places
- * takes the `providerOptions.claude` value. Any other config is returned unchanged.
+ * AD-117, v2 lowering: with `configVersion: 2`, a default provider's keys found in
+ * `providerOptions.<id>` are copied to the top level before parsing, so today's wiring reads them;
+ * a key in both places takes the `providerOptions.<id>` value. Any other config is returned
+ * unchanged. `lowered` names the id each copied key came from.
  */
-function lowerProviderOptions(raw: Record<string, unknown>): {
-  raw: Record<string, unknown>;
-  lowered: string[];
-} {
-  if (raw.configVersion !== 2) return { raw, lowered: [] };
+function lowerProviderOptions(
+  raw: Record<string, unknown>,
+  defaults: readonly DefaultProvider[],
+): { raw: Record<string, unknown>; lowered: Map<string, string> } {
+  const lowered = new Map<string, string>();
+  if (raw.configVersion !== 2) return { raw, lowered };
   const options = isPlainObject(raw.providerOptions) ? raw.providerOptions : null;
-  const claude = options && isPlainObject(options.claude) ? options.claude : null;
-  if (!claude) return { raw, lowered: [] };
+  if (!options) return { raw, lowered };
   const copy = { ...raw };
-  const lowered: string[] = [];
-  for (const key of CLAUDE_LEGACY_KEYS) {
-    if (!Object.hasOwn(claude, key)) continue;
-    copy[key] = claude[key];
-    lowered.push(key);
+  for (const { id, legacyConfigKeys } of defaults) {
+    const own = id !== null && isPlainObject(options[id]) ? options[id] : null;
+    if (id === null || !own) continue;
+    for (const key of legacyConfigKeys) {
+      if (!Object.hasOwn(own, key)) continue;
+      copy[key] = own[key];
+      lowered.set(key, id);
+    }
   }
   return { raw: copy, lowered };
 }
 
 /**
  * The effective `providers` and `providerOptions` (AD-117). Legacy (no `configVersion: 2`):
- * Claude first, then the written entries, deduplicated; the keys of `CLAUDE_LEGACY_KEYS` the user
- * wrote become `providerOptions.claude` (a key also written there keeps that value). v2: as
- * written.
+ * the default packages first, then the written entries, deduplicated; a default provider's legacy
+ * keys the user wrote become `providerOptions.<id>` (a key also written there keeps that value).
+ * v2: as written.
  */
 function effectiveProviders(
   raw: Record<string, unknown>,
   file: z.output<typeof ConfigFile>,
+  defaults: readonly DefaultProvider[],
 ): { providers: string[]; providerOptions: Record<string, Record<string, unknown>> } {
   if (file.configVersion === 2) {
     return { providers: [...new Set(file.providers)], providerOptions: file.providerOptions };
   }
-  const lifted: Record<string, unknown> = {};
-  for (const key of CLAUDE_LEGACY_KEYS) {
-    if (Object.hasOwn(raw, key)) lifted[key] = raw[key];
+  const providerOptions = { ...file.providerOptions };
+  for (const { id, legacyConfigKeys } of defaults) {
+    if (id === null) continue;
+    const lifted: Record<string, unknown> = {};
+    for (const key of legacyConfigKeys) {
+      if (Object.hasOwn(raw, key)) lifted[key] = raw[key];
+    }
+    const merged = { ...lifted, ...(file.providerOptions[id] ?? {}) };
+    if (Object.keys(merged).length > 0) providerOptions[id] = merged;
   }
-  const written = file.providerOptions.claude ?? {};
-  const claude = { ...lifted, ...written };
   return {
-    providers: [...new Set([CLAUDE_PACKAGE, ...file.providers])],
-    providerOptions: {
-      ...file.providerOptions,
-      ...(Object.keys(claude).length > 0 ? { claude } : {}),
-    },
+    providers: [...new Set([...defaults.map((item) => item.specifier), ...file.providers])],
+    providerOptions,
   };
 }
 
 /** Validates a parsed `config.json` value and applies defaults and the port offset. */
-export function parseConfig(raw: unknown, portOffset: number): LoadedConfig {
+export function parseConfig(
+  raw: unknown,
+  portOffset: number,
+  defaults: readonly DefaultProvider[] = defaultProviders(),
+): LoadedConfig {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
     throw new ConfigError("(root)", "config.json must hold a JSON object");
   }
-  const lowering = lowerProviderOptions(raw as Record<string, unknown>);
+  const lowering = lowerProviderOptions(raw as Record<string, unknown>, defaults);
   const result = ConfigFile.safeParse(lowering.raw);
   if (!result.success) {
     const issue = result.error.issues[0];
     let keyPath = issue && issue.path.length > 0 ? issue.path.join(".") : "(root)";
     // A lowered value is reported where the user wrote it.
     const first = issue?.path[0];
-    if (typeof first === "string" && lowering.lowered.includes(first)) {
-      keyPath = `providerOptions.claude.${issue?.path.join(".")}`;
-    }
+    const owner = typeof first === "string" ? lowering.lowered.get(first) : undefined;
+    if (owner !== undefined) keyPath = `providerOptions.${owner}.${issue?.path.join(".")}`;
     throw new ConfigError(keyPath, issue?.message ?? "invalid value");
   }
   const file = result.data;
@@ -315,7 +324,11 @@ export function parseConfig(raw: unknown, portOffset: number): LoadedConfig {
   if (hookPort > 65535) {
     throw new ConfigError("hookPort", "port plus AGENT_HUB_PORT_OFFSET > 65535");
   }
-  const { providers, providerOptions } = effectiveProviders(raw as Record<string, unknown>, file);
+  const { providers, providerOptions } = effectiveProviders(
+    raw as Record<string, unknown>,
+    file,
+    defaults,
+  );
   const own = parseInterfaceDir(file.interfaceDir);
   return {
     config: {

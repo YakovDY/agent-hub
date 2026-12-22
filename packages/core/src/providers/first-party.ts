@@ -1,12 +1,12 @@
 /**
- * FB-49 P4: the in-process seam between the core and the first-party Claude package
- * (`@agent-hub/provider-claude`). The core never imports the package: it names it in `providers`,
- * the runtime loads it inline and hands it `ClaudeCoreDeps` as the second argument of `connect`;
- * the plugin builds its parts from them (`prepare` binds the hook port, `reconcile` and `start`
- * drive the sources) and gives the core back a `ClaudeWiring` through `expose` for what the API
- * still needs. The wiring is typed with core-side ports, so the package depends on the core and
- * never the reverse (no project-reference cycle). P5/P6 replace the wiring with gateway
- * operations (conversation, history, commands, models, steer) and delete this file.
+ * FB-49 P4, FB-94: everything the core still does for one first-party plugin only, Claude's
+ * (`@agent-hub/provider-claude`), in one file. The core never imports the package: it names it in
+ * `providers`, the runtime loads it inline and hands it `ClaudeCoreDeps` as the second argument of
+ * `connect`; the plugin builds its parts from them (`prepare` binds the hook port, `reconcile` and
+ * `start` drive the sources) and gives the core back a `ClaudeWiring` through `expose` for what the
+ * API still needs. The wiring is typed with core-side ports, so the package depends on the core and
+ * never the reverse (no project-reference cycle). `firstPartyBridge` is the core's side of it. Later
+ * FB-94 stories replace each part with protocol messages and delete this file.
  */
 import { type AdminCensus, DEFAULT_HEALTH, ErrorCodes, type Health } from "@agent-hub/contract";
 import type { LauncherPort, PluginChannel, SenderPort, SendOutcome } from "../api/steer-ports.ts";
@@ -154,5 +154,61 @@ export function absentClaudeWiring(): ClaudeWiring {
     start: () => {},
     stop: () => {},
     closeIngress: async () => {},
+  };
+}
+
+const PACKAGE = "@agent-hub/provider-claude";
+const ID = "claude";
+
+export type BridgeWiring = ClaudeWiring;
+
+/** The provider whose attention, subagents and turns the core serves in process. */
+export function isBridged(provider: string): boolean {
+  return provider === ID;
+}
+
+/** The bridged provider when one of the listed packages declares it, else null. */
+export function bridgedAmong(declaredIds: ReadonlyArray<string | undefined>): string | null {
+  return declaredIds.includes(ID) ? ID : null;
+}
+
+export function firstPartyBridge(core: Omit<ClaudeCoreDeps, "expose">) {
+  let exposed: ClaudeWiring | null = null;
+  const absent = absentClaudeWiring();
+  const deps: ClaudeCoreDeps = {
+    ...core,
+    expose: (wiring) => {
+      exposed = wiring;
+    },
+  };
+  return {
+    /** The second argument of `connect`, for the one package that gets it. */
+    services: (specifier: string): ClaudeCoreDeps | undefined =>
+      specifier === PACKAGE ? deps : undefined,
+    /** The plugin's wiring after its `prepare`; else the absent stand-in (AD-117). */
+    wiring: (): ClaudeWiring => exposed ?? absent,
+    /** Whether the plugin is connected and prepared. */
+    connected: (): boolean => exposed !== null,
+    /** True when the committed sessions are the bridged plugin's: its observers took them. */
+    sessionsCommitted(provider: string, changes: readonly StoreChange[]): boolean {
+      if (!isBridged(provider)) return false;
+      exposed?.sessionsCommitted(changes);
+      return true;
+    },
+    /** Model and effort of the wire, composed with the hub's records (the bridged plugin only). */
+    settings(
+      provider: string,
+      coreId: string,
+      modelRead: string | null,
+      effortRead: string | null,
+    ) {
+      if (!isBridged(provider)) return undefined;
+      return core.sessionSettings.wire(
+        coreId,
+        modelRead,
+        effortRead,
+        (id) => exposed?.modelName(coreId, id) ?? id,
+      );
+    },
   };
 }

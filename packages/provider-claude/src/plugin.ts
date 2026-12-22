@@ -28,7 +28,7 @@ import {
   type ProviderModule,
   type StoredOwnSession,
 } from "@agent-hub/contract/provider/v2";
-import type { ClaudeCoreDeps } from "@agent-hub/core/internal/providers/claude-seam";
+import type { ClaudeCoreDeps } from "@agent-hub/core/internal/providers/first-party";
 import { ClaudeAccount } from "./account.ts";
 import { ClaudeContexts } from "./context/service.ts";
 import { claudeExe } from "./control/launcher.ts";

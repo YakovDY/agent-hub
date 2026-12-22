@@ -384,7 +384,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
       const row = getProject(db, projectId);
       return row ? { projectId: row.id, rootPath: ownerPath(row) } : null;
     },
-    knownCwds: (projectId) => projectSessionCwds(db, projectId),
+    knownCwds: (projectId) => projectSessionCwds(db, projectId, "claude"),
     session: (sessionId) => roster.store.entry(sessionId)?.record,
     historyMs: options.historyMs ?? 90 * 24 * 3_600_000,
     onHealth: (ok) =>
@@ -416,6 +416,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     log: capture,
   });
   const conversation = new ConversationService({
+    defaultProvider: () => "claude",
     gateway: pluginGateway({
       conversation: claudeConversation,
       providerOf: (sessionId) => session(sessionId)?.provider ?? null,
@@ -478,6 +479,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
   roster.setAttentionCounter((sessionId) => attention.count(sessionId));
   attention.boot();
   const artifacts = new ArtifactService({
+    defaultProvider: () => "claude",
     db,
     bus,
     log: capture,

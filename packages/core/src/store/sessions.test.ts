@@ -215,8 +215,8 @@ describe("sessions store", () => {
         currentTool: "Bash",
       }),
     );
-    expect(projectSessionCwds(db, "prj_A")).toEqual(["/w/a/src"]);
-    sleepProviderSessions(db, T + 500);
+    expect(projectSessionCwds(db, "prj_A", "claude")).toEqual(["/w/a/src"]);
+    sleepProviderSessions(db, T + 500, ["claude"]);
     const rows = loadSessions(db);
     const claude = rows.find((r) => r.sessionId !== "demo:s1");
     const demo = rows.find((r) => r.sessionId === "demo:s1");
@@ -231,6 +231,9 @@ describe("sessions store", () => {
       activitySince: T + 500,
       updatedAt: T + 500,
     });
+    // FB-94: with no `resume` provider listed, every live session sleeps.
+    sleepProviderSessions(db, T + 600, []);
+    expect(loadSessions(db).map((r) => r.live)).toEqual([false, false]);
   });
 
   it("updates in place, keeping project and first sight", () => {
@@ -298,7 +301,7 @@ describe("sessions store", () => {
     it("flags a legacy row that meets every condition, and marked rows with no turn", () => {
       upsertSession(db, ghost(1));
       upsertSession(db, ghost(2, { prompted: false, lastActivityAt: T + 900_000 }));
-      expect(removePromptlessGhosts(db, T + 1_000_000)).toBe(2);
+      expect(removePromptlessGhosts(db, T + 1_000_000, "claude")).toBe(2);
       expect(removed().sort()).toEqual([ID(1), ID(2)]);
     });
 
@@ -317,7 +320,7 @@ describe("sessions store", () => {
       upsertSession(db, ghost(9, { prompted: true }));
       upsertSession(db, ghost(10, { prompted: false, lastTurnEndAt: T + 1 }));
       upsertSession(db, ghost(11, { removedAt: T + 5 }));
-      expect(removePromptlessGhosts(db, T + 1_000_000)).toBe(0);
+      expect(removePromptlessGhosts(db, T + 1_000_000, "claude")).toBe(0);
       expect(removed()).toEqual([ID(11)]);
     });
   });

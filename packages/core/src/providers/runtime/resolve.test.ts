@@ -33,6 +33,14 @@ describe("resolveProvider", () => {
     expect(resolved.meta).toEqual({});
   });
 
+  it("FB-94: keeps the declared id and resume of any package", () => {
+    const file = pkg(join(dir, "elsewhere"), "p", { id: "demo", resume: true, required: true });
+    expect(resolveProvider(file, { hubPackagesDir: hub }).meta).toEqual({
+      id: "demo",
+      resume: true,
+    });
+  });
+
   it("is first-party only inside the hub's packages dir and with the package flag", () => {
     const inside = pkg(hub, "provider-x", {
       firstParty: true,

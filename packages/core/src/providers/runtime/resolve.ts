@@ -3,7 +3,8 @@
  * to a module file, the package's `agentHub` metadata, and whether it is first-party. First-party
  * means the module's realpath lies inside the hub's own `packages/` directory and its
  * package.json says `agentHub.firstParty: true`; only then do `required` and `unprefixedIds`
- * count. Config never grants a privilege.
+ * count. Config never grants a privilege. `id`, `resume` and `legacyConfigKeys` count for any
+ * package.
  */
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, sep } from "node:path";
@@ -99,6 +100,29 @@ export function resolveProvider(specifier: string, options: ResolveOptions = {})
   // Privileges come from the package being first-party, never from what it claims.
   const meta: ProviderPackageMeta = firstParty
     ? declared
-    : { ...(declared.legacyConfigKeys ? { legacyConfigKeys: declared.legacyConfigKeys } : {}) };
+    : {
+        ...(declared.legacyConfigKeys ? { legacyConfigKeys: declared.legacyConfigKeys } : {}),
+        ...(declared.id === undefined ? {} : { id: declared.id }),
+        ...(declared.resume === undefined ? {} : { resume: declared.resume }),
+      };
   return { specifier, modulePath: real, meta, firstParty };
+}
+
+/** The packages of `specifiers` that resolve, as their metadata describes them. */
+export function declaredProviders(
+  specifiers: readonly string[],
+  options: ResolveOptions = {},
+): ResolvedProvider[] {
+  return specifiers.flatMap((specifier) => {
+    try {
+      return [resolveProvider(specifier, options)];
+    } catch {
+      return []; // the runtime reports it
+    }
+  });
+}
+
+/** True for a package that may keep unprefixed session ids (AD-104). */
+export function mayBeUnprefixed({ firstParty, meta }: ResolvedProvider): boolean {
+  return firstParty && meta.transport !== "worker" && meta.unprefixedIds === true;
 }

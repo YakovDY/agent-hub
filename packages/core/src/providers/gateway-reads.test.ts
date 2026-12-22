@@ -30,14 +30,22 @@ function fake(failWith?: ApiError) {
 describe("gateway-backed listing ports", () => {
   it("reads a session's commands through its own provider", async () => {
     const { gateway, calls } = fake();
-    const port = gatewayCommandsPort({ gateway, connected: () => true });
+    const port = gatewayCommandsPort({
+      gateway,
+      connected: () => true,
+      defaultProvider: () => "claude",
+    });
     await expect(port.get("s1")).resolves.toEqual(COMMANDS);
     expect(calls).toEqual([[{ sessionId: "s1" }, "commands.list", { sessionId: "s1" }]]);
   });
 
   it("answers null for a session the gateway does not know", async () => {
     const { gateway } = fake(new ApiError(404, ErrorCodes.sessionNotFound, "Unknown session."));
-    const port = gatewayCommandsPort({ gateway, connected: () => true });
+    const port = gatewayCommandsPort({
+      gateway,
+      connected: () => true,
+      defaultProvider: () => "claude",
+    });
     await expect(port.get("nope")).resolves.toBeNull();
   });
 
@@ -45,13 +53,17 @@ describe("gateway-backed listing ports", () => {
     const { gateway } = fake(
       new ApiError(422, ErrorCodes.unsupported, "x", { reason: "capability_absent" }),
     );
-    const port = gatewayCommandsPort({ gateway, connected: () => true });
+    const port = gatewayCommandsPort({
+      gateway,
+      connected: () => true,
+      defaultProvider: () => "claude",
+    });
     await expect(port.get("s1")).rejects.toMatchObject({ statusCode: 422 });
   });
 
   it("reads project commands and models from the claude provider", async () => {
     const { gateway, calls } = fake();
-    const options = { gateway, connected: () => true };
+    const options = { gateway, connected: () => true, defaultProvider: () => "claude" };
     await expect(gatewayCommandsPort(options).getByCwd("/p")).resolves.toEqual(COMMANDS);
     await expect(gatewayModelsPort(options).get("/p")).resolves.toEqual(MODELS);
     expect(calls).toEqual([
@@ -62,8 +74,16 @@ describe("gateway-backed listing ports", () => {
 
   it("FB-95: tells the plugin the core's own record of trust, and nothing otherwise", async () => {
     const { gateway, calls } = fake();
-    const commands = gatewayCommandsPort({ gateway, connected: () => true });
-    const models = gatewayModelsPort({ gateway, connected: () => true });
+    const commands = gatewayCommandsPort({
+      gateway,
+      connected: () => true,
+      defaultProvider: () => "claude",
+    });
+    const models = gatewayModelsPort({
+      gateway,
+      connected: () => true,
+      defaultProvider: () => "claude",
+    });
     await commands.getByCwd("/p", { trusted: true });
     await commands.getByCwd("/p", { trusted: false });
     await models.get("/p", { trusted: true });
@@ -78,7 +98,7 @@ describe("gateway-backed listing ports", () => {
 
   it("answers empty lists, without a call, while Claude is not connected", async () => {
     const { gateway, calls } = fake();
-    const options = { gateway, connected: () => false };
+    const options = { gateway, connected: () => false, defaultProvider: () => "claude" };
     await expect(gatewayCommandsPort(options).getByCwd("/p")).resolves.toEqual({
       source: "none",
       fetchedAt: null,
@@ -95,7 +115,11 @@ describe("gateway-backed listing ports", () => {
 
   it("reads a named provider's project lists, never Claude's in its place (P14)", async () => {
     const { gateway, calls } = fake();
-    const options = { gateway, connected: (provider: string) => provider === "ref" };
+    const options = {
+      gateway,
+      connected: (provider: string) => provider === "ref",
+      defaultProvider: () => "claude",
+    };
     await gatewayCommandsPort(options).getByCwd("/p", { provider: "ref", refresh: true });
     await gatewayModelsPort(options).get("/p", { provider: "ref" });
     expect(calls).toEqual([
@@ -106,7 +130,11 @@ describe("gateway-backed listing ports", () => {
 
   it("answers the empty lists for a named provider that is not connected (P14)", async () => {
     const { gateway, calls } = fake();
-    const options = { gateway, connected: (provider: string) => provider === "claude" };
+    const options = {
+      gateway,
+      connected: (provider: string) => provider === "claude",
+      defaultProvider: () => "claude",
+    };
     await expect(
       gatewayCommandsPort(options).getByCwd("/p", { provider: "ghost" }),
     ).resolves.toMatchObject({ source: "none", commands: [] });
@@ -120,7 +148,7 @@ describe("gateway-backed listing ports", () => {
     const { gateway } = fake(
       new ApiError(422, ErrorCodes.unsupported, "x", { reason: "capability_absent" }),
     );
-    const options = { gateway, connected: () => true };
+    const options = { gateway, connected: () => true, defaultProvider: () => "claude" };
     await expect(
       gatewayCommandsPort(options).getByCwd("/p", { provider: "ref" }),
     ).rejects.toMatchObject({ statusCode: 422 });

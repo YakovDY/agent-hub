@@ -1,6 +1,9 @@
 /** FB-49 P6: the explicit provider config `agent-hub install` writes. */
 import { describe, expect, it } from "vitest";
-import { CLAUDE_PACKAGE, explicitProviderConfig } from "./config-defaults.ts";
+import { parseConfig } from "./config.ts";
+import { explicitProviderConfig, readDefaultProviders } from "./config-defaults.ts";
+
+const CLAUDE_PACKAGE = "@agent-hub/provider-claude";
 
 describe("explicitProviderConfig", () => {
   it("makes an empty config explicit", () => {
@@ -33,5 +36,24 @@ describe("explicitProviderConfig", () => {
   it("leaves a version 2 config alone", () => {
     const raw = { configVersion: 2, providers: ["./only.ts"] };
     expect(explicitProviderConfig(raw)).toEqual({ config: raw, changed: false });
+  });
+});
+
+describe("default providers as data (FB-94)", () => {
+  it("reads them and their metadata from the core's package.json", () => {
+    expect(readDefaultProviders()).toEqual([
+      expect.objectContaining({ specifier: CLAUDE_PACKAGE, id: "claude" }),
+    ]);
+    expect(readDefaultProviders()[0]?.legacyConfigKeys).toContain("claudeBin");
+  });
+
+  it("connects and lifts nothing when there is none", () => {
+    expect(explicitProviderConfig({ claudeBin: "/x" }, [])).toEqual({
+      config: { claudeBin: "/x", configVersion: 2, providers: [] },
+      changed: true,
+    });
+    const { config } = parseConfig({ claudeBin: "/x" }, 0, []);
+    expect(config.providers).toEqual([]);
+    expect(config.providerOptions).toEqual({});
   });
 });

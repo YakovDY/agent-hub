@@ -102,23 +102,14 @@ const rel = (path: string): string => relative(SRC, path);
 const KNOWN_IMPORTS = new Set(["api/steer-control.ts", "api/steer-ports.ts"]);
 
 /**
- * Check 2: files that still name Claude (the default provider's wiring, the seam, history, the
- * Claude-shaped session store, FB-15 history). P4b (sessions upsert, hosts) and P10 shrink this.
+ * Check 2: files that still name Claude: the bridge to its plugin, the options the core still
+ * parses for it (FB-94 A2), the census and the roster sink (A5).
  */
 const KNOWN_NAMES = new Set([
   "api/census.ts",
-  "api/history-route.ts",
-  "api/steer-control.ts",
-  "config-defaults.ts",
   "config.ts",
-  "domain/artifacts.ts",
-  "domain/conversation.ts",
   "domain/roster-sink.ts",
-  "main.ts",
-  "providers/claude-seam.ts",
-  "providers/gateway-reads.ts",
-  "providers/runtime/runtime.ts",
-  "store/sessions.ts",
+  "providers/first-party.ts",
 ]);
 
 /**
@@ -148,7 +139,7 @@ const KNOWN_CLAUDE_IMPORTS = new Set([
   "domain/watchdog/model",
   "domain/watchdog/watchdog",
   "events/bus",
-  "providers/claude-seam",
+  "providers/first-party",
   "providers/gateway",
   "providers/runtime/runtime",
   "store/attention",

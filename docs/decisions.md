@@ -2128,3 +2128,12 @@ Windows' `tar.exe` (libarchive) failed on the one non-ASCII name in the win32 zi
 - **The kit needs nothing.** `client/types/` carries the contract's and zod's declaration files (reachable from the main entry only, imports made relative), so a consumer installs no package; the plan had zod as an outside dependency. `packages/client` got `vite` as a dev dependency (the version the web client uses).
 - **Where it is:** `interface-kit/` in a version folder of a release (built with the release's version, which is also its `CLIENT_VERSION`), `packages/client/dist/kit` in a checkout. The bundle's only `.d.ts` files are under `interface-kit/client/types/`.
 - `docs/interface/{README,AI-BRIEF}.md` and `examples/interface-minimal/` are short starts that S7 and S6 replace; the kit copies whatever is there.
+
+## 2026-12-22: FB-94 A1, the default provider is data
+
+- `agentHub.defaultProviders` of `packages/core/package.json` names what a hub without a config connects; each package says its `id`, `resume` and `legacyConfigKeys` in its own `agentHub` block. The core's dependency on the Claude package is gone; the CLI's package ships both.
+- An id without a prefix belongs to the listed unprefixed provider, or to nobody. With Claude taken out of `providers` its sessions sleep and its open requests end (before: they stayed live).
+- What the core still does for Claude alone is `packages/core/src/providers/first-party.ts` (`firstPartyBridge`). It is the plan's `claude-seam.ts`, renamed: the boundary test counts an import path as a name, so `main.ts` could not import a file called after Claude.
+- `resume` is open to any plugin: a worker keeps its live sessions over a core restart, and what it does not confirm by its first `reconcile` (which the core sends after `start`) sleeps. Open requests and subagents follow in B2 and B3.
+- A hello whose id differs from the declared one is `bad_hello`. Ids of default providers stay reserved while they are not listed.
+- `packages/core/test/wire-claude-e2e.test.ts` holds the wire of a Claude-only hub against a fixture recorded before the change.

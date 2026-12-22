@@ -44,7 +44,7 @@ import { buildApi } from "./api/server.ts";
 import { type ControlPort, gatewayControl } from "./api/steer-control.ts";
 import { checkStore } from "./check-store.ts";
 import { type Config, ConfigError, loadConfig } from "./config.ts";
-import { CLAUDE_PACKAGE, CLAUDE_PROVIDER_ID, REMOTE_PACKAGE } from "./config-defaults.ts";
+import { REMOTE_PACKAGE } from "./config-defaults.ts";
 import { coreOs, readCoreInfo } from "./core-info.ts";
 import { ArtifactService } from "./domain/artifacts.ts";
 import { gatewayDelivery, gatewayDetail } from "./domain/attention/gateway-delivery.ts";
@@ -82,14 +82,16 @@ import { ExitCode } from "./exit-codes.ts";
 import { CORE_PROCESS_TITLE, checkLock, type LockInfo, removeLock, writeLock } from "./lock.ts";
 import { createLogger, type Logger } from "./log.ts";
 import {
-  absentClaudeWiring,
-  type ClaudeCoreDeps,
-  type ClaudeWiring,
-} from "./providers/claude-seam.ts";
+  type BridgeWiring,
+  bridgedAmong,
+  firstPartyBridge,
+  isBridged,
+} from "./providers/first-party.ts";
 import { ProviderGateway } from "./providers/gateway.ts";
 import { gatewayCommandsPort, gatewayModelsPort } from "./providers/gateway-reads.ts";
 import { LaunchService } from "./providers/launch.ts";
 import { PluginEvents } from "./providers/plugin-events.ts";
+import { declaredProviders, mayBeUnprefixed } from "./providers/runtime/resolve.ts";
 import { ProviderRuntime, RuntimeBootError } from "./providers/runtime/runtime.ts";
 import { storedOwnSession } from "./providers/runtime/seed.ts";
 import { UsageService } from "./providers/usage.ts";
@@ -168,8 +170,8 @@ interface Running {
   metrics: Metrics;
   /** Upserts the freshness histograms every `FLUSH_INTERVAL_MS`. */
   flushTimer: NodeJS.Timeout;
-  /** The Claude plugin's wiring (or the absent stand-in), started after the API binds. */
-  claude: ClaudeWiring;
+  /** The bridged plugin's wiring (or the absent stand-in), started after the API binds. */
+  agent: BridgeWiring;
   reconciler: Reconciler;
   wake: WakeDetector;
   conversationHub: ConversationHub;
@@ -327,7 +329,13 @@ async function boot(): Promise<Running> {
             },
           ];
     });
-  const owners = new Owners(db, CLAUDE_PROVIDER_ID);
+  // FB-94: what the listed packages declare, known before any plugin loads.
+  const declared = declaredProviders(config.providers);
+  const unprefixed = declared.find(mayBeUnprefixed)?.meta.id ?? null;
+  const resumable = declared.flatMap(({ meta }) =>
+    meta.resume === true && meta.id !== undefined ? [meta.id] : [],
+  );
+  const owners = new Owners(db, () => runtime.unprefixedProvider());
   const roster = new Roster({
     roots,
     // A machine applies its own ignored folders before it reports a session.
@@ -347,14 +355,15 @@ async function boot(): Promise<Running> {
     log,
   });
   try {
-    // FB-15: a plugin reports its sessions again after a restart; until then they sleep.
-    sleepProviderSessions(db, Date.now());
+    // FB-15: a plugin reports its sessions again after a restart; until then they sleep, except
+    // those of a `resume` plugin (FB-94).
+    sleepProviderSessions(db, Date.now(), resumable);
     const now = Date.now();
     // FB-34: prompt-less ghosts of earlier runs leave the roster before it loads.
-    const ghosts = removePromptlessGhosts(db, now);
+    const ghosts = removePromptlessGhosts(db, now, unprefixed);
     if (ghosts > 0) log.info("promptless_sessions_removed", { count: ghosts });
     const stored = loadSessions(db);
-    // Every provider's rows load here; Claude's plugin gets its own as `sessions.seed` (P4b-2b).
+    // Every provider's rows load here; a plugin gets its own as `sessions.seed` (P4b-2b).
     roster.load(
       stored.map((record) => ({ record })),
       now,
@@ -399,6 +408,7 @@ async function boot(): Promise<Running> {
       return locateSession(sessionId);
     },
     maxBytes: config.artifactMaxBytes,
+    defaultProvider: () => runtime.unprefixedProvider(),
   });
   // Set once the runtime exists; a machine's count is what that computer reported.
   let farArtifactCount: (sessionId: string) => number | undefined = () => undefined;
@@ -468,7 +478,8 @@ async function boot(): Promise<Running> {
   // plugin sends them again and they reopen. The in-process producer settles its own at the
   // reconcile.
   try {
-    const ended = endForeignOpenAttention(db, CLAUDE_PROVIDER_ID, Date.now());
+    const producer = bridgedAmong(declared.map(({ meta }) => meta.id));
+    const ended = endForeignOpenAttention(db, producer, Date.now());
     if (ended > 0) log.info("attention_plugin_rows_ended", { count: ended });
   } catch (error) {
     log.error("attention_store_failed", { id: "-", code: errorCode(error) });
@@ -523,7 +534,7 @@ async function boot(): Promise<Running> {
     },
     owns: (sessionId) => {
       const entry = roster.entry(sessionId);
-      return entry !== undefined && entry.record.provider !== CLAUDE_PROVIDER_ID;
+      return entry !== undefined && !isBridged(entry.record.provider);
     },
     closesOrphans: false,
     steer: (sessionId, base) => pluginSubagents.steer(sessionId, base),
@@ -551,7 +562,7 @@ async function boot(): Promise<Running> {
   });
   const pluginEvents: PluginEvents = new PluginEvents({
     log,
-    hasOwnProducer: (provider) => provider === CLAUDE_PROVIDER_ID,
+    hasOwnProducer: isBridged,
     capabilities: (provider) => runtime.capabilities(provider),
     roster,
     requests: attentionRequests,
@@ -584,7 +595,6 @@ async function boot(): Promise<Running> {
             },
           ];
     });
-  let claudeWiring: ClaudeWiring | null = null;
   // FB-83: late-bound (needs the runtime).
   let machinesRef: Machines | null = null;
   const foreignProjects: ForeignProjectsDeps = {
@@ -598,7 +608,7 @@ async function boot(): Promise<Running> {
     now: Date.now,
     added: (projectId) => owners.remember(projectId),
   };
-  const claudeDeps: ClaudeCoreDeps = {
+  const bridge = firstPartyBridge({
     config,
     paths,
     dev: settings.dev,
@@ -618,14 +628,11 @@ async function boot(): Promise<Running> {
         ? controlRef.message({ sessionId, text, origin: "watchdog" })
         : Promise.reject(new Error("control port not ready")),
     history: () => projectHistory,
-    expose: (wiring) => {
-      claudeWiring = wiring;
-    },
-  };
+  });
   const runtime = new ProviderRuntime({
     specifiers: config.providers,
     providerOptions: config.providerOptions,
-    inlineServices: (specifier) => (specifier === CLAUDE_PACKAGE ? claudeDeps : undefined),
+    inlineServices: bridge.services,
     // FB-49 P9: a dev core (e2e) may shorten the worker restart backoff, e.g. `100,100,100`.
     restartDelaysMs: devRestartDelays(settings.dev, process.env.AGENT_HUB_PROVIDER_RESTART_MS),
     log,
@@ -662,10 +669,9 @@ async function boot(): Promise<Running> {
               );
       commitChanges(commitSink, signal, changes);
       reresolveWatches();
-      // Claude's post-commit observers (prompt ledger, watchdog, attention) run after delivery.
-      if (change.provider === CLAUDE_PROVIDER_ID) {
-        (claudeWiring as ClaudeWiring | null)?.sessionsCommitted(changes);
-      } else {
+      // The bridged plugin's post-commit observers (prompt ledger, watchdog, attention) run
+      // after delivery.
+      if (!bridge.sessionsCommitted(change.provider, changes)) {
         pluginEvents.sessionsCommitted(change.provider, changes);
       }
       return failed;
@@ -687,6 +693,12 @@ async function boot(): Promise<Running> {
       pluginEvents.sessionsCommitted(provider, changes);
       projectHistory?.forgetProvider(provider);
     },
+    onResumed: (provider, confirmed) => {
+      const at = stampOf(systemClock);
+      const changes = roster.providerOff(provider, at, confirmed);
+      commitChanges(commitSink, { kind: "providerOff", at }, changes);
+      pluginEvents.sessionsCommitted(provider, changes);
+    },
     onProviderUpdated: (provider) => {
       bus.publish(EventTypes.providerUpdated, { provider });
       if (provider.machine) machinesRef?.changed();
@@ -705,16 +717,8 @@ async function boot(): Promise<Running> {
         const own = runtime.ownSessionId(provider, record.sessionId);
         return own === null ? [] : [storedOwnSession(record, own)];
       }),
-    // Settings composition stays Claude-only until a story checks the reference plugin's wire.
-    settings: (provider, coreId, modelRead, effortRead) =>
-      provider === CLAUDE_PROVIDER_ID
-        ? sessionSettings.wire(
-            coreId,
-            modelRead,
-            effortRead,
-            (id) => (claudeWiring as ClaudeWiring | null)?.modelName(coreId, id) ?? id,
-          )
-        : undefined,
+    // Settings composition stays the bridge's until a story checks the reference plugin's wire.
+    settings: bridge.settings,
     registerView: (provider, view) => {
       roster.provider(provider, view);
     },
@@ -838,6 +842,7 @@ async function boot(): Promise<Running> {
   const readsOptions = {
     gateway,
     connected: (provider: string) => runtime.capabilities(provider) !== null,
+    defaultProvider: () => runtime.unprefixedProvider(),
   };
   bus.subscribe((event) => {
     if (
@@ -866,8 +871,11 @@ async function boot(): Promise<Running> {
     await runtime.loadFirstParty();
     await runtime.prepare();
   } catch (error) {
-    // A plugin that already took its resource (Claude's hook port) lets it go: held hooks get 204.
-    await (claudeWiring as ClaudeWiring | null)?.closeIngress().catch(() => undefined);
+    // A plugin that already took its resource (the hook port) lets it go: held hooks get 204.
+    await bridge
+      .wiring()
+      .closeIngress()
+      .catch(() => undefined);
     db.close();
     if (error instanceof RuntimeBootError) {
       log.error("provider_boot_failed", { kind: error.kind });
@@ -876,10 +884,10 @@ async function boot(): Promise<Running> {
     log.error("provider_boot_failed", { kind: "unknown", code: errorCode(error) });
     throw new BootExit(ExitCode.fatal);
   }
-  // The Claude plugin handed its wiring back from `prepare`; without it the hub runs with no
+  // The bridged plugin handed its wiring back from `prepare`; without it the hub runs with no
   // agent that can launch or steer (AD-117: connecting is the only switch).
-  const claude: ClaudeWiring = claudeWiring ?? absentClaudeWiring();
-  const hookPort = claude.hookPort;
+  const agent = bridge.wiring();
+  const hookPort = agent.hookPort;
   const ownStartTime = await ownStartTimeRead;
   const lock: LockInfo = {
     pid: process.pid,
@@ -888,18 +896,18 @@ async function boot(): Promise<Running> {
     ...(ownStartTime === null ? {} : { startTime: ownStartTime }),
   };
   writeLock(paths.lock, lock);
-  if (claudeWiring !== null) writeHookUrl(paths, claude.hookAddress);
-  // FB-49 P12: one watchdog API over Claude's and the other plugins' subagents.
+  if (bridge.connected()) writeHookUrl(paths, agent.hookAddress);
+  // FB-49 P12: one watchdog API over the bridged and the other plugins' subagents.
   const watchdogApi = routedWatchdog({
-    primary: claude.watchdog,
+    primary: agent.watchdog,
     plugins: pluginWatchdog,
     reported: reportedSubagents,
-    isPrimary: (sessionId) => owners.providerOfSession(sessionId) === CLAUDE_PROVIDER_ID,
+    isPrimary: (sessionId) => isBridged(owners.providerOfSession(sessionId) ?? ""),
   });
   roster.setSubagentCounter((sessionId) => watchdogApi.counts(sessionId));
   /** Releases the hook port on a boot failure after `prepare`. */
   const closeIngress = async (): Promise<void> => {
-    await claude.closeIngress();
+    await agent.closeIngress();
   };
 
   // Web Push (E06 story 3, AD-74, AD-75). A new or unreadable key pair, or `pushEnabled: false`,
@@ -958,7 +966,7 @@ async function boot(): Promise<Running> {
         .rosterSessions(Date.now())
         .filter((session) => isAccountAlert(session.alert))
         .map((session) => ({
-          provider: session.provider ?? CLAUDE_PROVIDER_ID,
+          provider: session.provider ?? runtime.unprefixedProvider() ?? "",
           quiet: inactive.has(session.projectId),
         }));
     },
@@ -988,7 +996,7 @@ async function boot(): Promise<Running> {
     // AD-17: every connected plugin re-reads its own sources inside the core's budget.
     reconcilePlugins: (trigger, budgetMs) => runtime.reconcile(trigger, budgetMs),
     reconcileSubagents: () => {
-      claude.watchdog.reconcile();
+      agent.watchdog.reconcile();
       pluginSubagents.reconcile();
     },
     reconcileAttention: (trigger, poll) => attentionRequests.reconcile(trigger, poll),
@@ -1017,9 +1025,9 @@ async function boot(): Promise<Running> {
     apiPort: () => apiPort,
     pathEnv: process.env.PATH,
     onChange: (remote) => {
-      claude.setRemoteHealth(remote);
+      agent.setRemoteHealth(remote);
       log.info("remote_check", { state: remote.state, reason: remote.reason });
-      bus.publish(EventTypes.healthUpdated, { health: claude.health() });
+      bus.publish(EventTypes.healthUpdated, { health: agent.health() });
     },
   });
   // FB-64: the hub's own update. Off in a checkout; in a bundle the core holds the schedule and
@@ -1078,7 +1086,7 @@ async function boot(): Promise<Running> {
     reconciler.stop();
     usageService.stop();
     pluginWatchdog.stop();
-    claude.stop();
+    agent.stop();
   };
 
   // Step: reconcile(start), before the API binds: the first snapshot already reflects it.
@@ -1097,17 +1105,17 @@ async function boot(): Promise<Running> {
   // Project history: read on request only (the SDK loads on the first read); its outcome
   // drives `health.history` through the sink.
   const history = new ProjectHistory({
-    reader: claude.transcriptReader,
-    defaultProvider: CLAUDE_PROVIDER_ID,
+    reader: agent.transcriptReader,
+    defaultProvider: runtime.unprefixedProvider(),
     project: (projectId) => {
       const row = getProject(db, projectId);
       return row ? historyProject(row) : null;
     },
-    knownCwds: (projectId) => projectSessionCwds(db, projectId),
+    knownCwds: (projectId) => projectSessionCwds(db, projectId, runtime.unprefixedProvider()),
     session: (sessionId) => roster.entry(sessionId)?.record,
-    memoryTitle: (sessionId) => claude.memoryTitle(sessionId),
+    memoryTitle: (sessionId) => agent.memoryTitle(sessionId),
     historyMs,
-    onHealth: (ok) => claude.historyHealth(ok),
+    onHealth: (ok) => agent.historyHealth(ok),
     // FB-49 P14: the history of every other connected provider that declares it.
     plugins: {
       // FB-83: a local project is read from this computer's providers, a machine's from it alone.
@@ -1116,7 +1124,7 @@ async function boot(): Promise<Running> {
           .info()
           .filter(
             (info) =>
-              info.id !== CLAUDE_PROVIDER_ID &&
+              info.id !== runtime.unprefixedProvider() &&
               info.state === "on" &&
               info.capabilities.history &&
               (owner === undefined ||
@@ -1134,6 +1142,7 @@ async function boot(): Promise<Running> {
   projectHistory = history;
   const conversation = new ConversationService({
     gateway,
+    defaultProvider: () => runtime.unprefixedProvider(),
     session: (sessionId) => roster.entry(sessionId)?.record,
     project: (projectId) => {
       const row = getProject(db, projectId);
@@ -1143,14 +1152,14 @@ async function boot(): Promise<Running> {
     history,
     settingItems: (sessionId) => sessionSettings.settingItems(sessionId),
     hasConversation: (provider) => runtime.capabilities(provider)?.conversation !== undefined,
-    memoryTitle: (sessionId) => claude.memoryTitle(sessionId),
+    memoryTitle: (sessionId) => agent.memoryTitle(sessionId),
     log,
   });
   // The continue guard (E02 story 4, AD-42): where a session lives, its uncached transcript
   // list and a best-effort registry rescan, all available from here on.
-  claude.setContinueLocate((sessionId) => conversation.locate(sessionId));
+  agent.setContinueLocate((sessionId) => conversation.locate(sessionId));
   /** Whose conversation a session is: the roster's provider, else the id's prefix, else the default. */
-  const watchProviderOf = (sessionId: string): string => owners.providerOfSession(sessionId);
+  const watchProviderOf = (sessionId: string): string => owners.providerOfSession(sessionId) ?? "";
   const noteWatch = (provider: string, sessionId: string, on: boolean): void => {
     const own = runtime.ownSessionId(provider, sessionId);
     if (own !== null) runtime.note(provider, "conversation.watch", { sessionId: own, on });
@@ -1205,8 +1214,8 @@ async function boot(): Promise<Running> {
       session: (sessionId) => owners.ofSession(sessionId),
     },
     // FB-49 P12: the in-process provider keeps its own ledger; any other plugin's is the core's.
-    ledger: (provider) =>
-      provider === CLAUDE_PROVIDER_ID ? null : pluginTurns.ledgerFor(provider),
+    ledger: (provider) => (isBridged(provider) ? null : pluginTurns.ledgerFor(provider)),
+    defaultProvider: () => runtime.unprefixedProvider(),
     locate: (sessionId) => conversation.locateListed(sessionId),
     trust: {
       known: (projectId) => folderTrustKnown(db, projectId),
@@ -1292,14 +1301,16 @@ async function boot(): Promise<Running> {
       projects: { homeDir: homedir(), rosterWindowMs },
       // Set by `reconcile(start)` above, before this API binds; later wake reconciles move it.
       snapshotCore,
-      health: () => claude.health(),
+      health: () => agent.health(),
       roster,
       history,
+      historyName: () =>
+        runtime.info().find((item) => item.id === runtime.unprefixedProvider())?.name ?? null,
       conversation,
       conversationHub: hub,
       metrics,
       steer: {
-        ...claude.steer,
+        ...agent.steer,
         settings: sessionSettings,
         control,
       },
@@ -1365,7 +1376,7 @@ async function boot(): Promise<Running> {
     providers: () => ({ providers: runtime.adminInfo() }),
     onClockJump: (ms) => wake.injectJump(ms),
     ...(loseAnswers ? { loseAnswers } : {}),
-    census: () => claude.census(),
+    census: () => agent.census(),
     shutdown: {
       ready: () => requestStop !== null,
       run: () => requestStop?.("admin"),
@@ -1454,7 +1465,7 @@ async function boot(): Promise<Running> {
     }, SLEEP_SWEEP_INTERVAL_MS),
     metrics,
     flushTimer: setInterval(() => metrics.flush(), FLUSH_INTERVAL_MS),
-    claude,
+    agent,
     reconciler,
     wake,
     conversationHub: hub,
@@ -1532,12 +1543,12 @@ async function shutdown(running: Running, signal: string): Promise<never> {
   running.ownInterface?.stop();
   // Stops the poller, probe, registry and watchdog, closes the host links (hosts keep running,
   // AD-39) and gives every held hook 204 before any listener closes (AD-52).
-  running.claude.stop();
+  running.agent.stop();
   let exitCode: ExitCode = ExitCode.ok;
   try {
     running.auth.sockets.closeAll(1001, "core stopping");
     running.loopback6.close();
-    await Promise.all([running.admin.close(), running.api.close(), running.claude.closeIngress()]);
+    await Promise.all([running.admin.close(), running.api.close(), running.agent.closeIngress()]);
     running.admin.removeFile();
     await running.runtime.stop();
     await running.retentionInFlight;

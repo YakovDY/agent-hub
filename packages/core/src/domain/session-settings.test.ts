@@ -204,6 +204,7 @@ describe("session settings (FB-72)", () => {
       history: () => null,
     });
     const conversation = new ConversationService({
+      defaultProvider: () => "claude",
       gateway: pluginGateway({ conversation: claude, providerOf: () => "claude" }),
       session: record,
       project: () => ({ projectId: "prj", rootPath: "/p" }),

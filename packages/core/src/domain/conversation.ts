@@ -25,7 +25,6 @@ import {
   type ConversationPage,
   ErrorCodes,
 } from "@agent-hub/contract";
-import { CLAUDE_PROVIDER } from "@agent-hub/contract/provider";
 import type { OpArgs, OpName, OpValue } from "@agent-hub/contract/provider/v2";
 import { ApiError } from "../api/errors.ts";
 import type { Logger } from "../log.ts";
@@ -88,6 +87,8 @@ export interface ConversationGateway {
 }
 
 export interface ConversationServiceOptions {
+  /** The unprefixed provider; null when none is connected. */
+  defaultProvider: () => string | null;
   gateway: ConversationGateway;
   /** The roster's record of a session, if it knows it. */
   session: (sessionId: string) => SessionRecord | undefined;
@@ -189,7 +190,7 @@ export class ConversationService {
    */
   async locate(sessionId: string): Promise<LocatedSession> {
     const record = this.options.session(sessionId);
-    if (record && record.provider !== CLAUDE_PROVIDER) {
+    if (record && record.provider !== this.options.defaultProvider()) {
       // FB-15: only a plugin that declares the conversation capability serves one; the gateway
       // refuses the call otherwise (`unsupported`), which the reads below report as unavailable.
       if (this.options.project(record.projectId) === null) throw new TranscriptUnavailable();
@@ -265,14 +266,16 @@ export class ConversationService {
 
   /**
    * The session's provider: its roster record's, else the other provider whose history lists it
-   * (by id prefix, P14), else Claude (the history's first source).
+   * (by id prefix, P14), else the unprefixed one (the history's first source).
    */
   private target(sessionId: string): GatewayTarget {
     if (this.options.session(sessionId)) return { sessionId };
     const plugin = this.options.history.providerOfId?.(sessionId) ?? null;
-    // FB-83: a prefixed id that no history claims is another provider's, never Claude's.
-    if (plugin === null && sessionId.includes(":")) throw new SessionNotFound();
-    return plugin === null ? { provider: CLAUDE_PROVIDER } : { provider: plugin, sessionId };
+    // FB-83: a prefixed id that no history claims is another provider's, never the unprefixed one's.
+    if (plugin !== null) return { provider: plugin, sessionId };
+    const fallback = sessionId.includes(":") ? null : this.options.defaultProvider();
+    if (fallback === null) throw new SessionNotFound();
+    return { provider: fallback };
   }
 
   private async call<O extends "conversation.page" | "conversation.outline">(

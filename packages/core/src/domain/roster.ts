@@ -1026,13 +1026,16 @@ export class Roster {
     }
   }
 
-  /** The plugin is off: each of its live sessions goes asleep, like an `ended` report. */
-  providerOff(provider: string, at: Stamp): Change[] {
+  /**
+   * The plugin is off: each of its live sessions goes asleep, like an `ended` report. Those in
+   * `keep` stay (FB-94: the ones a `resume` plugin confirmed).
+   */
+  providerOff(provider: string, at: Stamp, keep?: ReadonlySet<string>): Change[] {
     const own = this.scoped<RosterEntry>(provider);
     const now = at.wall;
     const touched: TouchedSessions = new Map();
     for (const entry of own.all()) {
-      if (!entry.record.live) continue;
+      if (!entry.record.live || keep?.has(entry.record.sessionId)) continue;
       own.touch(entry, touched, now);
       this.providerGone(entry, "asleep", now);
     }

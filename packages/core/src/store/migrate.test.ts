@@ -446,7 +446,7 @@ describe("store and migration runner", () => {
           { session_id: "s_zero", prompted: 1 },
         ]);
         // The ghost rule reads only that mark now: just the never-hosted legacy row goes.
-        expect(removePromptlessGhosts(db, 1_000_000)).toBe(1);
+        expect(removePromptlessGhosts(db, 1_000_000, "claude")).toBe(1);
         expect(
           db.prepare("SELECT session_id FROM sessions WHERE removed_at IS NOT NULL").all(),
         ).toEqual([{ session_id: "s_none" }]);

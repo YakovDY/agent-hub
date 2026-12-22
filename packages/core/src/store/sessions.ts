@@ -164,25 +164,25 @@ export function loadSessions(db: Db): SessionRecord[] {
  * The distinct `cwd`s of the project's stored sessions (every directory a session of it was
  * seen starting in); history lists sessions per directory (AD-26).
  */
-export function projectSessionCwds(db: Db, projectId: string): string[] {
+export function projectSessionCwds(db: Db, projectId: string, provider: string | null): string[] {
   const rows = db
-    .prepare(
-      "SELECT DISTINCT cwd FROM sessions WHERE project_id = ? AND provider = 'claude' ORDER BY cwd",
-    )
-    .all(projectId) as Array<{ cwd: string }>;
+    .prepare("SELECT DISTINCT cwd FROM sessions WHERE project_id = ? AND provider = ? ORDER BY cwd")
+    .all(projectId, provider) as Array<{ cwd: string }>;
   return rows.map((row) => row.cwd);
 }
 
 /**
- * Restart rule (FB-15): a plugin has to report its sessions again, so every stored live
- * session of another provider becomes asleep until it does.
+ * Restart rule (FB-15): a plugin has to report its sessions again, so every stored live session
+ * becomes asleep until it does, except those of the providers in `keep` (FB-94: `resume`).
  */
-export function sleepProviderSessions(db: Db, now: number): void {
+export function sleepProviderSessions(db: Db, now: number, keep: readonly string[]): void {
+  const except =
+    keep.length === 0 ? "" : ` AND provider NOT IN (${keep.map(() => "?").join(", ")})`;
   db.prepare(
     `UPDATE sessions SET live = 0, state = 'asleep', activity_kind = 'sleeping',
        current_tool = NULL, waiting_for = NULL, state_since = ?, activity_since = ?, updated_at = ?
-     WHERE provider <> 'claude' AND live = 1`,
-  ).run(now, now, now);
+     WHERE live = 1${except}`,
+  ).run(now, now, now, ...keep);
 }
 
 /**
@@ -249,7 +249,8 @@ export function upsertSession(db: Db, r: SessionRecord): void {
 export const LEGACY_GHOST_MAX_LIFETIME_MS = 60_000;
 
 /**
- * FB-34 start-up cleanup: flags as removed the not-live Claude sessions that never got a prompt
+ * FB-34 start-up cleanup: flags as removed the not-live sessions of `provider` (the unprefixed
+ * one, whose rows predate the `prompted` mark) that never got a prompt
  * and were not hub-launched or hosted. A row marked `prompted = 0` qualifies when it has no turn
  * end. A row from before migration 0019 (`prompted` NULL) cannot prove it, so it qualifies only
  * when it has no turn end and no metric event, never was working (stored state
@@ -257,11 +258,11 @@ export const LEGACY_GHOST_MAX_LIFETIME_MS = 60_000;
  * `started_at`, else `first_seen_at`). A session that ever had a host row got `prompted = 1`
  * from migration 0025, so it never qualifies. Returns the number of rows flagged.
  */
-export function removePromptlessGhosts(db: Db, now: number): number {
+export function removePromptlessGhosts(db: Db, now: number, provider: string | null): number {
   const result = db
     .prepare(
       `UPDATE sessions SET removed_at = ?, updated_at = ?
-       WHERE provider = 'claude' AND live = 0 AND removed_at IS NULL
+       WHERE provider = ? AND live = 0 AND removed_at IS NULL
          AND origin <> 'hub' AND holder <> 'host'
          AND last_turn_end_at IS NULL
          AND (
@@ -274,6 +275,6 @@ export function removePromptlessGhosts(db: Db, now: number): number {
            )
          )`,
     )
-    .run(now, now, LEGACY_GHOST_MAX_LIFETIME_MS);
+    .run(now, now, provider, LEGACY_GHOST_MAX_LIFETIME_MS);
   return Number(result.changes);
 }

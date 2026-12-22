@@ -18,6 +18,8 @@
   },
   "agentHub": {
     "firstParty": true,
+    "id": "claude",
+    "resume": true,
     "required": true,
     "unprefixedIds": true,
     "legacyConfigKeys": [

@@ -139,8 +139,11 @@ export interface ProjectHistoryOptions {
   /** Clock of the cache (tests inject one). */
   clock?: () => number;
   cacheMs?: number;
-  /** The default provider's id: the owner of `reader` and of every item without a provider. */
-  defaultProvider: string;
+  /**
+   * The unprefixed provider's id: the owner of `reader` and of every item without a provider;
+   * null when none is connected.
+   */
+  defaultProvider: string | null;
   /** FB-49 P14: the history of the other providers; absent means the default provider's only. */
   plugins?: HistoryPlugins;
   /** Overall deadline of one plugin's read (tests inject a short one). */
@@ -396,7 +399,9 @@ export class ProjectHistory {
     const all = lists.flat();
     if ("error" in first) {
       if (all.length === 0) throw first.error;
-      incomplete.unshift(this.options.defaultProvider);
+      if (this.options.defaultProvider !== null) {
+        incomplete.unshift(this.options.defaultProvider);
+      }
       return { merged: all, incomplete, loading };
     }
     return { merged: [...first.merged, ...all], incomplete, loading };
@@ -718,9 +723,11 @@ export class ProjectHistory {
           createdAt: entry.createdAt === null ? null : toTime(entry.createdAt),
           origin: record ? record.origin : null,
           gitBranch: entry.gitBranch,
-          ...(named || provider !== undefined
-            ? { provider: provider ?? this.options.defaultProvider }
-            : {}),
+          ...(provider !== undefined
+            ? { provider }
+            : named && this.options.defaultProvider !== null
+              ? { provider: this.options.defaultProvider }
+              : {}),
         },
       });
     }

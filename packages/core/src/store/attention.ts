@@ -203,12 +203,12 @@ export function getResolvedAttentionByKey(
  * of `keepProvider` (the in-process producer, which settles its own at the reconcile) stay.
  * Returns how many ended.
  */
-export function endForeignOpenAttention(db: Db, keepProvider: string, at: number): number {
+export function endForeignOpenAttention(db: Db, keepProvider: string | null, at: number): number {
   const result = db
     .prepare(
       `UPDATE attention_requests SET state = 'gone', resolved_at = ?, resolved_by = 'reconcile',
          decision = NULL, device_id = NULL, detail_json = NULL, input_json = NULL
-       WHERE state = 'open' AND session_id IN (SELECT session_id FROM sessions WHERE provider <> ?)`,
+       WHERE state = 'open' AND session_id IN (SELECT session_id FROM sessions WHERE provider IS NOT ?)`,
     )
     .run(at, keepProvider);
   return Number(result.changes);

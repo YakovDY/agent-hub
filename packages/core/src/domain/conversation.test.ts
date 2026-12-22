@@ -72,6 +72,7 @@ function service(
   options: { session?: (id: string) => unknown; settings?: ConversationItem[] } = {},
 ) {
   return new ConversationService({
+    defaultProvider: () => "claude",
     gateway: gateway as never,
     session: (options.session ?? (() => record())) as never,
     project: () => ({ projectId: "prj", rootPath: "/p" }),
@@ -115,6 +116,7 @@ describe("ConversationService on the gateway", () => {
     expect(fake.calls[0]?.target).toEqual({ sessionId: "s1" });
     const unknown = plugin([item("i0", 0)]);
     const svc = new ConversationService({
+      defaultProvider: () => "claude",
       gateway: unknown.gateway as never,
       session: () => undefined,
       project: () => ({ projectId: "prj", rootPath: "/p" }),
@@ -131,6 +133,7 @@ describe("ConversationService on the gateway", () => {
   it("reads a session only another provider's history lists from that provider (P14)", async () => {
     const fake = plugin([item("i0", 0)]);
     const svc = new ConversationService({
+      defaultProvider: () => "claude",
       gateway: fake.gateway as never,
       session: () => undefined,
       project: () => ({ projectId: "prj", rootPath: "/p" }),
@@ -145,6 +148,7 @@ describe("ConversationService on the gateway", () => {
     await svc.page("ref:h1", { before: null, limit: 5 });
     expect(fake.calls[0]?.target).toEqual({ provider: "ref", sessionId: "ref:h1" });
     const without = new ConversationService({
+      defaultProvider: () => "claude",
       gateway: fake.gateway as never,
       session: () => undefined,
       project: () => ({ projectId: "prj", rootPath: "/p" }),
@@ -162,6 +166,7 @@ describe("ConversationService on the gateway", () => {
     const fake = plugin([item("i0", 0)]);
     const make = (locate: () => Promise<unknown>) =>
       new ConversationService({
+        defaultProvider: () => "claude",
         gateway: fake.gateway as never,
         session: () => undefined,
         project: () => ({ projectId: "prj", rootPath: "/p" }),
@@ -216,6 +221,7 @@ describe("ConversationService on the gateway", () => {
       BadConversationCursor,
     );
     const other = new ConversationService({
+      defaultProvider: () => "claude",
       gateway: fake.gateway as never,
       session: () => record("demo") as never,
       project: () => null,
@@ -246,6 +252,7 @@ describe("the page's session field (FB-101)", () => {
     options: { record?: unknown; located?: unknown; memory?: string | null } = {},
   ) =>
     new ConversationService({
+      defaultProvider: () => "claude",
       gateway: fake.gateway as never,
       session: () => options.record as never,
       project: () => ({ projectId: "prj", rootPath: "/p" }),

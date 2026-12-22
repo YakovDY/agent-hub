@@ -11,7 +11,7 @@ import { type ControlGateway, gatewayControl, senderControl } from "./steer-cont
 const uploads = {} as never;
 
 function control(call: ControlGateway["call"]) {
-  return gatewayControl({ gateway: { call }, uploads });
+  return gatewayControl({ defaultProvider: () => "claude", gateway: { call }, uploads });
 }
 
 describe("gatewayControl", () => {
@@ -112,6 +112,7 @@ describe("mapProviderError: refused", () => {
 
 describe("gatewayControl: launch and continue", () => {
   const launchOptions = {
+    defaultProvider: () => "claude",
     gateway: { call: vi.fn() },
     uploads: {} as never,
     launch: { pick: vi.fn(async () => "claude") },
@@ -270,6 +271,7 @@ describe("gatewayControl: launch and continue", () => {
 
 describe("gatewayControl: continuing a session only a history knows (FB-49 P14)", () => {
   const launchOptions = {
+    defaultProvider: () => "claude",
     gateway: { call: vi.fn() },
     uploads: {} as never,
     launch: { pick: vi.fn(async () => "claude") },
@@ -631,6 +633,7 @@ describe("gatewayControl: files of a plugin's launch (FB-49 P13)", () => {
   });
   function port(call: ControlGateway["call"], fake: ReturnType<typeof fakeUploads>, ledger = true) {
     return gatewayControl({
+      defaultProvider: () => "claude",
       gateway: { call },
       uploads: fake as never,
       launch: { pick: async () => (ledger ? "ref" : "claude") },

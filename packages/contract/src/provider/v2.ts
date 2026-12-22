@@ -176,6 +176,19 @@ export const ProviderPackageMeta = z.object({
   machine: z.boolean().optional(),
   /** FB-83: its projects are paths of another computer (R3). */
   ownsProjects: z.boolean().optional(),
+  /**
+   * FB-94: the id the plugin says in `hello`, known before its module loads. A package that
+   * declares it and says another is refused.
+   */
+  id: z
+    .string()
+    .regex(/^[a-z][a-z0-9-]{0,31}$/)
+    .optional(),
+  /**
+   * FB-94: "my sessions outlive the hub". Its live sessions stay live over a restart of the
+   * core; those the plugin does not report again by its first `reconcile` go asleep.
+   */
+  resume: z.boolean().optional(),
 });
 export type ProviderPackageMeta = z.infer<typeof ProviderPackageMeta>;
 

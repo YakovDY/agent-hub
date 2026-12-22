@@ -17,12 +17,14 @@
     }
   },
   "agentHub": {
-    "minClientVersion": "0.1.0"
+    "minClientVersion": "0.1.0",
+    "defaultProviders": [
+      "@agent-hub/provider-claude"
+    ]
   },
   "dependencies": {
     "@agent-hub/contract": "0.1.0",
     "@agent-hub/platform": "0.1.0",
-    "@agent-hub/provider-claude": "0.1.0",
     "@agent-hub/provider-remote-core": "0.1.0",
     "@fastify/send": "4.2.1",
     "@fastify/static": "11.0.0",

@@ -14,7 +14,7 @@
 
 import { existsSync, readdirSync, rmdirSync, rmSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-import { CLAUDE_PACKAGE } from "@agent-hub/core/internal/config-defaults";
+import { defaultPackages } from "@agent-hub/core/internal/config-defaults";
 import { ipc as defaultIpc } from "@agent-hub/platform/ipc";
 import { installRoot, listVersions, readCurrent, removeCurrent } from "@agent-hub/platform/layout";
 import { NPM_DIR } from "@agent-hub/platform/npm-package";
@@ -309,10 +309,10 @@ export async function uninstallCommand(
   const paths = installPaths(ctx);
   const manifest = readManifest(paths.manifest);
   // The setups that wrote the manifest are undone even when the config no longer lists them.
-  // Without a readable manifest nothing says what was set up, so Claude's setup must be tried: a
+  // Without a readable manifest nothing says what was set up, so the default setups must be tried: a
   // failure to load it then keeps the state dir with the backups instead of deleting them.
   const service = await buildService(ctx, paths, manifest);
-  const recorded = manifest?.setups ?? [CLAUDE_PACKAGE];
+  const recorded = manifest?.setups ?? defaultPackages();
   const connected = await connectedSetups(paths, ctx.setupLoader, recorded);
   const stuck = connected.failures.filter((failure) => recorded.includes(failure.specifier));
   const runs = connected.setups.map((loaded: LoadedSetup) => ({

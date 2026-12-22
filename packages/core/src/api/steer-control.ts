@@ -7,7 +7,6 @@
  */
 import { EffortLevel, ErrorCodes, toTime } from "@agent-hub/contract";
 import { hostTakesSettings } from "@agent-hub/contract/host";
-import { CLAUDE_PROVIDER } from "@agent-hub/contract/provider";
 import type { OpArgs, OpName, OpValue } from "@agent-hub/contract/provider/v2";
 import { ulid } from "ulid";
 import {
@@ -126,6 +125,8 @@ function commandOf(input: { commandId?: string | undefined }): { commandId?: str
 export function gatewayControl(options: {
   gateway: ControlGateway;
   uploads: UploadService;
+  /** FB-94: the provider of an unknown session id without a prefix; absent or null: nobody. */
+  defaultProvider?: () => string | null;
   launch: Pick<LaunchService, "pick">;
   /** A registered project's root as its owner knows it, or null. */
   rootOf: (projectId: string) => string | null;
@@ -357,7 +358,7 @@ export function gatewayControl(options: {
     async continue(input) {
       return guard(async () => {
         // A session only a history knows (not in the roster) belongs to the provider its id names
-        // (P14), else to Claude.
+        // (P14), else to the unprefixed one.
         const known = gateway.providerOf?.(input.sessionId) ?? null;
         const byPrefix =
           known === null ? (gateway.providerByPrefix?.(input.sessionId) ?? null) : null;
@@ -383,14 +384,17 @@ export function gatewayControl(options: {
             throw error;
           }
         }
-        const target: GatewayTarget =
+        // FB-83: a prefixed id of no connected provider is never the unprefixed one's.
+        const fallback = input.sessionId.includes(":") ? null : options.defaultProvider?.();
+        const target: GatewayTarget | null =
           known !== null
             ? { sessionId: input.sessionId }
             : byPrefix !== null
               ? { provider: byPrefix, sessionId: input.sessionId }
-              : { provider: CLAUDE_PROVIDER };
-        // FB-83: a prefixed id of no connected provider is never Claude's.
-        if (known === null && byPrefix === null && input.sessionId.includes(":")) {
+              : fallback
+                ? { provider: fallback }
+                : null;
+        if (target === null) {
           return refusedOf(new ApiError(404, ErrorCodes.sessionNotFound, "Unknown session."));
         }
         const local = machine === null ? input.attachments : undefined;
@@ -536,7 +540,7 @@ export function senderControl(options: {
     ok: false,
     status: 422,
     code: ErrorCodes.unsupported,
-    message: "The Claude provider is not connected.",
+    message: "No provider is connected.",
   });
   const failed = (message: string): SendRefused => ({
     ok: false,
