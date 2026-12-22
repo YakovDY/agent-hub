@@ -222,7 +222,10 @@ export function IdleSettings({
   project,
   sessions = [],
   onChange,
+  foldersOwner,
 }: {
+  /** FB-83: the computer that owns the project: its ignored folders are shown, not changed. */
+  foldersOwner?: string | undefined;
   project: Project;
   sessions?: readonly Session[];
   onChange: (change: IdleChange) => void;
@@ -231,12 +234,28 @@ export function IdleSettings({
     <details className="idle-settings">
       <summary>{t("idle.summary")}</summary>
       <div className="idle-body">
-        <IgnoredFolders
-          folders={project.ignoredFolders}
-          projectId={project.projectId}
-          sessions={sessions}
-          onChange={(ignoredFolders) => onChange({ ignoredFolders })}
-        />
+        {foldersOwner === undefined ? (
+          <IgnoredFolders
+            folders={project.ignoredFolders}
+            projectId={project.projectId}
+            sessions={sessions}
+            onChange={(ignoredFolders) => onChange({ ignoredFolders })}
+          />
+        ) : (
+          <div className="idle-block">
+            <h4>{t("idle.folders.heading")}</h4>
+            <p className="muted small">{t("machines.project.folders", { name: foldersOwner })}</p>
+            {project.ignoredFolders.length > 0 && (
+              <ul className="idle-folders">
+                {project.ignoredFolders.map((folder) => (
+                  <li key={folder}>
+                    <code>{folder}</code>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
         <SweepChoiceControl
           value={project.sleepSweepMs}
           onChange={(sleepSweepMs) => onChange({ sleepSweepMs })}

@@ -7,6 +7,7 @@ import { useRoster } from "../app-state.ts";
 import { session as authSession } from "../auth/session.ts";
 import { AsleepGroup } from "../components/AsleepGroup.tsx";
 import { DropButton, type DropItem } from "../components/DropButton.tsx";
+import { MachineLabel, MachineState } from "../components/MachineLabel.tsx";
 import { renameFromUi } from "../components/RenameForm.tsx";
 import { orderSessions, SessionRow, useNow } from "../components/SessionRow.tsx";
 import { SettingsDot } from "../components/SettingsDot.tsx";
@@ -18,6 +19,7 @@ import {
   providerOf,
   type WebProvider,
 } from "../providers/capabilities.ts";
+import { countedAttention, projectMachine, providersForProject } from "../providers/machines.ts";
 import { useProviders } from "../providers/use-providers.ts";
 import { attentionPath, launchPath, linkTo } from "../router.ts";
 import { groupedAsleep } from "../state/idle-settings.ts";
@@ -168,8 +170,11 @@ function ProjectGroup({
       .finally(() => setBusy(false));
   };
 
-  const history = historyProviders(providers).length > 0;
-  const launchable = launchProviders(providers).length > 0;
+  // FB-83: a computer's project has only what that computer offers, and no launch yet.
+  const machine = projectMachine(providers, project);
+  const served = providersForProject(providers, project);
+  const history = historyProviders(served).length > 0;
+  const launchable = machine === null && launchProviders(served).length > 0;
   const items = projectMenuItems(project, own, busy, act, history);
   // FB-50: the asleep sessions fold into one row at the bottom, unless the project opted out.
   const { shown, asleep } = groupedAsleep(own, project.groupAsleep !== false, selectedSessionId);
@@ -195,10 +200,11 @@ function ProjectGroup({
       <div className="group" style={{ "--project-color": project.color } as CSSProperties}>
         <span className="color-bar" aria-hidden="true" />
         <span
-          className="group-name"
+          className={machine === null ? "group-name" : "group-name has-machine"}
           title={t("home.groupTooltip", { name: project.name, path: project.rootPath })}
         >
           {project.name}
+          <MachineLabel machine={machine} />
           <span className="group-count" title={t("roster.sessionCount", { n: own.length })}>
             {own.length}
           </span>
@@ -228,6 +234,7 @@ function ProjectGroup({
           />
         )}
       </div>
+      <MachineState machine={machine} now={now} />
       {error !== null && (
         <p className="group-error small error" role="alert">
           {error}
@@ -269,7 +276,7 @@ export function HomePage({
   const providers = useProviders();
   const activeProjects = projects.filter((p) => p.active !== false);
   const inactiveProjects = projects.filter((p) => p.active === false);
-  const waiting = splitByProject(attention, projects);
+  const waiting = splitByProject(countedAttention(attention, projects, providers), projects);
   const group = (project: Project) => (
     <ProjectGroup
       key={project.projectId}

@@ -26,6 +26,8 @@ import { PairPage } from "./pages/PairPage.tsx";
 import { SettingsPage } from "./pages/SettingsPage.tsx";
 import { deviceSignals, isPhoneDevice, phonePairRedirect } from "./phone/device.ts";
 import { LayoutSwitch, useNarrowScreen } from "./phone/LayoutSwitch.tsx";
+import { effectiveProviders } from "./providers/capabilities.ts";
+import { countedAttention } from "./providers/machines.ts";
 import {
   navigate,
   parseAttentionPath,
@@ -119,7 +121,12 @@ export function App() {
 
   // The Dock badge and the document title follow the open request count (E03 AD-57).
   const openCount =
-    state.status === "ready" ? splitByProject(openRequests, projects).active.length : 0;
+    state.status === "ready"
+      ? splitByProject(
+          countedAttention(openRequests, projects, effectiveProviders(providers)),
+          projects,
+        ).active.length
+      : 0;
   useEffect(() => {
     syncBadge(openCount, browserBadgeDeps());
   }, [openCount]);

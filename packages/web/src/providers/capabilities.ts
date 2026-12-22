@@ -91,8 +91,10 @@ export function agentNameShown(
   providers: readonly WebProvider[] | undefined,
   provider: WebProvider,
 ): string | undefined {
-  if (providers === undefined) return undefined;
-  return providers.filter((p) => p.state === "on").length > 1 ? provider.name : undefined;
+  // FB-83: another computer is named by its own label, never as one more agent.
+  if (providers === undefined || provider.machine !== undefined) return undefined;
+  const on = providers.filter((p) => p.state === "on" && p.machine === undefined);
+  return on.length > 1 ? provider.name : undefined;
 }
 
 /**

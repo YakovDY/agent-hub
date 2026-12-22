@@ -16,6 +16,7 @@ import { events } from "../app-state.ts";
 import { session } from "../auth/session.ts";
 import { AlertsSwitch } from "../components/AlertsSwitch.tsx";
 import { AppearanceSettings } from "../components/AppearanceSettings.tsx";
+import { MachinesCard } from "../components/MachinesCard.tsx";
 import { SettingsCard } from "../components/SettingsCard.tsx";
 import { Toggle } from "../components/Toggle.tsx";
 import { UpdatesCard } from "../components/UpdatesCard.tsx";
@@ -291,6 +292,7 @@ export function SettingsPage() {
       <AppearanceSettings sidebarStore={meadowSettings} />
       <ProjectsSettings />
       <MeadowSettings />
+      <MachinesCard />
       <SettingsCard title={t("settings.devices")}>
         {error && <p className="error">{error}</p>}
         {devices === null && !error && <p className="muted">{t("common.loading")}</p>}

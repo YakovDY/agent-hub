@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { App } from "./App.tsx";
 import { useSession } from "./app-state.ts";
+import { PairRequestDialog } from "./components/PairRequestDialog.tsx";
 import { deviceSignals, isPhoneDevice } from "./phone/device.ts";
 import { layoutRedirect, readLayout } from "./phone/layout.ts";
 import { PhoneApp } from "./phone/PhoneApp.tsx";
@@ -22,5 +23,10 @@ export function Root() {
     if (redirect !== null) navigate(redirect, { replace: true });
   }, [redirect]);
   if (redirect !== null) return null;
-  return isPhonePath(path) ? <PhoneApp /> : <App />;
+  return (
+    <>
+      {isPhonePath(path) ? <PhoneApp /> : <App />}
+      <PairRequestDialog />
+    </>
+  );
 }

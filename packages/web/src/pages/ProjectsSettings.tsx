@@ -26,6 +26,7 @@ import { useRoster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
 import { FolderBrowser } from "../components/FolderBrowser.tsx";
 import { type IdleChange, IdleSettings } from "../components/IdleSettings.tsx";
+import { MachineLabel } from "../components/MachineLabel.tsx";
 import { SettingsCard } from "../components/SettingsCard.tsx";
 import { Toggle } from "../components/Toggle.tsx";
 import { type PlainKey, t } from "../i18n/uk.ts";
@@ -37,6 +38,7 @@ import {
   pathPlaceholderKey,
 } from "../project-path.ts";
 import { effectiveProviders, providerOf, type WebProvider } from "../providers/capabilities.ts";
+import { projectMachine } from "../providers/machines.ts";
 import { useProviders } from "../providers/use-providers.ts";
 
 /** What the core's rejection codes mean to the user; the code itself is always shown. */
@@ -358,7 +360,7 @@ export function projectAgentNames(
   const used =
     own.length > 0
       ? own.map((s) => providerOf(providers, s))
-      : providers.filter((p) => p.state === "on");
+      : providers.filter((p) => p.state === "on" && p.machine === undefined);
   const names = [...new Set(used.map((p) => p.name).filter((name) => name !== ""))];
   return names.length > 0 ? names.join(", ") : t("projects.removeAgentsGeneric");
 }
@@ -400,6 +402,9 @@ export function ProjectItem({
     setHex(project.color);
     setAdvanced(!advanced);
   }
+
+  // FB-83: another computer's project: its folders are that computer's, and it cannot be removed.
+  const machine = projectMachine(providers, project);
 
   // FB-71: while the advanced panel is open, a valid hex previews live on the row and the shapes.
   const previewColor = advanced && isHexColor(hex) ? hex.toUpperCase() : project.color;
@@ -452,9 +457,10 @@ export function ProjectItem({
       <div className="project-head">
         <span className="color-bar" aria-hidden="true" />
         <div className="project-text">
-          <div className="project-line">
+          <div className={machine === null ? "project-line" : "project-line has-machine"}>
             <strong className="project-name" title={project.name}>
               {project.name}
+              <MachineLabel machine={machine} />
             </strong>
             <div className="project-actions">
               <Toggle
@@ -466,9 +472,11 @@ export function ProjectItem({
               <button type="button" onClick={toggleEditing} aria-expanded={editing}>
                 {editing ? t("projects.done") : t("projects.edit")}
               </button>
-              <button type="button" onClick={remove}>
-                {t("projects.remove")}
-              </button>
+              {machine === null && (
+                <button type="button" onClick={remove}>
+                  {t("projects.remove")}
+                </button>
+              )}
             </div>
           </div>
           <div className="muted small path" title={project.rootPath}>
@@ -550,7 +558,13 @@ export function ProjectItem({
           )}
         </div>
       )}
+      {machine !== null && (
+        <p className="muted small machine-keep">
+          {t("machines.project.keep", { name: machine.label })}
+        </p>
+      )}
       <IdleSettings
+        foldersOwner={machine?.label}
         project={project}
         sessions={sessions}
         onChange={(change) => void update(change)}

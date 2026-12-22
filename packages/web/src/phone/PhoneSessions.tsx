@@ -6,6 +6,7 @@ import { session as authSession } from "../auth/session.ts";
 import { AccountAlertLine } from "../components/AccountAlert.tsx";
 import { AsleepGroup } from "../components/AsleepGroup.tsx";
 import { DropButton } from "../components/DropButton.tsx";
+import { MachineLabel, MachineState } from "../components/MachineLabel.tsx";
 import { RenameForm, renameFromUi } from "../components/RenameForm.tsx";
 import {
   AlertDot,
@@ -27,6 +28,7 @@ import {
   providerOf,
   type WebProvider,
 } from "../providers/capabilities.ts";
+import { type ProjectMachine, projectMachine, providersForProject } from "../providers/machines.ts";
 import { useProviders } from "../providers/use-providers.ts";
 import { linkTo } from "../router.ts";
 import { groupedAsleep } from "../state/idle-settings.ts";
@@ -81,9 +83,12 @@ function PhoneProjectRow({
 }) {
   const launch = phoneLaunchPath(project.projectId);
   const history = phoneHistoryPath(project.projectId);
-  const launchable = launchProviders(providers).length > 0;
+  const machine = projectMachine(providers, project);
+  const served = providersForProject(providers, project);
+  const now = useNow(15_000);
+  const launchable = machine === null && launchProviders(served).length > 0;
   const items =
-    historyProviders(providers).length > 0
+    historyProviders(served).length > 0
       ? [{ label: t("home.history"), href: history, onClick: linkTo(history) }]
       : [];
   return (
@@ -98,9 +103,11 @@ function PhoneProjectRow({
         title={t("home.groupTooltip", { name: project.name, path: project.rootPath })}
       >
         {project.name}
+        <MachineLabel machine={machine} />
         <span className="group-count" title={t("roster.sessionCount", { n: count })}>
           {count}
         </span>
+        <MachineState machine={machine} now={now} />
       </span>
       {(launchable || items.length > 0) && (
         <DropButton
@@ -198,6 +205,10 @@ function SessionItems({
       project={projects.find((p) => p.projectId === session.projectId)}
       now={now}
       provider={providerOf(providers, session)}
+      machine={projectMachine(
+        providers,
+        projects.find((p) => p.projectId === session.projectId),
+      )}
     />
   );
   return (
@@ -207,7 +218,12 @@ function SessionItems({
         <AsleepGroup
           key={project.projectId}
           projectId={project.projectId}
-          label={t("asleep.groupOf", { project: project.name, n: asleep.length })}
+          label={t("asleep.groupOf", {
+            project: [project.name, projectMachine(providers, project)?.label]
+              .filter(Boolean)
+              .join(" · "),
+            n: asleep.length,
+          })}
         >
           <ul className="phone-list asleep-list">{orderSessions(asleep).map(renderRow)}</ul>
         </AsleepGroup>
@@ -231,7 +247,9 @@ function PhoneSessionRow({
   project,
   now,
   provider,
+  machine,
 }: {
+  machine: ProjectMachine | null;
   session: Session;
   project: Project | undefined;
   now: number;
@@ -276,6 +294,7 @@ function PhoneSessionRow({
         <span className="phone-crumb">
           <UnseenDot session={session} />
           {project?.name ?? t("phone.projectFallback")}
+          <MachineLabel machine={machine} />
         </span>
         {renaming ? (
           <RenameForm
