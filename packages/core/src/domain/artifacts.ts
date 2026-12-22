@@ -434,6 +434,11 @@ export class ArtifactService {
     return out;
   }
 
+  /** The session an artifact was shared in; null: no such artifact. */
+  sessionOf(artifactId: string): string | null {
+    return getArtifact(this.options.db, artifactId)?.sessionId ?? null;
+  }
+
   /** The artifact's current bytes, confined and re-checked. */
   async open(artifactId: string): Promise<ServedFile> {
     const row = getArtifact(this.options.db, artifactId);
@@ -473,11 +478,19 @@ export class ArtifactService {
    * A file a conversation of the session mentions (spine AD-14): `path` absolute or relative
    * to the session's directory, confined to its project root like a share. Nothing is recorded.
    */
-  async openFile(sessionId: string, path: string): Promise<ServedFile> {
+  async openFile(
+    sessionId: string,
+    path: string,
+    options: { noNetworkPaths?: boolean } = {},
+  ): Promise<ServedFile> {
     const located = await this.located(sessionId);
     const root = this.options.projectRoot(located.projectId);
     if (root === null) throw new ArtifactError("session_not_found");
     const target = isAbsolute(path) ? path : resolve(located.dir, path);
+    // Another hub's path: merely resolving `\\host\share` makes Windows sign in to that host.
+    if (options.noNetworkPaths && /^[\\/]{2}/.test(path) && !isUnder(resolve(target), root)) {
+      throw new ArtifactError("path_outside_project");
+    }
     const confined = await openConfined(target, root, this.options.maxBytes);
     if (!confined.ok) {
       if (confined.code === "path_outside_project") {

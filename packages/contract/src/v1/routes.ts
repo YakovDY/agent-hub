@@ -632,7 +632,7 @@ export const ROUTES = {
     summary: "The files an agent shared for review in a session, newest first.",
     topic: "files",
     auth: "device",
-    access: "person",
+    access: "core",
     params: SessionParams,
     result: ArtifactList,
     errors: { ...FAR, 404: ["session_not_found"], 503: ["transcript_unavailable"] },
@@ -641,7 +641,7 @@ export const ROUTES = {
     summary: "The current bytes of a shared file.",
     topic: "files",
     auth: "device",
-    access: "person",
+    access: "core",
     params: z.object({ artifactId: text("The artifact (`art_…`).") }),
     query: z.object({
       download: flag("`1`: as an attachment."),
@@ -663,7 +663,7 @@ export const ROUTES = {
     summary: "A file of the session's project that the conversation mentions.",
     topic: "files",
     auth: "device",
-    access: "person",
+    access: "core",
     params: SessionParams,
     query: z.object({
       path: text("Absolute, or relative to the session's folder; at most 4096 characters."),
@@ -683,7 +683,7 @@ export const ROUTES = {
       "Uploads one file to attach to a message or a launch. The body is the file itself; pass the returned `uploadId` in `attachments`.",
     topic: "files",
     auth: "device",
-    access: "person",
+    access: "core",
     query: z.object({
       sessionId: text("The session it is for; leave it out for a launch form.").optional(),
       projectId: text(
@@ -712,7 +712,7 @@ export const ROUTES = {
     summary: "Drops an uploaded file that was not sent.",
     topic: "files",
     auth: "device",
-    access: "person",
+    access: "core",
     params: UploadParams,
     query: OwnerQuery,
     status: 204,
@@ -727,7 +727,7 @@ export const ROUTES = {
     summary: "An uploaded image, for a thumbnail. Only images are served.",
     topic: "files",
     auth: "device",
-    access: "person",
+    access: "core",
     params: UploadParams,
     query: OwnerQuery,
     raw: { response: "The image." },

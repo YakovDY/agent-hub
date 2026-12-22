@@ -5,6 +5,7 @@ import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import { ArtifactError, type ServedFile } from "../domain/artifacts.ts";
 import { TranscriptUnavailable } from "../domain/conversation.ts";
+import { coreSees, cutWhenRevoked, revoked, stillPaired } from "./core-files.ts";
 import { ApiError } from "./errors.ts";
 import { requireToken } from "./request-auth.ts";
 import type { ApiContext } from "./server.ts";
@@ -48,6 +49,13 @@ function toApiError(error: unknown): unknown {
   return error;
 }
 
+/** A `core` device is not told that a path leads out of the project: there is nothing there. */
+function unseen(error: unknown, as: "artifact_not_found" | "file_not_found"): unknown {
+  return error instanceof ArtifactError && error.code === "path_outside_project"
+    ? new ArtifactError(as)
+    : error;
+}
+
 function parseQuery<T>(schema: z.ZodType<T>, query: unknown): T {
   const parsed = schema.safeParse(query ?? {});
   if (!parsed.success) throw new ApiError(400, ErrorCodes.badRequest, "Invalid query.");
@@ -57,20 +65,33 @@ function parseQuery<T>(schema: z.ZodType<T>, query: unknown): T {
 /**
  * Sends confined file bytes with the AD-45 headers: the extension table's type, `nosniff`, a
  * sandbox CSP, `no-store`; `attachment` for types not shown inline or on `download=1`; for an
- * artifact also `X-Agent-Hub-Changed`. The one place these headers are set.
+ * artifact also `X-Agent-Hub-Changed`. The one place these headers are set. With `still` (a
+ * `core` device) the bytes stop as soon as the pairing is taken back.
  */
 export function serveFile(
   reply: FastifyReply,
   file: Omit<ServedFile, "bytes"> & { bytes: Buffer | Readable; size?: number },
-  options: { download: boolean },
+  options: { download: boolean; still?: (() => boolean) | undefined },
 ): FastifyReply {
+  const { still } = options;
+  let body = file.bytes;
+  let size = file.size;
+  if (still !== undefined) {
+    if (!still()) {
+      if (!Buffer.isBuffer(file.bytes)) file.bytes.destroy();
+      throw revoked();
+    }
+    // A stream does not tell its length by itself.
+    if (Buffer.isBuffer(file.bytes)) size = file.bytes.length;
+    body = cutWhenRevoked(file.bytes, still);
+  }
   reply
     .code(200)
     .header("content-type", file.mime.contentType)
     .header("x-content-type-options", "nosniff")
     .header("content-security-policy", "sandbox; default-src 'none'")
     .header("cache-control", "no-store");
-  if (file.size !== undefined) reply.header("content-length", file.size);
+  if (size !== undefined) reply.header("content-length", size);
   if (file.changed !== undefined) reply.header("x-agent-hub-changed", file.changed ? "1" : "0");
   if (options.download || !file.mime.inline) {
     reply.header(
@@ -78,7 +99,7 @@ export function serveFile(
       `attachment; filename*=UTF-8''${encodeURIComponent(basename(file.path))}`,
     );
   }
-  return reply.send(file.bytes);
+  return reply.send(body);
 }
 
 /**
@@ -86,15 +107,20 @@ export function serveFile(
  * index, newest first, re-checked), `GET /api/v1/artifacts/:artifactId/content` (the shared
  * file's current bytes) and `GET /api/v1/sessions/:sessionId/file?path=` (a file the
  * conversation mentions, nothing recorded). Bytes are read on request, confined to the
- * session's project root, and never kept.
+ * session's project root, and never kept. Another hub (FB-83 R6) reaches them for the sessions
+ * it may see only (`core-files.ts`).
  */
 export function registerArtifactRoutes(app: FastifyInstance, ctx: ApiContext): void {
   app.get<{ Params: { sessionId: string } }>(
     "/api/v1/sessions/:sessionId/artifacts",
     { onRequest: requireToken(ctx) },
     async (request): Promise<ArtifactList> => {
+      const { sessionId } = request.params;
+      if (request.deviceRole === "core" && !(await coreSees(ctx, sessionId))) {
+        throw toApiError(new ArtifactError("session_not_found"));
+      }
       try {
-        return { items: await ctx.artifacts.list(request.params.sessionId) };
+        return { items: await ctx.artifacts.list(sessionId) };
       } catch (error) {
         throw toApiError(error);
       }
@@ -106,13 +132,24 @@ export function registerArtifactRoutes(app: FastifyInstance, ctx: ApiContext): v
     { onRequest: requireToken(ctx) },
     async (request, reply) => {
       const query = parseQuery(DownloadQuery, request.query);
+      const { artifactId } = request.params;
+      const core = request.deviceRole === "core";
+      if (core) {
+        const sessionId = ctx.artifacts.sessionOf(artifactId);
+        if (sessionId === null || !(await coreSees(ctx, sessionId))) {
+          throw toApiError(new ArtifactError("artifact_not_found"));
+        }
+      }
       let file: ServedFile;
       try {
-        file = await ctx.artifacts.open(request.params.artifactId);
+        file = await ctx.artifacts.open(artifactId);
       } catch (error) {
-        throw toApiError(error);
+        throw toApiError(core ? unseen(error, "artifact_not_found") : error);
       }
-      return serveFile(reply, file, { download: query.download === "1" });
+      return serveFile(reply, file, {
+        download: query.download === "1",
+        still: stillPaired(ctx, request),
+      });
     },
   );
 
@@ -121,13 +158,21 @@ export function registerArtifactRoutes(app: FastifyInstance, ctx: ApiContext): v
     { onRequest: requireToken(ctx) },
     async (request, reply) => {
       const query = parseQuery(FileQuery, request.query);
+      const { sessionId } = request.params;
+      const core = request.deviceRole === "core";
+      if (core && !(await coreSees(ctx, sessionId))) {
+        throw toApiError(new ArtifactError("session_not_found"));
+      }
       let file: ServedFile;
       try {
-        file = await ctx.artifacts.openFile(request.params.sessionId, query.path);
+        file = await ctx.artifacts.openFile(sessionId, query.path, { noNetworkPaths: core });
       } catch (error) {
-        throw toApiError(error);
+        throw toApiError(core ? unseen(error, "file_not_found") : error);
       }
-      return serveFile(reply, file, { download: query.download === "1" });
+      return serveFile(reply, file, {
+        download: query.download === "1",
+        still: stillPaired(ctx, request),
+      });
     },
   );
 }

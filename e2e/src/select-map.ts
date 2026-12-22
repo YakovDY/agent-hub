@@ -119,7 +119,7 @@ export const RULES: readonly Rule[] = [
   {
     name: "machines and the link to another hub",
     match: new RegExp(
-      `^(packages/provider-remote-core/|${CORE}(domain/(machines[^/]*|foreign-[^/]*|owners)|api/(machines-routes|depth))\\.ts$)`,
+      `^(packages/provider-remote-core/|${CORE}(domain/(machines[^/]*|foreign-[^/]*|owners)|api/(machines-routes|depth|core-files))\\.ts$)`,
     ),
     gate: NONE,
     files: ["machines", "machines-control", "providers"],

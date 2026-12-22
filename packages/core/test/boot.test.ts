@@ -169,7 +169,7 @@ describe("agent-hub-core boot (real process)", { timeout: 30_000 }, () => {
       apiVersion: 1,
       minClientVersion: "0.1.0",
       coreVersion: corePackage.version,
-      features: ["core-link-1", "core-control-1", "core-projects-1"],
+      features: ["core-link-1", "core-control-1", "core-projects-1", "core-bytes-1"],
     });
     expect(meta.epoch).toMatch(/^ep_[0-9A-HJKMNP-TV-Z]{26}$/);
 

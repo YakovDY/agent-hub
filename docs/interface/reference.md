@@ -1066,7 +1066,7 @@ A project was removed, after one `session.removed` for each of its sessions. Sen
 
 The files an agent shared for review in a session, newest first.
 
-Token needed. Who may call: the user's devices.
+Token needed. Who may call: the user's devices and another hub.
 
 | Parameter | In | Required | Meaning |
 |---|---|---|---|
@@ -1080,7 +1080,7 @@ Errors: 404 `session_not_found`; 409 `machine_outdated`; 502 `channel_failed`, `
 
 The current bytes of a shared file.
 
-Token needed. Who may call: the user's devices.
+Token needed. Who may call: the user's devices and another hub.
 
 | Parameter | In | Required | Meaning |
 |---|---|---|---|
@@ -1096,7 +1096,7 @@ Errors: 403 `path_outside_project`; 404 `artifact_missing`, `artifact_not_found`
 
 A file of the session's project that the conversation mentions.
 
-Token needed. Who may call: the user's devices.
+Token needed. Who may call: the user's devices and another hub.
 
 | Parameter | In | Required | Meaning |
 |---|---|---|---|
@@ -1112,7 +1112,7 @@ Errors: 403 `path_outside_project`; 404 `file_not_found`, `session_not_found`; 4
 
 Uploads one file to attach to a message or a launch. The body is the file itself; pass the returned `uploadId` in `attachments`.
 
-Token needed. Who may call: the user's devices.
+Token needed. Who may call: the user's devices and another hub.
 
 | Parameter | In | Required | Meaning |
 |---|---|---|---|
@@ -1131,7 +1131,7 @@ Errors: 404 `project_not_found`, `session_not_found`; 408 `bad_request`; 409 `ma
 
 Drops an uploaded file that was not sent.
 
-Token needed. Who may call: the user's devices.
+Token needed. Who may call: the user's devices and another hub.
 
 | Parameter | In | Required | Meaning |
 |---|---|---|---|
@@ -1147,7 +1147,7 @@ Errors: 404 `project_not_found`, `session_not_found`, `upload_not_found`; 409 `m
 
 An uploaded image, for a thumbnail. Only images are served.
 
-Token needed. Who may call: the user's devices.
+Token needed. Who may call: the user's devices and another hub.
 
 | Parameter | In | Required | Meaning |
 |---|---|---|---|

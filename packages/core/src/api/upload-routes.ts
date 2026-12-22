@@ -5,6 +5,7 @@ import { uploadRefusal } from "../domain/attachments.ts";
 import { UploadError } from "../domain/uploads.ts";
 import { serveFile } from "./artifact-routes.ts";
 import { UPLOAD_PATH } from "./body-limits.ts";
+import { coreSees, revoked, stillPaired, whilePaired } from "./core-files.ts";
 import { ApiError } from "./errors.ts";
 import { rateLimited, requireToken } from "./request-auth.ts";
 import type { ApiContext } from "./server.ts";
@@ -18,6 +19,10 @@ function toApiError(error: unknown): unknown {
 }
 
 const UploadQuery = z.object({ sessionId: z.string().min(1).max(128).optional() });
+
+function unknownUpload(): unknown {
+  return toApiError(new UploadError("upload_not_found"));
+}
 
 /** The header's name, percent-decoded; an undecodable or oversized one is 400. */
 function nameOf(header: string | string[] | undefined): string {
@@ -37,6 +42,9 @@ function nameOf(header: string | string[] | undefined): string {
  * `DELETE /api/v1/uploads/:uploadId` and `GET /api/v1/uploads/:uploadId/content` (images only,
  * for thumbnails). In its own plugin so the catch-all content-type parser hands the raw stream
  * to the handler (no buffering) for these routes only.
+ *
+ * Another hub (FB-83 R6) uploads to the sessions it may see or stages a file, drops only its own
+ * uploads, and reads an image of such a session or one it staged itself.
  */
 export function registerUploadRoutes(app: FastifyInstance, ctx: ApiContext): void {
   app.register(async (scope) => {
@@ -58,15 +66,25 @@ export function registerUploadRoutes(app: FastifyInstance, ctx: ApiContext): voi
         const query = UploadQuery.safeParse(request.query ?? {});
         if (!query.success) throw new ApiError(400, ErrorCodes.badRequest, "Invalid query.");
         const declared = request.headers["content-length"];
+        const sessionId = query.data.sessionId ?? null;
+        const still = stillPaired(ctx, request);
+        if (still !== undefined && sessionId !== null && !(await coreSees(ctx, sessionId))) {
+          throw toApiError(new UploadError("session_not_found"));
+        }
+        const raw = request.raw as AsyncIterable<Buffer>;
         try {
           const upload = await ctx.uploads.receive({
             deviceId: request.deviceId ?? "unknown",
             name: nameOf(request.headers[UPLOAD_NAME_HEADER]),
             length: declared === undefined ? null : Number(declared),
-            sessionId: query.data.sessionId ?? null,
-            body: request.raw as AsyncIterable<Buffer>,
+            sessionId,
+            body: still ? whilePaired(raw, still, () => request.raw.destroy()) : raw,
             abort: () => request.raw.destroy(),
           });
+          if (still !== undefined && !still()) {
+            await ctx.uploads.remove(upload.uploadId);
+            throw revoked();
+          }
           return reply.code(201).send(upload);
         } catch (error) {
           throw toApiError(error);
@@ -78,8 +96,15 @@ export function registerUploadRoutes(app: FastifyInstance, ctx: ApiContext): voi
       `${UPLOAD_PATH}/:uploadId`,
       { onRequest: guards },
       async (request, reply) => {
+        const { uploadId } = request.params;
+        if (
+          request.deviceRole === "core" &&
+          ctx.uploads.get(uploadId)?.deviceId !== request.deviceId
+        ) {
+          throw unknownUpload();
+        }
         try {
-          await ctx.uploads.remove(request.params.uploadId);
+          await ctx.uploads.remove(uploadId);
         } catch (error) {
           throw toApiError(error);
         }
@@ -91,13 +116,26 @@ export function registerUploadRoutes(app: FastifyInstance, ctx: ApiContext): voi
       `${UPLOAD_PATH}/:uploadId/content`,
       { onRequest: guards },
       async (request, reply) => {
+        const { uploadId } = request.params;
+        if (request.deviceRole === "core") {
+          // Decided before anything else about the upload is told, its expiry included.
+          const row = ctx.uploads.get(uploadId);
+          const seen =
+            row !== null &&
+            row.deletedAt === null &&
+            row.kind === "image" &&
+            (row.sessionId === null
+              ? row.deviceId === request.deviceId
+              : await coreSees(ctx, row.sessionId));
+          if (!seen) throw unknownUpload();
+        }
         let file: Awaited<ReturnType<typeof ctx.uploads.openImage>>;
         try {
-          file = await ctx.uploads.openImage(request.params.uploadId);
+          file = await ctx.uploads.openImage(uploadId);
         } catch (error) {
           throw toApiError(error);
         }
-        return serveFile(reply, file, { download: false });
+        return serveFile(reply, file, { download: false, still: stillPaired(ctx, request) });
       },
     );
   });
