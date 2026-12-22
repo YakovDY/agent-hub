@@ -743,6 +743,51 @@ describe("requests", () => {
     await pass(6000);
     expect(of("attention.resolved")).toEqual([{ key: ATT, by: "gone" }]);
   });
+
+  it("never takes a request the mirror cannot read for an answered one", async () => {
+    await openRequest();
+    clear();
+    // The same request, in a shape of a newer hub: the mirror leaves it out.
+    const unreadable = { ...request(), openedAt: 17 };
+    hub.meta = { ...hub.meta, epoch: EPOCH_2 };
+    hub.extra = { projects: [project()], attention: [unreadable] };
+    hub.answer = detailRoute();
+    await offline();
+    await back();
+    expect(of("attention.resolved")).toEqual([]);
+    const rev = revOf(ATT, Date.parse(AT));
+    expect((await op("attention.detail", { key: ATT, rev })).value).toMatchObject({
+      detail: { inputText: "rm -rf build" },
+    });
+    const sent = detailRoute();
+    hub.answer = (url) => sent(url) ?? { status: 200, body: { status: "accepted" } };
+    expect((await op("attention.answer", { key: ATT, behavior: "allow", rev })).value).toEqual({});
+    expect(commands("attention.answer")).toHaveLength(1);
+  });
+
+  it("keeps a request whose end it cannot understand", async () => {
+    await openRequest();
+    await offline();
+    hub.meta = { ...hub.meta, epoch: EPOCH_2 };
+    hub.extra = { projects: [project()], attention: [] };
+    hub.answer = () => ({ status: 200, body: { unexpected: true } });
+    clear();
+    await back();
+    await pass(12_000);
+    expect(of("attention.resolved")).toEqual([]);
+  });
+
+  it("holds a burst back below the flood limit, and loses none of it", async () => {
+    await openRequest();
+    clear();
+    const ids = Array.from({ length: 250 }, (_, i) => `att_01ARZ3NDEKTSV4RRFFQ69G${1000 + i}`);
+    for (const id of ids) hub.event("attention.opened", { attention: request({ id }) });
+    await settle();
+    // 200 in 10 s, and the one the computer opened before.
+    expect(of("attention.open")).toHaveLength(199);
+    await pass(11_000);
+    expect(of("attention.open").map((e) => e.key)).toEqual(ids);
+  });
 });
 
 describe("subagents", () => {

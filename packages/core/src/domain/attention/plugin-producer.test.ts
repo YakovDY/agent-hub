@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { EventBus } from "../../events/bus.ts";
 import { createLogger } from "../../log.ts";
 import { type Db, openStore } from "../../store/db.ts";
-import { contentHash, PluginAttention } from "./plugin-producer.ts";
+import { contentHash, detailOf, PluginAttention } from "./plugin-producer.ts";
 import { AttentionRequests, type DeliveryOutcome } from "./requests.ts";
 
 const T = Date.parse("2026-12-19T10:00:00.000Z");
@@ -407,5 +407,31 @@ describe("plugin attention producer", () => {
         .get() as never;
       expect(p.revOf(gone)).toBeNull();
     });
+  });
+});
+
+describe("a plugin's detail", () => {
+  it("keeps a title and a description, and says what was already cut", () => {
+    const base = { inputText: "x", questions: [], suggestions: [] };
+    expect(detailOf(base)).toMatchObject({ title: null, description: null, cut: false });
+    expect(detailOf({ ...base, title: "t", description: "d", cut: true })).toMatchObject({
+      title: "t",
+      description: "d",
+      cut: true,
+    });
+  });
+});
+
+describe("a plugin that was off", () => {
+  it("opens its on-demand request again under the same id (a machine's worker restarted)", () => {
+    const data = open({ detail: undefined, onDemand: true, rev: "att:1" });
+    const first = producer("ref");
+    first.open("ref:s1", data);
+    const id = idOf("k1");
+    first.allGone("session_end");
+    expect(stateOf(id)).toBe("gone");
+    first.open("ref:s1", data);
+    expect(idOf("k1")).toBe(id);
+    expect(stateOf(id)).toBe("open");
   });
 });

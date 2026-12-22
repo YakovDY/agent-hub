@@ -20,6 +20,7 @@ import { commandIdOf, isOnline, offline, sendThere } from "./call.ts";
 import { type ForwardHandle, ownSessionId } from "./forward.ts";
 import { errorCodeOf, type HttpResponse, LinkError } from "./http.ts";
 import type { RemoteLink } from "./link.ts";
+import { ATTENTION_EVENTS, createPacer } from "./pace.ts";
 import { tolerantParse } from "./parse.ts";
 
 export const CODE_OFFLINE = "machine_offline";
@@ -93,6 +94,8 @@ export function createAttention(
   /** Definite refusals per answer, so that the next try of it is a new command there. */
   const attempts = new Map<string, number>();
   const checking = new Set<string>();
+  const pace = createPacer(ATTENTION_EVENTS);
+  const emit: ProviderContext["emit"] = (ev, data) => pace.send(() => ctx.emit(ev, data));
   let recheck: NodeJS.Timeout | null = null;
   let stopped = false;
 
@@ -102,9 +105,21 @@ export function createAttention(
 
   const current = (key: string): AttentionSummary | undefined => link.state?.attention.get(key);
 
+  /** The request as the other hub has it now; null: it does not. Throws when that is not known. */
+  const lookUp = async (key: string, timeoutMs?: number): Promise<Attention | null> => {
+    const response = await sendThere(link, `/api/v1/attention/${encodeURIComponent(key)}`, {
+      ...(timeoutMs === undefined ? { interactive: false } : { timeoutMs }),
+    });
+    if (response.status === 404) return null;
+    if (response.status !== 200) throw new ProviderError("internal", "detail_failed");
+    const found = tolerantParse(Attention, response.body);
+    if (found === null) throw new ProviderError("internal", "bad_answer");
+    return found;
+  };
+
   const emitResolved = (key: string, by: ResolvedThere): void => {
     held.delete(key);
-    ctx.emit("attention.resolved", { key, by });
+    emit("attention.resolved", { key, by });
   };
 
   /** Tells the core of one request of the mirror: new, or changed in how it can be answered. */
@@ -121,7 +136,7 @@ export function createAttention(
     const before = held.get(summary.id);
     held.set(summary.id, { sessionId, rev, answerable, code });
     if (before === undefined || before.rev !== rev) {
-      ctx.emit("attention.open", {
+      emit("attention.open", {
         key: summary.id,
         sessionId,
         ...(summary.agentId ? { agentId: cut(summary.agentId, 200) } : {}),
@@ -134,7 +149,7 @@ export function createAttention(
         onDemand: true,
       });
     } else if (before.answerable !== answerable || before.code !== code) {
-      ctx.emit("attention.update", { key: summary.id, answerable, answerAtCode: code });
+      emit("attention.update", { key: summary.id, answerable, answerAtCode: code });
     }
   };
 
@@ -150,6 +165,8 @@ export function createAttention(
       if (response.status === 404) emitResolved(key, "gone");
       else if (response.status === 200) {
         const state = (response.body as { summary?: { state?: unknown } } | null)?.summary?.state;
+        // An answer of a newer kind says nothing: the request stays.
+        if (typeof state !== "string") return later();
         if (state === "open") return;
         emitResolved(key, state === "gone" ? "gone" : "elsewhere");
       } else later();
@@ -186,7 +203,7 @@ export function createAttention(
       if (one.code === CODE_OFFLINE) continue;
       one.answerable = false;
       one.code = CODE_OFFLINE;
-      ctx.emit("attention.update", { key, answerable: false, answerAtCode: CODE_OFFLINE });
+      emit("attention.update", { key, answerable: false, answerAtCode: CODE_OFFLINE });
     }
   };
 
@@ -226,17 +243,13 @@ export function createAttention(
   return {
     async detail(args) {
       if (!isOnline(link)) throw offline();
+      // The mirror leaves out what it cannot read, so its absence there proves nothing.
       const summary = current(args.key);
-      if (!summary || revOf(summary.id, openedThere(summary)) !== args.rev) return { gone: true };
-      const response = await sendThere(link, `/api/v1/attention/${encodeURIComponent(args.key)}`, {
-        timeoutMs: DETAIL_MS,
-      });
-      if (response.status === 404) return { gone: true };
-      if (response.status !== 200) throw new ProviderError("internal", "detail_failed");
-      const found = tolerantParse(Attention, response.body);
-      if (found === null) throw new ProviderError("internal", "bad_answer");
+      if (summary && revOf(summary.id, openedThere(summary)) !== args.rev) return { gone: true };
+      const found = await lookUp(args.key, DETAIL_MS);
       // The other hub's own times, not shifted: this is the `rev` as it was made.
       if (
+        found === null ||
         found.summary.state !== "open" ||
         found.detail === null ||
         revOf(found.summary.id, Date.parse(found.summary.openedAt)) !== args.rev
@@ -249,8 +262,15 @@ export function createAttention(
     async answer(args) {
       if (!isOnline(link)) return { failed: { why: CODE_OFFLINE } };
       const summary = current(args.key);
-      if (!summary) return { gone: { code: "resolved_there", resolvedBy: "elsewhere" } };
-      const rev = revOf(summary.id, openedThere(summary));
+      let rev: string;
+      if (summary) rev = revOf(summary.id, openedThere(summary));
+      else {
+        const found = await lookUp(args.key, DETAIL_MS / 2);
+        if (found === null || found.summary.state !== "open") {
+          return { gone: { code: "resolved_there", resolvedBy: "elsewhere" } };
+        }
+        rev = revOf(found.summary.id, Date.parse(found.summary.openedAt));
+      }
       if (rev !== args.rev) throw new ProviderError("bad_request", "stale_rev");
       const answer = {
         behavior: args.behavior,
@@ -292,7 +312,8 @@ export function createAttention(
         const state = details?.state;
         // Said first: the core then keeps "answered elsewhere" and not merely "gone".
         if (state === "answered_elsewhere" || state === "answered_in_hub") {
-          ctx.emit("attention.resolved", { key: args.key, by: "elsewhere" });
+          // Not paced: it has to arrive before this op's answer.
+          pace.now(() => ctx.emit("attention.resolved", { key: args.key, by: "elsewhere" }));
         }
         const by = details?.resolvedBy;
         return {
@@ -320,6 +341,7 @@ export function createAttention(
 
     stop() {
       stopped = true;
+      pace.stop();
       stopStatus();
       stopChanges();
       stopLive();

@@ -16,6 +16,7 @@ import { isOnline, newCommandId, offline } from "./call.ts";
 import { type ForwardHandle, ownSessionId, remoteSessionId } from "./forward.ts";
 import { errorCodeOf, type HttpResponse, LinkError } from "./http.ts";
 import type { RemoteLink } from "./link.ts";
+import { createPacer, SUBAGENT_EVENTS } from "./pace.ts";
 
 /** Changes are gathered this long, so a busy machine never floods the core. */
 export const REPORT_INTERVAL_MS = 250;
@@ -69,6 +70,7 @@ export function createSubagents(
 ): MachineSubagents {
   /** By our session id: what the core was last given, as text. */
   const sent = new Map<string, string>();
+  const pace = createPacer(SUBAGENT_EVENTS);
   let timer: NodeJS.Timeout | null = null;
 
   const look = (): void => {
@@ -91,10 +93,17 @@ export function createSubagents(
     for (const [sessionId, summaries] of bySession) {
       const json = JSON.stringify(summaries);
       if (sent.get(sessionId) === json) continue;
+      const chunks = chunksOf(summaries);
+      // No room: the session is told later, with what it has then.
+      if (pace.room() < Math.min(chunks.length, SUBAGENT_EVENTS)) {
+        soon();
+        break;
+      }
       if (summaries.length === 0) sent.delete(sessionId);
       else sent.set(sessionId, json);
-      for (const [index, chunk] of chunksOf(summaries).entries()) {
-        ctx.emit("subagent.report", { sessionId, summaries: chunk, complete: index === 0 });
+      for (const [index, chunk] of chunks.entries()) {
+        const complete = index === 0;
+        pace.now(() => ctx.emit("subagent.report", { sessionId, summaries: chunk, complete }));
       }
     }
   };
@@ -183,6 +192,7 @@ export function createSubagents(
       stopStatus();
       stopChanges();
       stopLive();
+      pace.stop();
       if (timer) clearTimeout(timer);
       timer = null;
       sent.clear();

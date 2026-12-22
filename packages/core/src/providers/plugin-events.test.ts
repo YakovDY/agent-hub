@@ -162,6 +162,43 @@ describe("PluginEvents", () => {
     expect(sub.sessionLive).toHaveBeenCalledWith("ref:s3", false);
   });
 
+  it("keeps the requests of a computer that is away when its sessions fall asleep, and ends the rest", () => {
+    const resolve = vi.fn();
+    let away = true;
+    const machine = new PluginEvents({
+      log,
+      hasOwnProducer: () => false,
+      capabilities: () => full(),
+      roster: {
+        entry: () => ({ record: { provider: "ref", live: true, projectId: "p" } }) as never,
+        isInRoster: () => true,
+      },
+      requests: {
+        connect: () =>
+          ({
+            open: vi.fn(),
+            row: () => undefined,
+            keys: () => [],
+            ofSession: () => ["k1"],
+            resolve,
+            reopenCandidate: () => null,
+          }) as never,
+      },
+      subagents: sub as unknown as PluginSubagents,
+      turns: turns as unknown as PluginTurns,
+      away: () => away,
+    });
+    machine.onEvent("ref", "attention.open", open());
+    const asleep = [{ kind: "session", record: { sessionId: SES, live: false } }];
+    machine.sessionsCommitted("ref", asleep);
+    expect(resolve).not.toHaveBeenCalled();
+    expect(sub.sessionGone).toHaveBeenCalledWith(SES);
+    expect(turns.sessionGone).toHaveBeenCalledWith(SES);
+    away = false;
+    machine.sessionsCommitted("ref", asleep);
+    expect(resolve).toHaveBeenCalledWith("k1", { state: "gone", resolvedBy: "session_end" });
+  });
+
   it("a withdrawn capability ends what the plugin held", () => {
     events.onEvent("ref", "attention.open", open());
     expect(connected).toBe(1);

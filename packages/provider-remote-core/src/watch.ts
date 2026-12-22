@@ -9,6 +9,7 @@ import type { ProviderContext } from "@agent-hub/contract/provider/v2";
 import { fetchThere, isOnline } from "./call.ts";
 import { ownSessionId, remoteSessionId } from "./forward.ts";
 import type { RemoteLink } from "./link.ts";
+import { CONVERSATION_EVENTS, createPacer } from "./pace.ts";
 import { type Reads, sessionPath } from "./reads.ts";
 
 interface Watched {
@@ -30,6 +31,9 @@ export function createWatcher(
 ): Watcher {
   /** By our id, in the order asked. */
   const watched = new Map<string, Watched>();
+  const pace = createPacer(CONVERSATION_EVENTS);
+  /** Sessions whose waiting nudge must say that the conversation was rewritten. */
+  const rewritten = new Set<string>();
 
   const taken = (): number =>
     [...watched.values()].filter((one) => one.state === "asking" || one.state === "active").length;
@@ -96,7 +100,12 @@ export function createWatcher(
     if (data.op !== "conversation") return;
     const reset = data.reset === true && !one.blind;
     one.blind = false;
-    ctx.emit("conversation.changed", { sessionId, ...(reset ? { reset: true } : {}) });
+    if (reset) rewritten.add(sessionId);
+    // One waiting nudge per session is enough.
+    pace.send(() => {
+      const whole = rewritten.delete(sessionId);
+      ctx.emit("conversation.changed", { sessionId, ...(whole ? { reset: true } : {}) });
+    }, sessionId);
   });
 
   return {
@@ -118,6 +127,8 @@ export function createWatcher(
       stopChanges();
       stopFrames();
       watched.clear();
+      rewritten.clear();
+      pace.stop();
     },
   };
 }
