@@ -5,7 +5,11 @@ import {
   type AdminProviders,
   type AdminShutdown,
   type AdminStatus,
+  CORE_BYTES_FEATURE,
+  CORE_CONTROL_FEATURE,
+  CORE_PROJECTS_FEATURE,
   ErrorCodes,
+  type Machine,
   type Meta,
   type RemoteHealth,
 } from "@agent-hub/contract";
@@ -39,6 +43,8 @@ export interface AdminContext {
   remote?: () => RemoteHealth | null;
   /** FB-49: `GET /admin/v1/providers` for `status` and `doctor`; the route is 404 without it. */
   providers?: () => AdminProviders;
+  /** FB-83 R8: the other computers this hub shows. */
+  machines?: () => readonly Machine[];
   /**
    * `POST /admin/v1/shutdown` (FB-82 X7): `ready` is false until boot finished (503); `run` is
    * called once the 202 response has been written and starts the same clean stop as SIGTERM
@@ -60,6 +66,24 @@ function pushHealth(db: Db, push: { enabled: boolean; now: () => number }) {
   } catch {
     return { enabled: push.enabled, subscriptions: 0, failingForDay: 0 };
   }
+}
+
+/** What this hub uses of another one beyond the link itself. */
+const USED_FEATURES = [CORE_CONTROL_FEATURE, CORE_PROJECTS_FEATURE, CORE_BYTES_FEATURE];
+
+/** `AdminStatus.machines`: absent without computers; no address and no label. */
+function machineRows(machines: readonly Machine[]): Pick<AdminStatus, "machines"> {
+  if (machines.length === 0) return {};
+  return {
+    machines: machines.map(({ id, link, since, version, features }) => ({
+      id,
+      link,
+      since,
+      version,
+      // Not known before that hub has been heard: nothing is called missing then.
+      missing: features ? USED_FEATURES.filter((one) => !features.includes(one)) : [],
+    })),
+  };
 }
 
 /** `POST /admin/v1/debug/clock-jump` body: a jump of 1 ms up to one day. */
@@ -121,6 +145,7 @@ export function buildAdmin(ctx: AdminContext): FastifyInstance {
         ...(ctx.push ? { push: pushHealth(ctx.db, ctx.push) } : {}),
         ...(ctx.remote?.() ? { remote: ctx.remote() } : {}),
       },
+      ...machineRows(ctx.machines?.() ?? []),
     };
   });
 

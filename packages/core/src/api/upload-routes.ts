@@ -14,6 +14,7 @@ import { leaving, serveFar, serveFile } from "./artifact-routes.ts";
 import { UPLOAD_PATH } from "./body-limits.ts";
 import { coreSees, revoked, stillPaired, whilePaired } from "./core-files.ts";
 import { ApiError } from "./errors.ts";
+import { lingerClose } from "./linger.ts";
 import { rateLimited, requireToken } from "./request-auth.ts";
 import type { ApiContext } from "./server.ts";
 
@@ -68,7 +69,10 @@ export function registerUploadRoutes(app: FastifyInstance, ctx: ApiContext): voi
     // Every refusal of an upload leaves its body unread: close the connection instead of
     // draining it, whichever check refused (token, query, size, quota).
     scope.addHook("onSend", async (request, reply, payload) => {
-      if (request.method === "POST" && reply.statusCode >= 400) reply.header("connection", "close");
+      if (request.method === "POST" && reply.statusCode >= 400) {
+        reply.header("connection", "close");
+        lingerClose(request.raw);
+      }
       return payload;
     });
     const guards = [requireToken(ctx), rateLimited(ctx.auth.limits.upload)];

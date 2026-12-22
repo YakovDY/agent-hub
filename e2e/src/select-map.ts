@@ -23,6 +23,7 @@ export const E2E_FILES = [
   "machines",
   "machines-control",
   "machines-files",
+  "machines-old",
   "metrics",
   "outlive",
   "providers",

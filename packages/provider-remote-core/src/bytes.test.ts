@@ -12,6 +12,8 @@ import {
   type Bytes,
   createBytes,
   DOWNLOAD_SLOTS,
+  HEAD_BYTES,
+  HEAD_STEP_MS,
   LISTENER_IDLE_MS,
   QUEUE_MAX,
   READER_MS,
@@ -521,6 +523,36 @@ describe("the way of the bytes", () => {
     expect((await got).body).toEqual({ code: "upload_too_large" });
     made.destroy();
     await until(() => sockets.size === 0);
+  });
+
+  it("starts a file that may be refused slowly, and writes no more once it is answered", async () => {
+    let got = 0;
+    let refuse: () => void = () => {};
+    answer = (incoming, response) => {
+      incoming.on("data", (piece) => {
+        got += piece.length;
+      });
+      refuse = () =>
+        response
+          .writeHead(413, { connection: "close" })
+          .end(JSON.stringify({ error: { code: "upload_too_large" } }));
+    };
+    const size = 60 * 1024 * 1024;
+    const sent = await post(size, null);
+    sent.made.on("error", () => {});
+    sent.made.write(Buffer.alloc(8 * 1024 * 1024));
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
+    await until(() => got >= HEAD_BYTES);
+    await settle();
+    const head = got;
+    expect(head).toBeLessThan(2 * HEAD_BYTES);
+    clock.advance(HEAD_STEP_MS);
+    await until(() => got > head);
+    await settle();
+    expect(got).toBeLessThan(head + HEAD_BYTES);
+    refuse();
+    expect((await sent.got).body).toEqual({ code: "upload_too_large" });
+    sent.made.destroy();
   });
 
   it("gives up a hub that takes nothing, or has all and does not answer", async () => {

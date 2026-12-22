@@ -123,6 +123,11 @@ export interface DevCoreOptions {
    * kept; `config` is ignored then).
    */
   reuse?: { home: string; offset: number };
+  /**
+   * The unpacked folder of a released bundle (`bundle.json`, `node/`, `node_modules/`): that
+   * release's core runs with its own Node, not the sources. For tests against old hubs.
+   */
+  bundle?: string;
 }
 
 export async function startDevCore(
@@ -149,7 +154,14 @@ export async function startDevCore(
   const apiPort = BASE_API + offset;
   // The core's cwd (so its `claude agents --json` runs there); missing on a fresh checkout.
   mkdirSync(E2E_ROOT, { recursive: true });
-  const child = spawn(process.execPath, ["--conditions=development", CORE_MAIN], {
+  const [node, args] =
+    options.bundle === undefined
+      ? [process.execPath, ["--conditions=development", CORE_MAIN]]
+      : [
+          join(options.bundle, "node", "bin", "node"),
+          [join(options.bundle, "node_modules", "@agent-hub", "core", "dist", "main.js")],
+        ];
+  const child = spawn(node, args, {
     cwd: E2E_ROOT,
     env: {
       ...cleanClaudeEnv(),
