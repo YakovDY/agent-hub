@@ -195,7 +195,27 @@ const SessionParams = z.object({ sessionId: text("The session.") });
 const ProjectParams = z.object({ projectId: text("The project (`prj_…`).") });
 const MachineParams = z.object({ id: text("The other computer's `Machine.id`.") });
 const UploadParams = z.object({ uploadId: text("The upload (`upl_…`).") });
+
+/** FB-83 R6: who has the file, so that a hub can pass the call to that computer. */
+const OwnerQuery = z.object({
+  sessionId: text(
+    "The session the file belongs to. Name it: for a session of another computer the call is passed there.",
+  ).optional(),
+  projectId: text("For a launch form, the project instead of a session.").optional(),
+});
 const PairRequestParams = z.object({ requestId: text("From `POST /api/v1/pair/requests`.") });
+
+/** FB-83 R6: what a file of another computer's session or project may answer besides. */
+const FAR = {
+  409: ["machine_outdated"],
+  502: ["machine_unreachable", "channel_failed"],
+} as const;
+/** The same for a call that carries the bytes. */
+const FAR_BYTES = {
+  409: ["machine_outdated"],
+  429: ["rate_limited"],
+  502: ["machine_unreachable", "channel_failed", "transfer_interrupted"],
+} as const;
 
 const limit = (bounds: { min: number; max: number; default: number }) =>
   text(`Whole number ${bounds.min} to ${bounds.max}; default ${bounds.default}.`).optional();
@@ -615,7 +635,7 @@ export const ROUTES = {
     access: "person",
     params: SessionParams,
     result: ArtifactList,
-    errors: { 404: ["session_not_found"], 503: ["transcript_unavailable"] },
+    errors: { ...FAR, 404: ["session_not_found"], 503: ["transcript_unavailable"] },
   },
   "GET /api/v1/artifacts/:artifactId/content": {
     summary: "The current bytes of a shared file.",
@@ -623,12 +643,16 @@ export const ROUTES = {
     auth: "device",
     access: "person",
     params: z.object({ artifactId: text("The artifact (`art_…`).") }),
-    query: z.object({ download: flag("`1`: as an attachment.") }),
+    query: z.object({
+      download: flag("`1`: as an attachment."),
+      sessionId: OwnerQuery.shape.sessionId,
+    }),
     raw: {
       response:
         "The file, with its media type and a sandbox policy. `X-Agent-Hub-Changed: 1` when it differs from what was shared.",
     },
     errors: {
+      ...FAR_BYTES,
       403: ["path_outside_project"],
       404: ["artifact_not_found", "artifact_missing", "session_not_found"],
       413: ["artifact_too_large"],
@@ -647,6 +671,7 @@ export const ROUTES = {
     }),
     raw: { response: "The file, with its media type and a sandbox policy." },
     errors: {
+      ...FAR_BYTES,
       403: ["path_outside_project"],
       404: ["session_not_found", "file_not_found"],
       413: ["artifact_too_large"],
@@ -661,6 +686,9 @@ export const ROUTES = {
     access: "person",
     query: z.object({
       sessionId: text("The session it is for; leave it out for a launch form.").optional(),
+      projectId: text(
+        "For a launch form: the project, so that the file is staged on its computer.",
+      ).optional(),
     }),
     headers: {
       "x-upload-name": "The file's name, percent-encoded UTF-8.",
@@ -670,12 +698,13 @@ export const ROUTES = {
     result: Upload,
     status: 201,
     errors: {
-      404: ["session_not_found"],
+      404: ["session_not_found", "project_not_found"],
       408: ["bad_request"],
-      409: ["upload_bound_elsewhere", "upload_expired"],
+      409: ["upload_bound_elsewhere", "upload_expired", "machine_outdated"],
       411: ["length_required"],
       413: ["upload_too_large"],
       429: ["rate_limited"],
+      502: ["machine_unreachable", "channel_failed", "transfer_interrupted"],
       507: ["upload_quota"],
     },
   },
@@ -685,8 +714,14 @@ export const ROUTES = {
     auth: "device",
     access: "person",
     params: UploadParams,
+    query: OwnerQuery,
     status: 204,
-    errors: { 404: ["upload_not_found"], 409: ["upload_sent"], 429: ["rate_limited"] },
+    errors: {
+      ...FAR,
+      404: ["upload_not_found", "session_not_found", "project_not_found"],
+      409: ["upload_sent", "machine_outdated"],
+      429: ["rate_limited"],
+    },
   },
   "GET /api/v1/uploads/:uploadId/content": {
     summary: "An uploaded image, for a thumbnail. Only images are served.",
@@ -694,8 +729,13 @@ export const ROUTES = {
     auth: "device",
     access: "person",
     params: UploadParams,
+    query: OwnerQuery,
     raw: { response: "The image." },
-    errors: { 404: ["upload_not_found"], 409: ["upload_expired"], 429: ["rate_limited"] },
+    errors: {
+      ...FAR_BYTES,
+      404: ["upload_not_found", "session_not_found", "project_not_found"],
+      409: ["upload_expired", "machine_outdated"],
+    },
   },
 } as const satisfies Record<string, RouteSpec>;
 export type RouteKey = keyof typeof ROUTES;

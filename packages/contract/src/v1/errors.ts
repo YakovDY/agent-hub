@@ -122,6 +122,8 @@ export const ErrorCodes = {
   /** The other hub refused to pair; `details.code` is its own reason (409). */
   machinePairingRefused: "machine_pairing_refused",
   machinePairingNotFound: "machine_pairing_not_found",
+  /** FB-83 R6: the link broke or went silent while a file was on its way (502). */
+  transferInterrupted: "transfer_interrupted",
   // FB-83 R5 and FB-104: control of another computer.
   /** The command may or may not have run; it is never run again under this id (502). */
   unknownOutcome: "unknown_outcome",

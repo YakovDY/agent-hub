@@ -1074,7 +1074,7 @@ Token needed. Who may call: the user's devices.
 
 Answer (200): [ArtifactList](#artifactlist).
 
-Errors: 404 `session_not_found`; 503 `transcript_unavailable`.
+Errors: 404 `session_not_found`; 409 `machine_outdated`; 502 `channel_failed`, `machine_unreachable`; 503 `transcript_unavailable`.
 
 ### `GET /api/v1/artifacts/:artifactId/content`
 
@@ -1086,10 +1086,11 @@ Token needed. Who may call: the user's devices.
 |---|---|---|---|
 | `artifactId` | path | yes | The artifact (`art_…`). |
 | `download` | query |  | `1`: as an attachment. |
+| `sessionId` | query |  | The session the file belongs to. Name it: for a session of another computer the call is passed there. |
 
 Answer (200): The file, with its media type and a sandbox policy. `X-Agent-Hub-Changed: 1` when it differs from what was shared.
 
-Errors: 403 `path_outside_project`; 404 `artifact_missing`, `artifact_not_found`, `session_not_found`; 413 `artifact_too_large`; 503 `transcript_unavailable`.
+Errors: 403 `path_outside_project`; 404 `artifact_missing`, `artifact_not_found`, `session_not_found`; 409 `machine_outdated`; 413 `artifact_too_large`; 429 `rate_limited`; 502 `channel_failed`, `machine_unreachable`, `transfer_interrupted`; 503 `transcript_unavailable`.
 
 ### `GET /api/v1/sessions/:sessionId/file`
 
@@ -1105,7 +1106,7 @@ Token needed. Who may call: the user's devices.
 
 Answer (200): The file, with its media type and a sandbox policy.
 
-Errors: 403 `path_outside_project`; 404 `file_not_found`, `session_not_found`; 413 `artifact_too_large`; 503 `transcript_unavailable`.
+Errors: 403 `path_outside_project`; 404 `file_not_found`, `session_not_found`; 409 `machine_outdated`; 413 `artifact_too_large`; 429 `rate_limited`; 502 `channel_failed`, `machine_unreachable`, `transfer_interrupted`; 503 `transcript_unavailable`.
 
 ### `POST /api/v1/uploads`
 
@@ -1116,6 +1117,7 @@ Token needed. Who may call: the user's devices.
 | Parameter | In | Required | Meaning |
 |---|---|---|---|
 | `sessionId` | query |  | The session it is for; leave it out for a launch form. |
+| `projectId` | query |  | For a launch form: the project, so that the file is staged on its computer. |
 | `x-upload-name` | header |  | The file's name, percent-encoded UTF-8. |
 | `content-length` | header |  | Required. |
 
@@ -1123,7 +1125,7 @@ Request body: The file's bytes, up to 200 MiB for a video and 50 MiB otherwise.
 
 Answer (201): [Upload](#upload).
 
-Errors: 404 `session_not_found`; 408 `bad_request`; 409 `upload_bound_elsewhere`, `upload_expired`; 411 `length_required`; 413 `upload_too_large`; 429 `rate_limited`; 507 `upload_quota`.
+Errors: 404 `project_not_found`, `session_not_found`; 408 `bad_request`; 409 `machine_outdated`, `upload_bound_elsewhere`, `upload_expired`; 411 `length_required`; 413 `upload_too_large`; 429 `rate_limited`; 502 `channel_failed`, `machine_unreachable`, `transfer_interrupted`; 507 `upload_quota`.
 
 ### `DELETE /api/v1/uploads/:uploadId`
 
@@ -1134,10 +1136,12 @@ Token needed. Who may call: the user's devices.
 | Parameter | In | Required | Meaning |
 |---|---|---|---|
 | `uploadId` | path | yes | The upload (`upl_…`). |
+| `sessionId` | query |  | The session the file belongs to. Name it: for a session of another computer the call is passed there. |
+| `projectId` | query |  | For a launch form, the project instead of a session. |
 
 Answer (204): empty.
 
-Errors: 404 `upload_not_found`; 409 `upload_sent`; 429 `rate_limited`.
+Errors: 404 `project_not_found`, `session_not_found`, `upload_not_found`; 409 `machine_outdated`, `upload_sent`; 429 `rate_limited`; 502 `channel_failed`, `machine_unreachable`.
 
 ### `GET /api/v1/uploads/:uploadId/content`
 
@@ -1148,10 +1152,12 @@ Token needed. Who may call: the user's devices.
 | Parameter | In | Required | Meaning |
 |---|---|---|---|
 | `uploadId` | path | yes | The upload (`upl_…`). |
+| `sessionId` | query |  | The session the file belongs to. Name it: for a session of another computer the call is passed there. |
+| `projectId` | query |  | For a launch form, the project instead of a session. |
 
 Answer (200): The image.
 
-Errors: 404 `upload_not_found`; 409 `upload_expired`; 429 `rate_limited`.
+Errors: 404 `project_not_found`, `session_not_found`, `upload_not_found`; 409 `machine_outdated`, `upload_expired`; 429 `rate_limited`; 502 `channel_failed`, `machine_unreachable`, `transfer_interrupted`.
 
 ### Event `artifact.shared`
 
@@ -2116,7 +2122,7 @@ Treat a code you do not know as a general failure.
 | Every command | 502 | `unknown_outcome` |
 | What needs the `projects` right | 403 | `right_missing` |
 
-All codes: `already_resolved`, `artifact_missing`, `artifact_not_found`, `artifact_too_large`, `ask_not_possible`, `attention_not_found`, `bad_request`, `channel_busy`, `channel_failed`, `color_invalid`, `command_closed`, `command_id_reused`, `device_not_found`, `device_unknown`, `episode_not_flagged`, `file_not_found`, `folder_trust_required`, `history_unavailable`, `host_limit_reached`, `host_not_allowed`, `hub_outdated`, `ignored_folders_invalid`, `internal`, `invalid_answers`, `key_already_paired`, `key_invalid`, `launch_failed`, `length_required`, `local_only`, `machine_address_invalid`, `machine_is_self`, `machine_known`, `machine_link_invalid`, `machine_not_found`, `machine_outdated`, `machine_pairing_not_found`, `machine_pairing_refused`, `machine_unreachable`, `nonce_invalid`, `not_answerable`, `not_found`, `not_hub_held`, `pair_request_mismatch`, `pair_request_not_found`, `pair_request_revealed`, `pair_requests_full`, `pairing_code_expired`, `pairing_code_invalid`, `pairing_locked`, `pairing_unavailable`, `path_already_registered`, `path_forbidden`, `path_not_directory`, `path_not_found`, `path_not_readable`, `path_outside_project`, `path_overlaps`, `project_not_found`, `push_disabled`, `push_endpoint_invalid`, `push_not_subscribed`, `rate_limited`, `remote_origin_unset`, `remote_unavailable`, `right_missing`, `role_forbidden`, `session_active`, `session_live`, `session_not_found`, `session_not_live`, `session_not_working`, `signature_invalid`, `sleep_sweep_invalid`, `subagent_not_found`, `title_invalid`, `token_expired`, `transcript_unavailable`, `unauthenticated`, `unknown_outcome`, `unsupported`, `update_busy`, `update_changed`, `update_data_loss`, `update_settings_consent`, `upload_bound_elsewhere`, `upload_expired`, `upload_not_found`, `upload_quota`, `upload_sent`, `upload_too_large`, `upload_type`.
+All codes: `already_resolved`, `artifact_missing`, `artifact_not_found`, `artifact_too_large`, `ask_not_possible`, `attention_not_found`, `bad_request`, `channel_busy`, `channel_failed`, `color_invalid`, `command_closed`, `command_id_reused`, `device_not_found`, `device_unknown`, `episode_not_flagged`, `file_not_found`, `folder_trust_required`, `history_unavailable`, `host_limit_reached`, `host_not_allowed`, `hub_outdated`, `ignored_folders_invalid`, `internal`, `invalid_answers`, `key_already_paired`, `key_invalid`, `launch_failed`, `length_required`, `local_only`, `machine_address_invalid`, `machine_is_self`, `machine_known`, `machine_link_invalid`, `machine_not_found`, `machine_outdated`, `machine_pairing_not_found`, `machine_pairing_refused`, `machine_unreachable`, `nonce_invalid`, `not_answerable`, `not_found`, `not_hub_held`, `pair_request_mismatch`, `pair_request_not_found`, `pair_request_revealed`, `pair_requests_full`, `pairing_code_expired`, `pairing_code_invalid`, `pairing_locked`, `pairing_unavailable`, `path_already_registered`, `path_forbidden`, `path_not_directory`, `path_not_found`, `path_not_readable`, `path_outside_project`, `path_overlaps`, `project_not_found`, `push_disabled`, `push_endpoint_invalid`, `push_not_subscribed`, `rate_limited`, `remote_origin_unset`, `remote_unavailable`, `right_missing`, `role_forbidden`, `session_active`, `session_live`, `session_not_found`, `session_not_live`, `session_not_working`, `signature_invalid`, `sleep_sweep_invalid`, `subagent_not_found`, `title_invalid`, `token_expired`, `transcript_unavailable`, `transfer_interrupted`, `unauthenticated`, `unknown_outcome`, `unsupported`, `update_busy`, `update_changed`, `update_data_loss`, `update_settings_consent`, `upload_bound_elsewhere`, `upload_expired`, `upload_not_found`, `upload_quota`, `upload_sent`, `upload_too_large`, `upload_type`.
 
 ## Data types
 

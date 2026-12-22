@@ -4244,6 +4244,19 @@
               }
             }
           },
+          "409": {
+            "description": "Error: machine_outdated.",
+            "x-error-codes": [
+              "machine_outdated"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "421": {
             "description": "Error: host_not_allowed.",
             "x-error-codes": [
@@ -4261,6 +4274,20 @@
             "description": "Error: internal.",
             "x-error-codes": [
               "internal"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Error: channel_failed, machine_unreachable.",
+            "x-error-codes": [
+              "channel_failed",
+              "machine_unreachable"
             ],
             "content": {
               "application/json": {
@@ -4323,6 +4350,14 @@
               ]
             },
             "description": "`1`: as an attachment."
+          },
+          {
+            "in": "query",
+            "name": "sessionId",
+            "schema": {
+              "type": "string",
+              "description": "The session the file belongs to. Name it: for a session of another computer the call is passed there."
+            }
           }
         ],
         "responses": {
@@ -4394,6 +4429,19 @@
               }
             }
           },
+          "409": {
+            "description": "Error: machine_outdated.",
+            "x-error-codes": [
+              "machine_outdated"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "413": {
             "description": "Error: artifact_too_large.",
             "x-error-codes": [
@@ -4420,10 +4468,38 @@
               }
             }
           },
+          "429": {
+            "description": "Error: rate_limited.",
+            "x-error-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Error: internal.",
             "x-error-codes": [
               "internal"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Error: channel_failed, machine_unreachable, transfer_interrupted.",
+            "x-error-codes": [
+              "channel_failed",
+              "machine_unreachable",
+              "transfer_interrupted"
             ],
             "content": {
               "application/json": {
@@ -4566,6 +4642,19 @@
               }
             }
           },
+          "409": {
+            "description": "Error: machine_outdated.",
+            "x-error-codes": [
+              "machine_outdated"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "413": {
             "description": "Error: artifact_too_large.",
             "x-error-codes": [
@@ -4592,10 +4681,38 @@
               }
             }
           },
+          "429": {
+            "description": "Error: rate_limited.",
+            "x-error-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Error: internal.",
             "x-error-codes": [
               "internal"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Error: channel_failed, machine_unreachable, transfer_interrupted.",
+            "x-error-codes": [
+              "channel_failed",
+              "machine_unreachable",
+              "transfer_interrupted"
             ],
             "content": {
               "application/json": {
@@ -4642,6 +4759,14 @@
             "schema": {
               "type": "string",
               "description": "The session it is for; leave it out for a launch form."
+            }
+          },
+          {
+            "in": "query",
+            "name": "projectId",
+            "schema": {
+              "type": "string",
+              "description": "For a launch form: the project, so that the file is staged on its computer."
             }
           },
           {
@@ -4720,8 +4845,9 @@
             }
           },
           "404": {
-            "description": "Error: session_not_found.",
+            "description": "Error: project_not_found, session_not_found.",
             "x-error-codes": [
+              "project_not_found",
               "session_not_found"
             ],
             "content": {
@@ -4746,8 +4872,9 @@
             }
           },
           "409": {
-            "description": "Error: upload_bound_elsewhere, upload_expired.",
+            "description": "Error: machine_outdated, upload_bound_elsewhere, upload_expired.",
             "x-error-codes": [
+              "machine_outdated",
               "upload_bound_elsewhere",
               "upload_expired"
             ],
@@ -4824,6 +4951,21 @@
               }
             }
           },
+          "502": {
+            "description": "Error: channel_failed, machine_unreachable, transfer_interrupted.",
+            "x-error-codes": [
+              "channel_failed",
+              "machine_unreachable",
+              "transfer_interrupted"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "507": {
             "description": "Error: upload_quota.",
             "x-error-codes": [
@@ -4864,6 +5006,22 @@
             },
             "required": true,
             "description": "The upload (`upl_…`)."
+          },
+          {
+            "in": "query",
+            "name": "sessionId",
+            "schema": {
+              "type": "string",
+              "description": "The session the file belongs to. Name it: for a session of another computer the call is passed there."
+            }
+          },
+          {
+            "in": "query",
+            "name": "projectId",
+            "schema": {
+              "type": "string",
+              "description": "For a launch form, the project instead of a session."
+            }
           }
         ],
         "responses": {
@@ -4912,8 +5070,10 @@
             }
           },
           "404": {
-            "description": "Error: upload_not_found.",
+            "description": "Error: project_not_found, session_not_found, upload_not_found.",
             "x-error-codes": [
+              "project_not_found",
+              "session_not_found",
               "upload_not_found"
             ],
             "content": {
@@ -4925,8 +5085,9 @@
             }
           },
           "409": {
-            "description": "Error: upload_sent.",
+            "description": "Error: machine_outdated, upload_sent.",
             "x-error-codes": [
+              "machine_outdated",
               "upload_sent"
             ],
             "content": {
@@ -4975,6 +5136,20 @@
                 }
               }
             }
+          },
+          "502": {
+            "description": "Error: channel_failed, machine_unreachable.",
+            "x-error-codes": [
+              "channel_failed",
+              "machine_unreachable"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
           }
         }
       }
@@ -5003,6 +5178,22 @@
             },
             "required": true,
             "description": "The upload (`upl_…`)."
+          },
+          {
+            "in": "query",
+            "name": "sessionId",
+            "schema": {
+              "type": "string",
+              "description": "The session the file belongs to. Name it: for a session of another computer the call is passed there."
+            }
+          },
+          {
+            "in": "query",
+            "name": "projectId",
+            "schema": {
+              "type": "string",
+              "description": "For a launch form, the project instead of a session."
+            }
           }
         ],
         "responses": {
@@ -5059,8 +5250,10 @@
             }
           },
           "404": {
-            "description": "Error: upload_not_found.",
+            "description": "Error: project_not_found, session_not_found, upload_not_found.",
             "x-error-codes": [
+              "project_not_found",
+              "session_not_found",
               "upload_not_found"
             ],
             "content": {
@@ -5072,8 +5265,9 @@
             }
           },
           "409": {
-            "description": "Error: upload_expired.",
+            "description": "Error: machine_outdated, upload_expired.",
             "x-error-codes": [
+              "machine_outdated",
               "upload_expired"
             ],
             "content": {
@@ -5114,6 +5308,21 @@
             "description": "Error: internal.",
             "x-error-codes": [
               "internal"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Error: channel_failed, machine_unreachable, transfer_interrupted.",
+            "x-error-codes": [
+              "channel_failed",
+              "machine_unreachable",
+              "transfer_interrupted"
             ],
             "content": {
               "application/json": {
@@ -21514,6 +21723,7 @@
     "title_invalid",
     "token_expired",
     "transcript_unavailable",
+    "transfer_interrupted",
     "unauthenticated",
     "unknown_outcome",
     "unsupported",

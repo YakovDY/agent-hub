@@ -2,7 +2,7 @@ import { z } from "zod";
 import { Time } from "./common.ts";
 import { PairingCode } from "./devices.ts";
 import { Epoch } from "./meta.ts";
-import { ProviderState } from "./providers.ts";
+import { MachineLink, ProviderState } from "./providers.ts";
 import { FormFactor, PairingTarget } from "./remote.ts";
 
 /**
@@ -41,6 +41,21 @@ export const AdminStatus = z.object({
   health: z.looseObject({
     store: z.enum(["ok", "failing"]),
   }),
+  /**
+   * FB-83 R8: the other computers this hub shows, for `doctor`; absent when there is none. No
+   * address or label: `id` is the local name of the entry, `missing` the features it lacks.
+   */
+  machines: z
+    .array(
+      z.object({
+        id: z.string(),
+        link: MachineLink,
+        since: Time,
+        version: z.string().nullable(),
+        missing: z.array(z.string()),
+      }),
+    )
+    .optional(),
 });
 export type AdminStatus = z.infer<typeof AdminStatus>;
 

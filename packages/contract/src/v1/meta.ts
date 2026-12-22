@@ -13,6 +13,12 @@ export const CORE_CONTROL_FEATURE = "core-control-1";
 /** FB-104: the core knows the `projects` right of a device (folders, registering a project). */
 export const CORE_PROJECTS_FEATURE = "core-projects-1";
 
+/**
+ * FB-83 R6: another hub may read the shared and mentioned files of this hub's sessions, and
+ * upload files to them.
+ */
+export const CORE_BYTES_FEATURE = "core-bytes-1";
+
 /** Boot epoch: `ep_` + ULID, new on every core start (AD-11). */
 export const Epoch = z.string().regex(/^ep_[0-9A-HJKMNP-TV-Z]{26}$/);
 
