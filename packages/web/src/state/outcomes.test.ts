@@ -72,7 +72,7 @@ describe("a tracked send", () => {
     const { store, minted } = setup();
     const run = vi.fn(lost);
     expect(await store.send("s1", "hello", run)).toEqual({ delivered: false });
-    expect(store.get("s1")).toEqual({ phase: "unsettled", commandId: "cmd_1" });
+    expect(store.get("s1")).toMatchObject({ phase: "unsettled", commandId: "cmd_1" });
     expect(await store.send("s1", "again", run)).toEqual({ delivered: false });
     // The composer's own saver does not replace the sent text.
     saveDraft("s1", { text: "", uploads: [] });
@@ -85,7 +85,7 @@ describe("a tracked send", () => {
     const { store, reloaded, query, minted } = setup({ state: "never" });
     await store.send("s1", "hello", lost);
     const after = reloaded();
-    expect(after.get("s1")).toEqual({ phase: "unsettled", commandId: "cmd_1" });
+    expect(after.get("s1")).toMatchObject({ phase: "unsettled", commandId: "cmd_1" });
     await after.check("s1");
     expect(query).toHaveBeenCalledWith("cmd_1");
     expect(after.get("s1")).toEqual({ phase: "never" });
@@ -162,6 +162,22 @@ describe("a tracked send", () => {
     await store.send("s1", "hello", async () => "ok");
     expect(minted()).toBe(2);
     expect(query).not.toHaveBeenCalled();
+  });
+
+  it("the user can stop waiting: the text stays, a late answer changes nothing", async () => {
+    let answer: (value: CommandOutcomeResult) => void = () => {};
+    const query = () =>
+      new Promise<CommandOutcomeResult>((resolve) => {
+        answer = resolve;
+      });
+    const store = new OutcomeStore({ query, newId: () => "cmd_1" });
+    await store.send("s1", "hello", lost);
+    const asked = store.check("s1");
+    store.drop("s1");
+    answer({ state: "never" });
+    await asked;
+    expect(store.get("s1")).toEqual({ phase: "unknown" });
+    expect(loadDraft("s1")).toMatchObject({ text: "hello", notice: "unknown" });
   });
 
   it("command_closed on the send itself says it did not arrive", async () => {

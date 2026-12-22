@@ -753,7 +753,12 @@ export function LaunchForm({
       )}
       {tracked && (
         <div className="launch-note">
-          <OutcomeNotice state={tracked.state} machine={tracked.machine} launch />
+          <OutcomeNotice
+            state={tracked.state}
+            machine={tracked.machine}
+            onDrop={tracked.onDrop}
+            launch
+          />
         </div>
       )}
       {tracked?.stateLine ? (
@@ -814,6 +819,7 @@ export interface TrackedLaunch {
   held: boolean;
   delivered: boolean;
   state: OutcomeState | null;
+  onDrop: () => void;
   /** Why nothing can be launched there now; it takes the launch button's place. */
   stateLine: ReactNode;
 }
@@ -1052,6 +1058,7 @@ export function LaunchPage({
                       held: outcome.held,
                       delivered: outcome.state?.phase === "delivered",
                       state: outcome.state,
+                      onDrop: outcome.drop,
                       stateLine,
                     }
               }

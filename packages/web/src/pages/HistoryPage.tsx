@@ -36,7 +36,7 @@ import {
 import { useProviders } from "../providers/use-providers.ts";
 import { launchPath, linkTo, navigate, sessionPath } from "../router.ts";
 import { loadDraft } from "../state/drafts.ts";
-import { isHeld, sessionIdOf } from "../state/outcomes.ts";
+import { sessionIdOf } from "../state/outcomes.ts";
 import { useDraftSaver } from "../state/use-draft-saver.ts";
 import { outcomes, useOutcome } from "../state/use-outcome.ts";
 import {
@@ -164,7 +164,10 @@ export function HistoryContinue({
   onCancel,
   projectName,
   machine,
+  away = false,
 }: {
+  /** The computer cannot be reached: nothing is sent to it. */
+  away?: boolean;
   /** FB-83 R5: set for another computer's session: the continue is tracked. */
   machine?: ProviderMachine | undefined;
   item: SessionHistoryItem;
@@ -240,7 +243,7 @@ export function HistoryContinue({
         <button
           type="submit"
           className="btn btn-primary btn-sm"
-          disabled={busy || outcome.held || text.trim().length === 0}
+          disabled={busy || outcome.held || away || text.trim().length === 0}
         >
           {busy ? t("history.continuing") : t("history.continue")}
         </button>
@@ -248,7 +251,7 @@ export function HistoryContinue({
           {t("history.cancel")}
         </button>
       </form>
-      <OutcomeNotice state={outcome.state} machine={machine} />
+      <OutcomeNotice state={outcome.state} machine={machine} onDrop={outcome.drop} />
       {error && (
         <p className="error small" role="alert">
           {error}
@@ -372,11 +375,12 @@ function HistoryRow({
           {t("history.restoreFailed")}
         </p>
       )}
-      {(continuing || kept) && onContinue && (!away || isHeld(outcomes.get(key))) && (
+      {(continuing || kept) && onContinue && (!away || outcomes.get(key) !== null) && (
         <div className="history-continue-slot">
           <HistoryContinue
             item={item}
             machine={machine}
+            away={away}
             projectName={projectName}
             onContinue={onContinue}
             onCancel={() => onToggleContinue(false)}

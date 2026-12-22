@@ -845,8 +845,9 @@ export function SteerControls({
       setError((continuing ? continueFailureText : steerFailureText)(failure)),
   });
   const { held } = outcome;
-  // The box with an unsettled text stays, whatever the session can do by now.
-  const writable = mode !== "none" || held;
+  // The box with an unsettled or unanswered text stays, whatever the session can do by now.
+  const unanswered = outcome.state?.phase === "never" || outcome.state?.phase === "unknown";
+  const writable = mode !== "none" || held || (unanswered && text !== "");
   useDraftSaver(sessionId, text, canAttach ? attach.controller.draftUploads() : []);
 
   async function run(
@@ -986,7 +987,9 @@ export function SteerControls({
           <ComposerIconButton
             kind="send"
             label={continuing ? t("composer.continue") : t("composer.send")}
-            disabled={busy || held || (text.trim().length === 0 && attached.length === 0)}
+            disabled={
+              busy || held || mode === "none" || (text.trim().length === 0 && attached.length === 0)
+            }
           />
         )}
       </div>
@@ -994,7 +997,7 @@ export function SteerControls({
       {reason && !steer.message && !(machine && steer.reason?.startsWith("machine_")) && (
         <p className="muted small steer-reason">{reason}</p>
       )}
-      <OutcomeNotice state={outcome.state} machine={machine} />
+      <OutcomeNotice state={outcome.state} machine={machine} onDrop={outcome.drop} />
       {noFiles.notice && (
         <p className="muted small" role="status">
           {noFiles.notice}

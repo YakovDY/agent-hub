@@ -23,6 +23,7 @@ import { holdDraft, releaseDraft, saveDraft } from "../state/drafts.ts";
 import { memoryStorage } from "../state/drafts-test-storage.ts";
 import { BARE_INFO, FULL_INFO } from "../testing/provider-fixtures.ts";
 import { MachineStateLine } from "./MachineStateLine.tsx";
+import { OUTCOME_DROP_AFTER_MS } from "./OutcomeNotice.tsx";
 import { TakeOverControl } from "./TakeOverControl.tsx";
 
 beforeEach(() => vi.stubGlobal("localStorage", memoryStorage()));
@@ -120,6 +121,23 @@ describe("the composer with an unsettled message", () => {
     }
   });
 
+  it("after a long wait the line's menu lets the user stop waiting, never before", () => {
+    holdDraft("fresh", "text", "cmd_1");
+    holdDraft("old", "text", "cmd_2", NOW - OUTCOME_DROP_AFTER_MS);
+    const menu = t("outcome.actions");
+    expect(composer("fresh", steer())).not.toContain(menu);
+    expect(composer("old", AWAY_STEER, pc("offline"))).toContain(menu);
+  });
+
+  it("an unknown end of an away computer keeps the text in sight, Send off", () => {
+    holdDraft("gone", "мій текст", "cmd_1");
+    releaseDraft("gone", "unknown");
+    const html = composer("gone", AWAY_STEER, pc("offline"));
+    expect(html).toContain("мій текст");
+    expect(html).toContain(t("outcome.unknown"));
+    expect(sendButton(html)).toContain("disabled");
+  });
+
   it.each(["never", "unknown"] as const)("%s: says so, and Send is on again", (notice) => {
     holdDraft(notice, "text", "cmd_1");
     releaseDraft(notice, notice);
@@ -154,6 +172,7 @@ const launch = (over: Partial<TrackedLaunch>) =>
         held: false,
         delivered: false,
         state: null,
+        onDrop: () => {},
         stateLine: null,
         ...over,
       }}
@@ -163,7 +182,10 @@ const launch = (over: Partial<TrackedLaunch>) =>
 describe("the launch form of another computer's project", () => {
   it("an unsettled launch: the prompt restored and locked, the button off", () => {
     holdDraft("launch:p", "зроби звіт", "cmd_1");
-    const html = launch({ held: true, state: { phase: "unsettled", commandId: "cmd_1" } });
+    const html = launch({
+      held: true,
+      state: { phase: "unsettled", commandId: "cmd_1", since: NOW },
+    });
     expect(html).toContain("зроби звіт");
     expect(html).toMatch(/<textarea[^>]*readOnly/);
     expect(html).toMatch(/<button[^>]*type="submit"[^>]*disabled/);

@@ -52,7 +52,12 @@ export function TakeOverForm({
   onCancel,
   provider = LEGACY_PROVIDER,
   outcome = null,
+  onDrop = () => {},
+  blocked = false,
 }: {
+  onDrop?: () => void;
+  /** The session offers no take-over now (its computer is away). */
+  blocked?: boolean;
   /** FB-83 R5: a tracked take-over whose answer is pending or lost. */
   outcome?: OutcomeState | null;
   /** The session's provider: its texts word the explanation and the progress line (FB-49). */
@@ -86,7 +91,7 @@ export function TakeOverForm({
         onChange={(e) => onText(e.target.value)}
       />
       <div className="composer-actions">
-        <button type="submit" disabled={busy || held || text.trim().length === 0}>
+        <button type="submit" disabled={busy || held || blocked || text.trim().length === 0}>
           {busy ? progress : t("takeOver.confirm")}
         </button>
         <button type="button" disabled={busy} onClick={onCancel}>
@@ -98,7 +103,7 @@ export function TakeOverForm({
           {progress}
         </p>
       )}
-      <OutcomeNotice state={outcome} machine={provider.machine} />
+      <OutcomeNotice state={outcome} machine={provider.machine} onDrop={onDrop} />
       {error && (
         <p className="error small" role="alert">
           {error}
@@ -186,6 +191,8 @@ export function TakeOverControl({
     <TakeOverForm
       provider={provider}
       outcome={outcome.state}
+      onDrop={outcome.drop}
+      blocked={key !== null && !canTakeOver(session)}
       text={text}
       busy={busy}
       error={error}

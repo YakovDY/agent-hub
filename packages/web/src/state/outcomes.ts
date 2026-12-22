@@ -10,7 +10,9 @@ import { NotPairedError } from "../auth/session.ts";
 import { type DraftNotice, holdDraft, loadDraft, releaseDraft, removeDraft } from "./drafts.ts";
 
 export type OutcomeState =
-  | { phase: "sending" | "unsettled"; commandId: string }
+  | { phase: "sending"; commandId: string }
+  /** `since`: when it was sent (ms). */
+  | { phase: "unsettled"; commandId: string; since: number }
   | { phase: "delivered"; commandId: string; response: unknown }
   | { phase: "rejected"; commandId: string; error: ApiError }
   | { phase: DraftNotice };
@@ -63,8 +65,10 @@ export class OutcomeStore {
     if (held) return held;
     const draft = loadDraft(key);
     let restored: OutcomeState | null = null;
-    if (draft?.pending) restored = { phase: "unsettled", commandId: draft.pending.commandId };
-    else if (draft?.notice) restored = { phase: draft.notice };
+    if (draft?.pending) {
+      const { commandId } = draft.pending;
+      restored = { phase: "unsettled", commandId, since: draft.updatedAt };
+    } else if (draft?.notice) restored = { phase: draft.notice };
     // Cached so that every read returns the same object; no listener needs telling.
     if (restored) this.#states.set(key, restored);
     return restored;
@@ -81,6 +85,7 @@ export class OutcomeStore {
   ): Promise<{ delivered: true; value: R } | { delivered: false }> {
     if (isHeld(this.get(key))) return { delivered: false };
     const commandId = (this.#deps.newId ?? newCommandId)();
+    const since = Date.now();
     holdDraft(key, text, commandId);
     this.#set(key, { phase: "sending", commandId });
     try {
@@ -91,7 +96,7 @@ export class OutcomeStore {
       return { delivered: true, value };
     } catch (error) {
       if (isUnsettled(error)) {
-        this.#set(key, { phase: "unsettled", commandId });
+        this.#set(key, { phase: "unsettled", commandId, since });
         return { delivered: false };
       }
       // `command_closed`: an outcome query closed the id before the command got there.
@@ -148,6 +153,14 @@ export class OutcomeStore {
   /** The computer can no longer be asked (access revoked): the end stays unknown. */
   giveUp(key: string): void {
     if (this.get(key)?.phase === "unsettled") this.#settle(key, "unknown");
+  }
+
+  /**
+   * The user stops waiting for the answer: the text stays, a new press sends a new command,
+   * and the warning is the one of an unknown end.
+   */
+  drop(key: string): void {
+    this.giveUp(key);
   }
 
   /** The view took a `delivered` or `rejected` end. */

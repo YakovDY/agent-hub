@@ -41,7 +41,7 @@ export function useOutcome(
     onDelivered?: (response: unknown) => void;
     onRejected?: (error: unknown) => void;
   } = {},
-): { state: OutcomeState | null; held: boolean } {
+): { state: OutcomeState | null; held: boolean; drop: () => void } {
   const read = () => (key === null ? null : outcomes.get(key));
   const state = useSyncExternalStore(outcomes.subscribe, read, read);
   const latest = useRef(handlers);
@@ -65,5 +65,8 @@ export function useOutcome(
     return followOutcome(outcomes, key, link);
   }, [key, phase, link]);
 
-  return { state, held: isHeld(state) };
+  const drop = useCallback(() => {
+    if (key !== null) outcomes.drop(key);
+  }, [key]);
+  return { state, held: isHeld(state), drop };
 }

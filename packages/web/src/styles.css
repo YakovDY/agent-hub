@@ -5568,6 +5568,14 @@ a.row-action:hover {
 }
 
 .outcome-notice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.outcome-notice p {
+  flex: 1;
+  min-width: 0;
   margin: 0;
   overflow-wrap: anywhere;
 }
