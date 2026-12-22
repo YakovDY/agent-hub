@@ -118,7 +118,10 @@ export function gatewayControl(options: {
   /** A registered project's root as its owner knows it, or null. */
   rootOf: (projectId: string) => string | null;
   /** FB-83: the machine that owns the project or the session's project; null: this computer. */
-  machineOf?: { project(projectId: string): string | null; session(sessionId: string): string | null };
+  machineOf?: {
+    project(projectId: string): string | null;
+    session(sessionId: string): string | null;
+  };
   /**
    * FB-49 P12: the hub-message ledger around a provider's message, continue, launch and interrupt
    * ops; null for a provider that keeps its own (the in-process one). Absent: none is kept.

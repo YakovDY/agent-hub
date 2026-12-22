@@ -4,12 +4,7 @@
  * name, colour, shape, active, sweep and grouping are copied once and are the user's own here.
  * Nothing here touches the disk: a root of a machine is a string.
  */
-import {
-  baseNameAnyOs,
-  EventTypes,
-  SLIME_SHAPES,
-  type SlimeShape,
-} from "@agent-hub/contract";
+import { baseNameAnyOs, EventTypes, SLIME_SHAPES, type SlimeShape } from "@agent-hub/contract";
 import type { EventData } from "@agent-hub/contract/provider/v2";
 import { ulid } from "ulid";
 import type { EventBus } from "../events/bus.ts";

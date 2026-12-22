@@ -32,11 +32,7 @@ import { buildCensus } from "@agent-hub/core/internal/api/census";
 import type { ClaudeCoreDeps, ClaudeWiring } from "@agent-hub/core/internal/providers/claude-seam";
 import { getAttentionByToolUse } from "@agent-hub/core/internal/store/attention";
 import { getMeta, setMeta } from "@agent-hub/core/internal/store/db";
-import {
-  getProject,
-  listProjects,
-  localRoot,
-} from "@agent-hub/core/internal/store/projects";
+import { getProject, listProjects, localRoot } from "@agent-hub/core/internal/store/projects";
 import { stampOf, systemClock } from "@agent-hub/platform/clock";
 import { ipc } from "@agent-hub/platform/ipc";
 import type { FastifyInstance } from "fastify";
@@ -824,7 +820,8 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
           models: projectModels,
           cwdOf: (sessionId) => roster.entry(sessionId)?.record.cwd ?? null,
           launcher,
-          projectIdOf: (root) => listProjects(db).find((row) => localRoot(row) === root)?.id ?? null,
+          projectIdOf: (root) =>
+            listProjects(db).find((row) => localRoot(row) === root)?.id ?? null,
           rosterHas: (sessionId) => roster.entry(sessionId) !== undefined,
           claudeUsable: () => resolveClaudeExe(config.claudeBin) !== null,
         },

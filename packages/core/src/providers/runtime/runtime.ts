@@ -25,8 +25,8 @@ import type {
 } from "@agent-hub/contract";
 import { ProviderReport } from "@agent-hub/contract/provider";
 import {
-  EventMessage,
   type EventData,
+  EventMessage,
   type EventName,
   EventSchemas,
   HelloMessage,
