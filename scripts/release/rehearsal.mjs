@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // npm run release:rehearsal -- [--keep] [--continue] [--only a,b,...] [--reuse <kept folder>]
 // FB-98/FB-64 rehearsal: the installer and the updater against a real systemd (Docker, not part
-// of `npm test`; needs Docker; about 15 minutes, most of it the 150 s the updater gives a core
+// of `npm test`; needs Docker; about 22 minutes, much of it the time the updater gives a core
 // that never answers). FB-105: releases leave the Agent SDK out, so a local server plays the npm
 // registry, and the step from the published 0.3.1 (which carried the SDK) is run.
 //
