@@ -48,6 +48,9 @@ export const ConfigFile = z.object({
   apiPort: port.default(47800),
   hookPort: port.default(47801),
   claudeBin: z.string().min(1).optional(),
+  // At start (macOS, Linux, WSL) the core adds its login shell's PATH to its own, so launched
+  // agents find nvm's node, ddev, gh and the like. false keeps the service's short PATH.
+  loginShellPath: z.boolean().default(true),
   pollBusyMs: ms.default(4000),
   pollIdleMs: ms.default(15000),
   pollDebounceMs: ms.default(300),
