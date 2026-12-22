@@ -8,7 +8,7 @@
 //   D. Handoff (option a): host ends at a turn boundary, a plugin-like
 //      `claude -p --input-format stream-json --resume <id>` process runs one turn and exits,
 //      then a new host resumes: one linear chain, no fork.
-import { query, getSessionMessages } from '/Users/someone/Projects/agent-hub/node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs';
+import { query, getSessionMessages } from '../../node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs';
 import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, writeFileSync, mkdirSync, readFileSync, existsSync, readdirSync } from 'node:fs';

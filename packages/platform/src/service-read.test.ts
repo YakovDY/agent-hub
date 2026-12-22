@@ -53,7 +53,7 @@ describe("what the writers wrote is read back", () => {
 
   it("task scheduler: UTF-16LE file with a BOM, spaces and Cyrillic in the path", () => {
     const node = "C:\\Program Files\\nodejs\\node.exe";
-    const s = spec({ nodePath: node, stateDir: "C:\\Users\\Ірина\\.agent-hub" });
+    const s = spec({ nodePath: node, stateDir: "C:\\Users\\Тарас\\.agent-hub" });
     const bytes = taskBytes(task(node, "C:\\hub\\service-runner.js", s, null));
     expect(bytes[0]).toBe(0xff);
     expect(definitionNodePath("task-scheduler", bytes)).toBe(node);
@@ -105,7 +105,7 @@ describe("splitWinArgs and decodeTaskFile", () => {
     expect(splitWinArgs("  ")).toEqual([]);
   });
   it("decodes UTF-16LE with a BOM and plain UTF-8", () => {
-    expect(decodeTaskFile(taskBytes("<a>Ірина</a>"))).toBe("<a>Ірина</a>");
+    expect(decodeTaskFile(taskBytes("<a>Тарас</a>"))).toBe("<a>Тарас</a>");
     expect(decodeTaskFile(Buffer.from("<a>x</a>"))).toBe("<a>x</a>");
   });
 });

@@ -5,7 +5,7 @@
     "hooks": [
      {
       "type": "command",
-      "command": "/Users/someone/Projects/agent-hub/spikes/launch-probe/hub-hook.sh 5",
+      "command": "$AGENT_HUB_REPO/spikes/launch-probe/hub-hook.sh 5",
       "async": true
      }
     ]
@@ -16,7 +16,7 @@
     "hooks": [
      {
       "type": "command",
-      "command": "/Users/someone/Projects/agent-hub/spikes/launch-probe/hub-hook.sh 5",
+      "command": "$AGENT_HUB_REPO/spikes/launch-probe/hub-hook.sh 5",
       "async": true
      }
     ]
@@ -27,7 +27,7 @@
     "hooks": [
      {
       "type": "command",
-      "command": "/Users/someone/Projects/agent-hub/spikes/launch-probe/hub-hook.sh 5",
+      "command": "$AGENT_HUB_REPO/spikes/launch-probe/hub-hook.sh 5",
       "async": true
      }
     ]
@@ -38,7 +38,7 @@
     "hooks": [
      {
       "type": "command",
-      "command": "/Users/someone/Projects/agent-hub/spikes/launch-probe/hub-hook.sh 5",
+      "command": "$AGENT_HUB_REPO/spikes/launch-probe/hub-hook.sh 5",
       "async": true
      }
     ]
@@ -49,7 +49,7 @@
     "hooks": [
      {
       "type": "command",
-      "command": "/Users/someone/Projects/agent-hub/spikes/launch-probe/hub-hook.sh 5",
+      "command": "$AGENT_HUB_REPO/spikes/launch-probe/hub-hook.sh 5",
       "async": true
      }
     ]
@@ -60,7 +60,7 @@
     "hooks": [
      {
       "type": "command",
-      "command": "/Users/someone/Projects/agent-hub/spikes/launch-probe/hub-hook.sh 5",
+      "command": "$AGENT_HUB_REPO/spikes/launch-probe/hub-hook.sh 5",
       "async": true
      }
     ]
@@ -71,7 +71,7 @@
     "hooks": [
      {
       "type": "command",
-      "command": "/Users/someone/Projects/agent-hub/spikes/launch-probe/hub-hook.sh 5",
+      "command": "$AGENT_HUB_REPO/spikes/launch-probe/hub-hook.sh 5",
       "async": true
      }
     ]
@@ -82,7 +82,7 @@
     "hooks": [
      {
       "type": "command",
-      "command": "/Users/someone/Projects/agent-hub/spikes/launch-probe/hub-hook.sh 5",
+      "command": "$AGENT_HUB_REPO/spikes/launch-probe/hub-hook.sh 5",
       "async": true
      }
     ]
@@ -93,7 +93,7 @@
     "hooks": [
      {
       "type": "command",
-      "command": "/Users/someone/Projects/agent-hub/spikes/launch-probe/hub-hook.sh 5",
+      "command": "$AGENT_HUB_REPO/spikes/launch-probe/hub-hook.sh 5",
       "async": true
      }
     ]
@@ -104,7 +104,7 @@
     "hooks": [
      {
       "type": "command",
-      "command": "/Users/someone/Projects/agent-hub/spikes/launch-probe/hub-hook.sh 5",
+      "command": "$AGENT_HUB_REPO/spikes/launch-probe/hub-hook.sh 5",
       "async": true
      }
     ]
@@ -115,7 +115,7 @@
     "hooks": [
      {
       "type": "command",
-      "command": "/Users/someone/Projects/agent-hub/spikes/launch-probe/hub-hook.sh 5",
+      "command": "$AGENT_HUB_REPO/spikes/launch-probe/hub-hook.sh 5",
       "async": true
      }
     ]
@@ -126,7 +126,7 @@
     "hooks": [
      {
       "type": "command",
-      "command": "/Users/someone/Projects/agent-hub/spikes/launch-probe/hub-hook.sh 3600",
+      "command": "$AGENT_HUB_REPO/spikes/launch-probe/hub-hook.sh 3600",
       "timeout": 3600
      }
     ]

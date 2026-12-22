@@ -8,7 +8,7 @@
 //
 // Run through ../e02-probe/clean-env.sh. Sandbox /tmp/fb7-sandbox, haiku. Logs metadata only.
 // Listens on 127.0.0.1 only; the token is random per run and never printed.
-import { query } from '/Users/someone/Projects/agent-hub/node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs';
+import { query } from '../../node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs';
 import { execFileSync } from 'node:child_process';
 import { randomUUID, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
