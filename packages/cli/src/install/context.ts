@@ -10,7 +10,7 @@ import type { FileGuard } from "@agent-hub/platform/fs";
 import {
   INTERFACE_DIR_KEY,
   type InterfaceGuards,
-  installDirOf,
+  installGuardsOf,
 } from "@agent-hub/platform/interface-folder";
 import type { Ipc } from "@agent-hub/platform/ipc";
 import { detectLayout, type Layout, recordedPaths } from "@agent-hub/platform/layout";
@@ -316,5 +316,5 @@ export function readInterfaceDir(paths: InstallPaths): unknown {
 /** What an interface folder may not be nor contain, as the core judges it (FB-106). */
 export function interfaceGuards(ctx: InstallContext): InterfaceGuards {
   const { userHome, stateDir } = installPaths(ctx);
-  return { homeDir: userHome, stateDir, installDir: installDirOf(ctx.layout) };
+  return { homeDir: userHome, stateDir, ...installGuardsOf(ctx.layout) };
 }

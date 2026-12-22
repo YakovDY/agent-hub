@@ -20647,14 +20647,16 @@
                 "const": "done"
               },
               "httpStatus": {
-                "type": "integer"
+                "type": "integer",
+                "description": "The status the command itself was answered with."
               },
               "response": {
                 "type": "object",
                 "propertyNames": {
                   "type": "string"
                 },
-                "additionalProperties": {}
+                "additionalProperties": {},
+                "description": "The command's own answer: `{commandId, status: \"accepted\", result}`, or the refusal `{commandId, status: \"rejected\", error}`."
               }
             },
             "required": [
@@ -20700,7 +20702,8 @@
             ]
           }
         ],
-        "type": "object"
+        "type": "object",
+        "description": "`done`: the command answered. `running`: ask again. `never`: it did not run and never will. `unknown`: nobody can tell."
       },
       "DevicesRequestRightsAccepted": {
         "type": "object",

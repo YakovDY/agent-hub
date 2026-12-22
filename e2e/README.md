@@ -5,6 +5,8 @@ They start a real core in a temporary folder on free ports. Your installed hub i
 | What                                   | Command                                                                             | Real Claude Code? |
 | -------------------------------------- | ----------------------------------------------------------------------------------- | ----------------- |
 | plugins, with the fake agent           | `AGENT_HUB_E2E=1 npx vitest run --project @agent-hub/e2e src/providers.e2e.test.ts` | no                |
+| an interface of one's own, the library | `AGENT_HUB_E2E=1 npx vitest run --project @agent-hub/e2e src/interface.e2e.test.ts` | no                |
+| the example page in headless Chrome    | `npm run interface:smoke [-- --shots <dir>]` (exit 77 without Chrome)               | no                |
 | two linked hubs                        | `AGENT_HUB_E2E=1 npx vitest run --project @agent-hub/e2e src/machines.e2e.test.ts`  | no                |
 | what your change can break             | `npm run e2e:changed`                                                               | usually yes       |
 | the whole gate                         | `npm run e2e`                                                                       | yes               |
