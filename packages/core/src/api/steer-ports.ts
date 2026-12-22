@@ -28,6 +28,8 @@ export interface LaunchInput {
   permissionMode?: PermissionMode | undefined;
   model?: string | undefined;
   effort?: EffortLevel | undefined;
+  /** FB-83 R5: the API command behind it, passed to the plugin. */
+  commandId?: string | undefined;
 }
 
 /** The pending answer entry of an accepted launch; the caller commits or aborts it (AD-46). */
@@ -57,6 +59,8 @@ export interface ContinueInput {
   effort?: EffortLevel | undefined;
   /** FB-72: the device that asked (recorded with an effort switch). */
   deviceId?: string | null | undefined;
+  /** FB-83 R5: the API command behind it, passed to the plugin. */
+  commandId?: string | undefined;
 }
 
 export interface LauncherPort {

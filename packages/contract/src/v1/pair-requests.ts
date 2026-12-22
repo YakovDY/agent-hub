@@ -17,7 +17,7 @@
  */
 import { z } from "zod";
 import { DeviceId, Time } from "./common.ts";
-import { Device, DeviceName, PublicKeyJwk } from "./devices.ts";
+import { Device, DeviceName, DeviceRights, PublicKeyJwk } from "./devices.ts";
 
 /** 32 bytes, base64url without padding (a nonce, a client nonce, a commit). */
 const Bytes32 = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
@@ -32,6 +32,8 @@ export const PairRequestCreate = z.object({
   publicKey: PublicKeyJwk,
   role: z.literal("core"),
   commit: Bytes32,
+  /** FB-104: rights asked together with the pairing; an older hub ignores them and grants none. */
+  rights: DeviceRights.optional(),
 });
 export type PairRequestCreate = z.infer<typeof PairRequestCreate>;
 
@@ -72,11 +74,31 @@ export const PendingPairRequest = z.object({
   code: z.string().regex(/^[0-9]{6}$/),
   createdAt: Time,
   expiresAt: Time,
+  /** FB-104: what accepting grants besides the role; the dialog must say it. */
+  rights: DeviceRights.optional(),
 });
 export type PendingPairRequest = z.infer<typeof PendingPairRequest>;
 
+/**
+ * FB-104: an already paired hub asks for more rights. A person's device answers with
+ * `devices.setRights`: granting or leaving the list as it was both end the request.
+ */
+export const PendingRightsRequest = z.object({
+  deviceId: DeviceId,
+  /** The device's name: untrusted text. */
+  name: DeviceName,
+  rights: DeviceRights,
+  createdAt: Time,
+  expiresAt: Time,
+});
+export type PendingRightsRequest = z.infer<typeof PendingRightsRequest>;
+
 /** `GET /api/v1/pair/requests` (person) and the data of `pairRequests.changed`. */
-export const PairRequestList = z.object({ items: z.array(PendingPairRequest) });
+export const PairRequestList = z.object({
+  items: z.array(PendingPairRequest),
+  /** FB-104: absent from an older core. */
+  rightsRequests: z.array(PendingRightsRequest).optional(),
+});
 export type PairRequestList = z.infer<typeof PairRequestList>;
 
 /** Exported for tests and clients that show the device after accepting. */

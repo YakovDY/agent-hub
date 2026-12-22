@@ -31,7 +31,11 @@ import { registerAttentionRoutes } from "./attention-routes.ts";
 import type { AuthState } from "./auth/state.ts";
 import { registerAuthRoutes } from "./auth-routes.ts";
 import { BODY_LIMIT_BYTES, bodyLimitOf } from "./body-limits.ts";
-import { registerDeviceCommands } from "./commands.ts";
+import {
+  type MachineCommands,
+  registerCommandOutcomesRoute,
+  registerDeviceCommands,
+} from "./commands.ts";
 import { registerConversationRoutes } from "./conversation-routes.ts";
 import type { Foreign } from "./depth.ts";
 import { registerDeviceRoutes } from "./devices-routes.ts";
@@ -82,6 +86,8 @@ export interface ApiContext {
    * Absent: nothing does.
    */
   foreign?: Foreign;
+  /** FB-83 R5: commands of another computer's sessions and projects; absent: none are. */
+  machineCommands?: MachineCommands;
   /** FB-83: the user saw a turn end; a machine's session passes it on. */
   seen?: (sessionId: string, turnEndAt: number) => void;
   /** Called for every route as it is registered (the role test walks them). */
@@ -265,6 +271,7 @@ export async function buildApi(ctx: ApiContext): Promise<FastifyInstance> {
   registerAuthRoutes(app, ctx);
   registerDeviceRoutes(app, ctx);
   registerDeviceCommands(app, ctx);
+  registerCommandOutcomesRoute(app, ctx);
   registerPairRequestRoutes(app, ctx);
   registerPushRoutes(app, ctx);
   registerSnapshotRoute(app, ctx);

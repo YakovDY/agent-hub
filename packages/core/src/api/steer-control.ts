@@ -75,6 +75,7 @@ export interface ControlPort {
     sessionId: string;
     model?: string | null | undefined;
     effort?: EffortLevel | null | undefined;
+    commandId?: string | undefined;
   }): Promise<SetModelOutcome>;
   message(input: {
     sessionId: string;
@@ -84,12 +85,18 @@ export interface ControlPort {
     deviceId?: string | null | undefined;
     /** The id the core minted for the message; default: the sender mints one. */
     messageId?: string | undefined;
+    commandId?: string | undefined;
   }): Promise<SendOutcome>;
   interrupt(input: {
     sessionId: string;
     deviceId?: string | null | undefined;
+    commandId?: string | undefined;
   }): Promise<InterruptOutcome>;
-  stop(input: { sessionId: string; interrupt: boolean }): Promise<StopOutcome>;
+  stop(input: {
+    sessionId: string;
+    interrupt: boolean;
+    commandId?: string | undefined;
+  }): Promise<StopOutcome>;
 }
 
 /** The part of `ProviderGateway` the control port uses. */
@@ -109,6 +116,11 @@ function refusedOf(error: ApiError): SendRefused {
     message: error.message,
     ...(error.details ? { details: error.details } : {}),
   };
+}
+
+/** The op field of the API command behind a call; the hub's own messages have none. */
+function commandOf(input: { commandId?: string | undefined }): { commandId?: string } {
+  return input.commandId === undefined ? {} : { commandId: input.commandId };
 }
 
 export function gatewayControl(options: {
@@ -319,6 +331,7 @@ export function gatewayControl(options: {
               ...(input.effort !== undefined ? { effort: input.effort } : {}),
               options: merged,
               ...(input.deviceId !== undefined ? { deviceId: input.deviceId } : {}),
+              ...commandOf(input),
             });
           } catch (error) {
             if (ledger !== null && ticket !== null) ledger.abort(ticket);
@@ -395,6 +408,7 @@ export function gatewayControl(options: {
               input.permissionMode !== undefined ? { permissions: input.permissionMode } : {},
             ...(input.takeOver !== undefined ? { takeOver: input.takeOver } : {}),
             ...(input.deviceId !== undefined ? { deviceId: input.deviceId } : {}),
+            ...commandOf(input),
           });
         const ledger = ledgerOf(input.sessionId, byPrefix);
         if (ledger !== null) {
@@ -436,6 +450,7 @@ export function gatewayControl(options: {
             origin: input.origin ?? "user",
             hubMessageId,
             ...(input.deviceId !== undefined ? { deviceId: input.deviceId } : {}),
+            ...commandOf(input),
           });
         const ledger = ledgerOf(input.sessionId);
         let value: OpValue<"session.message">;
@@ -471,6 +486,7 @@ export function gatewayControl(options: {
         const value = await gateway.call({ sessionId: input.sessionId }, "session.interrupt", {
           sessionId: input.sessionId,
           ...(input.deviceId !== undefined ? { deviceId: input.deviceId } : {}),
+          ...commandOf(input),
         });
         const channel = value.delivery === "plugin" ? "plugin" : "host";
         ledgerOf(input.sessionId)?.interrupt(input.sessionId, channel, input.deviceId);
@@ -483,6 +499,7 @@ export function gatewayControl(options: {
           sessionId: input.sessionId,
           ...(input.model !== undefined ? { model: input.model } : {}),
           ...(input.effort !== undefined ? { effort: input.effort } : {}),
+          ...commandOf(input),
         });
         return {
           ok: true,
@@ -497,6 +514,7 @@ export function gatewayControl(options: {
         await gateway.call({ sessionId: input.sessionId }, "session.stop", {
           sessionId: input.sessionId,
           interrupt: input.interrupt,
+          ...commandOf(input),
         });
         return { ok: true } as const;
       });

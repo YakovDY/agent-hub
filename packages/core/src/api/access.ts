@@ -24,6 +24,8 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "GET /api/v1/providers/:provider/usage": "core",
   "GET /api/v1/attention": "core",
   "GET /api/v1/attention/:attentionId": "core",
+  // FB-83 R5: for its own commands only; the handler checks it.
+  "POST /api/v1/command-outcomes": "core",
 
   // The user's administration, and what later stories may open (files, uploads).
   "GET /api/v1/devices": "person",
@@ -72,6 +74,9 @@ export const COMMAND_ACCESS: Readonly<Record<CommandName, Access>> = {
   [CommandNames.providersRefreshUsage]: "core",
   // For itself only; the handler checks it.
   [CommandNames.devicesRevoke]: "core",
+  [CommandNames.devicesRequestRights]: "core",
+  [CommandNames.devicesSetRights]: "person",
+  [CommandNames.machinesRegisterProject]: "person",
   [CommandNames.devicesCreatePairingCode]: "person",
   [CommandNames.devicesAnswerPairRequest]: "person",
   [CommandNames.remoteEnable]: "person",
@@ -96,6 +101,16 @@ export const COMMAND_ACCESS: Readonly<Record<CommandName, Access>> = {
   [CommandNames.updatesInstall]: "person",
   [CommandNames.updatesRollback]: "person",
 };
+
+/**
+ * In the contract, access decided, no route yet (FB-104 builds them). Remove a name in the change
+ * that registers its command.
+ */
+export const UNSERVED_COMMANDS: ReadonlySet<CommandName> = new Set([
+  CommandNames.devicesRequestRights,
+  CommandNames.devicesSetRights,
+  CommandNames.machinesRegisterProject,
+]);
 
 /** Which event types a `core` device's socket carries. */
 export const EVENT_ACCESS: Readonly<Record<EventType, Access>> = {
