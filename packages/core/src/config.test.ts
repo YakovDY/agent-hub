@@ -98,6 +98,11 @@ describe("config.json", () => {
     expect(failingKey(() => loadConfig(path, 0))).toBe("(root)");
   });
 
+  it("loginShellPath defaults on and can be turned off", () => {
+    expect(parseConfig({}, 0).config.loginShellPath).toBe(true);
+    expect(parseConfig({ loginShellPath: false }, 0).config.loginShellPath).toBe(false);
+  });
+
   it("ignores unknown keys and reports them by name", () => {
     const path = join(dir, "config.json");
     writeFileSync(path, JSON.stringify({ hookPort: 50001, future: 1, swttch: { extra: true } }));

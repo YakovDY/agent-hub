@@ -30,13 +30,14 @@ interface Core {
   stderr: () => string;
 }
 
-function startCore(home: string, offset: number): Core {
+function startCore(home: string, offset: number, extra: Record<string, string> = {}): Core {
   const child = spawn(process.execPath, ["--conditions=development", MAIN], {
     env: {
       ...process.env,
       AGENT_HUB_HOME: home,
       AGENT_HUB_PORT_OFFSET: String(offset),
       AGENT_HUB_DEV: "",
+      ...extra,
     },
     stdio: ["ignore", "ignore", "pipe"],
   });
@@ -109,8 +110,8 @@ describe("agent-hub-core boot (real process)", { timeout: 30_000 }, () => {
   let offset: number;
   const cores: Core[] = [];
 
-  function launch(): Core {
-    const core = startCore(home, offset);
+  function launch(extra: Record<string, string> = {}): Core {
+    const core = startCore(home, offset, extra);
     cores.push(core);
     return core;
   }
@@ -458,6 +459,50 @@ describe("agent-hub-core boot (real process)", { timeout: 30_000 }, () => {
     expect(existsSync(join(home, "hub.db"))).toBe(false);
     expect(await canBind(BASE_API + offset)).toBe(true);
     expect(await canBind(BASE_HOOK + offset)).toBe(true);
+  });
+
+  describe("login shell PATH (posix)", () => {
+    /** A fake login shell that prints one extra absolute entry between the core's markers. */
+    function fakeShell(): string {
+      const path = join(root, "fake-shell");
+      writeFileSync(
+        path,
+        `#!/bin/sh\nopen=$(printf '%s' "$2" | sed -n "s/.*'\\(__AH_[0-9a-f]*_BEGIN__\\)'.*/\\1/p")\nclose=$(printf '%s' "$2" | sed -n "s/.*'\\(__AH_[0-9a-f]*_END__\\)'.*/\\1/p")\nprintf '%s' "$open/fake/nvm/bin$close"\n`,
+        { mode: 0o755 },
+      );
+      return path;
+    }
+    const events = () => readLogLines(home).map((line) => line.event);
+
+    it.skipIf(process.platform === "win32")(
+      "applies it at start and logs the count only",
+      async () => {
+        const core = launch({ SHELL: fakeShell() });
+        await waitForMeta(BASE_API + offset, core);
+        const line = readLogLines(home).find((entry) => entry.event === "login_path_applied");
+        expect(line).toMatchObject({ added: 1 });
+        expect(JSON.stringify(line)).not.toContain("/fake/nvm/bin");
+        await stop(core);
+      },
+    );
+
+    it.skipIf(process.platform === "win32")(
+      "is skipped for a dev core and with loginShellPath false",
+      async () => {
+        const dev = launch({ SHELL: fakeShell(), AGENT_HUB_DEV: "1" });
+        await waitForMeta(BASE_API + offset, dev);
+        expect(events()).not.toContain("login_path_applied");
+        await stop(dev);
+        rmSync(home, { recursive: true, force: true });
+        mkdirSync(home, { recursive: true, mode: 0o700 });
+        writeFileSync(join(home, "config.json"), JSON.stringify({ loginShellPath: false }));
+        const off = launch({ SHELL: fakeShell() });
+        await waitForMeta(BASE_API + offset, off);
+        expect(events()).not.toContain("login_path_applied");
+        expect(events()).not.toContain("login_path_failed");
+        await stop(off);
+      },
+    );
   });
 
   it("req 8: exits non-zero on a watchdog config that cannot meet the flag band", async () => {

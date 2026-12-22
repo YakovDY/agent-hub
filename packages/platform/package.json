@@ -75,6 +75,11 @@
       "types": "./dist/acl.d.ts",
       "default": "./dist/acl.js"
     },
+    "./login-path": {
+      "development": "./src/login-path.ts",
+      "types": "./dist/login-path.d.ts",
+      "default": "./dist/login-path.js"
+    },
     "./tailscale": {
       "development": "./src/tailscale.ts",
       "types": "./dist/tailscale.d.ts",

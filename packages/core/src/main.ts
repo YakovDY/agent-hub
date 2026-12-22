@@ -16,6 +16,7 @@ import { fileGuard } from "@agent-hub/platform/fs";
 import { ipc } from "@agent-hub/platform/ipc";
 import { detectLayout } from "@agent-hub/platform/layout";
 import { startTimeOf } from "@agent-hub/platform/lifecycle";
+import { applyLoginPath, loginPathApplies } from "@agent-hub/platform/login-path";
 import { readUpdateFile } from "@agent-hub/platform/update-file";
 import type { FastifyInstance } from "fastify";
 import { ulid } from "ulid";
@@ -225,6 +226,18 @@ async function boot(): Promise<Running> {
     throw error;
   }
   for (const key of unknownKeys) log.warn("config_unknown_key", { key });
+
+  // Step: the login shell's PATH, before any plugin, poller or session host starts, so that
+  // every child inherits it. Not for dev cores (tests) and not when `loginShellPath` is false.
+  if (!settings.dev && config.loginShellPath && loginPathApplies()) {
+    const startedAt = Date.now();
+    const applied = await applyLoginPath(process.env);
+    if (applied.ok) {
+      log.info("login_path_applied", { added: applied.added, ms: Date.now() - startedAt });
+    } else {
+      log.warn("login_path_failed", { code: applied.code, ms: Date.now() - startedAt });
+    }
+  }
 
   // Step: store (open, refuse newer, back up, migrate).
   let db: Db;
