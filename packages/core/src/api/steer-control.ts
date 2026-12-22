@@ -62,7 +62,7 @@ export interface LaunchRequest extends LaunchInput {
 
 /** FB-95: the hub's own records of the folder-trust answer. */
 export interface FolderTrustRecords {
-  /** Trusted through the hub, or the project already has sessions: no question. */
+  /** The user trusted the folder through the hub: no question. */
   known(projectId: string): boolean;
   markTrusted(projectId: string): void;
 }

@@ -245,14 +245,13 @@ export function markFolderTrusted(db: Db, id: string, at: number): void {
   ).run(at, id);
 }
 
-/** FB-95: the project has a stored session; removed ones count. */
-export function projectHasSessions(db: Db, id: string): boolean {
-  return db.prepare("SELECT 1 FROM sessions WHERE project_id = ? LIMIT 1").get(id) !== undefined;
-}
-
-/** FB-95: no trust question for this project (trusted through the hub, or it has sessions). */
+/**
+ * FB-95: the user answered the trust question through the hub. Stored sessions say nothing: they
+ * may belong to another agent or to a subfolder, and trust never reaches the folders above. What
+ * the agent itself trusts is the plugin's answer (`launch.describe` `folderTrust`).
+ */
 export function folderTrustKnown(db: Db, id: string): boolean {
-  return folderTrustedAt(db, id) !== null || projectHasSessions(db, id);
+  return folderTrustedAt(db, id) !== null;
 }
 
 /** Deletes the project; its `sessions` rows go with it (ON DELETE CASCADE). */

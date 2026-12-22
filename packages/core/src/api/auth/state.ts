@@ -206,6 +206,8 @@ export class AuthState {
       target?: PairingTarget | undefined;
       formFactor?: FormFactor | undefined;
       remoteOrigin?: string | null | undefined;
+      /** The asking device, whose revocation ends the code; absent: the command line. */
+      madeBy?: string | null | undefined;
     } = {},
   ): PairingCode {
     const target = options.target ?? "local";
@@ -216,7 +218,7 @@ export class AuthState {
         "No remoteOrigin is configured; run `agent-hub remote set-origin <https-url>`.",
       );
     }
-    const issued = this.codes.create(target);
+    const issued = this.codes.create(target, options.madeBy ?? null);
     this.log.info("pairing_code_created", { expiresAt: toTime(issued.expiresAt), target });
     const path = options.formFactor === "phone" ? "/m/pair" : "/pair";
     return {
@@ -248,6 +250,7 @@ export class AuthState {
    */
   afterDeviceDeleted(deviceId: string): void {
     this.tokens.dropDevice(deviceId);
+    this.codes.dropDevice(deviceId);
     this.rightsRequests.end(deviceId);
     this.nonces.dropDevice(deviceId);
     const closed = this.sockets.closeDevice(deviceId, CloseCodes.revoked, "device revoked");

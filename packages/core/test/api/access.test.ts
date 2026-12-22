@@ -27,7 +27,13 @@ import {
   UNSERVED_COMMANDS,
 } from "../../src/api/access.ts";
 import { LARGE_BODY_LIMIT_BYTES, LARGE_BODY_PATHS } from "../../src/api/body-limits.ts";
-import { eventForCore, type Foreign, foreignFrom, snapshotForCore } from "../../src/api/depth.ts";
+import {
+  eventAsCore,
+  eventForCore,
+  type Foreign,
+  foreignFrom,
+  snapshotForCore,
+} from "../../src/api/depth.ts";
 import { DEFAULT_WS_TIMINGS, WS_MAX_PAYLOAD_BYTES } from "../../src/api/events-socket.ts";
 import { createTestApi, META, pairedDevice, TEST_EPOCH, type TestApi } from "../support/api.ts";
 import { DeviceClient, fetchHttp, newCommandId } from "../support/device-client.ts";
@@ -354,6 +360,15 @@ describe("depth one (AD-125)", () => {
     expect(foreign.provider("pc")).toBe(true);
   });
 
+  it("keeps a session stored under a machine's project foreign without its link", () => {
+    const foreign = foreignFrom({
+      providers: () => [{ id: "claude" }],
+      providerOfSession: () => null,
+      ownedSession: (id) => id === "pc:a",
+    });
+    expect([foreign.session("pc:a"), foreign.session("b")]).toEqual([true, false]);
+  });
+
   it("knows a machine that came and went while no core device was looking", () => {
     // The set is filled when the machine is started, not when a filter happens to ask.
     const foreign = foreignFrom({
@@ -381,6 +396,20 @@ describe("depth one (AD-125)", () => {
       attention: [{ sessionId: "a", projectId: "p" }],
       subagents: [{ sessionId: "a" }],
       providers: [{ id: "claude" }],
+    });
+  });
+
+  it("does not name this hub's own devices to another hub", () => {
+    const attention = { sessionId: "a", projectId: "p", deviceName: "Desk Mac" };
+    const shown = snapshotForCore(FOREIGN, {
+      projects: [],
+      sessions: [],
+      attention: [attention],
+      subagents: [],
+    } as unknown as Snapshot);
+    expect(shown.attention).toEqual([{ ...attention, deviceName: null }]);
+    expect(eventAsCore(event(EventTypes.attentionResolved, { attention })).data).toEqual({
+      attention: { ...attention, deviceName: null },
     });
   });
 

@@ -11,6 +11,7 @@
  */
 import { z } from "zod";
 import { Artifact, ArtifactId } from "../v1/artifacts.ts";
+import { ATTENTION_SUGGESTION_TEXT_MAX } from "../v1/attention.ts";
 import { CommandOutcomeResult } from "../v1/command-outcomes.ts";
 import { CommandId, Time } from "../v1/common.ts";
 import { DeviceRights } from "../v1/devices.ts";
@@ -293,9 +294,9 @@ const PluginAttentionDetail = z.object({
     .array(
       z.object({
         suggestionId: z.string().min(1).max(200),
-        label: z.string().max(300),
+        label: z.string().max(ATTENTION_SUGGESTION_TEXT_MAX),
         scope: z.string().max(64),
-        subject: z.string().max(1000).nullable(),
+        subject: z.string().max(ATTENTION_SUGGESTION_TEXT_MAX).nullable(),
       }),
     )
     .max(20),
@@ -487,7 +488,7 @@ export const OpSchemas = {
         projectRoot: absolutePath(),
         refresh: z.boolean().optional(),
         /**
-         * FB-95: the core knows the user trusts this folder (answered, or sessions exist). Absent
+         * FB-95: the core knows the user trusts this folder (answered through the hub). Absent
          * or false: the plugin may still trust it by its own records; else it lists without the
          * project's own settings, so no hook or MCP server of an unasked folder runs.
          */

@@ -419,7 +419,7 @@ describe("bounds of the attention, subagent and turn events (FB-49 P12)", () => 
     expect(
       ok("attention.open", {
         ...open,
-        detail: { ...open.detail, suggestions: [{ ...suggestion, label: "l".repeat(301) }] },
+        detail: { ...open.detail, suggestions: [{ ...suggestion, label: "l".repeat(4001) }] },
       }),
     ).toBe(false);
     const question = { question: "q", header: null, multiSelect: false, options: [] };
