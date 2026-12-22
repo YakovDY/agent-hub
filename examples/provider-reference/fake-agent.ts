@@ -73,6 +73,8 @@ const inbox: Array<Record<string, unknown>> = [];
 let counter = 0;
 /** `script.history_mode`: `fail` makes the `history` listing fail (the e2e of mixed providers). */
 let historyMode: "ok" | "fail" = "ok";
+/** `script.mute`: these commands are taken but never answered (a drill of a lost answer). */
+const muted = new Set<string>();
 
 const now = () => new Date().toISOString();
 
@@ -189,6 +191,11 @@ function handle(socket: Socket, request: Record<string, unknown>): Record<string
   const cmd = String(request.cmd);
   const sess = typeof request.session === "string" ? sessions.get(request.session) : undefined;
   if (!cmd.startsWith("script.") && cmd !== "watch") inbox.push(request);
+  if (muted.has(cmd)) {
+    // Taken and never answered, as by an agent that hangs after it got the command.
+    muted.delete(cmd);
+    return null;
+  }
   switch (cmd) {
     case "watch":
       watchers.add(socket);
@@ -355,6 +362,9 @@ function handle(socket: Socket, request: Record<string, unknown>): Record<string
       return { ok: true };
     case "script.emit":
       publish(request.event as Record<string, unknown>);
+      return { ok: true };
+    case "script.mute":
+      muted.add(String(request.of));
       return { ok: true };
     case "script.history_mode":
       historyMode = request.mode === "fail" ? "fail" : "ok";

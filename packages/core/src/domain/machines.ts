@@ -148,6 +148,7 @@ export class Machines {
   private readonly now: () => number;
   private readonly newer: (a: string, b: string) => boolean;
   private readonly records = new Map<string, MachineRecord>();
+  private loaded = false;
   private readonly pending = new Map<string, Pending>();
   /** Pairings on their way to `pending`, by origin. */
   private readonly opening = new Map<string, Promise<MachinePairing>>();
@@ -167,6 +168,7 @@ export class Machines {
 
   /** Starts a link for every record; a record that is this hub or a double is not started. */
   load(): void {
+    this.loaded = true;
     for (const record of this.store.load()) {
       const double = [...this.records.values()].some((other) => other.coreId === record.coreId);
       const self = record.coreId === this.options.ownCoreId();
@@ -212,6 +214,11 @@ export class Machines {
       version: status?.version ?? null,
       os: status?.os ?? null,
     };
+  }
+
+  /** Whether no record of this computer is left (removed here): nothing can be asked of it. */
+  gone(id: string): boolean {
+    return this.loaded && !this.records.has(id);
   }
 
   list(): MachineList {

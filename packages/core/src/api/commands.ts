@@ -402,6 +402,26 @@ function recordTime(commandId: string, now: number): number {
 }
 
 /**
+ * The other computer's `response` names its session by id only (the plugin cannot say what this
+ * hub calls its project): the wire form of the roster's own goes in its place.
+ */
+function withSession(
+  found: CommandOutcomeResult,
+  wireOf: (sessionId: string) => unknown,
+): CommandOutcomeResult {
+  if (found.state !== "done") return found;
+  const result = found.response.result as Record<string, unknown> | undefined;
+  const named = (result?.session as { sessionId?: unknown } | undefined)?.sessionId;
+  if (result === undefined || typeof named !== "string") return found;
+  const { session: _, ...rest } = result;
+  const session = wireOf(named);
+  return {
+    ...found,
+    response: { ...found.response, result: session === null ? rest : { ...rest, session } },
+  };
+}
+
+/**
  * `POST /api/v1/command-outcomes` (FB-83 R5): what became of a command. It answers from the
  * stored result, the running command and the start row; for a command of another computer it
  * asks there, and keeps nothing of the answer. `never` closes the id. A `core` device is told
@@ -432,7 +452,10 @@ export function registerCommandOutcomesRoute(app: FastifyInstance, ctx: ApiConte
         // A stored answer that does not know is no answer: the other computer may.
         if (start?.machine && !settled) return { machine: start.machine };
         if (stored && response) {
-          return { state: "done", httpStatus: stored.httpStatus, response };
+          // Nobody else to ask (this computer's command, or its start row is gone).
+          return settled
+            ? { state: "done", httpStatus: stored.httpStatus, response }
+            : { state: "unknown" };
         }
         if (start) return { state: start.state === "closed" ? "never" : "unknown" };
         const sentAt = commandTime(commandId);
@@ -455,7 +478,10 @@ export function registerCommandOutcomesRoute(app: FastifyInstance, ctx: ApiConte
         result = { state: "unknown" };
       } else {
         try {
-          result = await ctx.machineCommands.outcome(local.machine, commandId);
+          result = withSession(
+            await ctx.machineCommands.outcome(local.machine, commandId),
+            (sessionId) => ctx.roster.wireSession(sessionId),
+          );
         } catch {
           throw new ApiError(
             502,

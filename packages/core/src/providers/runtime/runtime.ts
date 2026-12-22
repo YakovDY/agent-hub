@@ -21,6 +21,7 @@ import type {
   ProviderNotice,
   ProviderState,
   Session,
+  TextCatalogue,
   UsageSnapshot,
 } from "@agent-hub/contract";
 import { ProviderReport } from "@agent-hub/contract/provider";
@@ -227,6 +228,18 @@ export interface RuntimeOptions {
 /** Extra time an inline `reconcile` op gets beyond the core's budget before it is cut. */
 const RECONCILE_SLACK_MS = 1000;
 
+/** FB-83 R5: the control ops that go on to another computer, and their limits there. */
+export const MACHINE_COMMAND_OPS: ReadonlySet<OpName> = new Set([
+  "session.message",
+  "session.interrupt",
+  "session.stop",
+  "session.launch",
+  "session.continue",
+  "session.setModel",
+]);
+export const MACHINE_COMMAND_TIMEOUT_MS = 15_000;
+export const MACHINE_LAUNCH_TIMEOUT_MS = 60_000;
+
 type Transport = "builtin" | "inline" | "worker";
 
 interface PendingOp {
@@ -257,6 +270,8 @@ interface Entry {
   /** FB-83: first-party package with `ownsProjects`: its sessions are another computer's. */
   ownsProjects: boolean;
   link: MachineLinkStatus | null;
+  /** FB-83 R5: a machine's `texts.changed`, in place of its `hello` catalogue. */
+  texts: TextCatalogue | null;
   /** Taken out by `removeInstance`: it only still answers its `stop`. */
   removed: boolean;
   protocol: 1 | 2 | null;
@@ -548,6 +563,7 @@ export class ProviderRuntime {
       machine: false,
       ownsProjects: false,
       link: null,
+      texts: null,
       removed: false,
       protocol: null,
       name: null,
@@ -1033,6 +1049,7 @@ export class ProviderRuntime {
       }
       const { manifest } = hello.data;
       entry.manifest = manifest;
+      entry.texts = null;
       entry.name = manifest.name;
       if (negotiate(manifest.api) !== 2) {
         this.switchOff(entry, "api_unsupported", manifest.id);
@@ -1371,6 +1388,14 @@ export class ProviderRuntime {
         this.publish(entry);
         return;
       }
+      case "texts.changed":
+        if (!entry.machine) {
+          this.invalid(entry, ev);
+          return;
+        }
+        entry.texts = (data as EventData<"texts.changed">).texts;
+        this.publish(entry);
+        return;
       case "projects.report":
         if (!entry.ownsProjects) {
           this.invalid(entry, ev);
@@ -1691,6 +1716,12 @@ export class ProviderRuntime {
     if (explicit !== undefined) return explicit;
     const fixed = OP_TIMEOUT_MS[op as keyof typeof OP_TIMEOUT_MS];
     if (typeof fixed === "number") return fixed;
+    // FB-83 R5: a command for another computer has its own deadline in the plugin, below these.
+    if (entry.machine && MACHINE_COMMAND_OPS.has(op)) {
+      return op === "session.launch" || op === "session.continue"
+        ? MACHINE_LAUNCH_TIMEOUT_MS
+        : MACHINE_COMMAND_TIMEOUT_MS;
+    }
     const options = entry.id === null ? undefined : this.options.providerOptions[entry.id];
     if (op === "session.launch" || op === "session.continue") {
       // The plugin's own launch deadline starts after its prechecks and a take-over (up to 15 s).
@@ -1718,7 +1749,8 @@ export class ProviderRuntime {
     if (entry.protocol !== 2 || entry.transport === "builtin")
       throw new ProviderCallError("unknown_op");
     if (entry.off || (entry.state !== "on" && entry.state !== "starting")) {
-      throw new ProviderCallError("gone");
+      // Nothing was sent to the plugin: the caller may say so.
+      throw new ProviderCallError("gone", undefined, { details: { sent: false } });
     }
     const started = this.now();
     let value: unknown;
@@ -1788,6 +1820,11 @@ export class ProviderRuntime {
     return this.entries.find((entry) => entry.id === provider && !entry.resolveFailed);
   }
 
+  /** FB-83: a first-party `machine` package: its ops go to another computer. */
+  isMachine(provider: string): boolean {
+    return this.find(provider)?.machine === true;
+  }
+
   has(provider: string): boolean {
     return this.find(provider) !== undefined;
   }
@@ -1841,7 +1878,7 @@ export class ProviderRuntime {
       version: entry.manifest?.version ?? "1",
       state: entry.state,
       capabilities: entry.capabilities,
-      texts: entry.manifest?.texts ?? {},
+      texts: entry.texts ?? entry.manifest?.texts ?? {},
       notices: [...entry.notices.values()],
     };
   }

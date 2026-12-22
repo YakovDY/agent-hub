@@ -79,6 +79,24 @@ export function registerSteerCommands(
     });
   const projectOf = (sessionId: string): string | null =>
     roster.entry(sessionId)?.record.projectId ?? null;
+  /**
+   * The answer for a launch or continue whose session the roster lacks. FB-83 R5: another
+   * computer did run it, so it is never "could not be started" there.
+   */
+  const noSession = (
+    commandId: string,
+    target: { sessionId?: unknown; projectId?: unknown },
+  ): CommandOutcome =>
+    (ctx.machineCommands?.of(target) ?? null) === null
+      ? rejected(commandId, 502, ErrorCodes.launchFailed, "The agent could not be started.", {
+          stage: "init",
+        })
+      : rejected(
+          commandId,
+          502,
+          ErrorCodes.unknownOutcome,
+          "It is not known whether this command ran.",
+        );
   registerAsyncCommand(app, ctx, {
     name: CommandNames.sessionsLaunch,
     once: true,
@@ -111,15 +129,7 @@ export function registerSteerCommands(
       const session = roster.wireSession(outcome.sessionId);
       if (session === null) {
         if (outcome.answer) answers.abort(outcome.answer.pending);
-        return rejected(
-          body.commandId,
-          502,
-          ErrorCodes.launchFailed,
-          "The agent could not be started.",
-          {
-            stage: "init",
-          },
-        );
+        return noSession(body.commandId, { projectId: body.projectId });
       }
       if (outcome.answer) {
         answers.commit(outcome.answer.pending, {
@@ -164,13 +174,7 @@ export function registerSteerCommands(
       const session = roster.wireSession(outcome.sessionId);
       if (session === null) {
         if (outcome.answer) answers.abort(outcome.answer.pending);
-        return rejected(
-          body.commandId,
-          502,
-          ErrorCodes.launchFailed,
-          "The agent could not be started.",
-          { stage: "init" },
-        );
+        return noSession(body.commandId, { sessionId: body.sessionId });
       }
       if (outcome.answer) {
         answers.commit(outcome.answer.pending, {
@@ -282,7 +286,10 @@ export function registerSteerCommands(
           Object.keys(rest).length > 0 ? rest : undefined,
         );
       }
-      if (outcome.delivery === "plugin") {
+      // FB-83 R5: the other computer keeps its own records of the switch; none are written here.
+      if ((ctx.machineCommands?.of({ sessionId: body.sessionId }) ?? null) !== null) {
+        // Its plugin has handed the new values over with the session.
+      } else if (outcome.delivery === "plugin") {
         // The route answers only `ok`: the requested value is the applied one. The CLI's own
         // `/model` rows are the conversation's change item; this record relabels that one as
         // the hub's.

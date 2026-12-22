@@ -21,6 +21,7 @@ export const E2E_FILES = [
   "hooks",
   "launch",
   "machines",
+  "machines-control",
   "metrics",
   "outlive",
   "providers",
@@ -113,7 +114,7 @@ export const RULES: readonly Rule[] = [
       `^(packages/provider-remote-core/|${CORE}(domain/(machines[^/]*|foreign-[^/]*|owners)|api/(machines-routes|depth))\\.ts$)`,
     ),
     gate: NONE,
-    files: ["machines", "providers"],
+    files: ["machines", "machines-control", "providers"],
   },
   // FB-95: the sign-in state, the folder-trust answer and what reads them.
   {

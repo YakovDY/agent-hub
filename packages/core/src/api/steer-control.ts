@@ -171,7 +171,8 @@ export function gatewayControl(options: {
     projectRoot: string,
   ): Promise<SendRefused | null> => {
     const records = options.trust;
-    if (records === undefined) return null;
+    // FB-83 R5: another computer asks and records by itself; its own records say nothing here.
+    if (records === undefined || options.machineOf?.project(input.projectId) != null) return null;
     if (input.trustFolder === true) {
       records.markTrusted(input.projectId);
       return null;
@@ -331,6 +332,10 @@ export function gatewayControl(options: {
               ...(input.effort !== undefined ? { effort: input.effort } : {}),
               options: merged,
               ...(input.deviceId !== undefined ? { deviceId: input.deviceId } : {}),
+              ...(input.trustFolder !== undefined &&
+              (options.machineOf?.project(input.projectId) ?? null) !== null
+                ? { trustFolder: input.trustFolder }
+                : {}),
               ...commandOf(input),
             });
           } catch (error) {

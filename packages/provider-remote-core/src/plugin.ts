@@ -13,14 +13,16 @@ import {
 } from "@agent-hub/contract/provider/v2";
 import { ANSWER_THERE, CODE_OFFLINE, createAttention, type MachineAttention } from "./attention.ts";
 import { offline } from "./call.ts";
+import { type Control, createControl, notSent } from "./control.ts";
 import {
   createForwarder,
   type Forwarder,
   type ForwardHandle,
   NOTICE_SKIPPED,
-  REASON_READ_ONLY,
+  REASON_OUTDATED,
 } from "./forward.ts";
 import { type LinkDeps, type LinkRecord, RemoteLink } from "./link.ts";
+import { mirrorDescription } from "./mirrored.ts";
 import { createReads, type Reads } from "./reads.ts";
 import { createSubagents, type MachineSubagents } from "./subagents.ts";
 import { createWatcher, type Watcher } from "./watch.ts";
@@ -61,11 +63,18 @@ export function createRemotePlugin(instance: string, deps: PluginDeps = {}): Pro
   let watcher: Watcher | null = null;
   let attention: MachineAttention | null = null;
   let subagents: MachineSubagents | null = null;
+  let control: Control | null = null;
 
   /** A part that exists once the machine record came. */
   const part = <T>(value: T | null): T => {
     if (value === null) throw offline();
     return value;
+  };
+
+  /** A command before the machine record came: nothing of it left. */
+  const steer = (): Control => {
+    if (control === null) throw notSent();
+    return control;
   };
 
   const manifest: Manifest = {
@@ -74,25 +83,30 @@ export function createRemotePlugin(instance: string, deps: PluginDeps = {}): Pro
     version: "0.1.0",
     api: 2,
     agent: { name: "agent-hub" },
-    // Read and answer; nothing is started, written to or stopped there yet (R5), no files (R6).
+    // Everything the other hub offers for its sessions (each session's `steer` says it); no
+    // files (R6).
     capabilities: {
       sessions: true,
       subagents: { reported: true },
       conversation: { outline: true, subagentTraces: true, live: true },
       history: true,
-      // Only to say why there is no launch.
       launch: true,
+      continue: true,
+      message: true,
+      interrupt: true,
+      stop: true,
+      takeOver: true,
       attention: { permission: true, question: true },
       commands: true,
-      models: { effort: true },
+      models: { effort: true, switchRunning: true },
       usage: true,
       context: { categories: true },
       activity: { toolErrors: true, background: true },
     },
     texts: {
-      [REASON_READ_ONLY]: {
-        en: "Sessions of another computer can only be watched for now.",
-        uk: "Сесії іншого комп'ютера поки можна лише переглядати.",
+      [REASON_OUTDATED]: {
+        en: "Update the hub on that computer to control its sessions.",
+        uk: "Щоб керувати сесіями, оновіть хаб на тому комп'ютері.",
       },
       [CODE_OFFLINE]: {
         en: "That computer cannot be reached.",
@@ -127,6 +141,12 @@ export function createRemotePlugin(instance: string, deps: PluginDeps = {}): Pro
     subagents = createSubagents(made, ctx, forward);
     reads = createReads(made, ctx);
     watcher = createWatcher(made, ctx, reads);
+    control = createControl(made, instance, forward);
+    // Before the link is told `online` to the core, so it is offered nothing it would refuse.
+    mirrorDescription(made, ctx, {
+      texts: manifest.texts,
+      capabilities: manifest.capabilities,
+    });
     made.onStatus((status) => {
       if (status.link === "online") ctx.emit("link.changed", status);
     });
@@ -195,7 +215,14 @@ export function createRemotePlugin(instance: string, deps: PluginDeps = {}): Pro
       "history.list": (args) => part(reads).history(args),
       "commands.list": (args) => part(reads).commands(args),
       "models.list": (args) => part(reads).models(args),
-      "launch.describe": () => part(reads).launch(),
+      "launch.describe": (args) => part(control).describe(args),
+      "session.message": (args) => steer().message(args),
+      "session.interrupt": (args) => steer().interrupt(args),
+      "session.stop": (args) => steer().stopSession(args),
+      "session.setModel": (args) => steer().setModel(args),
+      "session.launch": (args) => steer().launch(args),
+      "session.continue": (args) => steer().continue(args),
+      "command.outcome": (args) => part(control).outcome(args),
       "usage.refresh": () => part(reads).usage(),
       "session.contextDetail": (args) => part(reads).context(args),
       "attention.detail": (args) => part(attention).detail(args),
@@ -206,6 +233,7 @@ export function createRemotePlugin(instance: string, deps: PluginDeps = {}): Pro
         if (cursorTimer) clearTimeout(cursorTimer);
         cursorTimer = null;
         watcher?.stop();
+        control?.stop();
         attention?.stop();
         subagents?.stop();
         reads?.stop();

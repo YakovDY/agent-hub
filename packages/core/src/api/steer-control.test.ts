@@ -172,6 +172,24 @@ describe("gatewayControl: launch and continue", () => {
       expect(marked).toEqual([]);
     });
 
+    it("leaves the question to the computer that owns the project, and passes the answer on", async () => {
+      const call = vi.fn(async () => ({ sessionId: "x" }));
+      const marked: string[] = [];
+      const port = gatewayControl({
+        ...launchOptions,
+        gateway: { call } as never,
+        machineOf: { project: () => "pc", session: () => "pc" },
+        trust: { known: () => true, markTrusted: (id) => marked.push(id) },
+      });
+      await port.launch({ projectId: "p1", prompt: "go" });
+      await port.launch({ projectId: "p1", prompt: "go", trustFolder: true });
+      expect(marked).toEqual([]);
+      expect(ops(call)).toEqual(["session.launch", "session.launch"]);
+      const sent = call.mock.calls.map((c) => (c as unknown as [unknown, unknown, object])[2]);
+      expect(sent[0]).not.toHaveProperty("trustFolder");
+      expect(sent[1]).toMatchObject({ trustFolder: true });
+    });
+
     it("stores the answer before launching with trustFolder, and asks nobody", async () => {
       const call = vi.fn(async () => ({ sessionId: "x" }));
       const { port, marked } = trusting(call);
