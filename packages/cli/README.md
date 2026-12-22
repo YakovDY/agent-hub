@@ -2,13 +2,13 @@
 
 The `agent-hub` command: install, setup, update, rollback, uninstall, pair, remote, restart, status, doctor.
 
-| Where | What |
-|---|---|
-| `bin/agent-hub.mjs` | the start file; it runs the built `dist/main.js` |
-| `src/main.ts` | the list of commands and the help text |
-| `src/commands/` | one file for each command |
-| `src/install/` | the steps of an installation: ports, files, service |
-| `src/doctor/` | the checks of `agent-hub doctor` |
+| Where               | What                                                |
+| ------------------- | --------------------------------------------------- |
+| `bin/agent-hub.mjs` | the start file; it runs the built `dist/main.js`    |
+| `src/main.ts`       | the list of commands and the help text              |
+| `src/commands/`     | one file for each command                           |
+| `src/install/`      | the steps of an installation: ports, files, service |
+| `src/doctor/`       | the checks of `agent-hub doctor`                    |
 
 After `npm run build`:
 

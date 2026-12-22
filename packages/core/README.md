@@ -4,15 +4,15 @@ The background process: it collects the state of all agents, keeps it, and serve
 
 It does not know how an interface looks. It imports nothing from the web client and answers every paired device by the same rules. **[`packages/contract`](../contract/README.md) is the border:** whatever an interface needs goes through API v1.
 
-| Folder or file | What it does |
-|---|---|
-| `src/main.ts` | the entry point |
-| `src/config.ts` | all settings of `config.json` with their defaults |
-| `src/api/` | HTTP routes, the event WebSocket, pairing and tokens; `access.ts` says what each kind of device may do |
-| `src/domain/` | the logic: projects, sessions, requests, watchdog, history, updates |
-| `src/providers/` | starts plugins, checks what they say, routes operations to them |
-| `src/store/`, `migrations/` | the SQLite database |
-| `fixtures/` | recorded message shapes of Claude Code versions, without content |
+| Folder or file              | What it does                                                                                           |
+| --------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `src/main.ts`               | the entry point                                                                                        |
+| `src/config.ts`             | all settings of `config.json` with their defaults                                                      |
+| `src/api/`                  | HTTP routes, the event WebSocket, pairing and tokens; `access.ts` says what each kind of device may do |
+| `src/domain/`               | the logic: projects, sessions, requests, watchdog, history, updates                                    |
+| `src/providers/`            | starts plugins, checks what they say, routes operations to them                                        |
+| `src/store/`, `migrations/` | the SQLite database                                                                                    |
+| `fixtures/`                 | recorded message shapes of Claude Code versions, without content                                       |
 
 ## Run
 

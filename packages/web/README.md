@@ -4,17 +4,17 @@ Our web client: the desktop page, the phone pages and the meadow. React, PixiJS 
 
 It is one possible interface, not a part of the core. It knows the hub only through API v1 of [`packages/contract`](../contract/README.md) and has no rights that another interface would not get. If you want something completely different, build your own instead of bending this one: see [Extend it](../../README.md#extend-it). This page is about changing **this** client.
 
-| Where | What |
-|---|---|
-| `index.html`, `src/main.tsx`, `src/App.tsx` | the desktop page |
-| `m/index.html`, `src/phone/` | the phone pages |
-| `src/api/` | everything that is asked of the hub |
-| `src/auth/` | the device key and sign-in |
-| `src/state/` | the state, kept fresh by events |
-| `src/components/`, `src/pages/` | the screens |
-| `src/theme/` | colours |
-| `src/meadow/` | the meadow |
-| `src/i18n/uk.ts` | every text of the interface |
+| Where                                       | What                                |
+| ------------------------------------------- | ----------------------------------- |
+| `index.html`, `src/main.tsx`, `src/App.tsx` | the desktop page                    |
+| `m/index.html`, `src/phone/`                | the phone pages                     |
+| `src/api/`                                  | everything that is asked of the hub |
+| `src/auth/`                                 | the device key and sign-in          |
+| `src/state/`                                | the state, kept fresh by events     |
+| `src/components/`, `src/pages/`             | the screens                         |
+| `src/theme/`                                | colours                             |
+| `src/meadow/`                               | the meadow                          |
+| `src/i18n/uk.ts`                            | every text of the interface         |
 
 ## Run and test
 
@@ -55,13 +55,13 @@ The theme tests check that text has a contrast of at least 4.5:1 and borders 3:1
 
 **There is no setting and no plugin for this. You edit the code of this client and build it again.** With each new version of the hub you bring your changes along. It helps that the parts are separate:
 
-| You want | Look at |
-|---|---|
-| another animation for a state | `src/meadow/model/status-map.ts`: one file from state to animation |
-| other creatures or grass | `src/meadow/art/`: `shapes.ts`, `palette.ts`, `grass.ts` and the `*-frames.ts` files. The pictures are drawn by code; there are no image files |
-| other movement | `src/meadow/model/` |
-| another drawing library | `src/meadow/render/renderer.ts`: write a `MeadowRenderer`. Only `render/pixi/` knows PixiJS |
-| something else in place of the meadow | `src/App.tsx` loads `src/meadow/Meadow.tsx` as one component. Put your component there |
+| You want                              | Look at                                                                                                                                        |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| another animation for a state         | `src/meadow/model/status-map.ts`: one file from state to animation                                                                             |
+| other creatures or grass              | `src/meadow/art/`: `shapes.ts`, `palette.ts`, `grass.ts` and the `*-frames.ts` files. The pictures are drawn by code; there are no image files |
+| other movement                        | `src/meadow/model/`                                                                                                                            |
+| another drawing library               | `src/meadow/render/renderer.ts`: write a `MeadowRenderer`. Only `render/pixi/` knows PixiJS                                                    |
+| something else in place of the meadow | `src/App.tsx` loads `src/meadow/Meadow.tsx` as one component. Put your component there                                                         |
 
 `Meadow.tsx` takes no properties. It reads the sessions, the selected session and the commands directly from the client's stores (`src/app-state.ts`, `src/router.ts`, `src/meadow/commands.ts`). Your component would do the same.
 

@@ -2,15 +2,15 @@
 
 Tools for developing and releasing the hub. A user of the hub needs none of them except the installers.
 
-| Folder or file | What it does | Run it |
-|---|---|---|
-| `dev.ts` | a development hub with live reload | `npm run dev` |
-| `install/` | `install.sh` and `install.ps1`, which users download | see [the main README](../README.md#install) |
-| `release/` | builds, signs, checks and publishes a release | `npm run release:build` and others |
-| `agent-drift/` | shows what changed in a new version of Claude Code | `npm run agent:drift` |
-| `guard/` | wakes sessions after a usage limit and stops long unattended runs on your conditions | `node scripts/guard/guard.mjs --help` |
-| `linux-ci/` | the Linux checks in Docker, on a Mac | `scripts/linux-ci/run.sh my-label` |
-| `bench/` | single measurements | see the comment in the file |
+| Folder or file | What it does                                                                         | Run it                                      |
+| -------------- | ------------------------------------------------------------------------------------ | ------------------------------------------- |
+| `dev.ts`       | a development hub with live reload                                                   | `npm run dev`                               |
+| `install/`     | `install.sh` and `install.ps1`, which users download                                 | see [the main README](../README.md#install) |
+| `release/`     | builds, signs, checks and publishes a release                                        | `npm run release:build` and others          |
+| `agent-drift/` | shows what changed in a new version of Claude Code                                   | `npm run agent:drift`                       |
+| `guard/`       | wakes sessions after a usage limit and stops long unattended runs on your conditions | `node scripts/guard/guard.mjs --help`       |
+| `linux-ci/`    | the Linux checks in Docker, on a Mac                                                 | `scripts/linux-ci/run.sh my-label`          |
+| `bench/`       | single measurements                                                                  | see the comment in the file                 |
 
 To make an unsigned bundle for yourself, from a clean checkout:
 

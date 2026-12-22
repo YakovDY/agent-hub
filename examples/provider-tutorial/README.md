@@ -2,13 +2,13 @@
 
 The code of the guide in [`docs/plugins`](../../docs/plugins/README.md).
 
-| File | What it is |
-|---|---|
-| `minimal.ts` | the smallest plugin that works: it shows one session |
-| `tiny-agent.ts` | "Tiny Agent", an invented agent in memory. Replace it with a connection to yours |
-| `plugin.ts` | the plugin for it: sessions, chat, sending, requests, subagents, usage, models, launch, history |
-| `harness.ts` | plays the hub in tests and checks every message with the hub's schemas |
-| `plugin.test.ts` | the tests |
+| File             | What it is                                                                                      |
+| ---------------- | ----------------------------------------------------------------------------------------------- |
+| `minimal.ts`     | the smallest plugin that works: it shows one session                                            |
+| `tiny-agent.ts`  | "Tiny Agent", an invented agent in memory. Replace it with a connection to yours                |
+| `plugin.ts`      | the plugin for it: sessions, chat, sending, requests, subagents, usage, models, launch, history |
+| `harness.ts`     | plays the hub in tests and checks every message with the hub's schemas                          |
+| `plugin.test.ts` | the tests                                                                                       |
 
 From the root of the repository, after `npm ci` and `npm run build`:
 

@@ -2,13 +2,13 @@
 
 A small process around each Claude Code session that was started or continued from the hub. It runs the Claude Agent SDK and talks to the core over a local socket (a named pipe on Windows). Because it is a process of its own, the session goes on when the core restarts or updates.
 
-| Where | What |
-|---|---|
-| `src/main.ts` | the entry point; its comment lists the exit codes |
-| `src/host.ts` | the session itself |
-| `src/server.ts` | the socket and its messages |
+| Where                  | What                                                         |
+| ---------------------- | ------------------------------------------------------------ |
+| `src/main.ts`          | the entry point; its comment lists the exit codes            |
+| `src/host.ts`          | the session itself                                           |
+| `src/server.ts`        | the socket and its messages                                  |
 | `src/swttch-holder.ts` | tells the Swttch editor plugin that the session is held here |
-| `test/fake-claude.mjs` | a stand-in for Claude Code in tests |
+| `test/fake-claude.mjs` | a stand-in for Claude Code in tests                          |
 
 The messages are described in `@agent-hub/contract/host`. The core starts this process; you do not start it by hand.
 

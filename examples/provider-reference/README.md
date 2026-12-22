@@ -2,11 +2,11 @@
 
 A plugin that uses every ability of plugin protocol v2, with a fake agent behind it. It is an example to look things up in, and also the plugin of the hub's end-to-end tests. If you are new, read the [guide](../../docs/plugins/README.md) first.
 
-| File | What it is |
-|---|---|
-| `plugin.ts` | the plugin. Blocks marked "delete this block if your agent has no X" can go one by one |
-| `fake-agent.ts` | the fake agent: a separate process with a socket. A test can make it say anything, crash or send nonsense |
-| `plugin.test.ts` | tests without a hub |
+| File             | What it is                                                                                                |
+| ---------------- | --------------------------------------------------------------------------------------------------------- |
+| `plugin.ts`      | the plugin. Blocks marked "delete this block if your agent has no X" can go one by one                    |
+| `fake-agent.ts`  | the fake agent: a separate process with a socket. A test can make it say anything, crash or send nonsense |
+| `plugin.test.ts` | tests without a hub                                                                                       |
 
 ## Run it
 

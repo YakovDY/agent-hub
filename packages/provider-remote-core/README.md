@@ -2,13 +2,13 @@
 
 The link to a hub on another computer. It is a plugin whose "agent" is another core: it reads that core's API v1 and shows its projects and sessions here. Each linked computer gets its own copy of the plugin in its own thread.
 
-| Where | What |
-|---|---|
-| `src/plugin.ts` | the entry point |
-| `src/link.ts` | the connection: sign-in, events, loss and return |
-| `src/mirror.ts` | turns the other hub's state into events for this one |
-| `src/attention.ts`, `src/subagents.ts`, `src/reads.ts` | requests, subagents, conversations |
-| `src/pace.ts`, `src/limiter.ts` | slows down a burst from the other side |
+| Where                                                  | What                                                 |
+| ------------------------------------------------------ | ---------------------------------------------------- |
+| `src/plugin.ts`                                        | the entry point                                      |
+| `src/link.ts`                                          | the connection: sign-in, events, loss and return     |
+| `src/mirror.ts`                                        | turns the other hub's state into events for this one |
+| `src/attention.ts`, `src/subagents.ts`, `src/reads.ts` | requests, subagents, conversations                   |
+| `src/pace.ts`, `src/limiter.ts`                        | slows down a burst from the other side               |
 
 Works today: seeing projects and sessions, reading conversations live, answering requests. In work: launching and writing on the other computer.
 
