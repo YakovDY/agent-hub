@@ -1,17 +1,24 @@
 import {
   CommandNames,
+  type DeviceRight,
   DevicesAnswerPairRequestAccepted,
+  DevicesSetRightsAccepted,
+  FolderListing,
   MachineDiscovery,
   MachineList,
   MachinesCancelPairingAccepted,
   MachinesPairAccepted,
   MachinesReconnectAccepted,
+  MachinesRegisterProjectAccepted,
   MachinesRemoveAccepted,
   MachinesRenameAccepted,
+  MachinesRequestRightsAccepted,
   PairRequestList,
+  type Project,
   RemoteAccess,
   RemoteDisableAccepted,
   RemoteEnableAccepted,
+  type SlimeShape,
 } from "@agent-hub/contract";
 import { requestJson, sendCommand } from "./client.ts";
 
@@ -86,10 +93,12 @@ export async function answerPairRequest(
   token: string,
   requestId: string,
   accept: boolean,
+  /** The rights the dialog named (FB-104): only these are granted. */
+  rights?: readonly DeviceRight[],
 ): Promise<void> {
   await sendCommand(
     CommandNames.devicesAnswerPairRequest,
-    { requestId, accept },
+    { requestId, accept, ...(accept && rights?.length ? { rights } : {}) },
     { token, schema: DevicesAnswerPairRequestAccepted },
   );
 }
@@ -105,4 +114,59 @@ export async function setRemoteAccess(token: string, on: boolean): Promise<Remot
     { token, schema: on ? RemoteEnableAccepted : RemoteDisableAccepted, timeoutMs: 60_000 },
   );
   return result.remote;
+}
+
+/** `devices.setRights` (FB-104): replaces what a paired hub may do beyond its role. */
+export async function setDeviceRights(
+  token: string,
+  deviceId: string,
+  rights: readonly DeviceRight[],
+): Promise<void> {
+  await sendCommand(
+    CommandNames.devicesSetRights,
+    { deviceId, rights },
+    { token, schema: DevicesSetRightsAccepted },
+  );
+}
+
+/** Above the core's limit for the other computer's answer. */
+const THERE_TIMEOUT_MS = 20_000;
+
+/** The folders of another computer (FB-104); no `path`: its home, an empty one: its drives. */
+export function listMachineFolders(
+  token: string,
+  id: string,
+  path: string | undefined,
+  hidden: boolean,
+): Promise<FolderListing> {
+  const query = new URLSearchParams();
+  if (path !== undefined) query.set("path", path);
+  if (hidden) query.set("hidden", "1");
+  const suffix = query.size > 0 ? `?${query.toString()}` : "";
+  return requestJson(`/api/v1/machines/${encodeURIComponent(id)}/folders${suffix}`, {
+    token,
+    schema: FolderListing,
+    timeoutMs: THERE_TIMEOUT_MS,
+  });
+}
+
+export async function registerMachineProject(
+  token: string,
+  input: { id: string; path: string; name?: string; color?: string; shape?: SlimeShape },
+): Promise<Project> {
+  const { result } = await sendCommand(CommandNames.machinesRegisterProject, input, {
+    token,
+    schema: MachinesRegisterProjectAccepted,
+    timeoutMs: THERE_TIMEOUT_MS,
+  });
+  return result.project;
+}
+
+/** Asks the user of that computer to allow folders and projects. */
+export async function requestMachineRights(token: string, id: string): Promise<void> {
+  await sendCommand(
+    CommandNames.machinesRequestRights,
+    { id, rights: ["projects"] },
+    { token, schema: MachinesRequestRightsAccepted, timeoutMs: THERE_TIMEOUT_MS },
+  );
 }

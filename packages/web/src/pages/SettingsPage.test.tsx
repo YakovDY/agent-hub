@@ -32,6 +32,7 @@ describe("device kinds", () => {
           { ...BASE, deviceId: "dev_2", name: "Pixel", current: false, kind: "phone" },
         ]}
         onRevoke={() => {}}
+        onTakeRights={() => {}}
       />,
     );
     expect(html).toContain('data-kind="desk"');

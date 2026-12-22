@@ -1,6 +1,7 @@
 import type { Device } from "@agent-hub/contract";
 import { useCallback, useEffect, useState } from "react";
 import { listDevices, revokeDevice } from "../api/devices.ts";
+import { setDeviceRights } from "../api/machines.ts";
 import { fetchMeta } from "../api/meta.ts";
 import { events, useSession } from "../app-state.ts";
 import { session } from "../auth/session.ts";
@@ -72,6 +73,15 @@ export function PhoneSettings() {
     });
   }, [reload]);
 
+  async function takeRights(device: Device) {
+    try {
+      await session.authed((token) => setDeviceRights(token, device.deviceId, []));
+      reload();
+    } catch {
+      setError(t("phone.devicesFailed"));
+    }
+  }
+
   async function revoke(device: Device) {
     const confirmText = device.current
       ? t("phone.revokeConfirm", { name: device.name })
@@ -107,7 +117,7 @@ export function PhoneSettings() {
       <SettingsCard title={t("settings.devices")}>
         {error && <p className="error">{error}</p>}
         {devices === null && !error && <p className="muted">{t("common.loading")}</p>}
-        {devices && <DevicesList devices={devices} onRevoke={revoke} />}
+        {devices && <DevicesList devices={devices} onRevoke={revoke} onTakeRights={takeRights} />}
         <DevicePairing remoteOrigin={remoteOrigin} />
       </SettingsCard>
       <UpdatesCard />

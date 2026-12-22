@@ -60,8 +60,8 @@ describe("owner routing (FB-83, AD-119)", () => {
       // The column, and the wire.
       "core/src/store/projects.ts": 9,
       "core/src/store/sessions.ts": 5,
-      // Claude's ports, all filled from `localRoot`.
-      "provider-claude/src/wiring.ts": 3,
+      // Claude's ports, filled from `localRoot` or `roots()`, which leaves machines' out.
+      "provider-claude/src/wiring.ts": 4,
     });
   });
 

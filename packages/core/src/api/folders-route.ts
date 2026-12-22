@@ -10,7 +10,7 @@ import { folderRunner } from "../domain/folders-child.ts";
 import { listProjects, localRoot } from "../store/projects.ts";
 import { ApiError } from "./errors.ts";
 import { PATH_STATUS } from "./project-commands.ts";
-import { requireToken } from "./request-auth.ts";
+import { requireToken, rightMissing } from "./request-auth.ts";
 import type { ApiContext } from "./server.ts";
 
 const FAILURE: Record<FolderFailure, { status: number; message: string }> = {
@@ -41,6 +41,10 @@ export function registerFoldersRoute(app: FastifyInstance, ctx: ApiContext): voi
           return rootPath === null ? [] : [{ rootPath, name: row.name }];
         }),
       });
+      // FB-104: taken back, or the pairing ended, while the folder was read.
+      if (request.deviceRole === "core" && !ctx.auth.hasRight(request.deviceId ?? "", "projects")) {
+        throw rightMissing(false);
+      }
       if (!result.ok) {
         ctx.log.info("folders_listed", { result: result.code, count: 0 });
         const { status, message } = FAILURE[result.code];

@@ -254,12 +254,16 @@ export interface TestApiOptions {
   remote?: NonNullable<ApiContext["remote"]>;
   /** FB-83: the service behind `/machines*` and `machines.*`. */
   machines?: NonNullable<ApiContext["machines"]>;
+  /** FB-104: folders and projects of another computer. */
+  machineProjects?: NonNullable<ApiContext["machineProjects"]>;
   /** FB-49 P6: the launch candidates route. */
   launch?: NonNullable<ApiContext["launch"]>;
   /** FB-64: the update service behind `GET /updates` and `updates.*`. */
   updates?: NonNullable<ApiContext["updates"]>;
   /** FB-49 P11: the session context route's reader. */
   sessionContext?: NonNullable<ApiContext["sessionContext"]>;
+  /** The folder listing (default: the real child process). */
+  folderRunner?: NonNullable<ApiContext["folderRunner"]>;
   /** Web Push config over the defaults: `enabled`, `endpointHosts`, `delayMs`. */
   push?: { enabled?: boolean; endpointHosts?: string[]; delayMs?: number };
   /**
@@ -684,9 +688,11 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     ...(options.onRoute ? { onRoute: options.onRoute } : {}),
     ...(options.remote ? { remote: options.remote } : {}),
     ...(options.machines ? { machines: options.machines } : {}),
+    ...(options.machineProjects ? { machineProjects: options.machineProjects } : {}),
     ...(options.launch ? { launch: options.launch } : {}),
     ...(options.usage ? { usage: options.usage } : {}),
     ...(options.updates ? { updates: options.updates } : {}),
+    ...(options.folderRunner ? { folderRunner: options.folderRunner } : {}),
     ...(options.sessionContext ? { sessionContext: options.sessionContext } : {}),
     push: {
       enabled: options.push?.enabled ?? true,

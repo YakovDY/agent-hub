@@ -14,6 +14,7 @@ import { homedir, hostname } from "node:os";
 import {
   CORE_CONTROL_FEATURE,
   CORE_LINK_FEATURE,
+  CORE_PROJECTS_FEATURE,
   EventTypes,
   isAccountAlert,
   type Meta,
@@ -51,11 +52,13 @@ import { ConversationHub } from "./domain/conversation-hub.ts";
 import { stopFolderRunner } from "./domain/folders-child.ts";
 import {
   applyProjectsReport,
+  chooseForeignLook,
   type ForeignProjectsDeps,
   forgetMachineProjects,
 } from "./domain/foreign-projects.ts";
 import { ProjectHistory } from "./domain/history.ts";
 import { InterfaceReader } from "./domain/interface-child.ts";
+import { MachineProjects } from "./domain/machine-projects.ts";
 import { Machines } from "./domain/machines.ts";
 import { FLUSH_INTERVAL_MS, type MeasuredSignal, Metrics } from "./domain/metrics/index.ts";
 import { historyProject, Owners } from "./domain/owners.ts";
@@ -1163,7 +1166,7 @@ async function boot(): Promise<Running> {
     coreVersion: info.coreVersion,
     epoch,
     remoteOrigin,
-    features: [CORE_LINK_FEATURE, CORE_CONTROL_FEATURE],
+    features: [CORE_LINK_FEATURE, CORE_CONTROL_FEATURE, CORE_PROJECTS_FEATURE],
     os: coreOs(),
   };
   const remoteAccess = new RemoteAccessService({
@@ -1296,6 +1299,12 @@ async function boot(): Promise<Running> {
       updates,
       remote: remoteAccess,
       machines,
+      machineProjects: new MachineProjects({
+        machines,
+        call: (provider, op, args) => gateway.call({ provider }, op, args),
+        choose: (owner, remoteId, look) =>
+          chooseForeignLook(foreignProjects, owner, remoteId, look),
+      }),
       sessionContext: (sessionId) =>
         gateway.call({ sessionId }, "session.contextDetail", { sessionId }),
       push: {

@@ -169,7 +169,7 @@ describe("agent-hub-core boot (real process)", { timeout: 30_000 }, () => {
       apiVersion: 1,
       minClientVersion: "0.1.0",
       coreVersion: corePackage.version,
-      features: ["core-link-1", "core-control-1"],
+      features: ["core-link-1", "core-control-1", "core-projects-1"],
     });
     expect(meta.epoch).toMatch(/^ep_[0-9A-HJKMNP-TV-Z]{26}$/);
 
@@ -217,7 +217,7 @@ describe("agent-hub-core boot (real process)", { timeout: 30_000 }, () => {
 
     const db = new Database(join(home, "hub.db"), { readOnly: true });
     try {
-      expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 30 });
+      expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 31 });
       expect(db.prepare("PRAGMA journal_mode").get()).toEqual({ journal_mode: "wal" });
       const tables = db
         .prepare(

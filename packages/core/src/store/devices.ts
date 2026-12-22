@@ -1,6 +1,7 @@
 import {
   type Device,
   type DeviceOrigin,
+  DeviceRight,
   type DeviceRole,
   deviceKindOf,
   type FormFactor,
@@ -23,6 +24,8 @@ export interface DeviceRow {
   push: boolean;
   /** FB-83 (AD-121); absent on insert means `person`. */
   role?: DeviceRole;
+  /** FB-104: granted by this computer's user; absent on insert means none. */
+  rights?: readonly DeviceRight[];
 }
 
 interface RawDeviceRow {
@@ -36,6 +39,15 @@ interface RawDeviceRow {
   form_factor: FormFactor;
   has_push: number;
   role: string;
+  rights: string;
+}
+
+/** Only the rights this version knows count. */
+function parseRights(text: string): DeviceRight[] {
+  return text.split(" ").flatMap((word) => {
+    const right = DeviceRight.safeParse(word);
+    return right.success ? [right.data] : [];
+  });
 }
 
 /** Every device query selects the row plus whether a push subscription exists. */
@@ -55,6 +67,7 @@ function fromRaw(raw: RawDeviceRow): DeviceRow {
     push: raw.has_push === 1,
     // Anything but the two known roles gets the lesser one.
     role: raw.role === "person" ? "person" : "core",
+    rights: parseRights(raw.rights),
   };
 }
 
@@ -71,12 +84,13 @@ export function toWireDevice(row: DeviceRow, current: boolean): Device {
     kind: deviceKindOf(row.origin, row.formFactor),
     push: row.push ? "on" : "off",
     ...(row.role === "core" ? { role: "core" as const } : {}),
+    ...(row.role === "core" && row.rights?.length ? { rights: [...row.rights] } : {}),
   };
 }
 
 export function insertDevice(db: Db, row: DeviceRow): void {
   db.prepare(
-    "INSERT INTO devices (id, name, public_key_jwk, key_thumbprint, created_at, last_seen_at, origin, form_factor, role) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO devices (id, name, public_key_jwk, key_thumbprint, created_at, last_seen_at, origin, form_factor, role, rights) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
   ).run(
     row.id,
     row.name,
@@ -87,6 +101,7 @@ export function insertDevice(db: Db, row: DeviceRow): void {
     row.origin,
     row.formFactor,
     row.role ?? "person",
+    (row.rights ?? []).join(" "),
   );
 }
 
@@ -109,6 +124,19 @@ export function deviceRole(db: Db, id: string): DeviceRole | null {
     | undefined;
   if (!raw) return null;
   return raw.role === "person" ? "person" : "core";
+}
+
+/** Whether the device has this right now (FB-104; read on every request). */
+export function hasDeviceRight(db: Db, id: string, right: DeviceRight): boolean {
+  const raw = db.prepare("SELECT rights FROM devices WHERE id = ?").get(id) as
+    | { rights: string }
+    | undefined;
+  return raw !== undefined && parseRights(raw.rights).includes(right);
+}
+
+/** Replaces the rights of a device. */
+export function setDeviceRights(db: Db, id: string, rights: readonly DeviceRight[]): void {
+  db.prepare("UPDATE devices SET rights = ? WHERE id = ?").run([...new Set(rights)].join(" "), id);
 }
 
 /** Whether a person ever has a device here who could confirm a pair request (FB-99). */

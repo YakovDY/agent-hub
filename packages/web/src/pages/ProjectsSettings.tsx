@@ -16,7 +16,9 @@ import {
 } from "react";
 import { HexColorPicker } from "react-colorful";
 import { ApiError, NetworkError } from "../api/client.ts";
+import { listMachineFolders, registerMachineProject } from "../api/machines.ts";
 import {
+  listFolders,
   registerProject,
   removeProject,
   setProjectActive,
@@ -24,12 +26,16 @@ import {
 } from "../api/projects.ts";
 import { useRoster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
+import { ComputerPicker, computerBlockedText } from "../components/ComputerPicker.tsx";
 import { FolderBrowser } from "../components/FolderBrowser.tsx";
 import { type IdleChange, IdleSettings } from "../components/IdleSettings.tsx";
 import { MachineLabel } from "../components/MachineLabel.tsx";
+import { useNow } from "../components/SessionRow.tsx";
 import { SettingsCard } from "../components/SettingsCard.tsx";
 import { Toggle } from "../components/Toggle.tsx";
+import { useProjectRight } from "../components/use-project-right.ts";
 import { type PlainKey, t } from "../i18n/uk.ts";
+import { loadMachines } from "../machines-wiring.ts";
 import { useMeadowSettings } from "../meadow-settings/store.ts";
 import {
   checkProjectPath,
@@ -40,6 +46,7 @@ import {
 import { effectiveProviders, providerOf, type WebProvider } from "../providers/capabilities.ts";
 import { projectMachine } from "../providers/machines.ts";
 import { useProviders } from "../providers/use-providers.ts";
+import { useMachines } from "../state/machines.ts";
 
 /** What the core's rejection codes mean to the user; the code itself is always shown. */
 const CODE_TEXT: Record<string, PlainKey> = {
@@ -54,6 +61,15 @@ const CODE_TEXT: Record<string, PlainKey> = {
   sleep_sweep_invalid: "errors.project.sleep_sweep_invalid",
   project_not_found: "errors.project.project_not_found",
   bad_request: "errors.project.bad_request",
+  // FB-104: a project of another computer.
+  right_missing: "errors.project.right_missing",
+  unknown_outcome: "errors.project.unknown_outcome",
+  machine_not_found: "errors.project.machine_not_found",
+  machine_unreachable: "errors.project.machine_unreachable",
+  machine_outdated: "errors.project.machine_outdated",
+  hub_outdated: "errors.project.hub_outdated",
+  pairing_unavailable: "errors.project.pairing_unavailable",
+  rate_limited: "errors.project.rate_limited",
 };
 
 export function projectFailureText(error: unknown): string {
@@ -178,14 +194,31 @@ export function ShapePicker({
   );
 }
 
-function RegisterForm({ shapes }: { shapes: boolean }) {
-  const { coreOs } = useRoster();
+export function RegisterForm({ shapes }: { shapes: boolean }) {
+  const { coreOs, epoch } = useRoster();
+  // FB-104: the computer the project is on; the picker shows once another one is paired.
+  const { support, items } = useMachines();
+  const machines = support === "yes" ? items : [];
+  const [chosenId, setChosenId] = useState<string | null>(null);
+  const machine = machines.find((item) => item.id === chosenId) ?? null;
+  const machineId = machine?.id ?? null;
+  const now = useNow(15_000);
+  const blocked = machine === null ? null : computerBlockedText(machine, now);
+  const right = useProjectRight(blocked === null ? machineId : null);
+  const os = machine === null ? coreOs : machine.os;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: read again after a core restart
+  useEffect(() => {
+    loadMachines();
+  }, [epoch]);
   const [path, setPath] = useState("");
   const [name, setName] = useState("");
   const [color, setColor] = useState<string | null>(null);
-  const [shape, setShape] = useState<SlimeShape>("dome");
+  // Null until chosen: another computer's project then follows this hub's own rule.
+  const [shape, setShape] = useState<SlimeShape | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // FB-104: why the right could not be asked for; shown at its button.
+  const [askError, setAskError] = useState<string | null>(null);
   // FB-96: the path's wrong form, with the right path when it can be worked out.
   const [problem, setProblem] = useState<Extract<PathCheck, { ok: false }> | null>(null);
   // FB-97: the folder browser; `unsupported` once the core turned out to have no such route.
@@ -195,9 +228,42 @@ function RegisterForm({ shapes }: { shapes: boolean }) {
   const formId = useId();
   const pathRef = useRef<HTMLInputElement>(null);
   const browseRef = useRef<HTMLButtonElement>(null);
-  const formKey = pathFormKey(coreOs);
+  const formKey = pathFormKey(os);
   // The path the browser returned is used as it is (a folder name may end with a space).
   const chosenRef = useRef<string | null>(null);
+
+  /** A path belongs to one computer: it and the browser do not follow to another. */
+  function chooseComputer(id: string | null) {
+    setChosenId(id);
+    editPath("");
+    setError(null);
+    setAskError(null);
+    setBrowsing(false);
+    setUnsupported(false);
+  }
+
+  // The chosen computer was removed: its path must not be registered on this one.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when it goes away
+  useEffect(() => {
+    if (chosenId !== null && machine === null) chooseComputer(null);
+  }, [chosenId, machine === null]);
+
+  function loadFolders(folder: string | undefined, hidden: boolean) {
+    return session.authed((token) =>
+      machineId === null
+        ? listFolders(token, folder, hidden)
+        : listMachineFolders(token, machineId, folder, hidden),
+    );
+  }
+
+  async function askRight() {
+    setAskError(null);
+    try {
+      await right.ask();
+    } catch (failure) {
+      setAskError(projectFailureText(failure));
+    }
+  }
 
   function editPath(value: string) {
     setPath(value);
@@ -208,7 +274,7 @@ function RegisterForm({ shapes }: { shapes: boolean }) {
   async function submit(event: FormEvent) {
     event.preventDefault();
     const checked: PathCheck =
-      path === chosenRef.current ? { ok: true, path } : checkProjectPath(coreOs, path);
+      path === chosenRef.current ? { ok: true, path } : checkProjectPath(os, path);
     if (!checked.ok) {
       setError(null);
       setProblem(checked);
@@ -217,19 +283,29 @@ function RegisterForm({ shapes }: { shapes: boolean }) {
     setBusy(true);
     setError(null);
     try {
-      await session.authed((token) =>
-        registerProject(token, {
-          path: checked.path,
-          ...(name === "" ? {} : { name }),
-          ...(color === null ? {} : { color }),
-          shape,
-        }),
+      const look = {
+        path: checked.path,
+        ...(name === "" ? {} : { name }),
+        ...(color === null ? {} : { color }),
+      };
+      await session.authed<unknown>((token) =>
+        machineId === null
+          ? registerProject(token, { ...look, shape: shape ?? "dome" })
+          : registerMachineProject(token, {
+              ...look,
+              id: machineId,
+              ...(shape === null ? {} : { shape }),
+            }),
       );
       setPath("");
       setName("");
       setColor(null);
-      setShape("dome");
+      setShape(null);
     } catch (failure) {
+      if (failure instanceof ApiError && failure.code === "right_missing") {
+        right.missing();
+        return;
+      }
       setError(
         failure instanceof ApiError && failure.code === "bad_request"
           ? t("projects.pathRejected")
@@ -247,6 +323,33 @@ function RegisterForm({ shapes }: { shapes: boolean }) {
 
   return (
     <form className="form register" onSubmit={submit} aria-label={t("projects.registerForm")}>
+      {machines.length > 0 && (
+        <ComputerPicker machines={machines} value={machineId} now={now} onChange={chooseComputer} />
+      )}
+      {machine !== null && blocked !== null && (
+        <p className="muted" role="status">
+          {blocked}
+        </p>
+      )}
+      {machine !== null && right.right !== "ok" && (
+        <div className="right-missing" role="status">
+          {right.right === "asked" ? (
+            <p>{t("projects.rightAsked", { name: machine.label })}</p>
+          ) : (
+            <>
+              <p>{t("projects.rightMissing", { name: machine.label })}</p>
+              <button type="button" onClick={() => void askRight()}>
+                {t("projects.rightAsk")}
+              </button>
+              {askError && (
+                <p className="error" role="alert">
+                  {askError}
+                </p>
+              )}
+            </>
+          )}
+        </div>
+      )}
       <div className="path-field">
         <label htmlFor={pathId}>
           {formKey ? t("projects.directoryShort") : t("projects.directory")}
@@ -258,7 +361,7 @@ function RegisterForm({ shapes }: { shapes: boolean }) {
             name="path"
             value={path}
             onChange={(e) => editPath(e.target.value)}
-            placeholder={t(pathPlaceholderKey(coreOs))}
+            placeholder={t(pathPlaceholderKey(os))}
             aria-describedby={formKey ? `${formId}-form` : undefined}
             autoComplete="off"
             spellCheck={false}
@@ -268,7 +371,7 @@ function RegisterForm({ shapes }: { shapes: boolean }) {
             ref={browseRef}
             className="fb-open"
             aria-expanded={browsing}
-            disabled={unsupported}
+            disabled={unsupported || blocked !== null}
             onClick={() => setBrowsing(!browsing)}
           >
             {unsupported ? t("folders.chooseNeedsUpdate") : t("folders.choose")}
@@ -300,9 +403,15 @@ function RegisterForm({ shapes }: { shapes: boolean }) {
           </div>
         )}
       </div>
-      {browsing && !unsupported && (
+      {browsing && !unsupported && blocked === null && (
         <FolderBrowser
-          os={coreOs}
+          key={machineId ?? ""}
+          os={os}
+          load={loadFolders}
+          onRightMissing={() => {
+            right.missing();
+            setBrowsing(false);
+          }}
           startText={path}
           onClose={closeBrowser}
           onUnsupported={() => {
@@ -329,7 +438,7 @@ function RegisterForm({ shapes }: { shapes: boolean }) {
       <PalettePicker value={color} onChange={setColor} allowAuto label={t("projects.colour")} />
       {shapes && (
         <ShapePicker
-          value={shape}
+          value={shape ?? "dome"}
           onChange={setShape}
           color={color ?? (PALETTE[11] as string)}
           label={t("projects.shape")}
@@ -340,7 +449,7 @@ function RegisterForm({ shapes }: { shapes: boolean }) {
           {error}
         </p>
       )}
-      <button type="submit" disabled={busy}>
+      <button type="submit" disabled={busy || blocked !== null || right.right !== "ok"}>
         {t("projects.register")}
       </button>
     </form>

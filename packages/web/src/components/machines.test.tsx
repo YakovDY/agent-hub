@@ -564,6 +564,7 @@ describe("a pair request and a wrong clock on this device", () => {
     rosterState.current = { epoch: "ep", providers: null };
     const items = vi.spyOn(pairRequestsStore, "getState").mockReturnValue({
       items: [{ requestId: "pr_1", name: "desk", code: "482915", createdAt: T, expiresAt: T }],
+      rights: [],
     });
     expect(renderToStaticMarkup(<PairRequestDialog />)).toContain("482 915");
     items.mockRestore();

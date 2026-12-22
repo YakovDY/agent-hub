@@ -537,6 +537,62 @@ describe.skipIf(process.platform === "win32")(
       expect((await snap(a)).projects).toHaveLength(3);
     });
 
+    it("adds a project on the other computer, once its user allows it", async () => {
+      const added = e2eDir("machines-added");
+      const parent = join(added, "..");
+      const folders = () =>
+        a.client.http("GET", `/api/v1/machines/${pc}/folders?path=${encodeURIComponent(parent)}`);
+      const commandId = "cmd_01ARZ3NDEKTSV4RRFFQ69G5FAV";
+      const registerThere = () =>
+        a.client.command("machines.registerProject", {
+          commandId,
+          id: pc,
+          path: added,
+          name: "added from here",
+        });
+      // Paired before the right existed: nothing opened by itself.
+      expect(await folders()).toMatchObject({
+        status: 403,
+        body: { error: { code: "right_missing" } },
+      });
+
+      const asked = await a.client.command("machines.requestRights", {
+        id: pc,
+        rights: ["projects"],
+      });
+      expect(asked.status, JSON.stringify(asked.body)).toBe(200);
+      const request = PairRequestList.parse(
+        (await b.client.http("GET", "/api/v1/pair/requests")).body,
+      ).rightsRequests?.[0];
+      expect(request?.rights).toEqual(["projects"]);
+      expect((await folders()).status).toBe(403);
+      const granted = await b.client.command("devices.setRights", {
+        deviceId: request?.deviceId,
+        rights: ["projects"],
+      });
+      expect(granted.status, JSON.stringify(granted.body)).toBe(200);
+
+      const listed = await folders();
+      expect(listed.status, JSON.stringify(listed.body)).toBe(200);
+      expect(JSON.stringify(listed.body)).toContain("machines-added");
+
+      const first = await registerThere();
+      expect(first.status, JSON.stringify(first.body)).toBe(200);
+      // There before the command answered.
+      const here = (await theirs()).find((project) => project.name === "added from here");
+      expect(first.body).toMatchObject({ result: { project: { projectId: here?.projectId } } });
+      expect((await registerThere()).body).toEqual(first.body);
+      const onB = (await snap(b)).projects.filter((project) => project.rootPath === here?.rootPath);
+      expect(onB).toHaveLength(1);
+      // B's own project, not one that came back from A (depth one).
+      expect(onB[0]?.provider).toBeUndefined();
+      expect(await theirs()).toHaveLength(3);
+
+      const removed = await b.client.command("projects.remove", { projectId: onB[0]?.projectId });
+      expect(removed.status, JSON.stringify(removed.body)).toBe(200);
+      await until("gone here too", async () => (await theirs()).length === 2);
+    });
+
     it("goes unpaired on a revocation there, and a removal here takes everything", async () => {
       const devices = (await b.client.http("GET", "/api/v1/devices")).body as {
         items: Array<{ deviceId: string; role?: string }>;

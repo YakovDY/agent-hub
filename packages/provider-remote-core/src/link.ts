@@ -21,8 +21,10 @@ import {
   ControlFrame,
   CoreOs,
   EventEnvelope,
+  EventTypes,
   type MachineLink,
   type MachineLinkStatus,
+  type Project,
   Session,
 } from "@agent-hub/contract";
 import {
@@ -144,7 +146,9 @@ function readMeta(body: unknown): Meta {
     minClientVersion: meta.minClientVersion,
     coreVersion: meta.coreVersion.slice(0, 64),
     epoch: meta.epoch,
-    features: Array.isArray(meta.features) ? (meta.features as string[]) : [],
+    features: (Array.isArray(meta.features) ? meta.features : [])
+      .filter((feature): feature is string => typeof feature === "string" && feature.length <= 64)
+      .slice(0, 32),
     os: os.success ? os.data : null,
   };
 }
@@ -181,7 +185,6 @@ export class RemoteLink {
   private signing: Promise<string> | null = null;
   private key: Promise<CryptoKey> | null = null;
   private metaEpoch: string | null = null;
-  private remoteFeatures: readonly string[] = [];
   private lastSeen: number | null = null;
   private lastReauthAt: number | null = null;
   /** Events that arrive while a new snapshot is read; null: none is being read. */
@@ -221,14 +224,14 @@ export class RemoteLink {
     return this.current;
   }
 
+  /** What the other hub says it can do; empty until its meta was read. */
+  get features(): readonly string[] {
+    return this.current.features ?? [];
+  }
+
   /** The mirror; null until the first snapshot. It stays, unchanged, while the link is down. */
   get state(): RemoteState | null {
     return this.mirror.state;
-  }
-
-  /** What the other hub said it can do, at the last connection that read it. */
-  get features(): readonly string[] {
-    return this.remoteFeatures;
   }
 
   /**
@@ -267,6 +270,15 @@ export class RemoteLink {
   onSocket(listener: () => void): () => void {
     this.socketListeners.add(listener);
     return () => this.socketListeners.delete(listener);
+  }
+
+  /**
+   * A project the other hub just answered with: in the mirror before its event, so the next
+   * complete report does not leave it out (FB-104).
+   */
+  adoptProject(project: Project): void {
+    const change = this.mirror.apply(EventTypes.projectRegistered, { project });
+    if (change) this.changed(change);
   }
 
   // --- control ----------------------------------------------------------------------------
@@ -459,7 +471,7 @@ export class RemoteLink {
       if (gen !== this.gen) return;
       if (answer.status !== 200) throw new LinkError("unreachable");
       const meta = readMeta(answer.body);
-      const facts = { version: meta.coreVersion, os: meta.os };
+      const facts = { version: meta.coreVersion, os: meta.os, features: meta.features };
       if (meta.apiVersion > 1 || newerVersion(meta.minClientVersion, this.options.clientVersion)) {
         this.unusable("main_outdated", facts);
         return;
@@ -469,7 +481,6 @@ export class RemoteLink {
         return;
       }
       this.current = { ...this.current, ...facts };
-      this.remoteFeatures = meta.features;
       // A restarted core forgot its tokens.
       if (this.metaEpoch !== meta.epoch) this.token = null;
       this.metaEpoch = meta.epoch;
@@ -665,7 +676,8 @@ export class RemoteLink {
     const same =
       next.link === this.current.link &&
       next.version === this.current.version &&
-      next.os === this.current.os;
+      next.os === this.current.os &&
+      next.features?.join() === this.current.features?.join();
     this.current = next;
     if (same) return;
     for (const listener of this.stateListeners) listener(next);

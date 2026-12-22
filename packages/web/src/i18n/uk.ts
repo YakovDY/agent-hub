@@ -1280,6 +1280,32 @@ export const messages = {
     `Не вдалося прочитати запит з «${p.name}». Відповісти можна, коли він з’явиться.`,
   "errors.steerReason.machine_read_only": "Керувати сесіями іншого комп’ютера поки не можна.",
   "errors.steerReason.machine_offline": "Комп’ютер не в мережі.",
+  // FB-104: projects of another computer.
+  "projects.computer": "Комп’ютер",
+  "projects.thisComputer": "Цей комп’ютер",
+  "projects.rightMissing": (p: { name: string }) =>
+    `На «${p.name}» ще не дозволено переглядати теки й додавати проєкти.`,
+  "projects.rightAsk": "Попросити дозвіл",
+  "projects.rightAsked": (p: { name: string }) =>
+    `Запит надіслано. Підтвердьте його на «${p.name}».`,
+  "errors.project.right_missing": "На тому комп’ютері ще не дозволено додавати проєкти.",
+  "errors.project.unknown_outcome":
+    "Невідомо, чи проєкт додано. Перевірте список проєктів, перш ніж додавати ще раз.",
+  "errors.project.machine_not_found": "Цього комп’ютера вже немає у списку.",
+  "errors.project.machine_unreachable": "Той комп’ютер не відповідає.",
+  "errors.project.machine_outdated": "Оновіть хаб на тому комп’ютері.",
+  "errors.project.hub_outdated": "Спершу оновіть хаб тут.",
+  "errors.project.pairing_unavailable":
+    "На тому комп’ютері немає пристрою, з якого можна дати дозвіл.",
+  "errors.project.rate_limited": "Запит нещодавно відхилили. Спробуйте за хвилину.",
+  "pairRequest.whatProjects":
+    "Після дозволу він бачитиме ваші проєкти й розмови, відповідатиме на запити, запускатиме агентів і писатиме їм, переглядатиме назви тек і додаватиме проєкти на цьому комп’ютері.",
+  "rightsRequest.title": "Дати ще один дозвіл?",
+  "rightsRequest.what": (p: { name: string }) =>
+    `«${p.name}» просить ще один дозвіл: переглядати назви тек і додавати проєкти на цьому комп’ютері, також із пристроїв, під’єднаних до нього.`,
+  "settings.rights.projects": "Може переглядати назви тек і додавати проєкти",
+  "settings.rights.takeProjects": "Заборонити переглядати теки й додавати проєкти",
+  "settings.deviceActions": (p: { name: string }) => `Дії з пристроєм ${p.name}`,
 } as const;
 
 type Messages = typeof messages;

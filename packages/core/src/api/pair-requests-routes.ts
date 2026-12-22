@@ -5,6 +5,7 @@
 import {
   CommandNames,
   DeviceName,
+  DeviceRights,
   DevicesAnswerPairRequest,
   ErrorCodes,
   EventTypes,
@@ -32,6 +33,7 @@ import type { PairRequestEntry } from "./auth/pair-requests.ts";
 import type { SourceBuckets, TokenBucket } from "./auth/rate-limit.ts";
 import { accepted, registerCommand, rejected } from "./commands.ts";
 import { ApiError } from "./errors.ts";
+import { pairRequestList } from "./pair-request-list.ts";
 import { parseBody, rateLimited, requireToken } from "./request-auth.ts";
 import type { ApiContext } from "./server.ts";
 
@@ -79,12 +81,12 @@ const CreateBody = z.object({
   publicKey: z.record(z.string(), z.unknown()),
   role: z.literal("core"),
   commit: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+  rights: DeviceRights.optional(),
 });
 
 export function registerPairRequestRoutes(app: FastifyInstance, ctx: ApiContext): void {
   const { auth, db, bus, log } = ctx;
-  const changed = () =>
-    bus.publish(EventTypes.pairRequestsChanged, { items: auth.pairRequests.list() });
+  const changed = () => bus.publish(EventTypes.pairRequestsChanged, pairRequestList(ctx));
 
   const { limits } = auth;
   const limitCreate = limitedBySource(limits.pairRequestBySource, limits.pairRequest);
@@ -135,6 +137,7 @@ export function registerPairRequestRoutes(app: FastifyInstance, ctx: ApiContext)
         origin: request.originKind,
         source: sourceOf(request),
         commit: body.commit,
+        ...(body.rights ? { rights: body.rights } : {}),
       });
       if (entry === null) {
         throw new ApiError(429, ErrorCodes.pairRequestsFull, "Too many pair requests are open.");
@@ -178,7 +181,7 @@ export function registerPairRequestRoutes(app: FastifyInstance, ctx: ApiContext)
   app.get(
     "/api/v1/pair/requests",
     { onRequest: requireToken(ctx) },
-    async (): Promise<PairRequestList> => ({ items: auth.pairRequests.list() }),
+    async (): Promise<PairRequestList> => pairRequestList(ctx),
   );
 
   registerCommand(app, ctx, {
@@ -228,6 +231,8 @@ export function registerPairRequestRoutes(app: FastifyInstance, ctx: ApiContext)
         formFactor: "desktop",
         push: false,
         role: "core",
+        // Only what was asked and also named by the dialog that was answered.
+        rights: entry.rights.filter((right) => body.rights?.includes(right)),
       };
       insertDevice(db, row);
       return {

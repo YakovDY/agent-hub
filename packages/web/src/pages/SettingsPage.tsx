@@ -11,11 +11,13 @@ import QRCode from "qrcode";
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
 import { createPairingCode, listDevices, revokeDevice } from "../api/devices.ts";
+import { setDeviceRights } from "../api/machines.ts";
 import { fetchMeta } from "../api/meta.ts";
 import { events } from "../app-state.ts";
 import { session } from "../auth/session.ts";
 import { AlertsSwitch } from "../components/AlertsSwitch.tsx";
 import { AppearanceSettings } from "../components/AppearanceSettings.tsx";
+import { DropButton, type DropItem } from "../components/DropButton.tsx";
 import { MachinesCard } from "../components/MachinesCard.tsx";
 import { SettingsCard } from "../components/SettingsCard.tsx";
 import { Toggle } from "../components/Toggle.tsx";
@@ -62,13 +64,30 @@ export function deviceKindLabel(device: Device): string {
   return t(KIND_LABEL[deviceKind(device)]);
 }
 
+const mayAddProjects = (device: Device): boolean => device.rights?.includes("projects") === true;
+
+/** The row menu of a paired hub that was given a right (FB-104). */
+export function deviceMenu(
+  device: Device,
+  onRevoke: (device: Device) => void,
+  onTakeRights: (device: Device) => void,
+): DropItem[] {
+  return [
+    { label: t("settings.rights.takeProjects"), onClick: () => onTakeRights(device) },
+    { label: t("settings.revoke"), separatorBefore: true, onClick: () => onRevoke(device) },
+  ];
+}
+
 /** The paired devices, current marked, with their kind. */
 export function DevicesList({
   devices,
   onRevoke,
+  onTakeRights,
 }: {
   devices: readonly Device[];
   onRevoke: (device: Device) => void;
+  /** FB-104: takes back what a paired hub was allowed beyond its role. */
+  onTakeRights: (device: Device) => void;
 }) {
   return (
     <ul className="devices">
@@ -86,10 +105,19 @@ export function DevicesList({
                 seen: formatWhen(device.lastSeenAt),
               })}
             </div>
+            {mayAddProjects(device) && <div className="small">{t("settings.rights.projects")}</div>}
           </div>
-          <button type="button" onClick={() => onRevoke(device)}>
-            {t("settings.revoke")}
-          </button>
+          {mayAddProjects(device) ? (
+            <DropButton
+              className="row-menu"
+              menuLabel={t("settings.deviceActions", { name: device.name })}
+              items={deviceMenu(device, onRevoke, onTakeRights)}
+            />
+          ) : (
+            <button type="button" onClick={() => onRevoke(device)}>
+              {t("settings.revoke")}
+            </button>
+          )}
         </li>
       ))}
     </ul>
@@ -267,6 +295,15 @@ export function SettingsPage() {
     });
   }, [reload]);
 
+  async function takeRights(device: Device) {
+    try {
+      await session.authed((token) => setDeviceRights(token, device.deviceId, []));
+      reload();
+    } catch (failure) {
+      setError(failureText(failure));
+    }
+  }
+
   async function revoke(device: Device) {
     if (!window.confirm(t("settings.revokeConfirm", { name: device.name, self: device.current })))
       return;
@@ -296,7 +333,7 @@ export function SettingsPage() {
       <SettingsCard title={t("settings.devices")}>
         {error && <p className="error">{error}</p>}
         {devices === null && !error && <p className="muted">{t("common.loading")}</p>}
-        {devices && <DevicesList devices={devices} onRevoke={revoke} />}
+        {devices && <DevicesList devices={devices} onRevoke={revoke} onTakeRights={takeRights} />}
         <DevicePairing remoteOrigin={meta?.remoteOrigin ?? null} />
       </SettingsCard>
       <SettingsCard title={t("settings.desktopNotifications")}>
