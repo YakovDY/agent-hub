@@ -219,14 +219,24 @@ describe("completeVersion", () => {
     expect((await failure({ registry: url, freeBytes: () => 10 })).code).toBe("space");
   });
 
-  it("names a wrong local file by its path and does not use it", async () => {
+  it("passes over a wrong local file, and replaces the one kept in npm/", async () => {
+    mkdirSync(join(dir, "from", NAME), { recursive: true });
+    mkdirSync(join(dir, "ir", "npm"), { recursive: true });
+    writeFileSync(kept(), good.subarray(0, 40));
+    const url = await registry(good);
+    await completeVersion(versionDir, { registry: url, folder: join(dir, "from") });
+    expect(requests).toHaveLength(1);
+    expect(readFileSync(join(target(), "sdk.mjs"), "utf8")).toContain("query");
+    expect(readFileSync(kept()).equals(good)).toBe(true);
+  });
+
+  it("names a wrong local file by its path when npm does not answer either", async () => {
     mkdirSync(join(dir, "from"));
     writeFileSync(join(dir, "from", NAME), "wrong");
-    const url = await registry(good);
-    const error = await failure({ registry: url, folder: join(dir, "from") });
+    const error = await failure({ registry: await registry(500), folder: join(dir, "from") });
     expect(error.code).toBe("npm_hash");
     expect(error.message).toContain(join(dir, "from", NAME));
-    expect(requests).toEqual([]);
+    expect(error.message).toContain("answered 500");
   });
 
   it("a package that does not hold the pinned version is not placed", async () => {

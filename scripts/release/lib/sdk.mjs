@@ -19,7 +19,7 @@ const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 export function sdkPin(repo) {
   const entries = readJson(join(repo, "package-lock.json")).packages ?? {};
   const locked = entries[`node_modules/${SDK_PACKAGE}`];
-  if (!locked?.version || !/^sha512-/.test(locked.integrity ?? "")) {
+  if (!locked?.version || !/^sha512-[A-Za-z0-9+/]{86}==$/.test(locked.integrity ?? "")) {
     throw new Error(`package-lock.json has no version and SHA-512 for ${SDK_PACKAGE}`);
   }
   for (const [key, entry] of Object.entries(entries)) {

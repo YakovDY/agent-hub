@@ -191,7 +191,11 @@ export async function completeVersion(
   return { fetched };
 }
 
-/** The package's file with the right hash, from the folder, the kept files or the registry. */
+/**
+ * The package's file with the right hash, from the folder, the kept files or the registry. A
+ * local file that is wrong or unreadable is passed over (a cut copy in `npm/` must not block
+ * every update); it is named only when no other source has the right one.
+ */
 async function packageFile(
   installRoot: string,
   pin: NpmPin,
@@ -206,20 +210,41 @@ async function packageFile(
       `${where} is not the file this release expects (${pin.name} ${pin.version}: its SHA-512 differs); nothing of it was unpacked`,
     );
   const folders = [options.folder, join(installRoot, NPM_DIR)];
+  let refused: string | null = null;
   for (const folder of folders) {
     if (folder === undefined || folder === "") continue;
     const file = join(folder, name);
     if (!existsSync(file)) continue;
+    const bytes = readLocal(file, max);
+    if (bytes === null || integrityOf(bytes) !== pin.integrity) {
+      refused ??= file;
+      continue;
+    }
     options.onFetch?.({ name: pin.name, version: pin.version, from: file });
-    if (statSync(file).size > max) throw wrong(file);
-    const bytes = readFileSync(file);
-    if (integrityOf(bytes) !== pin.integrity) throw wrong(file);
     return bytes;
   }
   options.onFetch?.({ name: pin.name, version: pin.version, from: url });
-  const bytes = await download(url, pin, max, options);
+  let bytes: Buffer;
+  try {
+    bytes = await download(url, pin, max, options);
+  } catch (error) {
+    if (refused === null) throw error;
+    const failure = wrong(refused);
+    failure.message += `; and ${(error as Error).message}`;
+    throw failure;
+  }
   if (integrityOf(bytes) !== pin.integrity) throw wrong(url);
   return bytes;
+}
+
+/** The bytes of a local file, or null when it is no file, too large or cannot be read. */
+function readLocal(file: string, max: number): Buffer | null {
+  try {
+    const stat = statSync(file);
+    return stat.isFile() && stat.size <= max ? readFileSync(file) : null;
+  } catch {
+    return null;
+  }
 }
 
 async function download(
@@ -372,7 +397,8 @@ async function place(bytes: Buffer, pin: NpmPin, target: string): Promise<void> 
         throw new UpdateFetchError("unpack", "an entry leaves its folder");
       }
       mkdirSync(dirname(path), { recursive: true });
-      writeFileSync(path, file.data, { flag: "wx" });
+      // Flushed: after a power loss `package.json` must not vouch for files that are empty.
+      writeFileSync(path, file.data, { flag: "wx", flush: true });
       if (process.platform !== "win32") chmodSync(path, file.executable ? 0o755 : 0o644);
     }
     if (installedVersion(stage, pin.name) !== pin.version) {
@@ -380,8 +406,17 @@ async function place(bytes: Buffer, pin: NpmPin, target: string): Promise<void> 
     }
     await moveInto(stage, aside, target, pin);
   } finally {
-    rmSync(stage, { recursive: true, force: true });
-    rmSync(aside, { recursive: true, force: true });
+    removeSoft(stage);
+    removeSoft(aside);
+  }
+}
+
+/** Removes a temporary path; one that is held (Windows) stays and never hides how the step ended. */
+function removeSoft(path: string): void {
+  try {
+    rmSync(path, { recursive: true, force: true });
+  } catch {
+    // a leftover with a dot-name is harmless
   }
 }
 
@@ -413,12 +448,12 @@ function keep(installRoot: string, pin: NpmPin, bytes: Buffer): void {
   try {
     if (existsSync(file) && integrityOf(readFileSync(file)) === pin.integrity) return;
     mkdirSync(folder, { recursive: true });
-    writeFileSync(part, bytes);
+    writeFileSync(part, bytes, { flush: true });
     renameSync(part, file);
   } catch {
     // the next version downloads it again
   } finally {
-    rmSync(part, { force: true });
+    removeSoft(part);
   }
 }
 

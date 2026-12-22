@@ -54,7 +54,7 @@ New file `packages/platform/src/npm-package.ts`. For each pin:
 1. The package is at its place with the pinned version in its `package.json`: done, no network.
 2. Otherwise look for `claude-agent-sdk-<version>.tgz` in the `--from` folder, then in `<install root>/npm/`.
 3. Otherwise download `<registry>/@anthropic-ai/claude-agent-sdk/-/claude-agent-sdk-<version>.tgz`: headers in 60 s, 60 s without a byte, 5 minutes in all, at most 20 MB.
-4. Check the SHA-512 before anything is unpacked. A local file with a wrong hash is reported by its path and never used; a download with a wrong hash is deleted.
+4. Check the SHA-512 before anything is unpacked. A local file with a wrong hash is never used: the next source is tried, and the file is reported by its path when none has the right one (changed in review: a cut copy in `npm/` blocked every update); a download with a wrong hash is deleted.
 5. Unpack with `node:zlib` and a small tar reader: plain files under `package/` only, the name rules of `zip-extract.ts`, a limit on the unpacked size. No `npm`, no `tar`, no install scripts.
 6. Write into a dot-named folder beside the target, then one rename. Windows gets a few retries (antivirus). If another process won the race, its valid folder is used.
 7. Keep the checked file in `<install root>/npm/`.
