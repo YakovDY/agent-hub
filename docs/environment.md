@@ -48,6 +48,7 @@ Needs `npm run build` first (the dev core serves the built web client and the se
 | roster reducer, `sessions`, `sink`, `signals`, `process-probe`, `agents-poller/`, membership, projects | E01, E04 | roster, history, recovery, metrics, swttch, signed-out |
 | `packages/provider-claude/src/commands/` | none | commands-listing |
 | `packages/mcp-share/`, artifact routes, domain and store | none | share |
+| `packages/provider-remote-core/`, `core/src/domain/machines*`, `foreign-*`, `owners.ts`, `api/machines-routes.ts`, `api/depth.ts` (FB-83 another hub) | none | machines (two dev cores and the fake agent, no real `claude`), providers |
 | auth, devices, host guard, push routes and service, `store/devices`, TLS proxy and fake push | E06 | remote, push, signed-out |
 | metrics domain and route | none | metrics |
 | provider runtime, gateway and worker entry (`providers/runtime/`, `gateway`, `usage`, `api/usage-routes`, `plugin-worker`), `provider-claude/src/usage/`, `packages/contract/src/provider/`, `examples/provider-reference/` | none | providers (no real `claude`: a fake agent), providers-mixed (real `claude`, haiku: Claude and the reference plugin on one core), signed-out |

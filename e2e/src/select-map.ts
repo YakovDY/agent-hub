@@ -20,6 +20,7 @@ export const E2E_FILES = [
   "history",
   "hooks",
   "launch",
+  "machines",
   "metrics",
   "outlive",
   "providers",
@@ -105,14 +106,14 @@ export const RULES: readonly Rule[] = [
     gate: NONE,
     files: [],
   },
-  // FB-83: another hub's link and the machines; the providers suite notices the runtime's side.
+  // FB-83: another hub's link, the machines and their projects; no real `claude`.
   {
     name: "machines and the link to another hub",
     match: new RegExp(
-      `^(packages/provider-remote-core/|${CORE}(domain/machines[^/]*|api/machines-routes)\\.ts$)`,
+      `^(packages/provider-remote-core/|${CORE}(domain/(machines[^/]*|foreign-[^/]*|owners)|api/(machines-routes|depth))\\.ts$)`,
     ),
     gate: NONE,
-    files: ["providers"],
+    files: ["machines", "providers"],
   },
   // FB-95: the sign-in state, the folder-trust answer and what reads them.
   {
