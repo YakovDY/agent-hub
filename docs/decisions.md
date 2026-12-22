@@ -2,6 +2,12 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-22 — Claude Code 2.1.355 supported
+
+- **`testedUpTo` raised from 2.1.353 to 2.1.355** (it updated itself on this Mac at 12:00) after `agent:drift` (every probe passes against the 2.1.353 baseline), new fixtures in `packages/core/fixtures/claude-2.1.355/` (the key paths with value types of all five files are those of 2.1.353) and the gate. Nothing in the changelogs of 2.1.354 and 2.1.355 touches what the hub reads.
+- **Gate step E02.10 no longer expects a warning** when the installed version has no fixtures of its own: since FB-64 the doctor compares with the nearest older fixtures, so the step failed on every self-update of Claude Code.
+- **Timing steps need a quiet Mac.** After a permission is allowed, `PostToolUse` arrives when the tool has run: about 0.8 s on 2.1.355 and 3 s on 2.1.353 in the same minutes, by the load, not by the version. With three builds beside it one step of E03 and once `hooks.e2e` passed their 5 s limits; both pass alone.
+
 ## 2026-12-21 — FB-98 and FB-64 built: bundles, installer, updates, following Claude Code
 
 - **One folder per version with its own Node, no links inside** (a zip cannot carry them and a Windows user may not make them): our packages lie as real folders in `node_modules/@agent-hub/`, where they already find each other as siblings. `current` points to the running version; every recorded path names `current`, session hosts their real version folder.

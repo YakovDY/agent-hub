@@ -759,17 +759,11 @@ export function e02Steps(g: E02Run): StepDef[] {
           check(status(id) === "pass", `${id} is ${status(id)}`);
         }
         // conversation.sdk compares against the conversation recorded for the installed Claude
-        // version: it must pass when one is recorded and only warns when Claude has updated
-        // past the recorded fixtures.
-        const claudeVersion = /^(\S+)/.exec(
-          execFileSync(claudeBin(), ["--version"], { encoding: "utf8" }),
-        )?.[1];
-        const recorded = existsSync(
-          join(FIXTURES_ROOT, `claude-${claudeVersion}`, "conversation", "session.json"),
-        );
+        // version, else (FB-64) the nearest older one: a Claude that updated itself past the
+        // recorded fixtures passes too while the message shapes are the same.
         check(
-          status("conversation.sdk") === (recorded ? "pass" : "warn"),
-          `conversation.sdk is ${status("conversation.sdk")} (recorded for claude ${claudeVersion}: ${recorded})`,
+          status("conversation.sdk") === "pass",
+          `conversation.sdk is ${status("conversation.sdk")}`,
         );
 
         const fixtures = mkdtempSync(join(tmpdir(), "ah-e02-fx-"));
