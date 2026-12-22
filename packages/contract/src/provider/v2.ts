@@ -623,6 +623,11 @@ const SessionUpsert = z.object({
    * removed here too, also while it is live and resting; work clears it, as any removal.
    */
   removedByUser: z.boolean().optional(),
+  /**
+   * FB-83, `ownsProjects` only: the turn end already seen on that computer. Read only at first
+   * sight; afterwards the seen mark is this hub's own.
+   */
+  seenTurnEndAt: Time.optional(),
   /** Shown on the wire, never stored; `null` clears it. */
   display: SessionDisplay.nullable().optional(),
 });

@@ -27,10 +27,26 @@ const project = (extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
+interface Item {
+  upsert?: Record<string, unknown> & { sessionId: string; steer: Record<string, unknown> };
+  ended?: { sessionId: string; state: string };
+}
+/** The fields these tests read of what was sent; the schemas check the rest in `emit`. */
+interface Sent {
+  items: Item[];
+  origin: Record<string, unknown>;
+  projects: Array<Record<string, unknown>>;
+  complete: boolean;
+}
 interface Emitted {
   type: string;
-  data: any;
+  data: Sent;
   at: number;
+}
+interface SeenBody {
+  commandId: string;
+  sessionId: string;
+  turnEndAt: string;
 }
 
 let hub: FakeHub;
@@ -81,7 +97,7 @@ async function start(seed: string[] = []): Promise<void> {
         const parsed = schema.safeParse(data);
         if (!parsed.success) console.log(type, parsed.error.issues.slice(0, 5));
       }
-      emitted.push({ type, data, at: Date.now() });
+      emitted.push({ type, data: data as Sent, at: Date.now() });
     },
   } as unknown as ProviderContext;
   const made = link;
@@ -93,7 +109,7 @@ async function start(seed: string[] = []): Promise<void> {
 }
 
 const batches = () => emitted.filter((one) => one.type === "session.batch");
-const items = () => batches().flatMap((one) => one.data.items as any[]);
+const items = () => batches().flatMap((one) => one.data.items);
 const upserts = () => items().flatMap((item) => (item.upsert ? [item.upsert] : []));
 const last = (id: string) => upserts().findLast((one) => one.sessionId === id);
 const reports = () => emitted.filter((one) => one.type === "projects.report");
@@ -196,7 +212,9 @@ describe("forwarder", () => {
     }
     // One batch per 250 ms.
     const at = batches().map((batch) => batch.at);
-    for (let i = 1; i < at.length; i += 1) expect(at[i]! - at[i - 1]!).toBeGreaterThanOrEqual(250);
+    expect(at.length).toBeGreaterThan(1);
+    const gaps = at.slice(1).map((time, i) => time - (at[i] ?? time));
+    for (const gap of gaps) expect(gap).toBeGreaterThanOrEqual(250);
   });
 
   it("merges a burst of changes and never exceeds 40 batches in 10 s", async () => {
@@ -275,20 +293,99 @@ describe("forwarder", () => {
     const turn = new Date(Date.now() + hub.skewMs).toISOString();
     hub.sessions = [session("codex:abc", { unseenTurnEndAt: turn, lastTurnEndAt: turn })];
     await start();
-    const bodies: any[] = [];
+    const bodies: Array<{ path: string; body: SeenBody }> = [];
     const request = vi
       .spyOn(link as RemoteLink, "request")
-      .mockImplementation(async (path, init: any) => {
-        bodies.push({ path, body: init.body });
+      .mockImplementation(async (path, init) => {
+        bodies.push({ path, body: init?.body as SeenBody });
         return {} as never;
       });
     handle?.seen("p.codex.abc", "2026-12-22T10:00:00.000Z");
-    expect(bodies[0].path).toBe("/api/v1/commands/sessions.markSeen");
-    expect(bodies[0].body.sessionId).toBe("codex:abc");
-    expect(bodies[0].body.commandId).toMatch(/^cmd_[0-7][0-9A-HJKMNP-TV-Z]{25}$/);
-    expect(Date.parse(bodies[0].body.turnEndAt)).toBe(
+    const [sent] = bodies;
+    if (!sent) throw new Error("nothing sent");
+    expect(sent.path).toBe("/api/v1/commands/sessions.markSeen");
+    expect(sent.body.sessionId).toBe("codex:abc");
+    expect(sent.body.commandId).toMatch(/^cmd_[0-7][0-9A-HJKMNP-TV-Z]{25}$/);
+    expect(Date.parse(sent.body.turnEndAt)).toBe(
       Date.parse("2026-12-22T10:00:00.000Z") + (link?.clockOffsetMs ?? 0),
     );
     request.mockRestore();
+  });
+
+  it("does not call a project deleted that it could not read", async () => {
+    hub.extra = { projects: [project()] };
+    hub.sessions = [session(UUID)];
+    await start();
+    expect(reports().at(-1)?.data.complete).toBe(true);
+    // A newer hub writes the project in a way this one does not know.
+    hub.meta.epoch = EPOCH_2;
+    hub.extra = { projects: [project({ rootPath: { path: "C:\\work\\shop" } })] };
+    hub.tokens.clear();
+    hub.socket.drop(1006);
+    await pass(5000);
+    expect(reports().at(-1)?.data).toEqual({ projects: [], complete: false });
+    // Nor when the list itself is missing.
+    hub.meta.epoch = "ep_01CX5ZZKBKACTAV9WEVGEMMVRZ";
+    hub.extra = { projects: null };
+    hub.tokens.clear();
+    hub.socket.drop(1006);
+    await pass(5000);
+    expect(reports().every((one) => one.data.projects.length > 0 || !one.data.complete)).toBe(true);
+  });
+
+  it("keeps a project whose name there became empty", async () => {
+    hub.extra = { projects: [project({ name: "" })] };
+    await start();
+    expect(reports()[0]?.data.projects).toMatchObject([{ remoteId: PROJECT, name: "?" }]);
+  });
+
+  it("removes a session that stopped and was removed there at once", async () => {
+    hub.sessions = [session(UUID, { state: "working" })];
+    await start();
+    hub.event("session.updated", { session: session(UUID, { state: "idle" }) });
+    hub.event("session.removed", { sessionId: UUID, projectId: PROJECT, reason: "user" });
+    await pass(1000);
+    // The core removes a resting session only.
+    expect(last(UUID)).toMatchObject({ removedByUser: true, state: "asleep", live: false });
+  });
+
+  it("sends a flood of project changes as a few reports", async () => {
+    await start();
+    const before = emitted.length;
+    for (let i = 0; i < 400; i += 1) {
+      hub.event("project.updated", { project: project({ name: `n${i}` }) });
+      await vi.advanceTimersByTimeAsync(5);
+      await settle();
+    }
+    await pass(1000);
+    expect(emitted.length - before).toBeLessThanOrEqual(12);
+    expect(reports().at(-1)?.data.projects).toMatchObject([{ name: "n399" }]);
+  });
+
+  it("goes on after this computer's clock was set back", async () => {
+    hub.sessions = [session(UUID)];
+    await start();
+    vi.setSystemTime(Date.now() - 3_600_000);
+    hub.event("session.updated", { session: session(UUID, { title: "later" }) });
+    await pass(1000);
+    expect(last(UUID)?.title).toBe("later");
+  });
+
+  it("says which turn was already seen there", async () => {
+    const turn = new Date(Date.now()).toISOString();
+    hub.sessions = [
+      session("read", { lastTurnEndAt: turn, unseenTurnEndAt: null }),
+      session("new", { lastTurnEndAt: turn, unseenTurnEndAt: turn }),
+    ];
+    await start();
+    expect(last("read")?.seenTurnEndAt).toBe(turn);
+    expect(last("new")).not.toHaveProperty("seenTurnEndAt");
+  });
+
+  it("ends a session it is asked to send again and no longer has", async () => {
+    await start();
+    handle?.resend(["gone"]);
+    await pass(1000);
+    expect(items()).toContainEqual({ ended: { sessionId: "gone", state: "asleep" } });
   });
 });

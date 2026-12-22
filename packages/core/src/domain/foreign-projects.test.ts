@@ -505,6 +505,25 @@ describe("projects and sessions of a machine", () => {
     ]);
   });
 
+  it("takes the seen mark of the machine at first sight, and keeps its own afterwards", () => {
+    report([{ remoteId: "prj_remote", root: "/w/x" }]);
+    const turn = (lastTurnEndAt: number, seenTurnEndAt?: number) =>
+      upsert("pc:s", "/w/x", {
+        lastTurnEndAt,
+        machine: {
+          projectRemoteId: "prj_remote",
+          ...(seenTurnEndAt === undefined ? {} : { seenTurnEndAt }),
+        },
+      });
+    turn(T - HOUR, T - HOUR);
+    expect(roster.wireSession("pc:s")?.unseenTurnEndAt).toBeNull();
+    turn(T);
+    expect(roster.wireSession("pc:s")?.unseenTurnEndAt).toBe(new Date(T).toISOString());
+    // Read there later: here it is still news.
+    turn(T, T);
+    expect(roster.wireSession("pc:s")?.unseenTurnEndAt).toBe(new Date(T).toISOString());
+  });
+
   it("removes here what the user removed there, and work brings it back", () => {
     report([{ remoteId: "prj_remote", root: "/w/x" }]);
     upsert("pc:idle", "/w/x", { state: "idle" });

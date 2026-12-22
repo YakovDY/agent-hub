@@ -191,6 +191,8 @@ export interface MachineFacts {
   relativeCwd?: string;
   /** The user removed it on that computer. */
   removedByUser?: boolean;
+  /** The turn end seen on that computer; counts at first sight only. */
+  seenTurnEndAt?: number;
 }
 
 /** A machine's session whose project the core does not know yet. */
@@ -893,6 +895,8 @@ export class Roster {
       }
       this.waiting.delete(coreSessionId);
       entry = this.createFromProvider(coreSessionId, provider, place, now);
+      // FB-83: a newly paired computer does not bring a mark for every turn read long ago.
+      entry.record.seenTurnEndAt = data.machine?.seenTurnEndAt ?? null;
       own.add(entry);
       touched.set(coreSessionId, { entry, before: null, wireBefore: null, wasInRoster: false });
     }

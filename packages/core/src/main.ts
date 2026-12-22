@@ -652,8 +652,10 @@ async function boot(): Promise<Running> {
     onProjects: (provider, report) => {
       applyProjectsReport(foreignProjects, provider, report);
       const at = stampOf(systemClock);
-      commitChanges(commitSink, { kind: "provider", at }, roster.placeWaiting(provider, at));
+      const placed = roster.placeWaiting(provider, at);
+      commitChanges(commitSink, { kind: "provider", at }, placed);
       reresolveWatches();
+      pluginEvents.sessionsCommitted(provider, placed);
     },
     onOff: (provider) => {
       const at = stampOf(systemClock);
@@ -818,6 +820,12 @@ async function boot(): Promise<Running> {
       event.type === EventTypes.projectUpdated ||
       event.type === EventTypes.projectRemoved
     ) {
+      // FB-83: no plugin hears of a machine's projects; its first report may bring hundreds.
+      const { project, projectId } = event.data as {
+        project?: { projectId: string };
+        projectId?: string;
+      };
+      if (owners.isForeignProject(project?.projectId ?? projectId ?? "")) return;
       runtime.projectsChanged();
     }
   });
