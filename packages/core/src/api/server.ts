@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  type CommandName,
   ErrorCodes,
   type Health,
   type Meta,
@@ -79,6 +80,16 @@ export { BODY_LIMIT_BYTES } from "./body-limits.ts";
 /** `packages/web/dist/`, from both `src/api/` and `dist/api/`. */
 export const DEFAULT_WEB_DIST = fileURLToPath(new URL("../../../web/dist/", import.meta.url));
 
+export interface ApiAnswer {
+  method: string;
+  route: string | undefined;
+  status: number;
+  /** A string, a buffer, a stream or nothing, as Fastify is about to send it. */
+  payload: unknown;
+  query: unknown;
+  body: unknown;
+}
+
 export interface ApiContext {
   /** `remoteOrigin` (AD-71) is the one source of the tunnel origin; null leaves it to `allowedHosts`. */
   meta: () => Meta;
@@ -102,6 +113,13 @@ export interface ApiContext {
   seen?: (sessionId: string, turnEndAt: number) => void;
   /** Called for every route as it is registered (the role test walks them). */
   onRoute?: (method: string, url: string) => void;
+  /** Called for every command as it is registered, with the schema its body is parsed by. */
+  onCommand?: (name: CommandName, schema: unknown, bodyLimit: number | undefined) => void;
+  /**
+   * Called with every answer about to be sent; tests compare it with the contract's description
+   * (`routes.ts`). `route` is the registered pattern, undefined for an unrouted request.
+   */
+  onAnswer?: (answer: ApiAnswer) => void;
   /** The bound API port (a getter: tests listen on port 0). */
   apiPort: () => number;
   /** `config.allowedHosts`, added to `localhost:<apiPort>` and `127.0.0.1:<apiPort>`. */
@@ -217,10 +235,13 @@ function bodyExceedsLimit(
   });
 }
 
-/** Last path segment has a file extension (`/assets/x.js`), unlike client routes. */
+/**
+ * Last path segment has a file extension (`/assets/x.js`), unlike client routes. A plugin's
+ * session id may hold dots (`<machine>:p.codex.s1`, FB-83); its colon tells it from a file.
+ */
 function looksLikeFile(url: string): boolean {
-  const path = url.split("?", 1)[0] ?? "";
-  return /\.[A-Za-z0-9]+$/.test(path.split("/").at(-1) ?? "");
+  const last = (url.split("?", 1)[0] ?? "").split("/").at(-1) ?? "";
+  return /\.[A-Za-z0-9]+$/.test(last) && !/:|%3a/i.test(last);
 }
 
 /** The interface API on the API port: `/api/meta`, the error envelope and the web client. */
@@ -266,6 +287,14 @@ export async function buildApi(ctx: ApiContext): Promise<FastifyInstance> {
     if (isApiPath(request.url) && !reply.hasHeader("cache-control")) {
       reply.header("cache-control", "no-store");
     }
+    ctx.onAnswer?.({
+      method: request.method,
+      route: request.routeOptions.url,
+      status: reply.statusCode,
+      payload,
+      query: request.query,
+      body: request.body,
+    });
     return payload;
   });
 

@@ -8,6 +8,7 @@ import {
   type MachinePairing,
   type Project,
   type ProviderInfo,
+  type ProviderMachine,
   type Session,
 } from "@agent-hub/contract";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -15,7 +16,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client.ts";
 import { t } from "../i18n/uk.ts";
 import { AttentionList } from "../pages/AttentionPage.tsx";
-import { ConversationItemView, MachineReadOnly } from "../pages/ConversationPage.tsx";
+import { ConversationItemView } from "../pages/ConversationPage.tsx";
 import { HomePage } from "../pages/HomePage.tsx";
 import { deriveChoices } from "../pages/LaunchPage.tsx";
 import { ProjectItem } from "../pages/ProjectsSettings.tsx";
@@ -35,6 +36,7 @@ import {
 import { AttentionCard } from "./AttentionCard.tsx";
 import { shownSummary, unreadText } from "./AttentionRequest.tsx";
 import { ConversationTitle } from "./ConversationTitle.tsx";
+import { MachineStateLine } from "./MachineStateLine.tsx";
 import { MachineRow } from "./MachinesCard.tsx";
 import { PairRequestDialog, PairRequestView, swallowEnter } from "./PairRequestDialog.tsx";
 import { isLoopbackHost, RemoteAccessView, remoteProblemView } from "./RemoteAccessSection.tsx";
@@ -47,7 +49,7 @@ vi.mock("../app-state.ts", () => ({
   useSession: () => ({ status: "ready" }),
 }));
 
-const link = (state: "online" | "offline") => ({
+const link = (state: ProviderMachine["link"]) => ({
   label: "Мій ПК",
   link: state,
   since: T,
@@ -55,14 +57,14 @@ const link = (state: "online" | "offline") => ({
   version: "0.3.0",
   os: "windows" as const,
 });
-const PC = (state: "online" | "offline" = "online"): ProviderInfo => ({
+const PC = (state: ProviderMachine["link"] = "online"): ProviderInfo => ({
   ...BARE_INFO,
   id: "pc",
   name: "Remote",
   capabilities: { sessions: true, history: true },
   machine: link(state),
 });
-const providers = (state: "online" | "offline" = "online") =>
+const providers = (state: ProviderMachine["link"] = "online") =>
   effectiveProviders([FULL_INFO, PC(state)]);
 
 const project = (n: number, owner?: string): Project => ({
@@ -175,8 +177,14 @@ describe("phone, settings, chat", () => {
     expect(head).toContain("· Мій ПК");
     const local = renderToStaticMarkup(<ConversationTitle title="Fix" projectName="Shop" />);
     expect(local).not.toContain("machine");
-    const line = renderToStaticMarkup(<MachineReadOnly machine={machineById(providers(), "pc")} />);
-    expect(line).toContain(t("machines.readOnly", { name: "Мій ПК" }));
+    const none = renderToStaticMarkup(
+      <MachineStateLine machine={machineById(providers(), "pc")} />,
+    );
+    expect(none).toBe("");
+    const away = renderToStaticMarkup(
+      <MachineStateLine machine={machineById(providers("unpaired"), "pc")} />,
+    );
+    expect(away).toContain("Доступ відкликано.");
   });
 });
 
@@ -571,25 +579,24 @@ describe("a pair request and a wrong clock on this device", () => {
   });
 });
 
-describe("another computer's session stays read-only", () => {
+describe("another computer's session", () => {
   const pc = effectiveProviders([FULL_INFO, PC()])[1];
   const steer = { message: true, continue: true, takeOver: true, reason: null };
   const session = { sessionId: "pc:1", state: "idle", steer } as unknown as Session;
 
-  it("the row menu offers no take-over even when the session says it could", () => {
-    const labels = (provider: typeof pc) =>
+  it("the row menu follows steer, as for this computer's sessions", () => {
+    const labels = (over: Partial<Session["steer"]>) =>
       rowMenuItems({
-        session,
+        session: { ...session, steer: { ...session.steer, ...over } },
         name: "Fix",
         renameable: true,
         removable: true,
         busy: false,
         onRename: nothing,
         onRemove: nothing,
-        ...(provider ? { provider } : {}),
       }).map((item) => item.label);
-    expect(labels(undefined)).toContain(t("takeOver.action"));
-    expect(labels(pc)).not.toContain(t("takeOver.action"));
+    expect(labels({})).toContain(t("takeOver.action"));
+    expect(labels({ takeOver: false })).not.toContain(t("takeOver.action"));
   });
 
   it("names of files in the chat are text, not links", () => {

@@ -153,10 +153,7 @@ export function rowMenuItems({
   onRename,
   onRemove,
   path = sessionPath,
-  provider,
 }: {
-  /** FB-83: a session of another computer's provider is never taken over from here. */
-  provider?: WebProvider;
   session: Session;
   name: string;
   /** The conversation path of a session, for the take-over link (the phone has its own). */
@@ -168,7 +165,7 @@ export function rowMenuItems({
   onRemove: () => void;
 }): DropItem[] {
   const items: DropItem[] = [];
-  if (provider?.machine === undefined && canTakeOver(session)) {
+  if (canTakeOver(session)) {
     const href = takeOverHref(path(session.sessionId));
     items.push({
       label: t("takeOver.action"),
@@ -327,7 +324,6 @@ export function SessionRow({
     busy,
     onRename: () => setRenaming(true),
     onRemove: () => void remove(),
-    provider,
   });
   return (
     <li

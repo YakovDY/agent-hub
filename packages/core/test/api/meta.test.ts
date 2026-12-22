@@ -197,7 +197,13 @@ describe("interface API basics", () => {
 
   it("serves the web shell with an SPA fallback and the PWA files as files", async () => {
     app = await build(webDist);
-    for (const url of ["/", "/projects/prj_1/history", "/settings"]) {
+    for (const url of [
+      "/",
+      "/projects/prj_1/history",
+      "/settings",
+      "/sessions/pc%3Ap.codex.s1",
+      "/m/s/pc:p.codex.s1",
+    ]) {
       const response = await inject({ method: "GET", url });
       expect(response.statusCode, url).toBe(200);
       expect(response.headers["content-type"]).toMatch(/text\/html/);

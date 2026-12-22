@@ -29,6 +29,7 @@ import {
   type WebProvider,
 } from "../providers/capabilities.ts";
 import {
+  machineAway,
   type ProjectMachine,
   projectMachine,
   projectTitle,
@@ -92,7 +93,8 @@ function PhoneProjectRow({
   const title = projectTitle(project, machine);
   const served = providersForProject(providers, project);
   const now = useNow(15_000);
-  const launchable = machine === null && launchProviders(served).length > 0;
+  // FB-83: no dead control while the project's computer is away.
+  const launchable = !machineAway(machine, now) && launchProviders(served).length > 0;
   const items =
     historyProviders(served).length > 0
       ? [{ label: t("home.history"), href: history, onClick: linkTo(history) }]
@@ -284,7 +286,6 @@ function PhoneSessionRow({
     path: phoneSessionPath,
     onRename: () => setRenaming(true),
     onRemove: () => void remove(),
-    provider,
   });
   const href = phoneSessionPath(session.sessionId);
   return (

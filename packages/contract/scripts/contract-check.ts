@@ -1,19 +1,32 @@
 /**
  * contract:check: regenerates `schema/v1.json` from the zod schemas in `src/v1` and refuses
- * any non-additive change against the committed file (C7, AD-11).
+ * any non-additive change against the committed file (C7, AD-11). Then the described API:
+ * `schema/openapi.json` and `docs/interface/reference.md` from the tables of `routes.ts`.
  *
- * Usage: node --conditions=development packages/contract/scripts/contract-check.ts [committedPath]
+ * Usage: node --conditions=development packages/contract/scripts/contract-check.ts [v1Path]
+ * With a path only that data schema is checked.
  *
- * Exit 1 lists the breaking changes and leaves the committed file as it is. Exit 0 writes
- * the regenerated file (unchanged bytes when nothing changed).
+ * Exit 1 lists the breaking changes and leaves the committed files as they are. It is also the
+ * answer when the OpenAPI document or the reference were stale: they are rewritten, commit them.
+ * Exit 0 writes `v1.json` (unchanged bytes when nothing changed).
  */
-import { readFileSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { API_VERSION, v1Schemas } from "../src/index.ts";
+import { findRemovedApi } from "./breaking.ts";
+import { generateOpenApi, serializeOpenApi } from "./openapi.ts";
+import { generateReference } from "./reference.ts";
 
 type JsonObject = { [key: string]: unknown };
+
+export const DEFAULT_OPENAPI_PATH = fileURLToPath(
+  new URL("../schema/openapi.json", import.meta.url),
+);
+export const DEFAULT_REFERENCE_PATH = fileURLToPath(
+  new URL("../../../docs/interface/reference.md", import.meta.url),
+);
 
 export interface SchemaDocument {
   $schema: string;
@@ -59,7 +72,7 @@ function sameJson(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-function compareSchema(before: unknown, after: unknown, path: string, out: string[]): void {
+export function compareSchema(before: unknown, after: unknown, path: string, out: string[]): void {
   if (!isObject(before) || !isObject(after)) return;
 
   const beforeTypes = typesOf(before);
@@ -196,6 +209,57 @@ export function runContractCheck(committedPath: string): number {
   return 0;
 }
 
+/** Both generated descriptions of the API, as they should be committed. */
+export function generateApiDocs(): { openapi: string; reference: string } {
+  const { document, unknownNotes } = generateOpenApi();
+  if (unknownNotes.length > 0) {
+    throw new Error(`field notes that name nothing: ${unknownNotes.join(", ")}`);
+  }
+  const openapi = serializeOpenApi(document);
+  return { openapi, reference: generateReference(JSON.parse(openapi)) };
+}
+
+function textOf(path: string): string | null {
+  try {
+    return readFileSync(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+export function runApiCheck(openapiPath: string, referencePath: string): number {
+  const next = generateApiDocs();
+  const committed = textOf(openapiPath);
+  if (committed !== null) {
+    const changes = findRemovedApi(JSON.parse(committed), JSON.parse(next.openapi));
+    if (changes.length > 0) {
+      process.stderr.write(
+        `contract:check: non-additive changes against ${openapiPath}:\n${changes
+          .map((change) => `  - ${change}`)
+          .join("\n")}\n`,
+      );
+      return 1;
+    }
+  }
+  const stale = [
+    [openapiPath, next.openapi],
+    [referencePath, next.reference],
+  ].filter(([path = "", text]) => textOf(path) !== text);
+  for (const [path = "", text = ""] of stale) {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, text);
+    process.stderr.write(`contract:check: ${path} was stale and is rewritten; commit it\n`);
+  }
+  if (stale.length === 0) process.stdout.write("contract:check: API description unchanged\n");
+  return stale.length === 0 ? 0 : 1;
+}
+
 if (import.meta.main) {
-  process.exitCode = runContractCheck(resolve(process.argv[2] ?? DEFAULT_SCHEMA_PATH));
+  const path = process.argv[2];
+  const data = runContractCheck(resolve(path ?? DEFAULT_SCHEMA_PATH));
+  process.exitCode =
+    data === 0 && path === undefined
+      ? runApiCheck(DEFAULT_OPENAPI_PATH, DEFAULT_REFERENCE_PATH)
+      : data;
 }

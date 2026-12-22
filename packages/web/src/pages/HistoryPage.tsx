@@ -1,4 +1,8 @@
-import { MESSAGE_TEXT_MAX, type SessionHistoryItem } from "@agent-hub/contract";
+import {
+  MESSAGE_TEXT_MAX,
+  type ProviderMachine,
+  type SessionHistoryItem,
+} from "@agent-hub/contract";
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
 import { fetchHistory } from "../api/history.ts";
@@ -6,6 +10,7 @@ import { continueSession, restoreSession } from "../api/sessions.ts";
 import { useRoster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
 import { DropButton, type DropItem } from "../components/DropButton.tsx";
+import { OutcomeNotice } from "../components/OutcomeNotice.tsx";
 import { sessionGlyph, titleLabel, useNow } from "../components/SessionRow.tsx";
 import { SettingsCard } from "../components/SettingsCard.tsx";
 import { formatDateTime, formatDayHeading, formatDayMonth, formatTime } from "../i18n/format.ts";
@@ -21,9 +26,19 @@ import {
   providerText,
   type WebProvider,
 } from "../providers/capabilities.ts";
-import { projectMachine, projectTitle, providersForProject } from "../providers/machines.ts";
+import {
+  machineAway,
+  machineStateText,
+  projectMachine,
+  projectTitle,
+  providersForProject,
+} from "../providers/machines.ts";
 import { useProviders } from "../providers/use-providers.ts";
 import { launchPath, linkTo, navigate, sessionPath } from "../router.ts";
+import { loadDraft } from "../state/drafts.ts";
+import { sessionIdOf } from "../state/outcomes.ts";
+import { useDraftSaver } from "../state/use-draft-saver.ts";
+import { outcomes, useOutcome } from "../state/use-outcome.ts";
 import {
   continueAndOpen,
   continueFailureText,
@@ -148,15 +163,37 @@ export function HistoryContinue({
   onContinue,
   onCancel,
   projectName,
+  machine,
+  away = false,
+  sessionHref = sessionPath,
 }: {
+  /** Where a continue found out later opens (the phone has its own path). */
+  sessionHref?: (sessionId: string) => string;
+  /** The computer cannot be reached: nothing is sent to it. */
+  away?: boolean;
+  /** FB-83 R5: set for another computer's session: the continue is tracked. */
+  machine?: ProviderMachine | undefined;
   item: SessionHistoryItem;
-  onContinue: (sessionId: string, text: string) => Promise<unknown>;
+  onContinue: (sessionId: string, text: string, commandId?: string) => Promise<unknown>;
   onCancel: () => void;
   projectName?: string;
 }) {
-  const [text, setText] = useState("");
+  const key = machine === undefined ? null : historyKey(item.sessionId);
+  const [text, setText] = useState(() => (key === null ? "" : (loadDraft(key)?.text ?? "")));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const discard = useDraftSaver(key ?? undefined, text, []);
+  const outcome = useOutcome(key, machine, {
+    onDelivered: (response, sent) => {
+      if (sent === text) {
+        discard();
+        setText("");
+      }
+      const id = sessionIdOf(response);
+      if (id !== null) navigate(sessionHref(id));
+    },
+    onRejected: (failure) => setError(continueFailureText(failure)),
+  });
   const input = useRef<HTMLInputElement>(null);
   const label = titleLabel(item.title, item.sessionId, projectName);
 
@@ -166,11 +203,18 @@ export function HistoryContinue({
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (busy || text.trim().length === 0) return;
+    if (busy || outcome.held || text.trim().length === 0) return;
     setBusy(true);
     setError(null);
     try {
-      await onContinue(item.sessionId, text);
+      if (key === null) {
+        await onContinue(item.sessionId, text);
+      } else {
+        // The caller opens the session on success, so the last write must not bring it back.
+        discard();
+        const sent = await outcomes.send(key, text, (id) => onContinue(item.sessionId, text, id));
+        if (!sent.delivered) return;
+      }
       setText("");
     } catch (failure) {
       setError(continueFailureText(failure));
@@ -187,7 +231,7 @@ export function HistoryContinue({
         onKeyDown={(e) => {
           if (e.key === "Escape") {
             e.preventDefault();
-            onCancel();
+            if (!outcome.held) onCancel();
           }
         }}
       >
@@ -198,19 +242,27 @@ export function HistoryContinue({
           maxLength={MESSAGE_TEXT_MAX}
           placeholder={t("history.continuePlaceholder")}
           aria-label={t("history.continueMessageLabel", { name: label })}
+          readOnly={outcome.held}
           onChange={(e) => setText(e.target.value)}
         />
         <button
           type="submit"
           className="btn btn-primary btn-sm"
-          disabled={busy || text.trim().length === 0}
+          disabled={busy || outcome.held || away || text.trim().length === 0}
         >
           {busy ? t("history.continuing") : t("history.continue")}
         </button>
-        <button type="button" className="btn-ghost" onClick={onCancel}>
+        <button type="button" className="btn-ghost" disabled={outcome.held} onClick={onCancel}>
           {t("history.cancel")}
         </button>
       </form>
+      <OutcomeNotice
+        state={outcome.state}
+        machine={machine}
+        text={text}
+        onDrop={outcome.drop}
+        onDismiss={outcome.dismiss}
+      />
       {error && (
         <p className="error small" role="alert">
           {error}
@@ -218,6 +270,11 @@ export function HistoryContinue({
       )}
     </div>
   );
+}
+
+/** The draft of a history row's continue: one line, apart from the conversation's composer. */
+export function historyKey(sessionId: string): string {
+  return `history:${sessionId}`;
 }
 
 /**
@@ -249,7 +306,12 @@ function HistoryRow({
   onRestore,
   sessionHref,
   agentName,
+  machine,
+  offered = true,
 }: {
+  machine?: ProviderMachine | undefined;
+  /** The agent can continue now; a pending continue shows its text either way. */
+  offered?: boolean;
   /** FB-49 P14: the row's agent, shown only while several agents are connected. */
   agentName?: string | undefined;
   item: SessionHistoryItem;
@@ -258,7 +320,7 @@ function HistoryRow({
   projectName?: string;
   continuing: boolean;
   onToggleContinue: (open: boolean) => void;
-  onContinue?: (sessionId: string, text: string) => Promise<unknown>;
+  onContinue?: (sessionId: string, text: string, commandId?: string) => Promise<unknown>;
   onRestore?: (sessionId: string) => Promise<unknown>;
 }) {
   const [restoreError, setRestoreError] = useState(false);
@@ -266,9 +328,22 @@ function HistoryRow({
   const folder = item.relativeCwd === "" ? "./" : item.relativeCwd;
   const tooltip = item.relativeCwd === "" ? name : `${name}\n${item.relativeCwd}`;
   const href = sessionHref(item.sessionId);
+  // FB-83 R5: a row with an unsettled continue shows its text also after a reload, and a
+  // computer that is away offers none.
+  const key = historyKey(item.sessionId);
+  // "Скасувати" closes the row's form; its text and the word about it come back when reopened.
+  const [closed, setClosed] = useState(false);
+  const kept = machine !== undefined && !closed && outcomes.get(key) !== null;
+  const away = machine !== undefined && machineStateText(machine, now) !== null;
   const glyph = item.origin === null ? null : sessionGlyph({ holder: "none", origin: item.origin });
   const menu = historyMenu(item, href, {
-    onContinue: onContinue ? () => onToggleContinue(true) : undefined,
+    onContinue:
+      onContinue && offered && !away
+        ? () => {
+            setClosed(false);
+            onToggleContinue(true);
+          }
+        : undefined,
     onRestore: onRestore
       ? () => runRestoreAction(() => onRestore(item.sessionId), setRestoreError)
       : undefined,
@@ -322,13 +397,19 @@ function HistoryRow({
           {t("history.restoreFailed")}
         </p>
       )}
-      {continuing && onContinue && (
+      {((continuing && offered) || kept) && onContinue && (!away || kept) && (
         <div className="history-continue-slot">
           <HistoryContinue
             item={item}
+            machine={machine}
+            away={away || !offered}
             projectName={projectName}
             onContinue={onContinue}
-            onCancel={() => onToggleContinue(false)}
+            sessionHref={sessionHref}
+            onCancel={() => {
+              setClosed(true);
+              onToggleContinue(false);
+            }}
           />
         </div>
       )}
@@ -411,7 +492,7 @@ export function HistoryList({
   hasMore: boolean;
   loading: boolean;
   onLoadMore: () => void;
-  onContinue?: (sessionId: string, text: string) => Promise<unknown>;
+  onContinue?: (sessionId: string, text: string, commandId?: string) => Promise<unknown>;
   /** FB-90: "Повернути в список" of a removed session. */
   onRestore?: (sessionId: string) => Promise<unknown>;
   /** For the title fallback `<project> · <short id>` (FB-5). */
@@ -452,10 +533,12 @@ export function HistoryList({
                 projectName={projectName}
                 continuing={continuing === item.sessionId}
                 onToggleContinue={(open) => setContinuing(open ? item.sessionId : null)}
-                onContinue={rowAgent(providers, item).canContinue ? onContinue : undefined}
+                onContinue={onContinue}
+                offered={rowAgent(providers, item).canContinue}
                 onRestore={onRestore}
                 sessionHref={sessionHref}
                 agentName={rowAgent(providers, item).name}
+                machine={providers ? providerOf(providers, item).machine : undefined}
               />
             ))}
           </ul>
@@ -532,14 +615,14 @@ export function HistoryPage({
   const { projects } = useRoster();
   const providers = useProviders();
   const project = projects.find((p) => p.projectId === projectId);
-  // FB-83: a computer's project has that computer's history, and nothing to launch.
+  // FB-83: a computer's project has that computer's history.
   const machine = projectMachine(providers, project);
   const served = providersForProject(providers, project);
   const sources = historyProviders(served);
   // Words of a failure: the sole history provider's, else the generic ones.
   const failureProvider = useRef<WebProvider>(BARE_PROVIDER);
   failureProvider.current = sources.length === 1 ? (sources[0] as WebProvider) : BARE_PROVIDER;
-  const canLaunch = machine === null && launchProviders(served).length > 0;
+  const canLaunch = !machineAway(machine, Date.now()) && launchProviders(served).length > 0;
   const now = useNow(15_000);
   const [state, setState] = useState<HistoryState>(EMPTY);
   const [filter, setFilter] = useState<HistoryFilter>("all");
@@ -751,15 +834,13 @@ export function HistoryPage({
               () => navigate(sessionHref(sessionId)),
             )
           }
-          {...(machine === null
-            ? {
-                onContinue: (sessionId: string, text: string) =>
-                  continueAndOpen(
-                    () => session.authed((token) => continueSession(token, { sessionId, text })),
-                    (id) => navigate(sessionHref(id)),
-                  ),
-              }
-            : {})}
+          onContinue={(sessionId, text, commandId) =>
+            continueAndOpen(
+              () =>
+                session.authed((token) => continueSession(token, { sessionId, text }, commandId)),
+              (id) => navigate(sessionHref(id)),
+            )
+          }
         />
       </SettingsCard>
     </section>

@@ -21,6 +21,7 @@ import {
 } from "../providers/capabilities.ts";
 import {
   countedAttention,
+  machineAway,
   projectMachine,
   projectTitle,
   providersForProject,
@@ -177,12 +178,13 @@ function ProjectGroup({
       .finally(() => setBusy(false));
   };
 
-  // FB-83: a computer's project has only what that computer offers, and no launch yet.
+  // FB-83: a computer's project has only what that computer offers.
   const machine = projectMachine(providers, project);
   const title = projectTitle(project, machine);
   const served = providersForProject(providers, project);
   const history = historyProviders(served).length > 0;
-  const launchable = machine === null && launchProviders(served).length > 0;
+  // No dead control while the project's computer is away.
+  const launchable = !machineAway(machine, now) && launchProviders(served).length > 0;
   const items = projectMenuItems(project, own, busy, act, history, title);
   // FB-50: the asleep sessions fold into one row at the bottom, unless the project opted out.
   const { shown, asleep } = groupedAsleep(own, project.groupAsleep !== false, selectedSessionId);

@@ -3,11 +3,13 @@ import type {
   OptionDescriptor,
   ProjectLaunch,
   ProjectModels,
+  ProviderMachine,
 } from "@agent-hub/contract";
 import { ErrorCodes } from "@agent-hub/contract";
 import {
   type CSSProperties,
   type FormEvent,
+  type ReactNode,
   type RefObject,
   useCallback,
   useEffect,
@@ -22,6 +24,7 @@ import { getProjectCommands, getProjectModels } from "../api/session-commands.ts
 import { type LaunchRequest, launchSession } from "../api/sessions.ts";
 import { useRoster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
+import { machineFailureText } from "../command-text.ts";
 import { launchWarningText, trustExplainText } from "../components/AccountAlert.tsx";
 import {
   AttachButton,
@@ -32,8 +35,11 @@ import {
 import { AttachmentsFailed } from "../components/attachments-model.ts";
 import { type CommandsSource, CommandTextarea } from "../components/CommandTextarea.tsx";
 import { ModelEffortPicker } from "../components/ModelEffortPicker.tsx";
+import { useNoFiles } from "../components/no-files.ts";
 import { OptionField, optionInitial } from "../components/OptionField.tsx";
+import { OutcomeNotice } from "../components/OutcomeNotice.tsx";
 import { armAutoRetry } from "../components/project-models.ts";
+import { useNow } from "../components/SessionRow.tsx";
 import { type PlainKey, t } from "../i18n/uk.ts";
 import { shortcutText } from "../keyboard.ts";
 import {
@@ -42,14 +48,25 @@ import {
   launchProviders,
   onlyImages,
   providerById,
+  providerText,
   requestProviderId,
   uploadsImagesOnly,
   type WebProvider,
 } from "../providers/capabilities.ts";
 import { LEGACY_LAUNCH_OPTIONS, legacyLaunchBody } from "../providers/legacy-claude.ts";
-import { machineName, projectMachine } from "../providers/machines.ts";
+import {
+  machineAway,
+  machineSessionText,
+  type ProjectMachine,
+  projectMachine,
+  providersForProject,
+} from "../providers/machines.ts";
 import { useProviders } from "../providers/use-providers.ts";
 import { linkTo, navigate, sessionPath } from "../router.ts";
+import { loadDraft } from "../state/drafts.ts";
+import { type OutcomeState, sessionIdOf } from "../state/outcomes.ts";
+import { useDraftSaver } from "../state/use-draft-saver.ts";
+import { outcomes, useOutcome } from "../state/use-outcome.ts";
 import {
   acceptTrust,
   coreDemandedTrust,
@@ -69,6 +86,8 @@ const LAUNCH_CODE_TEXT: Record<string, PlainKey> = {
 
 /** What a failed launch means to the user; the core's code (and stage) is always shown. */
 export function launchFailureText(error: unknown): string {
+  const machine = machineFailureText(error);
+  if (machine !== null) return machine;
   if (error instanceof ApiError) {
     const stage = error.details?.stage;
     const code = typeof stage === "string" ? `${error.code}: ${stage}` : error.code;
@@ -363,7 +382,13 @@ export function LaunchForm({
   choices = [LEGACY_CHOICE],
   initialProviderId,
   trustDemand = null,
+  tracked,
 }: {
+  /**
+   * FB-83 R5: a launch on another computer: the prompt is kept as a draft, the form waits while
+   * a launch is unsettled, and `stateLine` takes the button's place while it cannot launch.
+   */
+  tracked?: TrackedLaunch | undefined;
   /**
    * FB-95: the core refused the launch `folder_trust_required` (a new object each time): the
    * form then shows the folder-trust question for this agent.
@@ -421,14 +446,17 @@ export function LaunchForm({
   const provider = stable.current;
   const shown = provider;
   const [values, setValues] = useState<LaunchFormValues>(() => ({
-    prompt: "",
+    prompt: tracked ? (loadDraft(tracked.draftKey)?.text ?? "") : "",
     title: "",
     options: choice ? initialOptions(choice) : {},
     model: "",
     effort: "",
   }));
   // A legacy form keeps FB-68's free-text fallback; any other provider shows the picker or nothing.
-  const wantsModels = provider.legacy || can(provider, "models");
+  // FB-83 R5: the other computer's lists are those of its first agent; for another one of them
+  // there is no list, so nothing of the wrong agent is offered.
+  const otherAgent = tracked !== undefined && !isFirstAgent(choice?.options ?? [], values.options);
+  const wantsModels = provider.legacy || (can(provider, "models") && !otherAgent);
   const [modelsState, setModelsState] = useState<ModelsState>(
     models && wantsModels ? null : "failed",
   );
@@ -475,12 +503,12 @@ export function LaunchForm({
   }, [models, provider, wantsModels, modelsTry]);
   const commandsSource = useMemo(
     () =>
-      !can(provider, "commands")
+      !can(provider, "commands") || otherAgent
         ? undefined
         : typeof commands === "function"
           ? commands(provider)
           : commands,
-    [commands, provider],
+    [commands, provider, otherAgent],
   );
   const uploads = can(provider, "uploads");
   const imagesOnly = uploadsImagesOnly(provider);
@@ -534,7 +562,7 @@ export function LaunchForm({
   }, [shownError]);
   function submit(event?: FormEvent) {
     event?.preventDefault();
-    if (!hasInput || busy || waiting) return;
+    if (!hasInput || busy || waiting || held || tracked?.stateLine) return;
     // The first launch in a folder the agent asks about: ask, send nothing yet.
     run(pressLaunch(trust, choice?.trustRequired === true));
   }
@@ -547,7 +575,14 @@ export function LaunchForm({
     attach.controller.ready().then(
       (ids) => {
         setWaiting(false);
-        onSubmit(values, ids, provider, trustFolder);
+        // What the fields show is what goes: the offer may be newer than the form.
+        const sent = tracked
+          ? Object.fromEntries(
+              options.map((d) => [d.id, values.options[d.id] ?? optionInitial(d)] as const),
+            )
+          : values.options;
+        discard();
+        onSubmit({ ...values, options: sent }, ids, provider, trustFolder);
       },
       (failure) => {
         setWaiting(false);
@@ -562,12 +597,27 @@ export function LaunchForm({
     run(declineTrust(trust));
   }
   function accept() {
-    if (!hasInput || busy || waiting) return;
+    if (!hasInput || busy || waiting || held) return;
     refocusSubmit.current = true;
     run(acceptTrust());
   }
   const pending = busy || waiting;
   const uploading = waiting || attach.items.some((item) => item.status === "uploading");
+  const held = tracked?.held === true;
+  const discard = useDraftSaver(tracked?.draftKey, values.prompt, []);
+  const noFiles = useNoFiles(uploads ? undefined : tracked?.machine);
+  // Delivered: the text is done with, and the form must not bring the draft back.
+  const delivered = tracked != null && tracked.delivered === values.prompt;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only the delivery clears
+  useEffect(() => {
+    if (!delivered) return;
+    discard();
+    set({ prompt: "" });
+  }, [delivered]);
+  // The options shown; with several agents on the other computer, the chosen one's.
+  const options = tracked
+    ? visibleOptions(choice?.options ?? [], values.options)
+    : (choice?.options ?? []);
   const submitKeys = phone ? null : shortcutText("submit");
   const submitTitle = submitKeys ? `${t("launch.submit")} (${submitKeys})` : t("launch.submit");
   return (
@@ -589,6 +639,7 @@ export function LaunchForm({
       aria-label={t("launch.formLabel", { project: projectName })}
       style={projectColor ? ({ "--project-color": projectColor } as CSSProperties) : undefined}
       {...drop.handlers}
+      {...noFiles.handlers}
       data-dropping={drop.dragging ? "true" : undefined}
     >
       <header className="launch-head">
@@ -630,6 +681,7 @@ export function LaunchForm({
             value={values.prompt}
             placeholder={t("launch.promptPlaceholder")}
             onChange={(prompt) => set({ prompt })}
+            readOnly={held}
             source={commandsSource}
             hideTerminalOnly={hideTerminalOnly}
           />
@@ -664,7 +716,7 @@ export function LaunchForm({
           />
         </label>
         <div className="option-row">
-          {showsModelField(provider, models !== undefined, modelsState) && (
+          {!otherAgent && showsModelField(provider, models !== undefined, modelsState) && (
             <ModelPickers
               state={modelsState}
               values={values}
@@ -683,13 +735,19 @@ export function LaunchForm({
               sheet={phone ? true : undefined}
             />
           )}
-          {choice?.options.map((descriptor) => (
+          {options.map((descriptor) => (
             <OptionField
               key={`${provider.id}:${descriptor.id}`}
               descriptor={descriptor}
               provider={provider}
               value={values.options[descriptor.id] ?? optionInitial(descriptor)}
-              onChange={(value) => set({ options: { ...values.options, [descriptor.id]: value } })}
+              onChange={(value) =>
+                set({
+                  options: { ...values.options, [descriptor.id]: value },
+                  // As with an agent of this computer: a model does not carry over.
+                  ...(tracked && descriptor.id === AGENT_OPTION ? { model: "", effort: "" } : {}),
+                })
+              }
             />
           ))}
         </div>
@@ -704,7 +762,26 @@ export function LaunchForm({
           {launchWarningText(choice.warningCode, provider)}
         </p>
       )}
-      {asking ? (
+      {noFiles.notice && (
+        <p className="muted small launch-note" role="status">
+          {noFiles.notice}
+        </p>
+      )}
+      {tracked && (
+        <div className="launch-note">
+          <OutcomeNotice
+            state={tracked.state}
+            machine={tracked.machine}
+            text={values.prompt}
+            onDrop={tracked.onDrop}
+            onDismiss={tracked.onDismiss}
+            launch
+          />
+        </div>
+      )}
+      {tracked?.stateLine ? (
+        <div className="launch-note">{tracked.stateLine}</div>
+      ) : asking ? (
         <FolderTrustQuestion
           projectRoot={projectRoot}
           provider={provider}
@@ -719,7 +796,7 @@ export function LaunchForm({
             type="submit"
             className="btn-primary"
             ref={submitButton}
-            disabled={pending || !hasInput}
+            disabled={pending || held || !hasInput}
             title={hasInput ? submitTitle : t("launch.needsInput")}
           >
             {busy ? (
@@ -753,6 +830,71 @@ export function LaunchSkeleton() {
   );
 }
 
+/** FB-83 R5: what the launch form of a computer's project is told about its tracked launch. */
+export interface TrackedLaunch {
+  draftKey: string;
+  machine: ProviderMachine | null | undefined;
+  held: boolean;
+  /** The prompt that was delivered: only that is cleared. */
+  delivered: string | null;
+  state: OutcomeState | null;
+  onDrop: () => void;
+  onDismiss: () => void;
+  /** Why nothing can be launched there now; it takes the launch button's place. */
+  stateLine: ReactNode;
+}
+
+/**
+ * Which form the page draws. A computer that cannot launch now draws none, unless the user's
+ * text is waiting there: then the form stays with the last offer, or with the bare provider.
+ */
+export function launchView(
+  machine: ProjectMachine | null,
+  choices: readonly LaunchChoice[] | null,
+  offered: readonly LaunchChoice[],
+  now: { away: boolean; held: boolean; provider: WebProvider | undefined },
+): readonly LaunchChoice[] | "loading" | "none" {
+  if (machine === null) {
+    return choices === null ? "loading" : choices.length === 0 ? "none" : choices;
+  }
+  if (choices !== null && choices.length > 0) return choices;
+  if (offered.length > 0) return offered;
+  if (now.held && now.provider) {
+    return [{ provider: now.provider, options: [], markersMatch: false }];
+  }
+  if (now.away) return "none";
+  return choices === null ? "loading" : "none";
+}
+
+/**
+ * FB-83 R5: with several agents on the other computer its options carry an `agent` choice, and
+ * an option of one agent is named `<agent>.<option>`: only the chosen agent's are shown.
+ */
+export function visibleOptions(
+  options: readonly OptionDescriptor[],
+  values: Readonly<Record<string, string>>,
+): readonly OptionDescriptor[] {
+  const agent = options.find((d) => d.id === AGENT_OPTION);
+  if (agent === undefined) return options;
+  const chosen = values[AGENT_OPTION] || agent.default || agent.choices[0]?.value || "";
+  return options.filter((d) => !d.id.includes(".") || d.id.startsWith(`${chosen}.`));
+}
+
+const AGENT_OPTION = "agent";
+
+/** Whether the chosen agent of the other computer is the one its model and command lists are of. */
+export function isFirstAgent(
+  options: readonly OptionDescriptor[],
+  values: Readonly<Record<string, string>>,
+): boolean {
+  const agent = options.find((d) => d.id === AGENT_OPTION);
+  const first = agent?.default ?? agent?.choices[0]?.value;
+  return agent === undefined || (values[AGENT_OPTION] || first) === first;
+}
+
+/** How often a computer that is linked but offered no agent is asked again. */
+export const OFFER_RETRY_MS = 10_000;
+
 /**
  * `/projects/:projectId/launch`: on accept, the new session opens in the conversation panel.
  * FB-81: the phone shell (`/m/launch/:projectId`) passes its own home and session paths.
@@ -774,35 +916,59 @@ export function LaunchPage({
   const { projects, phase } = useRoster();
   const providers = useProviders();
   const project = projects.find((p) => p.projectId === projectId);
-  // FB-83: nothing is started on another computer from here yet.
+  // FB-83 R5: a computer's project is launched on that computer, by its own provider.
   const machine = projectMachine(providers, project);
+  const served = providersForProject(providers, project);
+  const now = useNow(15_000);
+  const away = machineAway(machine, now);
+  const link = machine?.status?.link;
+  const draftKey = machine === null ? null : `launch:${projectId}`;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [trustDemand, setTrustDemand] = useState<{ agentId: string } | null>(null);
   const legacy = providers.some((p) => p.legacy);
 
   // FB-49: a core with providers answers which of them can start an agent in this project.
-  const [fetched, setFetched] = useState<ProjectLaunch | "failed" | null>(null);
-  const asks = !legacy && machine === null && launchProviders(providers).length > 0;
+  const [answered, setAnswered] = useState<{
+    projectId: string;
+    value: ProjectLaunch | "failed";
+  } | null>(null);
+  const fetched = answered?.projectId === projectId ? answered.value : null;
+  const asks = !legacy && launchProviders(served).length > 0;
+  const [offerTry, setOfferTry] = useState(0);
+  // What a computer's agents offered last: the form and its text stay while the link is away.
+  const offered = useRef<{ projectId: string; choices: readonly LaunchChoice[] }>({
+    projectId,
+    choices: [],
+  });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a computer is asked again when its link changes
   useEffect(() => {
     if (!asks) return;
     let live = true;
-    setFetched(null);
+    if (machine === null) setAnswered(null);
     session
       .authed((token) => getProjectLaunch(token, projectId))
       .then(
-        (answer) => live && setFetched(answer),
-        () => live && setFetched("failed"),
+        (value) => live && setAnswered({ projectId, value }),
+        () => live && setAnswered({ projectId, value: "failed" }),
       );
     return () => {
       live = false;
     };
-  }, [asks, projectId]);
+  }, [asks, projectId, link, offerTry]);
   const choices = useMemo<readonly LaunchChoice[] | null>(() => {
     if (legacy) return [LEGACY_CHOICE];
     if (!asks) return [];
     return fetched === null ? null : deriveChoices(providers, fetched);
   }, [legacy, asks, fetched, providers]);
+  // A slow answer (a computer waking up) counts as "no agent": it is asked again while linked.
+  const offersNone = machine !== null && link === "online" && asks && choices?.length === 0;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each answer arms the next question
+  useEffect(() => {
+    if (!offersNone) return;
+    const timer = setTimeout(() => setOfferTry((n) => n + 1), OFFER_RETRY_MS);
+    return () => clearTimeout(timer);
+  }, [offersNone, answered]);
   const [lastUsed] = useState(() => readLastUsed(projectId));
 
   // Stable per project so the form loads the list once per agent.
@@ -825,6 +991,26 @@ export function LaunchPage({
     [projectId],
   );
 
+  if (offered.current.projectId !== projectId) offered.current = { projectId, choices: [] };
+  if (machine !== null && choices !== null && choices.length > 0) {
+    offered.current = { projectId, choices };
+  }
+  const outcome = useOutcome(draftKey, machine?.status, {
+    onDelivered: (response) => {
+      const id = sessionIdOf(response);
+      if (id !== null) navigate(sessionHref(id));
+    },
+    onRejected: (failure) => refused(failure, served[0]?.id ?? ""),
+  });
+  function refused(failure: unknown, agentId: string) {
+    if (failure instanceof ApiError && failure.code === ErrorCodes.folderTrustRequired) {
+      // Not a failure: the form asks the user (FB-95).
+      setTrustDemand({ agentId });
+    } else {
+      setError(launchFailureText(failure));
+    }
+  }
+
   async function launch(
     values: LaunchFormValues,
     attachments: string[],
@@ -836,16 +1022,20 @@ export function LaunchPage({
     try {
       const request = launchRequest(projectId, values, attachments, provider);
       if (trustFolder) request.trustFolder = true;
-      const { sessionId } = await session.authed((token) => launchSession(token, request));
+      let sessionId: string;
+      if (draftKey === null) {
+        ({ sessionId } = await session.authed((token) => launchSession(token, request)));
+      } else {
+        const sent = await outcomes.send(draftKey, values.prompt, (id) =>
+          session.authed((token) => launchSession(token, request, id)),
+        );
+        if (!sent.delivered) return;
+        sessionId = sent.value.sessionId;
+      }
       if (!provider.legacy) writeLastUsed(projectId, provider.id);
       navigate(sessionHref(sessionId));
     } catch (failure) {
-      if (failure instanceof ApiError && failure.code === ErrorCodes.folderTrustRequired) {
-        // Not a failure: the form asks the user (FB-95).
-        setTrustDemand({ agentId: provider.id });
-      } else {
-        setError(launchFailureText(failure));
-      }
+      refused(failure, provider.id);
     } finally {
       setBusy(false);
     }
@@ -865,34 +1055,64 @@ export function LaunchPage({
         </a>
         <h2>{t("launch.heading")}</h2>
       </div>
-      {project && machine !== null ? (
-        <p className="muted launch-none">
-          {t("machines.readOnly", { name: machineName(machine) })}
-        </p>
-      ) : project ? (
-        choices === null ? (
-          <LaunchSkeleton />
-        ) : choices.length === 0 ? (
-          <p className="muted launch-none">{t("launch.noAgent")}</p>
-        ) : (
-          <LaunchForm
-            projectName={project.name}
-            projectRoot={project.rootPath}
-            projectColor={project.color}
-            busy={busy}
-            error={error}
-            choices={choices}
-            initialProviderId={defaultChoice(choices, lastUsed)}
-            trustDemand={trustDemand}
-            models={loadModels}
-            phone={phone}
-            hideTerminalOnly={phone}
-            commands={commandsFor}
-            onSubmit={(values, attachments, provider, trust) =>
-              void launch(values, attachments, provider, trust)
-            }
-          />
-        )
+      {project ? (
+        (() => {
+          const view = launchView(machine, choices, offered.current.choices, {
+            away,
+            held: draftKey !== null && (outcome.state !== null || loadDraft(draftKey) !== null),
+            provider: served[0],
+          });
+          if (view === "loading") return <LaunchSkeleton />;
+          const unavailable =
+            fetched !== null && fetched !== "failed"
+              ? fetched.providers.find((p) => !p.available)?.reasonCode
+              : null;
+          const why =
+            machine === null
+              ? null
+              : (machineSessionText(machine, now, unavailable) ??
+                (choices !== null && choices.length === 0
+                  ? (providerText(served[0], unavailable ?? "") ?? t("launch.noAgent"))
+                  : null));
+          const stateLine = why === null ? null : <p className="muted small">{why}</p>;
+          if (view === "none") {
+            return <div className="muted launch-none">{stateLine ?? t("launch.noAgent")}</div>;
+          }
+          return (
+            <LaunchForm
+              key={draftKey}
+              projectName={project.name}
+              projectRoot={project.rootPath}
+              projectColor={project.color}
+              busy={busy}
+              error={error}
+              choices={view}
+              initialProviderId={defaultChoice(view, lastUsed)}
+              trustDemand={trustDemand}
+              models={loadModels}
+              phone={phone}
+              hideTerminalOnly={phone}
+              commands={commandsFor}
+              tracked={
+                draftKey === null
+                  ? undefined
+                  : {
+                      draftKey,
+                      machine: machine?.status,
+                      held: outcome.held,
+                      delivered: outcome.state?.phase === "delivered" ? outcome.state.text : null,
+                      state: outcome.state,
+                      onDrop: outcome.drop,
+                      onDismiss: outcome.dismiss,
+                      stateLine,
+                    }
+              }
+              onSubmit={(values, attachments, provider, trust) =>
+                void launch(values, attachments, provider, trust)
+              }
+            />
+          );
+        })()
       ) : phase === "loading" ? (
         <LaunchSkeleton />
       ) : (
