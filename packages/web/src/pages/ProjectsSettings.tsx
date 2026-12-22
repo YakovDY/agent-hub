@@ -217,6 +217,8 @@ export function RegisterForm({ shapes }: { shapes: boolean }) {
   const [shape, setShape] = useState<SlimeShape | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // FB-104: why the right could not be asked for; shown at its button.
+  const [askError, setAskError] = useState<string | null>(null);
   // FB-96: the path's wrong form, with the right path when it can be worked out.
   const [problem, setProblem] = useState<Extract<PathCheck, { ok: false }> | null>(null);
   // FB-97: the folder browser; `unsupported` once the core turned out to have no such route.
@@ -235,6 +237,7 @@ export function RegisterForm({ shapes }: { shapes: boolean }) {
     setChosenId(id);
     editPath("");
     setError(null);
+    setAskError(null);
     setBrowsing(false);
     setUnsupported(false);
   }
@@ -254,11 +257,11 @@ export function RegisterForm({ shapes }: { shapes: boolean }) {
   }
 
   async function askRight() {
-    setError(null);
+    setAskError(null);
     try {
       await right.ask();
     } catch (failure) {
-      setError(projectFailureText(failure));
+      setAskError(projectFailureText(failure));
     }
   }
 
@@ -338,6 +341,11 @@ export function RegisterForm({ shapes }: { shapes: boolean }) {
               <button type="button" onClick={() => void askRight()}>
                 {t("projects.rightAsk")}
               </button>
+              {askError && (
+                <p className="error" role="alert">
+                  {askError}
+                </p>
+              )}
             </>
           )}
         </div>

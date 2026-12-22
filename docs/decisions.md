@@ -2067,6 +2067,6 @@ Windows' `tar.exe` (libarchive) failed on the one non-ASCII name in the win32 zi
 
 - **A right beyond the role.** `devices.rights` (migration 0031) holds `projects`: folders and `projects.register` for a `core` device (`core:projects` in `api/access.ts`), read from the store on every request. Only a person on that hub grants it: with a new pairing by code, or by answering `devices.requestRights`. A pairing by link never carries it.
 - **Added to the contract beyond the plan.** `machines.requestRights` (the plan had no command for A's page to ask); `MachineLinkStatus.features` (so the picker can disable an older hub); `devices.answerPairRequest.rights`, which echoes what the dialog named: only that is granted, so a page that does not show the right grants none.
-- **A refused request** cannot be put on the screen again for 60 s (`rate_limited`).
+- **A refused request**, also one refused from a second page, and a right just taken back: the hub cannot put the question on the screen for 60 s (`rate_limited`). `right_missing` carries `pending`, so the other computer's page offers to ask again as soon as the question was refused or ran out.
+- **Registration uses S2's sender** (`provider-remote-core/src/send.ts`): after a lost answer, a 401/403/429 at the door or a tunnel's page is not the outcome; it stays `unknown_outcome`.
 - **Paths of another computer** go from the request to the link plugin as strings (`domain/machine-projects.ts`); they are never logged or given to a file call.
-

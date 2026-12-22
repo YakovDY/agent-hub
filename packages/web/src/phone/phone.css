@@ -61,6 +61,17 @@
   font-size: 16px;
 }
 
+/* FB-104: the row is the target; the mark itself keeps its size. */
+.phone .form .computers .computer {
+  align-items: center;
+  min-height: 44px;
+}
+
+.phone .computer input[type="radio"] {
+  min-width: 0;
+  min-height: 0;
+}
+
 /* Small buttons and badges that are plain text keep their own size. */
 .phone .link-button {
   min-width: 0;
