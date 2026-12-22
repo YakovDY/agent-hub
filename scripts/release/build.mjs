@@ -35,6 +35,7 @@ const NEEDED = [
   "core",
   "cli",
   "provider-claude",
+  "provider-remote-core",
   "session-host",
   "mcp-share",
   "hook-shim",

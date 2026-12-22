@@ -37,6 +37,9 @@ export const CLAUDE_LEGACY_KEYS: readonly string[] = [
   "endTombstoneMs",
 ];
 
+/** FB-83: the package that shows another hub; one instance per file in `<home>/machines/`. */
+export const REMOTE_PACKAGE = "@agent-hub/provider-remote-core";
+
 /** The provider id of that package; reserved for it (`docs/providers.md`). */
 export const CLAUDE_PROVIDER_ID = "claude";
 

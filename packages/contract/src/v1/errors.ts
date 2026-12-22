@@ -103,6 +103,25 @@ export const ErrorCodes = {
   pairRequestRevealed: "pair_request_revealed",
   keyAlreadyPaired: "key_already_paired",
   remoteUnavailable: "remote_unavailable",
+  // FB-83 machines (machines.ts).
+  machineNotFound: "machine_not_found",
+  /** The other hub did not answer (502). */
+  machineUnreachable: "machine_unreachable",
+  /** The other hub lacks a required feature (409). */
+  machineOutdated: "machine_outdated",
+  /** The other hub needs a newer version of this one (409). */
+  hubOutdated: "hub_outdated",
+  /** The address is this hub itself (409). */
+  machineIsSelf: "machine_is_self",
+  /** This hub is already connected (409). */
+  machineKnown: "machine_known",
+  /** Not `https:` (or `http:` on a loopback name), or more than an origin (400). */
+  machineAddressInvalid: "machine_address_invalid",
+  /** Not a pairing link with a code (400). */
+  machineLinkInvalid: "machine_link_invalid",
+  /** The other hub refused to pair; `details.code` is its own reason (409). */
+  machinePairingRefused: "machine_pairing_refused",
+  machinePairingNotFound: "machine_pairing_not_found",
 } as const;
 export type ErrorCode = (typeof ErrorCodes)[keyof typeof ErrorCodes];
 

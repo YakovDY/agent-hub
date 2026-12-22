@@ -1,0 +1,235 @@
+/**
+ * A plain copy of another hub's state: its snapshot plus the events applied since. Times are in
+ * this computer's clock. Sessions, attention and subagents of a hub that the other one itself
+ * connects to are left out (depth one, AD-125: the second safeguard).
+ */
+import {
+  AttentionEventData,
+  type AttentionSummary,
+  type EventType,
+  EventTypes,
+  Health,
+  HealthUpdatedData,
+  Project,
+  ProjectRegisteredData,
+  ProjectRemovedData,
+  ProjectUpdatedData,
+  ProviderInfo,
+  ProviderUpdatedData,
+  ProviderUsageData,
+  Session,
+  SessionAddedData,
+  SessionCommandsChangedEventData,
+  SessionRemovedData,
+  SessionUpdatedData,
+  Snapshot,
+  SubagentEventData,
+  SubagentSummary,
+  AttentionSummary as SummarySchema,
+  type UsageSnapshot,
+} from "@agent-hub/contract";
+import { type Schema, shiftTimes, tolerantParse } from "./parse.ts";
+
+export interface RemoteState {
+  epoch: string;
+  /** The last event applied. Holes are normal: the other hub filters. */
+  seq: number;
+  core: Snapshot["core"];
+  health: Health;
+  projects: Map<string, Project>;
+  sessions: Map<string, Session>;
+  /** Open requests by id. */
+  attention: Map<string, AttentionSummary>;
+  subagents: Map<string, SubagentSummary>;
+  providers: Map<string, ProviderInfo>;
+  usage: Map<string, UsageSnapshot | null>;
+}
+
+export type MirrorChange =
+  | { kind: "snapshot" }
+  /** `data` is the parsed data of the event; its changes are already in the state. */
+  | { kind: "event"; type: EventType; data: unknown };
+
+export function subagentKey(sessionId: string, agentId: string): string {
+  return `${sessionId}\n${agentId}`;
+}
+
+/** The parts of a snapshot that are not lists; a list is read item by item. */
+const Head = Snapshot.pick({ epoch: true, seq: true, generatedAt: true });
+const Core = Snapshot.shape.core;
+
+function list<T>(value: unknown, schema: Schema<T>, offsetMs: number): T[] {
+  if (!Array.isArray(value)) return [];
+  const out: T[] = [];
+  for (const item of value) {
+    const parsed = tolerantParse(schema, item);
+    if (parsed !== null) out.push(shiftTimes(parsed, offsetMs));
+  }
+  return out;
+}
+
+export class Mirror {
+  state: RemoteState | null = null;
+  private offsetMs = 0;
+  /** Providers of the other hub that are hubs themselves, and their sessions. */
+  private foreignProviders = new Set<string>();
+  private foreignSessions = new Set<string>();
+
+  /** The other core's id as the snapshot gives it, before it is applied; null when unreadable. */
+  static coreIdOf(raw: unknown): string | null {
+    const core = tolerantParse(Core, (raw as { core?: unknown } | null)?.core);
+    return core?.coreId ?? null;
+  }
+
+  /** False when the answer is not a snapshot; the state is then left as it was. */
+  load(raw: unknown, offsetMs: number): boolean {
+    const head = Head.safeParse(raw);
+    if (!head.success) return false;
+    const body = raw as Record<string, unknown>;
+    const core = tolerantParse(Core, body.core);
+    const health = tolerantParse(Health, body.health);
+    if (core === null || health === null) return false;
+    this.offsetMs = offsetMs;
+    const providers = list(body.providers, ProviderInfo, offsetMs);
+    this.foreignProviders = new Set(providers.filter((p) => p.machine).map((p) => p.id));
+    this.foreignSessions = new Set();
+    const state: RemoteState = {
+      epoch: head.data.epoch,
+      seq: head.data.seq,
+      core: shiftTimes(core, offsetMs),
+      health: shiftTimes(health, offsetMs),
+      projects: new Map(
+        list(body.projects, Project, offsetMs).map((item) => [item.projectId, item]),
+      ),
+      sessions: new Map(),
+      attention: new Map(),
+      subagents: new Map(),
+      providers: new Map(providers.filter((p) => !p.machine).map((p) => [p.id, p])),
+      usage: new Map(),
+    };
+    for (const session of list(body.sessions, Session, offsetMs)) {
+      if (this.isForeign(session)) this.foreignSessions.add(session.sessionId);
+      else state.sessions.set(session.sessionId, session);
+    }
+    for (const item of list(body.attention, SummarySchema, offsetMs)) {
+      if (!this.foreignSessions.has(item.sessionId)) state.attention.set(item.id, item);
+    }
+    for (const item of list(body.subagents, SubagentSummary, offsetMs)) {
+      if (this.foreignSessions.has(item.sessionId)) continue;
+      state.subagents.set(subagentKey(item.sessionId, item.agentId), item);
+    }
+    this.state = state;
+    return true;
+  }
+
+  private isForeign(session: Session): boolean {
+    return this.foreignProviders.has(session.provider ?? "claude");
+  }
+
+  private data<T>(schema: Schema<T>, raw: unknown): T | null {
+    const parsed = tolerantParse(schema, raw);
+    return parsed === null ? null : shiftTimes(parsed, this.offsetMs);
+  }
+
+  /** Applies one event; null when it changes nothing the mirror keeps or cannot be read. */
+  apply(type: string, raw: unknown): MirrorChange | null {
+    const state = this.state;
+    if (state === null) return null;
+    const change = (data: unknown): MirrorChange => ({
+      kind: "event",
+      type: type as EventType,
+      data,
+    });
+    switch (type) {
+      case EventTypes.sessionAdded:
+      case EventTypes.sessionUpdated: {
+        const data = this.data(
+          type === EventTypes.sessionAdded ? SessionAddedData : SessionUpdatedData,
+          raw,
+        );
+        if (data === null) return null;
+        if (this.isForeign(data.session)) {
+          this.foreignSessions.add(data.session.sessionId);
+          return null;
+        }
+        state.sessions.set(data.session.sessionId, data.session);
+        return change(data);
+      }
+      case EventTypes.sessionRemoved: {
+        const data = this.data(SessionRemovedData, raw);
+        if (data === null || this.foreignSessions.delete(data.sessionId)) return null;
+        state.sessions.delete(data.sessionId);
+        for (const [id, item] of state.attention) {
+          if (item.sessionId === data.sessionId) state.attention.delete(id);
+        }
+        for (const [key, item] of state.subagents) {
+          if (item.sessionId === data.sessionId) state.subagents.delete(key);
+        }
+        return change(data);
+      }
+      case EventTypes.projectRegistered:
+      case EventTypes.projectUpdated: {
+        const data = this.data(
+          type === EventTypes.projectRegistered ? ProjectRegisteredData : ProjectUpdatedData,
+          raw,
+        );
+        if (data === null) return null;
+        state.projects.set(data.project.projectId, data.project);
+        return change(data);
+      }
+      case EventTypes.projectRemoved: {
+        const data = this.data(ProjectRemovedData, raw);
+        if (data === null) return null;
+        state.projects.delete(data.projectId);
+        return change(data);
+      }
+      case EventTypes.healthUpdated: {
+        const data = this.data(HealthUpdatedData, raw);
+        if (data === null) return null;
+        state.health = data.health;
+        return change(data);
+      }
+      case EventTypes.attentionOpened:
+      case EventTypes.attentionUpdated:
+      case EventTypes.attentionResolved: {
+        const data = this.data(AttentionEventData, raw);
+        if (data === null || this.foreignSessions.has(data.attention.sessionId)) return null;
+        if (type === EventTypes.attentionResolved) state.attention.delete(data.attention.id);
+        else state.attention.set(data.attention.id, data.attention);
+        return change(data);
+      }
+      case EventTypes.subagentUpdated: {
+        const data = this.data(SubagentEventData, raw);
+        if (data === null || this.foreignSessions.has(data.subagent.sessionId)) return null;
+        const key = subagentKey(data.subagent.sessionId, data.subagent.agentId);
+        state.subagents.set(key, data.subagent);
+        return change(data);
+      }
+      case EventTypes.providerUpdated: {
+        const data = this.data(ProviderUpdatedData, raw);
+        if (data === null) return null;
+        const { provider } = data;
+        if (provider.machine) {
+          this.foreignProviders.add(provider.id);
+          state.providers.delete(provider.id);
+          return null;
+        }
+        state.providers.set(provider.id, provider);
+        return change(data);
+      }
+      case EventTypes.providerUsage: {
+        const data = this.data(ProviderUsageData, raw);
+        if (data === null || this.foreignProviders.has(data.provider)) return null;
+        state.usage.set(data.provider, data.usage);
+        return change(data);
+      }
+      case EventTypes.sessionCommandsChanged: {
+        const data = this.data(SessionCommandsChangedEventData, raw);
+        if (data === null || this.foreignSessions.has(data.sessionId)) return null;
+        return change(data);
+      }
+      default:
+        return null;
+    }
+  }
+}

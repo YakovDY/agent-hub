@@ -2,6 +2,15 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-22 — FB-83 R2b built: the link to another hub
+
+Plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-83-stage-1.md`.
+
+- **One file per machine is the switch** (`<state dir>/machines/<id>.json`), not `config.json`: the core adds and removes plugin instances while it runs.
+- **The link plugin runs in a worker** though it is first-party: it parses what another computer chose. It holds a plain mirror in memory and stores only the other core's id, the event cursor and the clock offset.
+- **A pairing that fails or is cancelled leaves nothing:** a device accepted over there, even after the cancel, is revoked. A cancelled request is therefore watched until the other side decides or it expires.
+- **A value an older hub does not know is mapped to a neutral one**, object by object, so a newer core never empties the whole list.
+
 ## 2026-12-21 — FB-98 and FB-64 built: bundles, installer, updates, following Claude Code
 
 - **One folder per version with its own Node, no links inside** (a zip cannot carry them and a Windows user may not make them): our packages lie as real folders in `node_modules/@agent-hub/`, where they already find each other as siblings. `current` points to the running version; every recorded path names `current`, session hosts their real version folder.

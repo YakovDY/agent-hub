@@ -21,6 +21,7 @@ export const BUNDLE_PACKAGES = [
   { name: "core", extra: ["migrations", "fixtures"] },
   { name: "cli", extra: ["bin"] },
   { name: "provider-claude", extra: ["src/supported-versions.json"] },
+  { name: "provider-remote-core" },
   { name: "session-host" },
   { name: "mcp-share" },
   {

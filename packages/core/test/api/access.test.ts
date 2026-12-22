@@ -26,6 +26,15 @@ const PORTS = {
   launch: { candidates: async () => ({ providers: [] }) },
   usage: { get: () => null, has: () => false, refresh: async () => null },
   sessionContext: async () => null,
+  machines: {
+    list: () => ({ items: [], pairings: [] }),
+    discover: async () => ({ hubs: [], silent: [], problem: null }),
+    pair: async () => ({}),
+    cancelPairing: () => {},
+    rename: () => ({}),
+    reconnect: () => ({}),
+    remove: async () => ({}),
+  },
   updates: {
     status: () => ({}),
     check: async () => ({}),

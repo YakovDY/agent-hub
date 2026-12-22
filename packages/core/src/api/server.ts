@@ -40,6 +40,7 @@ import { registerEventsSocket, WS_MAX_PAYLOAD_BYTES, type WsTimings } from "./ev
 import { registerFoldersRoute } from "./folders-route.ts";
 import { registerHistoryRoute } from "./history-route.ts";
 import { installHostGuard } from "./host-guard.ts";
+import { type MachinesPort, registerMachinesRoutes } from "./machines-routes.ts";
 import { registerMetricsRoute } from "./metrics-route.ts";
 import { registerPairRequestRoutes } from "./pair-requests-routes.ts";
 import { registerProjectCommands } from "./project-commands.ts";
@@ -142,6 +143,8 @@ export interface ApiContext {
   remote?: RemoteAccessPort;
   /** FB-64: the hub's own update (`GET /updates`, `updates.*`); absent: no route. */
   updates?: UpdatesPort;
+  /** FB-83: the machines (other hubs): `/machines*` and `machines.*`; absent: no route. */
+  machines?: MachinesPort;
 }
 
 export interface PushContext {
@@ -276,6 +279,7 @@ export async function buildApi(ctx: ApiContext): Promise<FastifyInstance> {
   registerUsageRoutes(app, ctx);
   registerUpdatesRoutes(app, ctx);
   registerRemoteRoutes(app, ctx);
+  registerMachinesRoutes(app, ctx);
   registerSessionContextRoute(app, ctx);
   registerHistoryRoute(app, ctx);
   registerConversationRoutes(app, ctx);

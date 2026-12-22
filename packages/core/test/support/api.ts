@@ -240,6 +240,8 @@ export interface TestApiOptions {
   meta?: () => Meta;
   /** FB-99: the service behind `GET /remote` and `remote.*`. */
   remote?: NonNullable<ApiContext["remote"]>;
+  /** FB-83: the service behind `/machines*` and `machines.*`. */
+  machines?: NonNullable<ApiContext["machines"]>;
   /** FB-49 P6: the launch candidates route. */
   launch?: NonNullable<ApiContext["launch"]>;
   /** FB-64: the update service behind `GET /updates` and `updates.*`. */
@@ -663,6 +665,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     ...(options.foreign ? { foreign: options.foreign } : {}),
     ...(options.onRoute ? { onRoute: options.onRoute } : {}),
     ...(options.remote ? { remote: options.remote } : {}),
+    ...(options.machines ? { machines: options.machines } : {}),
     ...(options.launch ? { launch: options.launch } : {}),
     ...(options.usage ? { usage: options.usage } : {}),
     ...(options.updates ? { updates: options.updates } : {}),

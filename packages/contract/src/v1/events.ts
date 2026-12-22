@@ -22,6 +22,8 @@ export const EventTypes = {
   deviceUpdated: "device.updated",
   // FB-99: data `PairRequestList`, sent to a person's devices only.
   pairRequestsChanged: "pairRequests.changed",
+  // FB-83: data `MachineList`, sent to a person's devices only.
+  machinesChanged: "machines.changed",
   projectRegistered: "project.registered",
   projectUpdated: "project.updated",
   projectRemoved: "project.removed",

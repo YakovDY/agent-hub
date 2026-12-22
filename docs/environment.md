@@ -78,6 +78,12 @@ Files the user attaches in the hub (composer, launch form, phone) are kept on th
 - **Logs:** no file name or content is logged (ids, kinds, sizes and outcomes only); `e2e/src/uploads.e2e.test.ts` checks this against the real core log.
 - **E2e:** `AGENT_HUB_E2E=1 npx vitest run e2e/src/uploads.e2e.test.ts` (real `claude`, haiku, 2 turns, about 12 s): launch with a text file and a PNG, a second file sent with a message, no approval card, chips on hub-origin messages, delete rules, sweep with a lowered `ttlHours`.
 
+## Machines: other hubs shown in this one (FB-83, 2026-12-22)
+
+- **Folder:** `~/.agent-hub/machines/` (mode 0700; `AGENT_HUB_HOME` moves it). One file per machine, `<id>.json` (0600; the access list on Windows): address, the key of this hub's device over there, the other core's id. The file is the switch: the core runs one link for each, and adding or removing needs no restart. A file that cannot be read is skipped with one log line (`machine_file_skipped`) and never deleted.
+- Removing a machine by hand: delete the file, restart the hub, and revoke the device on the other hub.
+- A machine's address is `https:`; plain `http:` only on a loopback name (a second core on this computer, tests).
+
 ## Service and restart (FB-82 X9, 2026-12-18)
 
 - `agent-hub install` registers what starts the core by itself, per OS and per user (no admin, no stored password): a LaunchAgent (macOS), a Task Scheduler logon task (Windows, running `service-runner`), a systemd user unit (Linux) or a Windows logon task that runs the core inside the WSL distro. The manifest records `service {kind, path}`; uninstall undoes the recorded kind. Logs: `logs/launchd.*.log` on macOS, `logs/service.out.log` and `service.err.log` elsewhere.
