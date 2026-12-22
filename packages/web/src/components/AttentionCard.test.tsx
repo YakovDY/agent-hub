@@ -441,6 +441,24 @@ describe("compact permission card (FB-23)", () => {
     expect(html).toContain(`title="${label}" aria-label="${label}"`);
   });
 
+  it("says what Allow (All) grants in the card's own text, in full", () => {
+    const long = `Read(//home/dummy/${"x".repeat(600)}/**)`;
+    const rule = {
+      suggestionId: "sug_0",
+      label: "l",
+      scope: "rules" as const,
+      subject: long,
+    };
+    for (const suggestions of [[rule], [rule, ...DETAIL.suggestions]]) {
+      for (const variant of ["full", "pinned"] as const) {
+        const html = card({ variant, detail: { ...DETAIL, suggestions } });
+        // Text between tags, not an attribute.
+        expect(html).toContain(`>На сесію: ${long}</p>`);
+      }
+    }
+    expect(card({ detail: { ...DETAIL, suggestions: [] } })).not.toContain("attention-scope");
+  });
+
   it("makes Allow (All) a split button when several suggestions are offered", () => {
     const html = card({ detail: { ...DETAIL, suggestions: [...DETAIL.suggestions, rules, dirs] } });
     expect(html).toContain('class="dropbutton attention-suggestion"');

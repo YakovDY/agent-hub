@@ -3257,6 +3257,31 @@ a.row-action:hover {
   padding: 0;
 }
 
+/* A grant is read in full before it is given: its line and its menu items wrap. */
+.attention-scope {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--text-muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.attention-card.pinned .attention-scope {
+  max-height: 6em;
+  overflow: auto;
+}
+
+.attention-suggestion .dropbutton-menu {
+  max-width: min(32rem, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow: auto;
+}
+
+.attention-suggestion .dropbutton-item {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* FB-25: notices float over the page and never move it. */
 .toast-stack {
   position: fixed;

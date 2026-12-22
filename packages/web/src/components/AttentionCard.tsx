@@ -229,6 +229,10 @@ export function PermissionActions({
       >
         {t("attention.explain")}
       </button>
+      {/* What "(All)" grants, in words: a touch screen shows no tooltip. */}
+      {suggestions[0] !== undefined && (
+        <p className="attention-scope small">{suggestionText(suggestions[0])}</p>
+      )}
     </div>
   );
 }
