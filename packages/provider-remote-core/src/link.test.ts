@@ -437,6 +437,22 @@ describe("RemoteLink against a hostile or broken hub", () => {
     await settle(() => linkState() === "online");
   });
 
+  it("never sends a request that waited past its time, and lets an urgent one pass", async () => {
+    await online();
+    for (let n = 0; n < 6; n += 1) link?.request(`/api/v1/slow/${n}`).catch(() => undefined);
+    await settle(() => hub.held.length === 6);
+    const late = link
+      ?.request("/api/v1/late", { timeoutMs: 5000 })
+      .catch((e: { code: string }) => e.code);
+    expect((await link?.request("/api/v1/now", { urgent: true, timeoutMs: 5000 }))?.status).toBe(
+      200,
+    );
+    await vi.advanceTimersByTimeAsync(6000);
+    for (const release of hub.held.splice(0)) release();
+    expect(await late).toBe("timeout");
+    expect(hub.calls).not.toContain("/api/v1/late");
+  });
+
   it("dials on although slow requests hold every slot", async () => {
     await online();
     const all = Array.from({ length: 12 }, (_, n) =>

@@ -766,6 +766,9 @@ describe("requests", () => {
     await offline();
     await back();
     expect(of("attention.resolved")).toEqual([]);
+    // Not left as unreachable.
+    const last = events.filter((e) => e.ev.startsWith("attention.")).at(-1);
+    expect(last?.data).toMatchObject({ key: ATT, answerable: true, answerAtCode: null });
     const rev = ATT;
     expect((await op("attention.detail", { key: ATT, rev })).value).toMatchObject({
       detail: { inputText: "rm -rf build" },
@@ -774,6 +777,19 @@ describe("requests", () => {
     hub.answer = (url) => sent(url) ?? { status: 200, body: { status: "accepted" } };
     expect((await op("attention.answer", { key: ATT, behavior: "allow", rev })).value).toEqual({});
     expect(commands("attention.answer")).toHaveLength(1);
+  });
+
+  it("notices the end of a request that the mirror cannot read", async () => {
+    await openRequest();
+    hub.extra = { projects: [project()], attention: [{ ...request(), openedAt: 17 }] };
+    hub.meta = { ...hub.meta, epoch: EPOCH_2 };
+    hub.answer = detailRoute();
+    await offline();
+    await back();
+    clear();
+    hub.answer = detailRoute(request({ state: "answered_elsewhere" }), null);
+    await pass(6000);
+    expect(of("attention.resolved")).toEqual([{ key: ATT, by: "elsewhere" }]);
   });
 
   it("keeps a request whose end it cannot understand", async () => {
@@ -788,16 +804,92 @@ describe("requests", () => {
     expect(of("attention.resolved")).toEqual([]);
   });
 
-  it("holds a burst back below the flood limit, and loses none of it", async () => {
+  const attId = (n: number) => `att_01ARZ3NDEKTSV4RRFFQ69G${1000 + n}`;
+
+  it("shows as many as the core takes, and the rest as places become free", async () => {
     await openRequest();
     clear();
-    const ids = Array.from({ length: 250 }, (_, i) => `att_01ARZ3NDEKTSV4RRFFQ69G${1000 + i}`);
+    const ids = Array.from({ length: 150 }, (_, n) => attId(n));
     for (const id of ids) hub.event("attention.opened", { attention: request({ id }) });
-    await settle();
-    // 200 in 10 s, and the one the computer opened before.
-    expect(of("attention.open")).toHaveLength(199);
+    await pass(11_000);
+    // With the one that was open before: 100.
+    expect(of("attention.open").map((e) => e.key)).toEqual(ids.slice(0, 99));
+    for (const id of [ATT, ...ids.slice(0, 50)]) {
+      hub.event("attention.resolved", { attention: request({ id, state: "gone" }) });
+    }
     await pass(11_000);
     expect(of("attention.open").map((e) => e.key)).toEqual(ids);
+  });
+
+  it("holds a burst back below the flood limit, and says only how it ended", async () => {
+    await openRequest();
+    clear();
+    for (let n = 0; n < 1000; n += 1) {
+      hub.event("attention.updated", { attention: request({ answerable: n % 2 === 1 }) });
+    }
+    await settle();
+    // 200 in 10 s, and the one that opened.
+    expect(of("attention.update")).toHaveLength(199);
+    await pass(11_000);
+    expect(of("attention.update")).toHaveLength(200);
+    expect(of("attention.update").at(-1)).toMatchObject({ key: ATT, answerable: true });
+  });
+
+  it("answers while six slow reads take every place", async () => {
+    await openRequest();
+    hub.slow = (path) => path.endsWith("/conversation");
+    for (let n = 0; n < 6; n += 1) {
+      void op("conversation.page", { sessionId: UUID, agentId: `a${n}`, limit: 5 }).catch(() => {});
+    }
+    await settle();
+    expect(hub.held).toHaveLength(6);
+    hub.answer = () => ({ status: 200, body: { status: "accepted" } });
+    const result = await op("attention.answer", { key: ATT, behavior: "allow", rev: ATT });
+    expect(result.value).toEqual({});
+    for (const release of hub.held) release();
+    await settle();
+  });
+
+  it("still tells the core of the end of a request answered from here", async () => {
+    // The core may have given up on the op just before it succeeded.
+    await openRequest();
+    hub.answer = () => ({ status: 200, body: { status: "accepted" } });
+    clear();
+    await op("attention.answer", { key: ATT, behavior: "allow", rev: ATT });
+    expect(of("attention.resolved")).toEqual([]);
+    resolvedEvent("answered_in_hub", "hub");
+    await settle();
+    expect(of("attention.resolved")).toEqual([{ key: ATT, by: "elsewhere" }]);
+  });
+
+  it("keeps the count of refused tries when another request ends", async () => {
+    await openRequest();
+    const args = { key: ATT, behavior: "allow", rev: ATT };
+    hub.answer = () => apiError(502, "channel_failed");
+    await op("attention.answer", args);
+    hub.event("attention.resolved", { attention: request({ id: ATT_2, state: "gone" }) });
+    await settle();
+    await op("attention.answer", args);
+    const [first, second] = commands("attention.answer");
+    expect(second.commandId).not.toBe(first.commandId);
+  });
+
+  it("shows where a title, a description or a rule was cut", () => {
+    const long = "x".repeat(5000);
+    const shown = detailOfThere({
+      ...detail({ title: long, description: long }),
+      questions: [],
+      suggestions: [{ suggestionId: "s", label: long, scope: "rules", subject: long }],
+    });
+    for (const [text, max] of [
+      [shown.title, 1000],
+      [shown.description, 4000],
+      [shown.suggestions[0]?.label, 300],
+      [shown.suggestions[0]?.subject, 1000],
+    ] as const) {
+      expect(text).toHaveLength(max);
+      expect(text?.endsWith("…")).toBe(true);
+    }
   });
 });
 
@@ -839,6 +931,24 @@ describe("subagents", () => {
     const heavy = Array.from({ length: 5 }, (_, n) => item(n, 90 * 1024));
     expect(chunksOf(heavy).map((c) => c.length)).toEqual([2, 2, 1]);
     expect(chunksOf([])).toEqual([[]]);
+  });
+
+  it("gives every session its turn when there is more to say than fits", async () => {
+    const ids = Array.from({ length: 350 }, (_, n) => `s${n}`);
+    hub.sessions = ids.map((id) => session(id));
+    await withSubagents(ids.map((sessionId) => subagent("a1", { sessionId })));
+    await pass(11_000);
+    clear();
+    // All of them change all the time, and 300 reports fit into 10 s.
+    for (let round = 0; round < 24; round += 1) {
+      const lastSignAt = new Date().toISOString();
+      for (const sessionId of ids) {
+        hub.event("subagent.updated", { subagent: subagent("a1", { sessionId, lastSignAt }) });
+      }
+      await pass(1000);
+    }
+    const told = new Set(of("subagent.report").map((report) => report.sessionId));
+    expect(told.size).toBe(350);
   });
 
   it("splits a real report into complete true, then false", async () => {

@@ -187,6 +187,19 @@ describe("plugin attention producer", () => {
     expect(stateOf(second)).toBe("open");
   });
 
+  it("another title or description is other content; a request without them hashes as before", () => {
+    const p = producer("ref");
+    const detail = { inputText: "x", suggestions: [], questions: [] };
+    expect(contentHash("s", open({ detail }))).toBe(
+      contentHash("s", open({ detail: { ...detail, title: null, description: null, cut: false } })),
+    );
+    p.open("ref:s1", open({ detail: { ...detail, description: "reads a file" } }));
+    const first = idOf("k1");
+    p.open("ref:s1", open({ detail: { ...detail, description: "deletes a file" } }));
+    expect(idOf("k1")).not.toBe(first);
+    expect(stateOf(first)).toBe("gone");
+  });
+
   it("other content for the same tool call never reopens the old id, by the same or another key", async () => {
     const attention = producer("ref");
     attention.open("ref:s1", open({ toolUseId: "tu1" }));

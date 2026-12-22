@@ -16,9 +16,12 @@ export interface Pacer {
   room(): number;
   /**
    * Runs `run` (one event) now if it fits, else later, in order. A later call with the same
-   * `key` takes the place of one that still waits.
+   * `key` takes the place of one that still waits. A `run` that returns false sent nothing and
+   * is not counted.
    */
-  send(run: () => void, key?: string): void;
+  send(run: () => unknown, key?: string): void;
+  /** Forgets what waits under `key`. */
+  cancel(key: string): void;
   /** Runs `run` at once, also over the budget, and counts it. */
   now(run: () => void): void;
   stop(): void;
@@ -26,7 +29,7 @@ export interface Pacer {
 
 export function createPacer(limit: number): Pacer {
   let sentAt: number[] = [];
-  const queue = new Map<string | symbol, () => void>();
+  const queue = new Map<string | symbol, () => unknown>();
   let timer: NodeJS.Timeout | null = null;
 
   const room = (): number => {
@@ -45,7 +48,8 @@ export function createPacer(limit: number): Pacer {
     for (const [key, run] of queue) {
       if (room() === 0) break;
       queue.delete(key);
-      now(run);
+      sentAt.push(Date.now());
+      if (run() === false) sentAt.pop();
     }
     if (queue.size === 0 || timer) return;
     timer = setTimeout(() => {
@@ -60,6 +64,9 @@ export function createPacer(limit: number): Pacer {
     send(run, key) {
       queue.set(key ?? Symbol(), run);
       drain();
+    },
+    cancel: (key) => {
+      queue.delete(key);
     },
     now,
     stop() {

@@ -70,6 +70,8 @@ export function createSubagents(
 ): MachineSubagents {
   /** By our session id: what the core was last given, as text. */
   const sent = new Map<string, string>();
+  /** Sessions told of, the longest ago first: they go first when there is not room for all. */
+  const turns = new Set<string>();
   const pace = createPacer(SUBAGENT_EVENTS);
   let timer: NodeJS.Timeout | null = null;
 
@@ -90,7 +92,10 @@ export function createSubagents(
     for (const sessionId of sent.keys()) {
       if (!bySession.has(sessionId) && sessions.delivered(sessionId)) bySession.set(sessionId, []);
     }
-    for (const [sessionId, summaries] of bySession) {
+    for (const sessionId of [...turns]) if (!bySession.has(sessionId)) turns.delete(sessionId);
+    const waiting = [...bySession.keys()].filter((sessionId) => !turns.has(sessionId));
+    for (const sessionId of [...waiting, ...turns]) {
+      const summaries = bySession.get(sessionId) as ReportedSubagent[];
       const json = JSON.stringify(summaries);
       if (sent.get(sessionId) === json) continue;
       const chunks = chunksOf(summaries);
@@ -99,6 +104,8 @@ export function createSubagents(
         soon();
         break;
       }
+      turns.delete(sessionId);
+      turns.add(sessionId);
       if (summaries.length === 0) sent.delete(sessionId);
       else sent.set(sessionId, json);
       for (const [index, chunk] of chunks.entries()) {
@@ -196,6 +203,7 @@ export function createSubagents(
       if (timer) clearTimeout(timer);
       timer = null;
       sent.clear();
+      turns.clear();
     },
   };
 }

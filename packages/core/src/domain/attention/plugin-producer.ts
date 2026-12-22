@@ -114,6 +114,10 @@ export function contentHash(sessionId: string, data: OpenData): string {
                 q.multiSelect,
                 q.options.map((o) => [o.label, o.description]),
               ]),
+              // Only when sent: a request without them hashes as it did before.
+              ...(detail.title || detail.description || detail.cut
+                ? [[detail.title ?? null, detail.description ?? null, detail.cut === true]]
+                : []),
             ]),
         ...(data.rev === undefined ? [] : [data.rev]),
       ]),

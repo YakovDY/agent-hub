@@ -247,6 +247,16 @@ export function reopenAttention(
 }
 
 /**
+ * Takes the tool-use id off a resolved row, so another request of the same tool call can hold it
+ * (it is unique in a session). An open row keeps its own.
+ */
+export function releaseToolUse(db: Db, id: string): void {
+  db.prepare(
+    "UPDATE attention_requests SET tool_use_id = NULL WHERE id = ? AND state != 'open'",
+  ).run(id);
+}
+
+/**
  * An open row's `tool_use_id` (a late match, AD-50) and/or `channel` (the held connection
  * closed, AD-56). False when the row is not open or a unique `(session, tool_use_id)` clash
  * refused the id.

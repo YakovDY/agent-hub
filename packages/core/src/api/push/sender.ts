@@ -66,6 +66,8 @@ export interface OpenRequest {
   openedAt: number;
   /** The request's project is inactive (FB-18): never pushed. Only a boolean crosses. */
   quiet?: boolean;
+  /** FB-83: its computer cannot be reached now: no push until it can, then at once. */
+  away?: boolean;
 }
 
 /** FB-95: a provider with a session that has an account alert; only a boolean of its project. */
@@ -99,6 +101,8 @@ export class PushSender {
   /** Requests already scheduled or sent (pruned to the open ones on every scan). */
   private readonly known = new Set<string>();
   private readonly waiting = new Map<string, unknown>();
+  /** FB-83: requests whose push is due, held until their computer can be reached again. */
+  private readonly deferred = new Set<string>();
   private readonly retries = new Set<unknown>();
   /** FB-95: providers whose account alert was pushed (or was there at boot) and no turn has ended well since. */
   private readonly accountPushed = new Set<string>();
@@ -132,12 +136,13 @@ export class PushSender {
     }
   }
 
-  /** Scans on `attention.opened`, `attention.resolved` and a reconcile's release (bus held). */
+  /** Scans on `attention.opened`, `.updated`, `.resolved` and a reconcile's release (bus held). */
   watch(bus: EventBus): void {
     this.unsubscribes.push(
       bus.subscribe((event) => {
         if (
           event.type === EventTypes.attentionOpened ||
+          event.type === EventTypes.attentionUpdated ||
           event.type === EventTypes.attentionResolved
         ) {
           this.scan();
@@ -171,8 +176,13 @@ export class PushSender {
       const handle = this.waiting.get(id);
       if (handle !== undefined) this.options.timers.clear(handle);
       this.waiting.delete(id);
+      this.deferred.delete(id);
     }
     for (const request of open) {
+      if (this.deferred.has(request.id) && !request.away) {
+        this.deferred.delete(request.id);
+        this.schedule(request);
+      }
       if (this.known.has(request.id)) continue;
       this.known.add(request.id);
       this.schedule(request);
@@ -254,6 +264,7 @@ export class PushSender {
     for (const handle of this.retries) this.options.timers.clear(handle);
     for (const handle of this.accountWaiting.values()) this.options.timers.clear(handle);
     this.waiting.clear();
+    this.deferred.clear();
     this.accountWaiting.clear();
     this.retries.clear();
     for (const unsubscribe of this.unsubscribes.splice(0)) unsubscribe();
@@ -270,11 +281,13 @@ export class PushSender {
     this.waiting.set(request.id, handle);
   }
 
+  /** Whether the request may be pushed now; one whose computer is away is kept for its return. */
   private isOpen(id: string): boolean {
     try {
-      return this.options
-        .openRequests()
-        .some((request) => request.id === id && request.quiet !== true);
+      const request = this.options.openRequests().find((one) => one.id === id);
+      if (request === undefined || request.quiet === true) return false;
+      if (request.away === true) this.deferred.add(id);
+      return request.away !== true;
     } catch {
       return false;
     }

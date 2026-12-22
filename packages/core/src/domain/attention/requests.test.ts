@@ -276,13 +276,36 @@ describe("generic attention store", () => {
     expect(types()).toEqual(["attention.opened", "attention.updated"]);
   });
 
-  it("a request of the same tool call reopens under its earlier id, the key still finds it", () => {
-    const id = requests.open(input("k1", { toolUseId: "toolu_1" }));
+  it("a request its host replays reopens under its earlier id, the key still finds it", () => {
+    const match = { promptId: null, inputSha256: null, hostRequestId: "req_1" };
+    const id = requests.open(input("k1", { toolUseId: "toolu_1", match }));
     requests.resolve("k1", { state: "gone", resolvedBy: "reconcile" });
-    const again = requests.open(input("k2", { toolUseId: "toolu_1" }));
+    const again = requests.open(input("k2", { toolUseId: "toolu_1", match }));
     expect(again).toBe(id);
     expect(requests.row("k2")?.id).toBe(id);
     expect(requests.count("s1")).toBe(1);
+  });
+
+  it("another request of the same tool call never takes over the id a card may still show", async () => {
+    const match = (hostRequestId: string | null) => ({
+      promptId: null,
+      inputSha256: null,
+      hostRequestId,
+    });
+    const first = requests.open(input("k1", { toolUseId: "toolu_1", match: match("req_1") }));
+    requests.resolve("k1", { state: "gone", resolvedBy: "interrupt" });
+    const second = requests.open(input("k2", { toolUseId: "toolu_1", match: match("req_2") }));
+    expect(second).not.toBe(first);
+    // It holds the call's id, by which its end is recognised.
+    expect(requests.row("k2")?.toolUseId).toBe("toolu_1");
+    expect(await answer(first)).toMatchObject({ ok: false, status: 409 });
+    expect(producer.deliveries).toHaveLength(0);
+    // Also while the earlier one is open, and for a held hook, which has no request id.
+    const third = requests.open(input("k3", { toolUseId: "toolu_1", match: match(null) }));
+    expect([first, second]).not.toContain(third);
+    expect(requests.row("k3")?.toolUseId).toBeNull();
+    expect(requests.row("k2")?.id).toBe(second);
+    expect(requests.count("s1")).toBe(2);
   });
 
   it("forgetProject drops requests without events and tells the producer", () => {

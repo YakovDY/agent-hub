@@ -451,7 +451,9 @@ describe.skipIf(process.platform === "win32")(
       await until("asleep", async () => (await session(a, remote()))?.live === false, 60_000);
       // Still there once its session sleeps.
       expect((await card(kept.onA.id))?.state).toBe("open");
-      expect((await answerOn(a, kept.onA.id)).status).toBeGreaterThanOrEqual(400);
+      // The refusal is kept for a repeat of the command: the last test looks for its text.
+      const refused = await answerOn(a, kept.onA.id, { behavior: "deny", message: MARK.denial });
+      expect(refused.status).toBeGreaterThanOrEqual(400);
       expect((await card(kept.onA.id))?.state).toBe("open");
 
       // Meanwhile the agent ends one without a word to anybody.
@@ -479,7 +481,9 @@ describe.skipIf(process.platform === "win32")(
       expect((await byId(a, open.onA.id)).detail?.inputText).toContain(MARK.request);
       // The search finds what a hub does keep, database and WAL included.
       expect(filesWith(b.core.home, MARK.request).join()).toMatch(/hub\.db/);
-      expect(filesWith(a.core.home, pc)).not.toEqual([]);
+      // Also in A's own: a tool's name is kept there.
+      expect(filesWith(a.core.home, "tool-c1").join()).toMatch(/hub\.db/);
+      expect(filesWith(a.core.home, "attention_opened").join()).toMatch(/\.jsonl/);
       for (const marker of Object.values(MARK)) {
         expect(filesWith(a.core.home, marker), marker).toEqual([]);
         expect(a.core.stderr().includes(marker), `log ${marker}`).toBe(false);
