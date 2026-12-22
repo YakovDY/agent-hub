@@ -59,7 +59,7 @@ emit("session.upsert", {
 
 Common kinds are `thinking`, `writing`, `searching`, `running` and `calling_user`. The meadow draws a different animation for each. While a session is `working` and you send no activity, the hub shows `thinking`. So a full `publish` in the middle of a tool resets the activity: send the activity after it.
 
-`waitingFor` says why it waits. The hub has words for `permission_prompt` and `question`. Any other value is shown as you wrote it.
+`waitingFor` says why it waits. The hub has words for `permission_prompt` (or `permission`), `question`, `input_needed` and `idle_prompt`. For any other value it shows a neutral "another reason", never your code.
 
 ## What may be done with it: steer
 

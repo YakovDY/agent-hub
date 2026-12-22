@@ -112,7 +112,7 @@ When the Mac wakes, the hub sends `reconcile {trigger: "wake", budgetMs}` to eve
 
 | Event | Data | Notes |
 |---|---|---|
-| `session.upsert` | `{sessionId, cwd?, state?, waitingFor?, activity?, title?, pid?, live?, origin?, holder?, steer?, model?, effort?, effortSource?, backgroundTasks?, toolErrorAt?, context?, endReason?, warning?, startedAt?}` | an absent field is unchanged, `null` clears it; the first upsert of a session needs `cwd` and `state`; an upsert with a `state` other than `asleep`/`ended` and no `live` means live. While working, an absent `activity` means `thinking` |
+| `session.upsert` | `{sessionId, cwd?, state?, waitingFor?, activity?, title?, pid?, live?, origin?, holder?, steer?, model?, effort?, effortSource?, backgroundTasks?, toolErrorAt?, context?, endReason?, warning?, startedAt?}` | an absent field is unchanged, `null` clears it; the first upsert of a session needs `cwd` and `state`; an upsert with a `state` other than `asleep`/`ended` and no `live` means live. While working, an absent `activity` means `thinking`. The web has words for these `waitingFor` values: `permission_prompt` or `permission`, `question`, `input_needed`, `idle_prompt`; any other reads as another reason |
 | `session.ended` | `{sessionId, state: asleep\|ended, endReason?}` | |
 | `turn.started` / `turn.ended` | `{sessionId, at, promptHash?}` | see [Turns](#turns) |
 | `subagent.upsert` | `{sessionId, agentId, agentType?, shape?, parentToolUseId?, state: running\|finished, endReason?, openTool?}` | see [Subagents](#subagents) |

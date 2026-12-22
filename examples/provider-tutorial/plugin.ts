@@ -61,7 +61,7 @@ function steerOf(session: TinySession) {
   };
 }
 
-/** The hub has words for `permission_prompt` and `question`; any other value is shown as it is. */
+/** The hub has words for `permission_prompt` and `question`; an unknown value reads "other". */
 function waitingFor(session: TinySession): string | null {
   if (session.status !== "blocked") return null;
   const ask = agent.openAsks().find((candidate) => candidate.sessionId === session.id);
