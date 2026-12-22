@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { coreIdOf } from "./core-id.ts";
 import { getMeta, openStore, readUserVersion, StoreTooNewError, setMeta } from "./db.ts";
+import { deviceRole } from "./devices.ts";
 import { DEFAULT_MIGRATIONS_DIR, listMigrations, MigrationError } from "./migrate.ts";
 import { removePromptlessGhosts } from "./sessions.ts";
 
@@ -619,6 +620,35 @@ describe("store and migration runner", () => {
     );
     expect(db.prepare("SELECT role FROM devices").all()).toEqual([{ role: "person" }]);
     db.close();
+  });
+
+  it("0028 on a store with paired devices keeps them, as a person's (FB-83)", async () => {
+    const upTo27 = join(dir, "migrations-27");
+    mkdirSync(upTo27);
+    for (const m of listMigrations()) {
+      if (m.version <= 27) writeFileSync(join(upTo27, m.name), m.sql);
+    }
+    const old = await openStore({ path: dbPath, backupDir, migrationsDir: upTo27 });
+    old.exec(
+      `INSERT INTO devices (id, name, public_key_jwk, key_thumbprint, created_at, last_seen_at, origin, form_factor)
+       VALUES ('dev_a', 'Mac', '{"kty":"EC"}', 'th_a', 1, 2, 'local', 'desktop'),
+              ('dev_b', 'Phone', '{"kty":"EC"}', 'th_b', 3, NULL, 'remote', 'phone')`,
+    );
+    const before = old.prepare("SELECT * FROM devices ORDER BY id").all();
+    old.close();
+    const db = await openStore({ path: dbPath, backupDir });
+    try {
+      expect(readUserVersion(db)).toBe(28);
+      expect(db.prepare("SELECT * FROM devices ORDER BY id").all()).toEqual(
+        before.map((row) => ({ ...row, role: "person" })),
+      );
+      expect([deviceRole(db, "dev_a"), deviceRole(db, "dev_c")]).toEqual(["person", null]);
+      // Anything but the two known roles gets the lesser one.
+      db.exec("UPDATE devices SET role = 'admin' WHERE id = 'dev_a'");
+      expect(deviceRole(db, "dev_a")).toBe("core");
+    } finally {
+      db.close();
+    }
   });
 
   it("mints the core id once per database (FB-83)", async () => {

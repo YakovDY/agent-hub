@@ -214,6 +214,21 @@ describe("RemoteAccessService", () => {
     expect(config().remoteOrigin).toBeUndefined();
   });
 
+  it("turns off a port that a crash left behind before the origin was written", async () => {
+    tailscale.fake.served.set(47843, API);
+    taken = { port: 47843, apiPort: API, origin: `https://${NAME}:47843` };
+    expect((await service().disable()).ok).toBe(true);
+    expect([...tailscale.fake.served]).toEqual([]);
+    expect(taken).toBeNull();
+  });
+
+  it("runs two calls one after the other: one port, one mapping", async () => {
+    const remote = service();
+    const [first, second] = await Promise.all([remote.enable(), remote.enable()]);
+    expect(first).toEqual(second);
+    expect([...tailscale.fake.served]).toEqual([[47843, API]]);
+  });
+
   it("rolls the port back when the config cannot be written", async () => {
     writeFileSync(configPath, "not json");
     const result = await service().enable();

@@ -84,7 +84,7 @@ function parseFrame(data: unknown, isBinary: boolean): ClientFrame | null {
  * conversation subscriptions (at most 4), whose frames go straight to this socket and never
  * through the bus. Closing the socket ends them.
  */
-function serveSocket(socket: WsLike, ctx: ApiContext, timings: WsTimings): void {
+function serveSocket(socket: WsLike, ctx: ApiContext, timings: WsTimings, host: string): void {
   const { auth, bus, log, conversationHub } = ctx;
   const foreign = ctx.foreign ?? NOTHING_FOREIGN;
   const timers: NodeJS.Timeout[] = [];
@@ -145,7 +145,7 @@ function serveSocket(socket: WsLike, ctx: ApiContext, timings: WsTimings): void 
         const role = auth.roleOf(deviceId);
         return role === "person" || (role === "core" && eventForCore(foreign, event));
       };
-      registered = { deviceId, close };
+      registered = { deviceId, host, close };
       auth.sockets.add(registered);
       log.info("socket_ready", { deviceId });
 
@@ -244,6 +244,7 @@ export function registerEventsSocket(app: FastifyInstance, ctx: ApiContext): voi
     handler: async () => {
       throw new ApiError(400, ErrorCodes.badRequest, "WebSocket upgrade required.");
     },
-    wsHandler: (socket) => serveSocket(socket as WsLike, ctx, timings),
+    wsHandler: (socket, request) =>
+      serveSocket(socket as WsLike, ctx, timings, request.effectiveHost),
   });
 }

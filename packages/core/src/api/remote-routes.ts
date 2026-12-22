@@ -1,5 +1,11 @@
 /** FB-99: `GET /api/v1/remote` and the commands `remote.enable` / `remote.disable`. */
-import { CommandBase, CommandNames, ErrorCodes, type RemoteAccess } from "@agent-hub/contract";
+import {
+  CommandBase,
+  CommandNames,
+  ErrorCodes,
+  type RemoteAccess,
+  remoteHostOf,
+} from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
 import type { RemoteAccessResult, RemoteAccessService } from "../remote-access.ts";
 import { accepted, type CommandOutcome, registerAsyncCommand, rejected } from "./commands.ts";
@@ -7,6 +13,14 @@ import { requireToken } from "./request-auth.ts";
 import type { ApiContext } from "./server.ts";
 
 export type RemoteAccessPort = Pick<RemoteAccessService, "current" | "enable" | "disable">;
+
+/** The host guard refuses the old address from now on; its open sockets end here. */
+function leaveAddress(ctx: ApiContext, before: string | null, now: string | null): void {
+  if (before === null || before === now) return;
+  const host = remoteHostOf(before);
+  if (ctx.allowedHosts.some((allowed) => allowed.toLowerCase() === host)) return;
+  ctx.auth.sockets.closeHost(host, 1001, "address turned off");
+}
 
 export function registerRemoteRoutes(app: FastifyInstance, ctx: ApiContext): void {
   const remote = ctx.remote;
@@ -33,7 +47,9 @@ export function registerRemoteRoutes(app: FastifyInstance, ctx: ApiContext): voi
             "Only from the computer the hub runs on.",
           );
         }
+        const before = remote.current().origin;
         const result: RemoteAccessResult = await change();
+        if (result.ok) leaveAddress(ctx, before, result.remote.origin);
         return result.ok
           ? accepted(body.commandId, { remote: result.remote })
           : rejected(

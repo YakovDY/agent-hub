@@ -104,6 +104,23 @@ describe("conversation routes", () => {
 
     const gone = ConversationPage.parse((await conversation(LIVE, "?after=nowhere")).body);
     expect(gone.reset).toBe(true);
+    // The newest page itself, so a reader that starts over has it at once.
+    expect(gone).toEqual({ ...whole, reset: true });
+    const gap = ConversationPage.parse(
+      (
+        await conversation(
+          LIVE,
+          `?limit=2&after=${encodeURIComponent(whole.items[0]?.itemId ?? "")}`,
+        )
+      ).body,
+    );
+    expect([gap.reset, gap.items]).toEqual([true, whole.items.slice(-2)]);
+    expect(gap.olderCursor).not.toBeNull();
+    expectError(
+      await get(`/api/v1/sessions/${LIVE}/subagents/x/conversation?after=${anchor}`),
+      400,
+      "bad_request",
+    );
     expectError(await conversation(LIVE, `?after=${anchor}&before=x`), 400, "bad_request");
     expectError(await conversation(HISTORY_ONLY, `?after=${anchor}`), 404, "session_not_found");
   });
