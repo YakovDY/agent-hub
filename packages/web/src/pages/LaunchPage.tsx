@@ -138,7 +138,8 @@ export function deriveChoices(
     return [
       {
         provider,
-        options: candidate.options,
+        // A kind of option a newer core added cannot be drawn; the agent's own setting stands.
+        options: candidate.options.filter((option) => option.kind === "choice"),
         markersMatch: candidate.markersMatch,
         ...(candidate.warningCode ? { warningCode: candidate.warningCode } : {}),
         ...(candidate.trustRequired ? { trustRequired: true } : {}),

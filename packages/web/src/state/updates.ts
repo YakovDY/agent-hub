@@ -1,4 +1,4 @@
-import { readEventData } from "@agent-hub/client";
+import { readEventData } from "@agent-hub/client/internal";
 import {
   type EventEnvelope,
   EventTypes,

@@ -4,7 +4,7 @@
  * `provider.usage` events replace it, a socket `ready`/`resync` reads the ensured ones again, and
  * `refresh` posts `providers.refreshUsage` and adopts its answer.
  */
-import { readEventData } from "@agent-hub/client";
+import { readEventData } from "@agent-hub/client/internal";
 import {
   type EventEnvelope,
   EventTypes,

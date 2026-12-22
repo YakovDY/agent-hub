@@ -1,4 +1,4 @@
-import { readTolerant } from "@agent-hub/client";
+import { readTolerant } from "@agent-hub/client/internal";
 import { UPLOAD_NAME_HEADER, Upload } from "@agent-hub/contract";
 import { fetchContent } from "./artifacts.ts";
 import { ApiError, NetworkError, toApiError } from "./client.ts";

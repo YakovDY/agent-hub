@@ -1,1 +1,1 @@
-export { tolerantItems } from "@agent-hub/client";
+export { tolerantItems } from "@agent-hub/client/internal";

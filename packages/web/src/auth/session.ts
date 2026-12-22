@@ -2,15 +2,12 @@
  * This browser as a paired device: `@agent-hub/client` keeps the key, pairs, signs in and renews
  * the token; our client keeps its notification and alert choices in the same device record.
  */
-import { DeviceSession, type DeviceSessionDeps } from "@agent-hub/client";
+import { DeviceSession, type DeviceSessionDeps } from "@agent-hub/client/internal";
 import { pairDevice, requestChallenge, requestToken } from "../api/devices.ts";
 import { type AlertsLayout, type DeviceRecord, indexedDbDeviceStore } from "./device-store.ts";
 
-export {
-  type AuthState as SessionState,
-  NotPairedError,
-  TOKEN_REFRESH_MS,
-} from "@agent-hub/client";
+export { type AuthState as SessionState, NotPairedError } from "@agent-hub/client";
+export { TOKEN_REFRESH_MS } from "@agent-hub/client/internal";
 
 export type SessionDeps = DeviceSessionDeps<DeviceRecord>;
 

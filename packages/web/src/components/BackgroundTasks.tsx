@@ -17,8 +17,7 @@ export function backgroundWaitText(
 
 /** The kind label of a task ("Команда", "Монітор", "Пробудження"); another kind reads generically. */
 export function backgroundKindLabel(kind: string): string {
-  const known = openLabel("background.kind", kind);
-  return known === kind ? t("background.kind.other") : known;
+  return openLabel("background.kind", kind);
 }
 
 /**

@@ -269,3 +269,40 @@ describe("event socket client", () => {
     expect(socket.send(subscribe)).toBe(false);
   });
 });
+
+describe("start and stop", () => {
+  it("restarted while it waits for a token opens one socket only", async () => {
+    const waiting: Array<(token: string) => void> = [];
+    const { socket } = setup({
+      session: {
+        getToken: () => new Promise((resolve) => waiting.push(resolve)),
+        invalidateToken() {},
+        forget: async () => {},
+      },
+    });
+    socket.start();
+    socket.stop();
+    socket.start();
+    for (const answer of waiting) answer("t");
+    await tick();
+    expect(FakeSocket.instances).toHaveLength(1);
+    socket.stop();
+  });
+
+  it("goes on after a revocation only when another window paired again", async () => {
+    let again = true;
+    const { socket } = setup({
+      session: { getToken: async () => "t", invalidateToken() {}, forget: async () => again },
+    });
+    socket.start();
+    await tick();
+    FakeSocket.last().serverClose(4403);
+    await tick();
+    expect(FakeSocket.instances).toHaveLength(2);
+    again = false;
+    FakeSocket.last().serverClose(4403);
+    await tick();
+    expect(FakeSocket.instances).toHaveLength(2);
+    expect(socket.getStatus()).toBe("idle");
+  });
+});

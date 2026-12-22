@@ -3,7 +3,8 @@
  * `'unsafe-inline'` scripts or `'unsafe-eval'`. Scans `dist/**` for an inline `<script>`, an
  * inline event-handler attribute, and `eval(` / `Function(` (with or without `new`) in scripts.
  * Two allowed hits: zod's `allowsEval` probe, which never runs because the client sets zod's
- * `jitless` before any schema is built (`src/zod-jitless.ts`), and the pinned PixiJS 8.23.0
+ * `jitless` before any schema is built (`src/zod-jitless.ts`; it has to be in the probe's own chunk,
+ * because a shared chunk runs before the one that imports it), and the pinned PixiJS 8.23.0
  * `Function(` sites in `meadow-pixi*` chunks, which never run because the renderer imports
  * `pixi.js/unsafe-eval` first (AD-84). The runtime check is `npm run meadow:bench`.
  *
@@ -20,6 +21,7 @@ export interface Finding {
     | "inline-handler"
     | "eval"
     | "new-function"
+    | "zod-probe"
     | "pixi-allowlist"
     | "meadow-eager";
   /** A short excerpt around the hit (≤ 60 characters). */
@@ -112,6 +114,13 @@ export function eagerPixiChunks(distDir: string, htmlPath: string): string[] {
   return found;
 }
 
+/** Whether a script holds zod's eval probe but not the setting that keeps it from running. */
+export function probesEval(text: string): boolean {
+  return (
+    /allowsEval|try\{return Function\(``\),!0\}/.test(text) && !/jitless:\s*(!0|true)/.test(text)
+  );
+}
+
 function excerpt(text: string, index: number): string {
   return text.slice(Math.max(0, index - 15), index + 45).replace(/\s+/g, " ");
 }
@@ -179,6 +188,13 @@ export function scanDist(distDir: string): Finding[] {
     } else if (/\.m?js$/i.test(path)) {
       const text = readFileSync(path, "utf8");
       findings.push(...scanScript(name, text));
+      if (probesEval(text)) {
+        findings.push({
+          file: name,
+          rule: "zod-probe",
+          excerpt: "no `jitless` in zod's own chunk",
+        });
+      }
       if (isPixiChunk(name)) {
         pixiFiles++;
         countPixiSites(name, text).forEach((n, i) => {

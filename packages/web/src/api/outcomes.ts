@@ -1,1 +1,1 @@
-export { getCommandOutcome, OUTCOME_TIMEOUT_MS } from "@agent-hub/client";
+export { getCommandOutcome, OUTCOME_TIMEOUT_MS } from "@agent-hub/client/internal";

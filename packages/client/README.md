@@ -36,10 +36,14 @@ async function say(sessionId: string) {
     await hub.command("sessions.sendMessage", { sessionId, text });
   } catch (error) {
     const commandId = commandIdOf(error);
-    if (!commandId || !isUnsettled(error)) throw error;
+    if (!commandId || !isUnsettled(error)) {
+      status.textContent = `not sent: ${String(error)}`;
+      return;
+    }
     // The answer was lost. Never send the text again before the hub says what became of it.
-    const outcome = await hub.outcome(commandId);
-    status.textContent = `the message: ${outcome.state}`;
+    // It cannot say while the connection is down: keep the text and the id, and ask again later.
+    const outcome = await hub.outcome(commandId).catch(() => null);
+    status.textContent = `the message: ${outcome?.state ?? "not known yet"}`;
   }
 }
 
@@ -47,9 +51,14 @@ hub.auth.subscribe(render);
 hub.roster.subscribe(render);
 hub.start();
 
-// Once per browser, with the code that `agent-hub pair` prints:
+// Once per browser: open this page with `#code=` and the code that `agent-hub pair` prints.
 const code = new URLSearchParams(location.hash.slice(1)).get("code");
-if (code) await hub.auth.pair(code, "My interface");
+if (code) {
+  history.replaceState(null, "", location.pathname); // a code works once
+  hub.auth.pair(code, "My interface").catch((error: unknown) => {
+    status.textContent = `not paired: ${String(error)}`;
+  });
+}
 ```
 
 In Node, or to keep the key elsewhere: `createHub({ baseUrl: "http://127.0.0.1:47800", store: memoryStore() })`. A memory store forgets the pairing when the process ends.
@@ -72,12 +81,14 @@ In Node, or to keep the key elsewhere: `createHub({ baseUrl: "http://127.0.0.1:4
 
 ## Rules
 
-- **A text is never sent twice by the library.** A lost connection repeats a command under the same `commandId`, so the core acts once. After that the error carries the id (`commandIdOf`); while `isUnsettled(error)`, ask `hub.outcome` and keep the text until it answers. A new press of the user is a new command.
+- **A text is never sent twice by the library.** A lost connection repeats a command under the same `commandId`, so the core acts once. After that the error carries the id (`commandIdOf`); while `isUnsettled(error)`, ask `hub.outcome` and keep the text until it answers `done`, `never` or `unknown` (`running`: ask again). A new press of the user is a new command.
 - **A newer core adds values.** An unknown state, kind or reason is passed on as sent (and `onUnknown` is told), although the type does not name it. Always have a branch for "something else". An unknown error `code` is a general failure.
 - **Agent text is data.** Put it into the page with `textContent`, never as HTML: an interface has all your rights in the hub.
 - The key cannot be exported from the browser, and every interface of one origin shares it: a browser paired once works in all of them.
 
-Lower pieces are exported too (`DeviceSession`, `EventSocket`, `RosterStore`, `ConversationStore`, `requestJson`, `sendCommand`), for a client that wants to wire them itself.
+- **Your listeners are your own.** An error in one is reported to the console and stops nothing of the library.
+
+`@agent-hub/client/internal` holds the pieces that our own web client wires itself. It is no part of the promise: names in it change without notice.
 
 ## Test
 

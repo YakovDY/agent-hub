@@ -1,4 +1,4 @@
-import { readEventData } from "@agent-hub/client";
+import { readEventData } from "@agent-hub/client/internal";
 import {
   type EventEnvelope,
   EventTypes,
@@ -11,7 +11,7 @@ import { ApiError, NetworkError } from "../api/client.ts";
 import { formatTimeSeconds } from "../i18n/format.ts";
 import { type PlainKey, t } from "../i18n/uk.ts";
 
-/** How each log kind reads in the tab (AD-67). Unknown kinds show as the code. */
+/** How each log kind reads in the tab (AD-67). Unknown kinds read as another event. */
 const KIND_TEXT = {
   tracked: "watchdog.kind.tracked",
   silence_start: "watchdog.kind.silence_start",
@@ -29,7 +29,11 @@ const KIND_TEXT = {
 } as const satisfies Record<string, PlainKey>;
 
 export function kindText(kind: string): string {
-  return Object.hasOwn(KIND_TEXT, kind) ? t(KIND_TEXT[kind as keyof typeof KIND_TEXT]) : kind;
+  return t(
+    Object.hasOwn(KIND_TEXT, kind)
+      ? KIND_TEXT[kind as keyof typeof KIND_TEXT]
+      : "watchdog.kind.other",
+  );
 }
 
 function failureText(error: unknown): string {

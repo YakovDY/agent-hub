@@ -1,1 +1,1 @@
-export { sendAcrossDrops } from "@agent-hub/client";
+export { sendAcrossDrops } from "@agent-hub/client/internal";

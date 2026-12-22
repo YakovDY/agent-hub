@@ -79,6 +79,8 @@ function Row({ row, now }: { row: UsageRow; now: number }) {
     );
   }
   if (row.kind === "note") return <p className="usage-note muted small">{row.text}</p>;
+  // A kind a newer core added has nothing here to draw it with.
+  if (row.kind !== "bar") return null;
   const reset = row.resetsAt === undefined ? "" : resetText(row.resetsAt, now);
   return (
     <div className={`usage-bar tone-${row.tone ?? "ok"}`}>

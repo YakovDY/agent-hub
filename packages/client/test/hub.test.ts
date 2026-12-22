@@ -211,6 +211,134 @@ describe("createHub", () => {
     expect(ws.sent.at(-1)).toEqual({ op: "unsubscribe", sessionId: "s1" });
   });
 
+  it("knows that a refused repeat of a lost command settles nothing", async () => {
+    const t = await paired();
+    const path = "/api/v1/commands/sessions.sendMessage";
+    const send = () =>
+      t.hub.command("sessions.sendMessage", { sessionId: "s1", text: "go" }).catch((e) => e);
+    /** The first attempt loses its answer; the repeats get what `next` says. */
+    const lostThen = (next: () => Response) => {
+      let first = true;
+      t.answers.set(path, () => {
+        if (!first) return next();
+        first = false;
+        throw new TypeError("connection reset");
+      });
+    };
+    const refusal = (status: number, code: string) => () =>
+      json(status, { error: { code, message: "" } });
+
+    lostThen(refusal(429, "rate_limited"));
+    let error = await send();
+    expect(isUnsettled(error)).toBe(true);
+    expect(commandIdOf(error)).toBe(t.calls.at(-1)?.body?.commandId);
+
+    // The core restarted, and the sign-in after it is refused.
+    lostThen(refusal(401, "unauthenticated"));
+    t.answers.set("/api/v1/auth/challenge", refusal(429, "rate_limited"));
+    error = await send();
+    expect(isUnsettled(error)).toBe(true);
+    expect(commandIdOf(error)).toMatch(/^cmd_/);
+
+    // Nothing was lost before it: the refusal settles the command.
+    t.answers.set("/api/v1/auth/challenge", () => json(200, { nonce: "n", expiresAt: T }));
+    t.answers.set(path, refusal(429, "rate_limited"));
+    expect(isUnsettled(await send())).toBe(false);
+
+    // So does the core's answer to the command itself.
+    lostThen(() =>
+      json(409, {
+        commandId: "cmd_x",
+        status: "rejected",
+        error: { code: "session_not_live", message: "" },
+      }),
+    );
+    expect(isUnsettled(await send())).toBe(false);
+  });
+
+  it("gives each command that waited for one failed sign-in its own id", async () => {
+    const t = await paired();
+    t.answers.set("/api/v1/commands/sessions.interrupt", () =>
+      json(401, { error: { code: "unauthenticated", message: "" } }),
+    );
+    t.answers.delete("/api/v1/auth/challenge");
+    const ids = ["cmd_01J9Z3K5V7X8Y9Z0A1B2C3D4E5", "cmd_01J9Z3K5V7X8Y9Z0A1B2C3D4E6"];
+    const errors = await Promise.all(
+      ids.map((commandId) =>
+        t.hub.command("sessions.interrupt", { sessionId: "s1" }, { commandId }).catch((e) => e),
+      ),
+    );
+    expect(errors.every((e) => e instanceof NetworkError)).toBe(true);
+    expect(errors.map(commandIdOf)).toEqual(ids);
+  });
+
+  it("keeps the live data when a listener of the interface throws", async () => {
+    const report = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubGlobal("reportError", undefined);
+    const t = setup();
+    t.hub.roster.subscribe(() => {
+      throw new Error("render failed");
+    });
+    t.hub.start();
+    await tick();
+    await t.hub.auth.pair("K7QM-2XRT", "test");
+    await tick();
+    const ws = FakeSocket.last();
+    ws.open();
+    ws.receive({ op: "ready", epoch: EPOCH, seq: 1, replayed: 0 });
+    expect(t.hub.roster.state.connection).toBe("live");
+    expect(report).toHaveBeenCalled();
+    report.mockRestore();
+    vi.unstubAllGlobals();
+  });
+
+  it("shares one subscription between two views of a session", async () => {
+    const t = await paired();
+    const item = (itemId: string) => ({
+      itemId,
+      at: T,
+      kind: "user_text",
+      agentId: null,
+      parentToolUseId: null,
+      cut: false,
+      text: itemId,
+    });
+    const pageOf = (...ids: string[]) =>
+      json(200, {
+        sessionId: "s1",
+        agentId: null,
+        items: ids.map(item),
+        headItemId: ids.at(-1),
+        olderCursor: null,
+        live: true,
+        truncated: false,
+      });
+    const path = "/api/v1/sessions/s1/conversation";
+    const ws = FakeSocket.last();
+    ws.open();
+    ws.receive({ op: "ready", epoch: EPOCH, seq: 1, replayed: 0 });
+    t.answers.set(path, () => pageOf("i1"));
+    const first = t.hub.conversation("s1");
+    first.start();
+    await tick();
+    // The second reads a newer page; the first has not been sent i2 yet.
+    t.answers.set(path, () => pageOf("i1", "i2"));
+    const second = t.hub.conversation("s1");
+    second.start();
+    await tick();
+    expect(ws.sent.at(-1)).toEqual({ op: "subscribe", sessionId: "s1", after: "i1" });
+    first.stop();
+    expect(ws.sent.at(-1)).toEqual({ op: "subscribe", sessionId: "s1", after: "i1" });
+    second.stop();
+    expect(ws.sent.at(-1)).toEqual({ op: "unsubscribe", sessionId: "s1" });
+  });
+
+  it("refuses an address it could not use", () => {
+    for (const baseUrl of ["127.0.0.1:47800", "localhost:47800", "/hub"]) {
+      expect(() => createHub({ baseUrl })).toThrow(TypeError);
+    }
+  });
+
   it("says when the core asks for a newer library", async () => {
     expect((await paired()).hub.compatibility).toBe("ok");
     expect((await paired({ minClientVersion: "9.0.0" })).hub.compatibility).toBe("client_too_old");

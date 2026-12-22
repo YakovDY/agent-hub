@@ -5,6 +5,8 @@
  * that does not match is an error.
  */
 
+import { callSafely } from "./listeners.ts";
+
 /** A schema as the library reads it: zod's, or anything with `parse`. */
 export interface Schema<T> {
   parse(value: unknown): T;
@@ -23,6 +25,11 @@ export interface UnknownValue {
 
 /** Told about values a newer core sent; a good place for a log line. */
 export type OnUnknown = (values: readonly UnknownValue[]) => void;
+
+/** An unknown value, and one the schema knows in its place (absent: there is none to give). */
+interface Found extends UnknownValue {
+  known?: unknown;
+}
 
 interface Issue {
   code?: string;
@@ -48,15 +55,15 @@ function unknownValues(
   issues: readonly Issue[],
   input: unknown,
   base: readonly PropertyKey[],
-): UnknownValue[] | null {
-  const found: UnknownValue[] = [];
+): Found[] | null {
+  const found: Found[] = [];
   for (const issue of issues) {
     const value = valueAt(input, issue.path);
     const path = [...base, ...issue.path];
     if (issue.code === "invalid_value") {
       // zod reports a missing enum field this way too: only a value of the right type counts.
       if (value === null || typeof value !== typeof issue.values?.[0]) return null;
-      found.push({ path, value });
+      found.push({ path, value, known: issue.values?.[0] });
     } else if (issue.code === "invalid_union") {
       const branches = issue.errors ?? [];
       if (branches.length === 0) {
@@ -65,7 +72,7 @@ function unknownValues(
         found.push({ path, value });
         continue;
       }
-      let inBranch: UnknownValue[] | null = null;
+      let inBranch: Found[] | null = null;
       for (const branch of branches) {
         inBranch = unknownValues(branch, value, path);
         if (inBranch) break;
@@ -77,20 +84,49 @@ function unknownValues(
   return found;
 }
 
+/** Puts `value` at `path`; false when there is nothing to put it into. */
+function putAt(root: unknown, path: readonly PropertyKey[], value: unknown): boolean {
+  const key = path.at(-1);
+  const parent = valueAt(root, path.slice(0, -1));
+  if (key === undefined || typeof parent !== "object" || parent === null) return false;
+  (parent as Record<PropertyKey, unknown>)[key] = value;
+  return true;
+}
+
 /**
  * `json` read with `schema`. Unknown enum values do not fail it: the value is then returned as
  * the core sent it (so a type may name fewer values than arrive: always have a branch for
- * "something else"). Throws the schema's error for anything else.
+ * "something else"). The rest is still read by the schema, with its defaults. Throws the schema's
+ * error for anything else.
  */
 export function readTolerant<T>(schema: Schema<T>, json: unknown, onUnknown?: OnUnknown): T {
   const input = schema.prepare ? schema.prepare(json) : json;
   if (!schema.safeParse) return schema.parse(input);
-  const result = schema.safeParse(input);
-  if (result.success) return result.data;
-  const found = unknownValues(result.error.issues as readonly Issue[], input, []);
-  if (!found || found.length === 0) throw result.error;
-  onUnknown?.(found);
-  return input as T;
+  const all: Found[] = [];
+  // A copy where a known value stands for each unknown one, so that the schema can do its work.
+  let copy = input;
+  for (;;) {
+    const result = schema.safeParse(copy);
+    if (result.success) {
+      for (const { path, value } of all) putAt(result.data, path, value);
+      if (all.length > 0) tell(onUnknown, all);
+      return result.data;
+    }
+    const found = unknownValues(result.error.issues as readonly Issue[], copy, []);
+    if (!found || found.length === 0) throw result.error;
+    if (all.length === 0) copy = structuredClone(input);
+    all.push(...found);
+    if (found.some(({ path, known }) => known === undefined || !putAt(copy, path, known))) {
+      // An unknown branch of a union: nothing can stand for it.
+      tell(onUnknown, all);
+      return input as T;
+    }
+  }
+}
+
+function tell(onUnknown: OnUnknown | undefined, found: readonly Found[]): void {
+  if (!onUnknown) return;
+  callSafely(() => onUnknown(found.map(({ path, value }) => ({ path, value }))));
 }
 
 /** The `data` of an event read with its schema; null when it is malformed. */

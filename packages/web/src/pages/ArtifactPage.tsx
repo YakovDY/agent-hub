@@ -20,12 +20,14 @@ const STATE_TEXT: Record<string, PlainKey> = {
   missing: "artifacts.state.missing",
 };
 
-/** The `changed` / `missing` badge; nothing for `ok` (open enum: unknown states show as is). */
+/** The `changed` / `missing` badge; nothing for `ok` (open enum: unknown states read as another state). */
 export function ArtifactBadge({ state }: { state: ArtifactState | string }) {
   if (state === "ok") return null;
   return (
     <span className={`tag artifact-${state}`}>
-      {Object.hasOwn(STATE_TEXT, state) ? t(STATE_TEXT[state] as PlainKey) : state}
+      {Object.hasOwn(STATE_TEXT, state)
+        ? t(STATE_TEXT[state] as PlainKey)
+        : t("artifacts.state.other")}
     </span>
   );
 }

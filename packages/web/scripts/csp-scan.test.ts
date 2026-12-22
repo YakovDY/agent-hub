@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   PIXI_FUNCTION_SITE_COUNT,
   PIXI_FUNCTION_SITES,
+  probesEval,
   scanDist,
   scanHtml,
   scanScript,
@@ -48,6 +49,13 @@ describe("csp:scan", () => {
     ).toEqual(["new-function"]);
     expect(scanScript("a.js", "retrieval(1); obj.eval(2); const evaluate = 3")).toEqual([]);
     expect(scanScript("a.js", "myFunction(1); o.Function(2)")).toEqual([]);
+  });
+
+  it("wants zod's setting in the chunk of its probe", () => {
+    const probe = "try{return Function(``),!0}catch{return!1}";
+    expect(probesEval(probe)).toBe(true);
+    expect(probesEval(`${probe};E({jitless:!0})`)).toBe(false);
+    expect(probesEval("const a=1")).toBe(false);
   });
 
   it("allows only zod's allowsEval probe (dead under jitless)", () => {

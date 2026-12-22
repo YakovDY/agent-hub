@@ -111,6 +111,9 @@ export function statusWord(
       return t("folders.status.inside_project");
     case "contains_project":
       return t("folders.status.contains_project");
+    default:
+      // A status a newer core added: the folder cannot be chosen (`canChoose`).
+      return t("folders.status.other");
   }
 }
 

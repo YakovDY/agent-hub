@@ -25,6 +25,7 @@ import {
   type SubagentSummary,
 } from "@agent-hub/contract";
 import type { ResumePosition, SocketStatus } from "./events.ts";
+import { callAll } from "./listeners.ts";
 import { type OnUnknown, readEventData, type Schema } from "./tolerant.ts";
 
 /**
@@ -257,7 +258,7 @@ export class RosterStore {
   }
 
   private emit(): void {
-    for (const listener of this.listeners) listener();
+    callAll(this.listeners);
   }
 
   /** Loads (or reloads) the snapshot; events arriving meanwhile are held in `pending`. */

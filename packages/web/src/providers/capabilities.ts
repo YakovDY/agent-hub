@@ -1,9 +1,9 @@
 import {
   can,
-  BARE_PROVIDER as LIB_BARE_PROVIDER,
   providerOf as libProviderOf,
   providerText as libProviderText,
 } from "@agent-hub/client";
+import { BARE_PROVIDER as LIB_BARE_PROVIDER } from "@agent-hub/client/internal";
 import type { ProviderInfo } from "@agent-hub/contract";
 import { LEGACY_CLAUDE, LEGACY_PROVIDER_ID } from "./legacy-claude.ts";
 

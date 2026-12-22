@@ -7,4 +7,4 @@ export {
   type SocketStatus,
   STALE_AFTER_MS,
   STALE_GRACE_MS,
-} from "@agent-hub/client";
+} from "@agent-hub/client/internal";

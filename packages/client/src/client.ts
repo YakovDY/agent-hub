@@ -37,6 +37,14 @@ export class NetworkError extends Error {
   }
 }
 
+/** Refusals of a repeat whose earlier attempt lost its answer: that attempt may have run. */
+const lostBefore = new WeakMap<ApiError, NetworkError>();
+
+/** The lost connection behind a refused repeat (see `sendCommand`); undefined when none was. */
+export function lostAnswer(error: unknown): NetworkError | undefined {
+  return error instanceof ApiError ? lostBefore.get(error) : undefined;
+}
+
 /** Where the core is and what carries the request; both default to the page's own. */
 export interface Transport {
   /** The hub's address, e.g. `http://127.0.0.1:47800`; empty or absent: the page's own. */
@@ -141,7 +149,9 @@ export const COMMAND_RETRIES = 2;
 
 /**
  * `POST /api/v1/commands/<name>` with a fresh `cmd_<ULID>`. A network failure re-sends the
- * same id, so the core answers a repeat with the first result instead of acting twice.
+ * same id, so the core answers a repeat with the first result instead of acting twice. When a
+ * repeat is refused before the core looked at the command (too many requests, no sign-in), the
+ * lost connection is the error: the first attempt may have run.
  */
 export async function sendCommand<T>(
   name: string,
@@ -156,6 +166,7 @@ export async function sendCommand<T>(
   },
 ): Promise<T> {
   const commandId = options.commandId ?? newCommandId();
+  let lost: NetworkError | null = null;
   for (let attempt = 0; ; attempt += 1) {
     try {
       return await requestJson(`/api/v1/commands/${name}`, {
@@ -170,7 +181,18 @@ export async function sendCommand<T>(
         ...(options.onUnknown === undefined ? {} : { onUnknown: options.onUnknown }),
       });
     } catch (error) {
-      if (!(error instanceof NetworkError) || attempt >= COMMAND_RETRIES) throw error;
+      if (error instanceof NetworkError) {
+        if (attempt >= COMMAND_RETRIES) throw error;
+        lost = error;
+        continue;
+      }
+      // A refusal that names a command is about the command itself.
+      if (lost && error instanceof ApiError && error.commandId === undefined) {
+        // `authed` signs in again on a 401 and repeats the command.
+        if (error.status !== 401) throw lost;
+        lostBefore.set(error, lost);
+      }
+      throw error;
     }
   }
 }

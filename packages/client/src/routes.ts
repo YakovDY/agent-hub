@@ -11,7 +11,7 @@ import {
   type RouteSpec,
 } from "@agent-hub/contract";
 import type { z } from "zod";
-import { send, sendCommand, type Transport } from "./client.ts";
+import { ApiError, NetworkError, send, sendCommand, type Transport } from "./client.ts";
 import { type OnUnknown, readTolerant, type Schema } from "./tolerant.ts";
 import { ConversationPageSchema } from "./tolerant-items.ts";
 
@@ -159,6 +159,23 @@ export function commandIdOf(error: unknown): string | undefined {
 }
 
 /**
+ * `error` as the failure of this one command. Commands that waited for the same sign-in fail with
+ * the same object, and each has to name its own id: hence a copy.
+ */
+function failureOf(error: unknown, commandId: string): unknown {
+  if (commandIdOf(error) === commandId) return error;
+  let own = error;
+  if (error instanceof ApiError) {
+    return new ApiError(error.status, error.code, error.message, commandId, error.details);
+  }
+  if (error instanceof NetworkError) own = new NetworkError(error.message);
+  // The reason of an `AbortSignal`, which several commands may share too.
+  else if (error instanceof DOMException) own = new DOMException(error.message, error.name);
+  if (own instanceof Error && Object.isExtensible(own)) Object.assign(own, { commandId });
+  return own;
+}
+
+/**
  * One command of `COMMANDS` under `commandId`. A lost connection sends it again, the same id, at
  * most twice; any failure carries the id.
  */
@@ -185,9 +202,6 @@ export async function callCommand<N extends CommandName>(
     );
     return answer as CommandResult<N>;
   } catch (error) {
-    if (error instanceof Error && commandIdOf(error) === undefined) {
-      Object.assign(error, { commandId: options.commandId });
-    }
-    throw error;
+    throw failureOf(error, options.commandId);
   }
 }

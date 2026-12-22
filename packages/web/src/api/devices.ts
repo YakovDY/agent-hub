@@ -1,4 +1,4 @@
-import { deviceAuthApi } from "@agent-hub/client";
+import { deviceAuthApi } from "@agent-hub/client/internal";
 import {
   CommandNames,
   type Device,

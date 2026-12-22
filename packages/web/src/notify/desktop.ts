@@ -1,4 +1,4 @@
-import { readEventData } from "@agent-hub/client";
+import { readEventData } from "@agent-hub/client/internal";
 import { AttentionEventData, type EventEnvelope, EventTypes } from "@agent-hub/contract";
 import { t } from "../i18n/uk.ts";
 import { attentionPath, parseAttentionPath } from "../router.ts";

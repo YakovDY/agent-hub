@@ -1,4 +1,4 @@
-import { ConversationPageSchema } from "@agent-hub/client";
+import { ConversationPageSchema } from "@agent-hub/client/internal";
 import { ConversationOutline, type ConversationPage } from "@agent-hub/contract";
 import { requestJson } from "./client.ts";
 

@@ -106,6 +106,7 @@ export const messages = {
   "attention.alreadyAnswered": "Відповідь уже дано",
   "attention.kind.permission": "Дозвіл",
   "attention.kind.question": "Питання",
+  "attention.kind.other": "Запит",
   "attention.answerAt.host": "у хості агента",
   "attention.answerAt.terminal": "у терміналі",
   "attention.answerAt.background": "у фоновій сесії",
@@ -144,6 +145,7 @@ export const messages = {
   "state.idle": "простоює",
   "state.asleep": "спить",
   "state.ended": "завершена",
+  "state.other": "інший стан",
   "activity.thinking": "думає",
   "activity.writing": "пише",
   "activity.searching": "шукає",
@@ -161,6 +163,7 @@ export const messages = {
   "background.running": (p: { time: string }) => `працює ${p.time}`,
   "background.wakeAt": (p: { time: string }) => `о ${p.time}`,
   "activity.sleeping": "спить",
+  "activity.other": "інша дія",
   "waitingFor.permission_prompt": "дозвіл",
   "waitingFor.permission": "дозвіл",
   "waitingFor.idle_prompt": "очікує введення",
@@ -222,6 +225,7 @@ export const messages = {
   "watchdog.kind.reset": "скинуто",
   "watchdog.kind.long_running": "працює довго",
   "watchdog.kind.finished": "завершено",
+  "watchdog.kind.other": "інша подія",
   "watchdog.kind.reopened": "відновлено",
   "watchdog.kind.false_alarm": "позначено «не завис»",
   "watchdog.kind.false_alarm_undone": "позначку «не завис» скасовано",
@@ -548,6 +552,7 @@ export const messages = {
   "settings.kind.desk": "за столом",
   "settings.kind.remote": "віддалений",
   "settings.kind.phone": "телефон",
+  "settings.kind.other": "інший пристрій",
   "settings.thisDevice": "цей пристрій",
   "settings.pairedLastSeen": (p: { paired: string; seen: string }) =>
     `Спарено ${p.paired} · востаннє на зв’язку ${p.seen}`,
@@ -760,6 +765,7 @@ export const messages = {
   "folders.status.root": "корінь диска",
   "folders.status.inside_project": "усередині проєкту",
   "folders.status.contains_project": "містить проєкт",
+  "folders.status.other": "не підходить",
   "folders.notChoosable": "Цю теку не можна зробити проєктом.",
   "folders.notChoosableWhy": (p: { why: string }) => `Цю теку не можна зробити проєктом: ${p.why}.`,
   "folders.drives": "Диски",
@@ -982,6 +988,7 @@ export const messages = {
   "metrics.answerKind.continue": "продовження",
   "artifacts.state.changed": "змінено після надання",
   "artifacts.state.missing": "файл зник",
+  "artifacts.state.other": "інший стан",
   "errors.artifact.artifact_not_found": "Хаб не знає цього артефакту",
   "errors.artifact.artifact_missing": "Наданого файлу вже немає",
   "errors.artifact.artifact_too_large": "Файл більший, ніж хаб віддає",
@@ -1042,6 +1049,7 @@ export const messages = {
   "subagentLink.running": "працює",
   "subagentLink.done": "готово",
   "subagentLink.failed": "помилка",
+  "subagentLink.other": "інший стан",
   "conversation.subagentLabel": (p: { label: string }) => `Субагент · ${p.label}`,
   "conversation.traceNotYet": "(слід ще недоступний)",
   "conversation.traceReload": "(перезавантажте, щоб відкрити його слід)",
@@ -1345,14 +1353,17 @@ export function t<K extends MessageKey>(
 
 /**
  * The label of an open-enum value (a session state, an activity kind...) when the module has
- * one under `<group>.<value>`; any other value is shown as the core sent it.
+ * one under `<group>.<value>`; any other value (a newer core's) reads as `<group>.other`, and as
+ * the core sent it only in a group without one.
  */
 export function openLabel(group: string, value: string): string {
-  const key = `${group}.${value}`;
-  const message: unknown = Object.hasOwn(messages, key)
-    ? (messages as Record<string, unknown>)[key]
-    : undefined;
-  return typeof message === "string" ? message : value;
+  for (const key of [`${group}.${value}`, `${group}.other`]) {
+    const message: unknown = Object.hasOwn(messages, key)
+      ? (messages as Record<string, unknown>)[key]
+      : undefined;
+    if (typeof message === "string") return message;
+  }
+  return value;
 }
 
 /**
@@ -1360,6 +1371,5 @@ export function openLabel(group: string, value: string): string {
  * here is not shown to the user as it is.
  */
 export function waitingForLabel(value: string): string {
-  const label = openLabel("waitingFor", value);
-  return label === value ? t("waitingFor.other") : label;
+  return openLabel("waitingFor", value);
 }

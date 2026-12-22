@@ -7,7 +7,7 @@ import { RosterStore } from "../src/roster.ts";
 import { readEventData, readTolerant, type UnknownValue } from "../src/tolerant.ts";
 import { ConversationPageSchema } from "../src/tolerant-items.ts";
 import { FakeSocket, tick } from "./support/fake-socket.ts";
-import { EPOCH, session, snapshot, T } from "./support/fixtures.ts";
+import { EPOCH, project, session, snapshot, T } from "./support/fixtures.ts";
 
 const newer = () => ({ ...session("s2"), state: "dreaming", origin: "satellite" });
 
@@ -36,6 +36,26 @@ describe("readTolerant", () => {
   ])("refuses %s", (_, broken) => {
     const answer = { ...withNewer(), sessions: [{ ...session("s1"), ...broken }] };
     expect(() => readTolerant(Snapshot, JSON.parse(JSON.stringify(answer)))).toThrow();
+  });
+
+  it("still gives the rest of the answer its defaults, and checks it", () => {
+    const { ignoredFolders: _, ...older } = project;
+    const answer = { ...withNewer(), projects: [{ ...older, shape: "pyramid" }] };
+    const read = readTolerant(Snapshot, answer);
+    expect(read.projects[0]).toMatchObject({ ignoredFolders: [], shape: "dome" });
+    expect(read.sessions[1]?.state).toBe("dreaming");
+    expect(answer.sessions[1]?.state).toBe("dreaming");
+  });
+
+  it("does not lose an answer to an onUnknown that throws", () => {
+    const report = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubGlobal("reportError", undefined);
+    const read = readTolerant(Snapshot, withNewer(), () => {
+      throw new Error("no");
+    });
+    expect(read.sessions).toHaveLength(2);
+    expect(report).toHaveBeenCalledOnce();
+    report.mockRestore();
   });
 
   it("passes an unknown branch of a union by its name only", () => {

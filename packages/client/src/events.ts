@@ -9,6 +9,7 @@ import {
   type ReadyFrame,
   type ResyncFrame,
 } from "@agent-hub/contract";
+import { callAll } from "./listeners.ts";
 import { type OnUnknown, readEventData } from "./tolerant.ts";
 import { tolerantItems } from "./tolerant-items.ts";
 
@@ -33,7 +34,8 @@ export const STALE_GRACE_MS = 10_000;
 export interface SocketSession {
   getToken(): Promise<string>;
   invalidateToken(): void;
-  forget(): Promise<void>;
+  /** The core revoked this device. `true`: another window paired again; go on as that device. */
+  forget(): Promise<unknown>;
 }
 
 export interface EventSocketOptions {
@@ -79,6 +81,8 @@ export class EventSocket {
   private status: SocketStatus = "idle";
   private attempt = 0;
   private stopped = true;
+  /** Raised by `start` and `stop`: a connect that waited for its token over one of them ends. */
+  private run = 0;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private staleTimer: ReturnType<typeof setTimeout> | null = null;
   private deadTimer: ReturnType<typeof setTimeout> | null = null;
@@ -186,12 +190,14 @@ export class EventSocket {
   start(): void {
     if (!this.stopped) return;
     this.stopped = false;
+    this.run += 1;
     this.attempt = 0;
     void this.connect();
   }
 
   stop(): void {
     this.stopped = true;
+    this.run += 1;
     if (this.retryTimer) clearTimeout(this.retryTimer);
     this.retryTimer = null;
     this.clearStaleTimers();
@@ -205,7 +211,7 @@ export class EventSocket {
   private setStatus(status: SocketStatus, force = false): void {
     if (this.status === status && !force) return;
     this.status = status;
-    for (const listener of this.statusListeners) listener();
+    callAll(this.statusListeners);
   }
 
   private clearStaleTimers(): void {
@@ -245,15 +251,16 @@ export class EventSocket {
   private async connect(): Promise<void> {
     if (this.stopped) return;
     if (this.status !== "reconnecting") this.setStatus("connecting");
+    const { run } = this;
     let token: string;
     try {
       token = await this.options.session.getToken();
     } catch {
       // Offline or unpaired: the session state says which; retry while not stopped.
-      this.scheduleReconnect();
+      if (run === this.run) this.scheduleReconnect();
       return;
     }
-    if (this.stopped) return;
+    if (run !== this.run) return;
     const ws = new this.options.WebSocketImpl(this.options.url());
     this.ws = ws;
     ws.addEventListener("open", () => {
@@ -284,7 +291,7 @@ export class EventSocket {
       if (frame.op === "ping") {
         ws.send(JSON.stringify({ op: "pong" }));
       } else if (frame.op === "ready" || frame.op === "resync") {
-        for (const listener of this.controlListeners) listener(frame);
+        callAll(this.controlListeners, frame);
       }
       return;
     }
@@ -292,13 +299,11 @@ export class EventSocket {
     if (CONVERSATION_OPS.has(op)) {
       const conversation = readEventData(ConversationStreamFrame, tolerantItems(json), onUnknown);
       if (!conversation) return;
-      for (const listener of this.conversationListeners) listener(conversation);
+      callAll(this.conversationListeners, conversation);
       return;
     }
     const event = EventEnvelope.safeParse(json);
-    if (event.success) {
-      for (const listener of this.eventListeners) listener(event.data);
-    }
+    if (event.success) callAll(this.eventListeners, event.data);
   }
 
   private onClose(ws: WebSocket, code: number): void {
@@ -308,7 +313,13 @@ export class EventSocket {
     if (this.stopped) return;
     if (code === CloseCodes.revoked) {
       this.stop();
-      void this.options.session.forget();
+      const { run } = this;
+      this.options.session.forget().then(
+        (pairedAgain) => {
+          if (pairedAgain === true && run === this.run) this.start();
+        },
+        () => {},
+      );
       return;
     }
     if (code === CloseCodes.unauthenticated) this.options.session.invalidateToken();

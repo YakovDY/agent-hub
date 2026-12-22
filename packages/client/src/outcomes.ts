@@ -30,12 +30,18 @@ const UNSETTLED_CODES: ReadonlySet<string> = new Set([
   "unknown",
 ]);
 
+const KNOWN_CODES: ReadonlySet<string> = new Set(Object.values(ErrorCodes));
+
 /**
  * Whether a failed command may nevertheless have been delivered. When true, do not send the text
  * again: ask what became of its `commandId`.
  */
 export function isUnsettled(error: unknown): boolean {
-  if (error instanceof ApiError) return UNSETTLED_CODES.has(error.code);
+  if (error instanceof ApiError) {
+    if (UNSETTLED_CODES.has(error.code)) return true;
+    // A server's failure in words of a newer core or of something between: it proves nothing.
+    return error.status >= 500 && !KNOWN_CODES.has(error.code);
+  }
   // A lost connection, a time limit, an answer that cannot be read.
   return !(error instanceof NotPairedError);
 }

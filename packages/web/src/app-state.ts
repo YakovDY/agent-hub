@@ -1,4 +1,4 @@
-import { readEventData } from "@agent-hub/client";
+import { readEventData } from "@agent-hub/client/internal";
 import { DeviceUpdatedData, EventTypes } from "@agent-hub/contract";
 import { useSyncExternalStore } from "react";
 import { listDevices } from "./api/devices.ts";

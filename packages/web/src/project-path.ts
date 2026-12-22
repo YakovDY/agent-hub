@@ -1,5 +1,5 @@
 import type { CoreOs } from "@agent-hub/contract";
-import type { PlainKey } from "./i18n/uk.ts";
+import { messages, type PlainKey } from "./i18n/uk.ts";
 
 /**
  * FB-96: the project path as typed, checked against the OS the core runs on, before anything is
@@ -88,7 +88,9 @@ export function pathPlaceholderKey(os: CoreOs | null | undefined): PlainKey {
 
 /** The line under the field saying which form the hub takes; null without a known OS. */
 export function pathFormKey(os: CoreOs | null | undefined): PlainKey | null {
-  return os ? (`projects.pathForm.${os}` as PlainKey) : null;
+  const key = `projects.pathForm.${os}`;
+  // An OS a newer core added has no words here.
+  return os && Object.hasOwn(messages, key) ? (key as PlainKey) : null;
 }
 
 /**

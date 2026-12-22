@@ -11,9 +11,14 @@ import {
 } from "@agent-hub/contract";
 import { deviceAuthApi } from "./auth-api.ts";
 import { newCommandId, type Transport } from "./client.ts";
-import { type ConversationState, ConversationStore } from "./conversation.ts";
+import {
+  type ConversationSocket,
+  type ConversationState,
+  ConversationStore,
+} from "./conversation.ts";
 import { type DeviceStore, indexedDbStore } from "./device-store.ts";
 import { EventSocket } from "./events.ts";
+import { callAll } from "./listeners.ts";
 import { getCommandOutcome } from "./outcomes.ts";
 import { type RosterState, RosterStore } from "./roster.ts";
 import {
@@ -32,7 +37,7 @@ import { type OnUnknown, readEventData } from "./tolerant.ts";
 import { CLIENT_VERSION } from "./version.ts";
 
 export interface HubOptions {
-  /** The hub's address, e.g. `http://127.0.0.1:47800`. Default: the page's own. */
+  /** The hub's address, e.g. `http://127.0.0.1:47800` (a full URL). Default: the page's own. */
   baseUrl?: string;
   /** Where the device key is kept. Default: IndexedDB; in Node pass one (`memoryStore()`). */
   store?: DeviceStore;
@@ -45,7 +50,10 @@ export interface HubOptions {
 /** `live`, or what keeps the data from being live. */
 export type Connection = "idle" | "connecting" | "live" | "reconnecting" | "resyncing" | "stale";
 
-export type HubRosterState = RosterState & { connection: Connection };
+/** The hub's live lists. `connection` says whether they are kept up to date now. */
+export type HubRosterState = Omit<RosterState, "phase" | "banner" | "epoch" | "seq"> & {
+  connection: Connection;
+};
 
 /** `client_too_old`: the core asks for a newer library than this one. */
 export type Compatibility = "unknown" | "ok" | "client_too_old";
@@ -102,7 +110,10 @@ export interface Hub {
   command<N extends CommandName>(name: N, ...args: CommandArgs<N>): Promise<CommandResult<N>>;
   /** What became of a command whose answer was lost. */
   outcome(commandId: string): Promise<CommandOutcomeResult>;
-  /** The conversation of a session, or (read-only) of one of its subagents. */
+  /**
+   * The conversation of a session, or (read-only) of one of its subagents. The core streams at
+   * most four sessions at a time to one hub; for a fifth `state.stream` is `refused`.
+   */
   conversation(sessionId: string, options?: { agentId?: string }): HubConversation;
   /** Every event as it arrives, after the roster has applied it. */
   onEvent(listener: (event: EventEnvelope) => void): () => void;
@@ -127,17 +138,21 @@ function connectionOf(state: RosterState): Connection {
 }
 
 function socketUrl(baseUrl: string): string {
-  const url = new URL("/api/v1/events", baseUrl);
+  const url = new URL(`${baseUrl}/api/v1/events`);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   return url.href;
 }
 
 /** A client of one core. Nothing happens until `start()`. */
 export function createHub(options: HubOptions = {}): Hub {
-  const { baseUrl, onUnknown } = options;
+  const { onUnknown } = options;
+  const baseUrl = options.baseUrl?.replace(/\/+$/, "");
   if (!baseUrl && !globalThis.location) throw new TypeError("outside a page, pass baseUrl");
+  if (baseUrl && !/^https?:$/.test(URL.parse(baseUrl)?.protocol ?? "")) {
+    throw new TypeError("baseUrl must be a full http(s) address, e.g. http://127.0.0.1:47800");
+  }
   const transport: Transport = {
-    ...(baseUrl ? { baseUrl: baseUrl.replace(/\/+$/, "") } : {}),
+    ...(baseUrl ? { baseUrl } : {}),
     ...(options.fetch ? { fetch: options.fetch } : {}),
   };
   const auth = new DeviceSession({
@@ -174,7 +189,7 @@ export function createHub(options: HubOptions = {}): Hub {
       meta = next;
       const old = next.apiVersion > 1 || below(CLIENT_VERSION, next.minClientVersion);
       compatibility = old ? "client_too_old" : "ok";
-      for (const listener of metaListeners) listener();
+      callAll(metaListeners);
     } catch {
       // Asked again with the next snapshot.
     }
@@ -185,11 +200,38 @@ export function createHub(options: HubOptions = {}): Hub {
     const state = roster.getState();
     let out = wrapped.get(state);
     if (!out) {
-      out = { ...state, connection: connectionOf(state) };
+      const { phase: _phase, banner: _banner, epoch: _epoch, seq: _seq, ...lists } = state;
+      out = { ...lists, connection: connectionOf(state) };
       wrapped.set(state, out);
     }
     return out;
   };
+
+  /** The stores that stream each session: the core keeps one subscription per session. */
+  const streams = new Map<string, Set<ConversationStore>>();
+  /**
+   * The socket as one store sees it. Two views of one session share its subscription: the first
+   * to stop must not end the other's, and a second one asks from where the first stands, so that
+   * neither misses an item (each drops what it holds).
+   */
+  const streamOf = (sessionId: string, self: () => ConversationStore): ConversationSocket => ({
+    onConversation: (listener) => socket.onConversation(listener),
+    onControl: (listener) => socket.onControl(listener),
+    send(frame) {
+      const stores = streams.get(sessionId) ?? new Set();
+      if (frame.op === "unsubscribe") {
+        stores.delete(self());
+        if (stores.size > 0) return true;
+        streams.delete(sessionId);
+      } else if (frame.op === "subscribe") {
+        streams.set(sessionId, stores.add(self()));
+        const [first] = stores;
+        const held = first === self() ? undefined : first?.getState().items.at(-1)?.itemId;
+        return socket.send(held === undefined ? frame : { ...frame, after: held });
+      }
+      return socket.send(frame);
+    },
+  });
 
   let stops: Array<() => void> | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -300,11 +342,11 @@ export function createHub(options: HubOptions = {}): Hub {
               query,
             });
       };
-      const store = new ConversationStore({
+      const store: ConversationStore = new ConversationStore({
         sessionId,
         agentId: agentId ?? null,
         loadPage,
-        ...(agentId === undefined ? { socket } : {}),
+        ...(agentId === undefined ? { socket: streamOf(sessionId, () => store) } : {}),
       });
       return {
         get state() {

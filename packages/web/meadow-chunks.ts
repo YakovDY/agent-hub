@@ -9,6 +9,16 @@ export const MEADOW_PIXI_GROUP = {
 };
 
 /**
+ * zod, the module that turns its eval probe off, and the contract's schemas in one chunk, in the
+ * order they are imported. With the setting in the entry's own chunk the schemas of a shared chunk
+ * were built before it, and the browser reported the probe as a CSP violation on every load.
+ */
+export const SCHEMAS_GROUP = {
+  name: "schemas",
+  test: /[\\/]node_modules[\\/]zod[\\/]|[\\/]zod-jitless\.ts$|[\\/]packages[\\/]contract[\\/]/,
+};
+
+/**
  * Vite's dynamic-import helper is shared by every lazy chunk of the client; kept out of the
  * PixiJS group so the main entry never imports from (and so never loads) `meadow-pixi*`.
  */

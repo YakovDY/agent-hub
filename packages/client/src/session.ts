@@ -5,8 +5,9 @@ import {
   type FormFactor,
 } from "@agent-hub/contract";
 import type { DeviceAuthApi } from "./auth-api.ts";
-import { ApiError, NetworkError } from "./client.ts";
+import { ApiError, lostAnswer, NetworkError } from "./client.ts";
 import type { DeviceRecord, DeviceStore } from "./device-store.ts";
+import { callAll } from "./listeners.ts";
 
 /** Where this client stands as a paired device. */
 export type AuthState =
@@ -20,6 +21,8 @@ export type AuthState =
 
 /** The token is renewed this long after it was issued (it is valid 12 h). */
 export const TOKEN_REFRESH_MS = 11 * 60 * 60_000;
+/** A renewal that failed (the computer just woke, the network is not back) is tried again. */
+export const TOKEN_REFRESH_RETRY_MS = 60_000;
 
 export interface DeviceSessionDeps<R extends DeviceRecord = DeviceRecord> {
   store: DeviceStore<R>;
@@ -62,6 +65,8 @@ export class DeviceSession<R extends DeviceRecord = DeviceRecord> {
   private refreshTimer: ReturnType<typeof setTimeout> | null = null;
   /** Raised by `stop`: a sign-in that ends after it keeps no token and starts no timer. */
   private generation = 0;
+  /** Counts pairings: a `start` that read the store before one must not undo it. */
+  private pairings = 0;
   private readonly listeners = new Set<() => void>();
   protected readonly deps: DeviceSessionDeps<R>;
 
@@ -81,7 +86,7 @@ export class DeviceSession<R extends DeviceRecord = DeviceRecord> {
 
   private setState(state: AuthState): void {
     this.state = state;
-    for (const listener of this.listeners) listener();
+    callAll(this.listeners);
   }
 
   /**
@@ -89,8 +94,11 @@ export class DeviceSession<R extends DeviceRecord = DeviceRecord> {
    * rejects: every failure ends in a state the app renders (with a Retry where it helps).
    */
   async start(): Promise<void> {
+    const { pairings } = this;
     try {
-      this.record = await this.deps.store.load();
+      const stored = await this.deps.store.load();
+      if (pairings !== this.pairings) return;
+      this.record = stored;
     } catch {
       this.setState({ status: "failed", deviceName: null, code: "store_unavailable" });
       return;
@@ -127,7 +135,10 @@ export class DeviceSession<R extends DeviceRecord = DeviceRecord> {
       pairedAt: device.createdAt,
     } as R;
     await this.deps.store.save(record);
+    this.pairings += 1;
     this.record = record;
+    // A sign-in under way is the one of the device before.
+    await this.signingIn?.catch(() => {});
     this.token = null;
     await this.signIn();
   }
@@ -161,6 +172,8 @@ export class DeviceSession<R extends DeviceRecord = DeviceRecord> {
         nonce,
         signature: toBase64url(signature),
       });
+      // Forgotten or paired again meanwhile: this answer is of a device that is gone.
+      if (this.record?.deviceId !== record.deviceId) return issued.token;
       if (generation === this.generation) {
         this.token = { value: issued.token, expiresAt: Date.parse(issued.expiresAt) };
         this.scheduleRefresh();
@@ -169,9 +182,12 @@ export class DeviceSession<R extends DeviceRecord = DeviceRecord> {
       return issued.token;
     } catch (error) {
       if (error instanceof ApiError && error.code === ErrorCodes.deviceUnknown) {
-        await this.forget();
+        if (await this.dropDevice(record.deviceId)) return this.doSignIn();
       } else if (error instanceof NetworkError) {
-        this.setState({ status: "offline", deviceName: record.name });
+        // A failed renewal takes nothing away while the token still serves.
+        if (this.state.status !== "ready" || !this.tokenServes()) {
+          this.setState({ status: "offline", deviceName: record.name });
+        }
       } else if (this.state.status !== "ready") {
         const code = error instanceof ApiError ? error.code : "unknown";
         this.setState({ status: "failed", deviceName: record.name, code });
@@ -180,16 +196,25 @@ export class DeviceSession<R extends DeviceRecord = DeviceRecord> {
     }
   }
 
-  private scheduleRefresh(): void {
+  private scheduleRefresh(delay = TOKEN_REFRESH_MS): void {
     if (this.refreshTimer) clearTimeout(this.refreshTimer);
     this.refreshTimer = setTimeout(() => {
-      this.signIn().catch(() => {});
-    }, TOKEN_REFRESH_MS);
+      this.refreshTimer = null;
+      const { generation } = this;
+      this.signIn().catch(() => {
+        const wanted = generation === this.generation && this.record !== null;
+        if (wanted && !this.refreshTimer) this.scheduleRefresh(TOKEN_REFRESH_RETRY_MS);
+      });
+    }, delay);
+  }
+
+  private tokenServes(): boolean {
+    return this.token !== null && this.deps.now() < this.token.expiresAt;
   }
 
   /** A token that has not reached its end, signing in when there is none. */
   async getToken(): Promise<string> {
-    if (this.token && this.deps.now() < this.token.expiresAt) return this.token.value;
+    if (this.token && this.tokenServes()) return this.token.value;
     return this.signIn();
   }
 
@@ -243,30 +268,59 @@ export class DeviceSession<R extends DeviceRecord = DeviceRecord> {
    * core restart) it signs in once and retries once; on `device_unknown` it forgets the device.
    */
   async authed<T>(call: (token: string) => Promise<T>): Promise<T> {
+    // A failed sign-in has already said what it means for this device.
+    const token = await this.getToken();
+    const deviceId = this.record?.deviceId;
     try {
-      return await call(await this.getToken());
+      return await call(token);
     } catch (error) {
       if (isAuthFailure(error)) {
-        this.invalidateToken();
-        return call(await this.signIn());
+        // Another call may have renewed the token since: that one is good.
+        if (this.token?.value === token) this.invalidateToken();
+        const lost = lostAnswer(error);
+        try {
+          return await call(await this.getToken());
+        } catch (again) {
+          // Only an answer about the command itself settles an attempt whose answer was lost.
+          if (lost && !(again instanceof ApiError && again.commandId !== undefined)) throw lost;
+          throw again;
+        }
       }
       if (error instanceof ApiError && error.code === ErrorCodes.deviceUnknown) {
-        await this.forget();
+        if (await this.dropDevice(deviceId)) this.signIn().catch(() => {});
       }
       throw error;
     }
   }
 
-  /** The device was revoked or is unknown: wipe the record and show the pairing screen. */
-  async forget(): Promise<void> {
+  /**
+   * The device was revoked or is unknown: wipe the record and show the pairing screen. When
+   * another window has paired this browser again, its record is kept and used: true.
+   */
+  async forget(): Promise<boolean> {
+    if (!(await this.dropDevice(this.record?.deviceId))) return false;
+    await this.signIn().catch(() => {});
+    return this.record !== null;
+  }
+
+  /** Drops the refused device; true when the store (every window's) holds another one by now. */
+  private async dropDevice(refused: string | undefined): Promise<boolean> {
     if (this.refreshTimer) clearTimeout(this.refreshTimer);
     this.refreshTimer = null;
     this.token = null;
+    const stored = await this.deps.store.load().catch(() => null);
+    // Paired again in this window meanwhile.
+    if (this.record && this.record.deviceId !== refused) return true;
+    if (refused !== undefined && stored && stored.deviceId !== refused) {
+      this.record = stored;
+      return true;
+    }
     this.record = null;
     try {
       await this.deps.store.clear();
     } finally {
       this.setState({ status: "unpaired" });
     }
+    return false;
   }
 }

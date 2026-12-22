@@ -6,6 +6,7 @@ import type {
   ReadyFrame,
   ResyncFrame,
 } from "@agent-hub/contract";
+import { callAll } from "./listeners.ts";
 
 /** What the store needs from the event socket (`EventSocket` implements it). */
 export interface ConversationSocket {
@@ -133,7 +134,7 @@ export class ConversationStore<E = unknown> {
 
   private set(patch: Partial<ConversationState<E>>): void {
     this.state = { ...this.state, ...patch };
-    for (const listener of this.listeners) listener();
+    callAll(this.listeners);
   }
 
   /** Starts (or, after `stop`, restarts: React's StrictMode remounts) the view. */
@@ -290,6 +291,8 @@ export class ConversationStore<E = unknown> {
       if (this.stopped || seq !== this.loadSeq) return;
       const items = appendNew(page.items, this.buffered ?? []);
       this.buffered = null;
+      // Also when the first read failed or was replaced: nothing has subscribed yet.
+      const subscribe = this.state.phase !== "ready";
       this.set({
         items,
         olderCursor: page.olderCursor,
@@ -302,13 +305,16 @@ export class ConversationStore<E = unknown> {
         loadingEarlier: false,
       });
       // When the socket is not live yet, its next `ready` subscribes instead.
-      if (first) {
+      if (subscribe) {
         this.sendSubscribe(page.headItemId ?? items.at(-1)?.itemId ?? null);
       }
     } catch (error) {
       if (this.stopped || seq !== this.loadSeq) return;
+      // Live items that came meanwhile stay: they are not sent again.
+      const items = appendNew(this.state.items, this.buffered ?? []);
       this.buffered = null;
       this.set({
+        items,
         phase: this.state.phase === "ready" ? "ready" : "failed",
         error: this.describe(error),
         loadingEarlier: false,

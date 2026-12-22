@@ -8,4 +8,4 @@ export {
   type RosterSocket,
   type RosterState,
   RosterStore,
-} from "@agent-hub/client";
+} from "@agent-hub/client/internal";

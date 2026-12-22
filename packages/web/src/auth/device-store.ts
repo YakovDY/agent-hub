@@ -7,8 +7,8 @@ import {
   type DeviceRecord as BaseDeviceRecord,
   type DeviceStore as BaseDeviceStore,
   indexedDbStore,
-  runDeviceTransaction,
 } from "@agent-hub/client";
+import { runDeviceTransaction } from "@agent-hub/client/internal";
 
 export interface DeviceRecord extends BaseDeviceRecord {
   /**

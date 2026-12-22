@@ -61,11 +61,11 @@ export function resolvedText(summary: AttentionSummary): string {
   }
 }
 
-/** `Permission` / `Question` (open enum: anything else as it is). */
+/** `Permission` / `Question` (open enum: anything else is a request). */
 export function kindLabel(kind: string): string {
   if (kind === "permission") return t("attention.kind.permission");
   if (kind === "question") return t("attention.kind.question");
-  return kind;
+  return t("attention.kind.other");
 }
 
 /** The Ukrainian text of a session-scope suggestion, built from its `scope` and `subject`. */
@@ -269,7 +269,7 @@ const ANSWER_AT_TEXT: Record<string, PlainKey> = {
 
 /**
  * Where the user can answer a request the hub cannot (an open enum): the provider's
- * `answer_at.<where>`, then the generic table, then the code as it is.
+ * `answer_at.<where>`, then the generic table, then the code as it is (a program's name).
  */
 function answerAtText(
   answerAt: string,

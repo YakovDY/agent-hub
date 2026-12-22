@@ -1,4 +1,4 @@
-import { readEventData } from "@agent-hub/client";
+import { readEventData } from "@agent-hub/client/internal";
 import { type EventEnvelope, EventTypes, SessionRemovedData } from "@agent-hub/contract";
 import { useEffect, useRef } from "react";
 import { events } from "../app-state.ts";

@@ -40,3 +40,24 @@ describe("library boundary", () => {
     expect(bad).toEqual([]);
   });
 });
+
+describe("public surface", () => {
+  it("is this list: every name in it is a promise to other people's interfaces", async () => {
+    expect(Object.keys(await import("../src/index.ts")).sort()).toEqual([
+      "ApiError",
+      "CLIENT_VERSION",
+      "ErrorCodes",
+      "NetworkError",
+      "NotPairedError",
+      "can",
+      "commandIdOf",
+      "createHub",
+      "indexedDbStore",
+      "isUnsettled",
+      "memoryStore",
+      "newCommandId",
+      "providerOf",
+      "providerText",
+    ]);
+  });
+});
