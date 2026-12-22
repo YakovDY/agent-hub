@@ -15,12 +15,14 @@
  * after a core restart, the subagent tree with silence, status ask, flag, false alarm and the
  * watchdog log (short `watchdog*Ms` values), turn ends and the hub-message ledger
  * (`hub_messages`, `turn.end`), and an upload delivered beside the text, bound and shown in
- * the conversation.
+ * the conversation. FB-83: a request with its detail on demand (nowhere in the database files)
+ * and subagents reported by the agent's own watchdog.
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -904,6 +906,123 @@ describe.skipIf(!ENABLED)(
           return sub?.state === "finished" ? sub : null;
         });
         expect(gone.endReason).toBe("session_gone");
+      });
+    });
+
+    describe("detail on demand and reported subagents (FB-83)", () => {
+      let r: Rig;
+      const reported = async (): Promise<SubagentSummary[]> =>
+        (await r.snapshot()).subagents.filter((s) => s.sessionId === "reference:s1");
+      beforeAll(async () => {
+        r = await rig("on-demand", referenceOnly);
+        await until("on", async () => (await r.provider("reference"))?.state === "on");
+        await r.agent.emit({ ev: "session", id: "s1", cwd: r.root, status: "idle" });
+        await until("session", () => r.session("reference:s1"));
+      });
+      afterAll(async () => {
+        await r?.dispose();
+      });
+
+      /** The bytes of the database and its WAL, as text. */
+      const databaseText = () =>
+        ["hub.db", "hub.db-wal"]
+          .map((name) => join(r.core.home, name))
+          .filter((path) => existsSync(path))
+          .map((path) => readFileSync(path).toString("latin1"))
+          .join("");
+      const secret = "SECRET-ON-DEMAND-7f3a";
+
+      it("reads and answers a request whose content is never stored", async () => {
+        const summary = await askAndFind(r, "s1", "od1", {
+          input: secret,
+          rev: "r1",
+          onDemand: true,
+        });
+        expect((await attentionById(r, summary.id)).detail).toMatchObject({ inputText: secret });
+        expect(databaseText()).not.toContain(secret);
+        const answered = await answerOf(r, summary.id);
+        expect(answered.status, JSON.stringify(answered.body)).toBe(200);
+        const answers = (await inboxOf(r)).filter((q) => q.cmd === "answer" && q.key === "od1");
+        expect(answers).toEqual([expect.objectContaining({ behavior: "allow", rev: "r1" })]);
+        expect(databaseText()).not.toContain(secret);
+      });
+
+      it("keeps the request open when the detail does not come, and ends it when it is gone", async () => {
+        const hung = await askAndFind(r, "s1", "od2", { rev: "r1", onDemand: true, mute: true });
+        const read = await r.client.http("GET", `/api/v1/attention/${hung.id}`);
+        expect(read.status).toBe(503);
+        const answered = await answerOf(r, hung.id);
+        expect(answered.status, JSON.stringify(answered.body)).toBe(503);
+        expect((await attentionOf(r)).some((a) => a.id === hung.id)).toBe(true);
+        expect((await inboxOf(r)).some((q) => q.cmd === "answer" && q.key === "od2")).toBe(false);
+
+        const dropped = await askAndFind(r, "s1", "od3", { rev: "r1", onDemand: true });
+        await r.agent.script("script.drop_ask", { key: "od3" });
+        const late = await answerOf(r, dropped.id);
+        expect(late.status, JSON.stringify(late.body)).toBe(409);
+        expect((await attentionById(r, dropped.id)).summary.state).toBe("gone");
+      });
+
+      it("shows the agent's own watchdog verdicts, asks and marks through it, and drops them", async () => {
+        const capabilities = (await r.provider("reference"))?.capabilities;
+        await r.agent.emit({
+          ev: "caps",
+          patch: { ...capabilities, subagents: { reported: true } },
+        });
+        await until(
+          "reported",
+          async () => (await r.provider("reference"))?.capabilities.subagents?.reported,
+        );
+        await r.agent.emit({
+          ev: "report",
+          id: "s1",
+          complete: true,
+          workers: [
+            { workerId: "w1", kind: "researcher", phase: "stuck", episodeId: "e1" },
+            { workerId: "w2", phase: "running" },
+          ],
+        });
+        await until("two", async () => ((await reported()).length === 2 ? true : null));
+        expect((await r.session("reference:s1"))?.subagentCounts).toMatchObject({
+          running: 2,
+          flagged: 1,
+        });
+
+        const asked = await r.client.command("subagents.askStatus", {
+          sessionId: "reference:s1",
+          agentId: "w1",
+        });
+        expect(asked.status, JSON.stringify(asked.body)).toBe(200);
+        const marked = await r.client.command("subagents.markFalseAlarm", {
+          sessionId: "reference:s1",
+          agentId: "w1",
+          episodeId: "e1",
+          falseAlarm: true,
+        });
+        expect(marked.status, JSON.stringify(marked.body)).toBe(200);
+        expect((await reported()).find((s) => s.agentId === "w1")?.episode?.falseAlarm).toBe(true);
+        const inbox = await inboxOf(r);
+        expect(inbox.map((q) => q.cmd)).toEqual(
+          expect.arrayContaining(["worker_ask", "worker_false_alarm"]),
+        );
+        expect(
+          queryDb<{ n: number }>(
+            r,
+            "SELECT COUNT(*) AS n FROM watchdog_events WHERE session_id = ?",
+            "reference:s1",
+          ),
+        ).toEqual([{ n: 0 }]);
+
+        // `complete`: the list replaces what was held.
+        await r.agent.emit({
+          ev: "report",
+          id: "s1",
+          complete: true,
+          workers: [{ workerId: "w2", phase: "running" }],
+        });
+        await until("one", async () => ((await reported()).length === 1 ? true : null));
+        await r.agent.emit({ ev: "session", id: "s1", status: "gone" });
+        await until("none", async () => ((await reported()).length === 0 ? true : null));
       });
     });
 

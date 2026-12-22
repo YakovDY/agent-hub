@@ -349,6 +349,53 @@ describe("reference plugin", { timeout: 30_000 }, () => {
     expect(events("subagent.upsert").at(-1)).toMatchObject({ agentId: "w1", shape: "background" });
   });
 
+  it("keeps a request's content until asked and speaks for its own watchdog (FB-83)", async () => {
+    await script("script.emit", {
+      event: {
+        ev: "ask",
+        key: "od1",
+        id: "s9",
+        tool: "bash",
+        input: "rm -rf build",
+        rev: "1",
+        onDemand: true,
+      },
+    });
+    const opened = () => events("attention.open").find((d) => (d as { key: string }).key === "od1");
+    await until("on-demand request", () => opened() !== undefined);
+    expect(EventSchemas["attention.open"].parse(opened())).toMatchObject({ onDemand: true });
+    expect(JSON.stringify(opened())).not.toContain("rm -rf");
+
+    const detail = await call("attention.detail", { key: "od1", rev: "1" });
+    expect(detail.ok && detail.value).toMatchObject({ detail: { inputText: "rm -rf build" } });
+    const stale = await call("attention.detail", { key: "od1", rev: "0" });
+    expect(stale.ok && stale.value).toEqual({ gone: true });
+
+    await script("script.emit", {
+      event: {
+        ev: "report",
+        id: "s9",
+        complete: true,
+        workers: [{ workerId: "w1", phase: "stuck", episodeId: "e1" }],
+      },
+    });
+    await until("report", () => events("subagent.report").length > 0);
+    expect(EventSchemas["subagent.report"].parse(events("subagent.report").at(-1))).toMatchObject({
+      sessionId: "s9",
+      complete: true,
+      summaries: [{ agentId: "w1", state: "flagged_stuck" }],
+    });
+    const asked = await call("subagent.ask", { sessionId: "s9", agentId: "w1" });
+    expect(asked.ok).toBe(true);
+    const marked = await call("subagent.falseAlarm", {
+      sessionId: "s9",
+      agentId: "w1",
+      episodeId: "e1",
+      value: true,
+    });
+    expect(marked.ok).toBe(true);
+  });
+
   it("emits usage, notices and capability changes the contract accepts", async () => {
     await script("script.emit", {
       event: {

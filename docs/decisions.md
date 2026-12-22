@@ -1988,3 +1988,9 @@ Two causes made a session continued from History fade in instead of arriving. (1
 ## 2026-12-22: Windows unpacks the release zip itself (no tar.exe)
 
 Windows' `tar.exe` (libarchive) failed on the one non-ASCII name in the win32 zip (`node_modules/@fastify/send/test/fixtures/snow ☃/index.html`) with "Archive entry has empty or unreadable filename". The hub no longer leans on a separate unpacking program there: `install.ps1` unpacks with .NET (`ZipFile.OpenRead` + `ExtractToFile`, refusing entries that leave the folder), and the updater unpacks `.zip` in process (`packages/platform/src/zip-extract.ts`, `node:zlib`, one entry in memory at a time); POSIX keeps `tar` for `.tar.gz`. The release build leaves out `test`, `tests` and `__tests__` folders inside dependencies and fails when any staged file name is not printable ASCII.
+
+## 2026-12-22: FB-83 R1, content on demand and reported subagents
+
+- A plugin may open a request without its content (`onDemand` with `rev`). The core asks `attention.detail` for each read and each answer and keeps, stores and logs none of it, so another machine's content never reaches this disk (AD-123). The read is the only await before an answer's claim, and every check runs again after it. A detail that does not come refuses the answer with 503, a deny too.
+- A plugin whose agent has its own watchdog declares `subagents.reported` and sends verdicts (`subagent.report`). The core holds them in memory beside the two clocked watchdogs and never clocks, auto-asks, logs or counts them: a second clock would ask every silent subagent twice.
+- Both are additive to provider API v2 and API v1; no migration.

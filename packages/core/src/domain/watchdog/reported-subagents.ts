@@ -137,7 +137,10 @@ export class ReportedSubagents implements WatchdogApi {
       changed.push(item);
     }
     this.publish(sessionId, changed, now);
-    if (held.items.size === 0) this.sessions.delete(sessionId);
+    if (held.items.size === 0) {
+      this.sessions.delete(sessionId);
+      this.publishedCounts.delete(sessionId);
+    }
   }
 
   private hasRoom(provider: string, session: Held): boolean {
