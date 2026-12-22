@@ -53,9 +53,11 @@ export function TakeOverForm({
   provider = LEGACY_PROVIDER,
   outcome = null,
   onDrop = () => {},
+  onDismiss = () => {},
   blocked = false,
 }: {
   onDrop?: () => void;
+  onDismiss?: () => void;
   /** The session offers no take-over now (its computer is away). */
   blocked?: boolean;
   /** FB-83 R5: a tracked take-over whose answer is pending or lost. */
@@ -94,7 +96,7 @@ export function TakeOverForm({
         <button type="submit" disabled={busy || held || blocked || text.trim().length === 0}>
           {busy ? progress : t("takeOver.confirm")}
         </button>
-        <button type="button" disabled={busy} onClick={onCancel}>
+        <button type="button" disabled={busy || held} onClick={onCancel}>
           {t("takeOver.cancel")}
         </button>
       </div>
@@ -103,7 +105,13 @@ export function TakeOverForm({
           {progress}
         </p>
       )}
-      <OutcomeNotice state={outcome} machine={provider.machine} onDrop={onDrop} />
+      <OutcomeNotice
+        state={outcome}
+        machine={provider.machine}
+        text={text}
+        onDrop={onDrop}
+        onDismiss={onDismiss}
+      />
       {error && (
         <p className="error small" role="alert">
           {error}
@@ -144,16 +152,21 @@ export function TakeOverControl({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const outcome = useOutcome(key, provider.machine, {
-    onDelivered: (response) => {
-      setText("");
+    onDelivered: (response, sent) => {
+      if (sent === text) {
+        discard();
+        setText("");
+      }
       setOpen(false);
       const id = sessionIdOf(response);
       if (id !== null) onDone?.(id);
     },
     onRejected: (failure) => setError(takeOverFailureText(failure, provider)),
   });
-  useDraftSaver(key ?? undefined, text, []);
-  const kept = outcome.state !== null;
+  const discard = useDraftSaver(key ?? undefined, text, []);
+  // "Скасувати" closes the form; its text and the word about it come back when reopened.
+  const [closed, setClosed] = useState(false);
+  const kept = outcome.state !== null && !closed;
   if (!canTakeOver(session) && !busy && error === null && !kept) return null;
 
   async function submit(event: FormEvent) {
@@ -182,7 +195,14 @@ export function TakeOverControl({
 
   if (!open && !kept) {
     return (
-      <button type="button" className="take-over" onClick={() => setOpen(true)}>
+      <button
+        type="button"
+        className="take-over"
+        onClick={() => {
+          setClosed(false);
+          setOpen(true);
+        }}
+      >
         {t("takeOver.action")}
       </button>
     );
@@ -192,6 +212,7 @@ export function TakeOverControl({
       provider={provider}
       outcome={outcome.state}
       onDrop={outcome.drop}
+      onDismiss={outcome.dismiss}
       blocked={key !== null && !canTakeOver(session)}
       text={text}
       busy={busy}
@@ -199,6 +220,7 @@ export function TakeOverControl({
       onText={setText}
       onSubmit={(event) => void submit(event)}
       onCancel={() => {
+        setClosed(true);
         setOpen(false);
         setError(null);
       }}

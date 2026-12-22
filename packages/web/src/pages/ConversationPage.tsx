@@ -106,7 +106,12 @@ import {
   type WebProvider,
 } from "../providers/capabilities.ts";
 import { ProviderContext, useConversationProvider } from "../providers/context.ts";
-import { machineAway, type ProjectMachine, sessionMachine } from "../providers/machines.ts";
+import {
+  machineAway,
+  machineSteerReason,
+  type ProjectMachine,
+  sessionMachine,
+} from "../providers/machines.ts";
 import { useProviders } from "../providers/use-providers.ts";
 import { linkTo, sessionFilePath, sessionPath, subagentPath } from "../router.ts";
 import { type ConversationState, ConversationStore } from "../state/conversation.ts";
@@ -841,7 +846,7 @@ export function SteerControls({
   const machine = (provider as WebProvider).machine;
   const noFiles = useNoFiles(canAttach ? undefined : machine);
   const outcome = useOutcome(sessionId ?? null, machine, {
-    onDelivered: () => setText(""),
+    onDelivered: (_response, sent) => setText((now) => (now === sent ? "" : now)),
     onRejected: (failure) =>
       setError((continuing ? continueFailureText : steerFailureText)(failure)),
   });
@@ -998,7 +1003,13 @@ export function SteerControls({
       {reason && !steer.message && !(machine && steer.reason?.startsWith("machine_")) && (
         <p className="muted small steer-reason">{reason}</p>
       )}
-      <OutcomeNotice state={outcome.state} machine={machine} onDrop={outcome.drop} />
+      <OutcomeNotice
+        state={outcome.state}
+        machine={machine}
+        text={text}
+        onDrop={outcome.drop}
+        onDismiss={outcome.dismiss}
+      />
       {noFiles.notice && (
         <p className="muted small" role="status">
           {noFiles.notice}
@@ -1177,6 +1188,16 @@ export function headerStatus(
   return { ...state, live: questionsLive(null, rosterSession, state.live) };
 }
 
+/** The page's error; while its computer is away it says so, never that the log may be deleted. */
+export function conversationErrorText(
+  error: string | null,
+  provider: Pick<WebProvider, "machine">,
+): string | null {
+  const { machine } = provider;
+  if (error === null || machine === undefined || machine.link === "online") return error;
+  return t("machines.conversationAway", { name: machine.label });
+}
+
 /**
  * The conversation proper, shared by the desktop panel and the phone page: status line, the
  * error, anchors and search (a session's own conversation only), and the scroll area with the
@@ -1239,6 +1260,15 @@ export function ConversationView({
   );
   const reload = () => void store.reload();
   const refused = streamRefusedText(state);
+  // FB-83 R5: a page that failed while its computer was away is read again when it is back:
+  // the user is told to look there before sending a text again.
+  const away = provider.machine !== undefined && provider.machine.link !== "online";
+  const failed = state.error !== null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only the link's return reads again
+  useEffect(() => {
+    if (provider.machine !== undefined && !away && failed) void store.reload();
+  }, [away, store]);
+  const errorText = conversationErrorText(state.error, provider);
   const names = useProjectSettingNames(projectId, undefined, requestProviderId(provider));
   // FB-72: setting-change items are ↑↓ stops and search hits; the core's outline lacks them.
   const held = useRef(state.items);
@@ -1297,7 +1327,7 @@ export function ConversationView({
         {/* A refused stream and a read error never hide in the closed panel (FB-22). */}
         {agentId === null && (state.error || refused !== null) && (
           <p className="conversation-warning small" role="alert">
-            {state.error ? <span className="error">{state.error}</span> : refused}
+            {errorText ? <span className="error">{errorText}</span> : refused}
             {" · "}
             <button type="button" className="link-button" onClick={reload}>
               {t("conversation.reload")}
@@ -1306,7 +1336,7 @@ export function ConversationView({
         )}
         {agentId !== null && state.error && (
           <p className="error" role="alert">
-            {state.error}
+            {errorText}
           </p>
         )}
         <SearchMarkContext.Provider value={mark}>
@@ -1568,7 +1598,10 @@ export function ConversationPanel({
             )}
             {agentId === null && <PinnedRequests sessionId={sessionId} attention={attention} />}
             {agentId === null && machine !== null && (
-              <MachineStateLine machine={machine} reason={controls.composer?.steer.reason} />
+              <MachineStateLine
+                machine={machine}
+                reason={machineSteerReason(provider, controls.composer?.steer)}
+              />
             )}
             {composer !== null && (
               <SteerControls

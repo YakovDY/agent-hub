@@ -1245,6 +1245,8 @@ export const messages = {
   // FB-83 R5: control of another computer's sessions.
   "outcome.unsettled": (p: { name: string }) =>
     `Невідомо, чи дійшло. Перевірю, щойно «${p.name}» відповість.`,
+  "machines.conversationAway": (p: { name: string }) =>
+    `Немає зв’язку з «${p.name}», тому розмову зараз не прочитати.`,
   "outcome.drop": "Не чекати відповіді",
   "outcome.actions": "Дії з повідомленням",
   "outcome.never": "Не дійшло. Можна надіслати ще раз.",

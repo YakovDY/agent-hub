@@ -453,7 +453,10 @@ export function LaunchForm({
     effort: "",
   }));
   // A legacy form keeps FB-68's free-text fallback; any other provider shows the picker or nothing.
-  const wantsModels = provider.legacy || can(provider, "models");
+  // FB-83 R5: the other computer's lists are those of its first agent; for another one of them
+  // there is no list, so nothing of the wrong agent is offered.
+  const otherAgent = tracked !== undefined && !isFirstAgent(choice?.options ?? [], values.options);
+  const wantsModels = provider.legacy || (can(provider, "models") && !otherAgent);
   const [modelsState, setModelsState] = useState<ModelsState>(
     models && wantsModels ? null : "failed",
   );
@@ -500,12 +503,12 @@ export function LaunchForm({
   }, [models, provider, wantsModels, modelsTry]);
   const commandsSource = useMemo(
     () =>
-      !can(provider, "commands")
+      !can(provider, "commands") || otherAgent
         ? undefined
         : typeof commands === "function"
           ? commands(provider)
           : commands,
-    [commands, provider],
+    [commands, provider, otherAgent],
   );
   const uploads = can(provider, "uploads");
   const imagesOnly = uploadsImagesOnly(provider);
@@ -572,9 +575,11 @@ export function LaunchForm({
     attach.controller.ready().then(
       (ids) => {
         setWaiting(false);
-        const shownIds = new Set(options.map((d) => d.id));
+        // What the fields show is what goes: the offer may be newer than the form.
         const sent = tracked
-          ? Object.fromEntries(Object.entries(values.options).filter(([id]) => shownIds.has(id)))
+          ? Object.fromEntries(
+              options.map((d) => [d.id, values.options[d.id] ?? optionInitial(d)] as const),
+            )
           : values.options;
         discard();
         onSubmit({ ...values, options: sent }, ids, provider, trustFolder);
@@ -602,7 +607,7 @@ export function LaunchForm({
   const discard = useDraftSaver(tracked?.draftKey, values.prompt, []);
   const noFiles = useNoFiles(uploads ? undefined : tracked?.machine);
   // Delivered: the text is done with, and the form must not bring the draft back.
-  const delivered = tracked?.delivered === true;
+  const delivered = tracked != null && tracked.delivered === values.prompt;
   // biome-ignore lint/correctness/useExhaustiveDependencies: only the delivery clears
   useEffect(() => {
     if (!delivered) return;
@@ -711,7 +716,7 @@ export function LaunchForm({
           />
         </label>
         <div className="option-row">
-          {showsModelField(provider, models !== undefined, modelsState) && (
+          {!otherAgent && showsModelField(provider, models !== undefined, modelsState) && (
             <ModelPickers
               state={modelsState}
               values={values}
@@ -736,7 +741,13 @@ export function LaunchForm({
               descriptor={descriptor}
               provider={provider}
               value={values.options[descriptor.id] ?? optionInitial(descriptor)}
-              onChange={(value) => set({ options: { ...values.options, [descriptor.id]: value } })}
+              onChange={(value) =>
+                set({
+                  options: { ...values.options, [descriptor.id]: value },
+                  // As with an agent of this computer: a model does not carry over.
+                  ...(tracked && descriptor.id === AGENT_OPTION ? { model: "", effort: "" } : {}),
+                })
+              }
             />
           ))}
         </div>
@@ -761,7 +772,9 @@ export function LaunchForm({
           <OutcomeNotice
             state={tracked.state}
             machine={tracked.machine}
+            text={values.prompt}
             onDrop={tracked.onDrop}
+            onDismiss={tracked.onDismiss}
             launch
           />
         </div>
@@ -822,9 +835,11 @@ export interface TrackedLaunch {
   draftKey: string;
   machine: ProviderMachine | null | undefined;
   held: boolean;
-  delivered: boolean;
+  /** The prompt that was delivered: only that is cleared. */
+  delivered: string | null;
   state: OutcomeState | null;
   onDrop: () => void;
+  onDismiss: () => void;
   /** Why nothing can be launched there now; it takes the launch button's place. */
   stateLine: ReactNode;
 }
@@ -859,11 +874,26 @@ export function visibleOptions(
   options: readonly OptionDescriptor[],
   values: Readonly<Record<string, string>>,
 ): readonly OptionDescriptor[] {
-  const agent = options.find((d) => d.id === "agent");
+  const agent = options.find((d) => d.id === AGENT_OPTION);
   if (agent === undefined) return options;
-  const chosen = values.agent || agent.default || agent.choices[0]?.value || "";
+  const chosen = values[AGENT_OPTION] || agent.default || agent.choices[0]?.value || "";
   return options.filter((d) => !d.id.includes(".") || d.id.startsWith(`${chosen}.`));
 }
+
+const AGENT_OPTION = "agent";
+
+/** Whether the chosen agent of the other computer is the one its model and command lists are of. */
+export function isFirstAgent(
+  options: readonly OptionDescriptor[],
+  values: Readonly<Record<string, string>>,
+): boolean {
+  const agent = options.find((d) => d.id === AGENT_OPTION);
+  const first = agent?.default ?? agent?.choices[0]?.value;
+  return agent === undefined || (values[AGENT_OPTION] || first) === first;
+}
+
+/** How often a computer that is linked but offered no agent is asked again. */
+export const OFFER_RETRY_MS = 10_000;
 
 /**
  * `/projects/:projectId/launch`: on accept, the new session opens in the conversation panel.
@@ -905,6 +935,7 @@ export function LaunchPage({
   } | null>(null);
   const fetched = answered?.projectId === projectId ? answered.value : null;
   const asks = !legacy && launchProviders(served).length > 0;
+  const [offerTry, setOfferTry] = useState(0);
   // What a computer's agents offered last: the form and its text stay while the link is away.
   const offered = useRef<{ projectId: string; choices: readonly LaunchChoice[] }>({
     projectId,
@@ -924,12 +955,20 @@ export function LaunchPage({
     return () => {
       live = false;
     };
-  }, [asks, projectId, link]);
+  }, [asks, projectId, link, offerTry]);
   const choices = useMemo<readonly LaunchChoice[] | null>(() => {
     if (legacy) return [LEGACY_CHOICE];
     if (!asks) return [];
     return fetched === null ? null : deriveChoices(providers, fetched);
   }, [legacy, asks, fetched, providers]);
+  // A slow answer (a computer waking up) counts as "no agent": it is asked again while linked.
+  const offersNone = machine !== null && link === "online" && asks && choices?.length === 0;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each answer arms the next question
+  useEffect(() => {
+    if (!offersNone) return;
+    const timer = setTimeout(() => setOfferTry((n) => n + 1), OFFER_RETRY_MS);
+    return () => clearTimeout(timer);
+  }, [offersNone, answered]);
   const [lastUsed] = useState(() => readLastUsed(projectId));
 
   // Stable per project so the form loads the list once per agent.
@@ -1061,9 +1100,10 @@ export function LaunchPage({
                       draftKey,
                       machine: machine?.status,
                       held: outcome.held,
-                      delivered: outcome.state?.phase === "delivered",
+                      delivered: outcome.state?.phase === "delivered" ? outcome.state.text : null,
                       state: outcome.state,
                       onDrop: outcome.drop,
+                      onDismiss: outcome.dismiss,
                       stateLine,
                     }
               }

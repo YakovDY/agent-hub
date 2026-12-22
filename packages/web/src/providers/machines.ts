@@ -1,7 +1,7 @@
 import type { AttentionSummary, Project, ProviderMachine } from "@agent-hub/contract";
 import { formatShortDateTime, formatTime } from "../i18n/format.ts";
 import { t } from "../i18n/uk.ts";
-import type { WebProvider } from "./capabilities.ts";
+import { can, type WebProvider } from "./capabilities.ts";
 
 /**
  * FB-83 (R7a): what the web knows of another computer's hub ("machine"). A project of one carries
@@ -117,6 +117,20 @@ export function machineStateText(
 /** `steer.reason` or a launch `reasonCode` of a hub too old to be controlled from here. */
 export function isOutdatedReason(reason: string | null | undefined): boolean {
   return reason === "machine_outdated";
+}
+
+/**
+ * The reason for the state line of a computer's session. A session that only its history knows
+ * has no `steer`; the plugin of a hub too old to be controlled declares no `continue`.
+ */
+export function machineSteerReason(
+  provider: WebProvider,
+  steer: { reason: string | null } | undefined,
+): string | null {
+  if (steer !== undefined) return steer.reason;
+  return provider.machine?.link === "online" && !can(provider, "continue")
+    ? "machine_outdated"
+    : null;
 }
 
 /** Whether the computer is to be treated as away: no control of it is offered. */

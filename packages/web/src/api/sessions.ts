@@ -90,6 +90,12 @@ export interface LaunchRequest {
  */
 export const MACHINE_LAUNCH_TIMEOUT_MS = 70_000;
 
+/**
+ * One attempt of a tracked message: the core answers within 15 s, so a request that hangs longer
+ * (a phone's dead connection) is repeated under the same id and then asked about.
+ */
+export const MACHINE_MESSAGE_TIMEOUT_MS = 20_000;
+
 /** `sessions.launch`: an agent at the project's root with `prompt` as its first message. */
 export async function launchSession(
   token: string,
@@ -169,7 +175,11 @@ export async function sendMessage(
     attachments && attachments.length > 0
       ? { sessionId, text, attachments: [...attachments] }
       : { sessionId, text },
-    { token, schema: SessionsSendMessageAccepted, ...(commandId ? { commandId } : {}) },
+    {
+      token,
+      schema: SessionsSendMessageAccepted,
+      ...(commandId ? { commandId, timeoutMs: MACHINE_MESSAGE_TIMEOUT_MS } : {}),
+    },
   );
   return result;
 }

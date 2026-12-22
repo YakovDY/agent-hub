@@ -7,10 +7,16 @@ import { steerFailureText, steerReasonText } from "../command-text.ts";
 import { t } from "../i18n/uk.ts";
 import { bubbleText } from "../meadow/Bubbles.tsx";
 import type { BubbleView } from "../meadow/model/prompt.ts";
-import { AWAY_STEER, composerFor, SteerControls } from "../pages/ConversationPage.tsx";
+import {
+  AWAY_STEER,
+  composerFor,
+  conversationErrorText,
+  SteerControls,
+} from "../pages/ConversationPage.tsx";
 import { continueFailureText } from "../pages/continueFailure.ts";
 import { HistoryList, historyKey, rowAgent } from "../pages/HistoryPage.tsx";
 import {
+  isFirstAgent,
   type LaunchChoice,
   LaunchForm,
   launchView,
@@ -18,7 +24,7 @@ import {
   visibleOptions,
 } from "../pages/LaunchPage.tsx";
 import { effectiveProviders, type WebProvider } from "../providers/capabilities.ts";
-import { machineById } from "../providers/machines.ts";
+import { machineById, machineSteerReason } from "../providers/machines.ts";
 import { holdDraft, releaseDraft, saveDraft } from "../state/drafts.ts";
 import { memoryStorage } from "../state/drafts-test-storage.ts";
 import { BARE_INFO, FULL_INFO } from "../testing/provider-fixtures.ts";
@@ -170,9 +176,10 @@ const launch = (over: Partial<TrackedLaunch>) =>
         draftKey: "launch:p",
         machine: status("online"),
         held: false,
-        delivered: false,
+        delivered: null,
         state: null,
         onDrop: () => {},
+        onDismiss: () => {},
         stateLine: null,
         ...over,
       }}
@@ -184,7 +191,7 @@ describe("the launch form of another computer's project", () => {
     holdDraft("launch:p", "зроби звіт", "cmd_1");
     const html = launch({
       held: true,
-      state: { phase: "unsettled", commandId: "cmd_1", since: NOW },
+      state: { phase: "unsettled", commandId: "cmd_1", text: "зроби звіт", since: NOW },
     });
     expect(html).toContain("зроби звіт");
     expect(html).toMatch(/<textarea[^>]*readOnly/);
@@ -227,6 +234,11 @@ describe("the launch form of another computer's project", () => {
     expect(ids({})).toEqual(["agent", "claude.permissions", "shared"]);
     expect(ids({ agent: "codex" })).toEqual(["agent", "codex.sandbox", "shared"]);
     expect(visibleOptions([d("a.b")], {})).toHaveLength(1);
+    // The model and command lists are the first agent's: they are not offered for another one.
+    expect(isFirstAgent(all, {})).toBe(true);
+    expect(isFirstAgent(all, { agent: "claude" })).toBe(true);
+    expect(isFirstAgent(all, { agent: "codex" })).toBe(false);
+    expect(isFirstAgent([d("a.b")], {})).toBe(true);
   });
 });
 
@@ -287,6 +299,27 @@ describe("a hub too old to be controlled", () => {
       lastActivityAt: new Date(NOW).toISOString(),
     };
     expect(rowAgent([old], item as never).canContinue).toBe(false);
+  });
+});
+
+describe("what the page says of a computer that cannot be read or controlled", () => {
+  it("a page that failed while the computer is away never says the log may be deleted", () => {
+    const text = t("errors.conversation.transcript_unavailable");
+    expect(conversationErrorText(text, pc("offline"))).toBe(
+      t("machines.conversationAway", { name: "Windows" }),
+    );
+    expect(conversationErrorText(text, pc())).toBe(text);
+    expect(conversationErrorText(text, effectiveProviders([FULL_INFO])[0] as WebProvider)).toBe(
+      text,
+    );
+    expect(conversationErrorText(null, pc("offline"))).toBeNull();
+  });
+
+  it("a session only history knows, on a hub too old to be controlled, says to update it", () => {
+    const old = { ...pc(), capabilities: { sessions: true as const, history: true } };
+    expect(machineSteerReason(old, undefined)).toBe("machine_outdated");
+    expect(machineSteerReason(pc(), undefined)).toBeNull();
+    expect(machineSteerReason(old, { reason: "x" })).toBe("x");
   });
 });
 

@@ -9,11 +9,12 @@ import { ApiError, newCommandId, toApiError } from "../api/client.ts";
 import { NotPairedError } from "../auth/session.ts";
 import { type DraftNotice, holdDraft, loadDraft, releaseDraft, removeDraft } from "./drafts.ts";
 
+/** `text` is what was sent: only that is cleared from a box when it was delivered. */
 export type OutcomeState =
-  | { phase: "sending"; commandId: string }
+  | { phase: "sending"; commandId: string; text: string }
   /** `since`: when it was sent (ms). */
-  | { phase: "unsettled"; commandId: string; since: number }
-  | { phase: "delivered"; commandId: string; response: unknown }
+  | { phase: "unsettled"; commandId: string; text: string; since: number }
+  | { phase: "delivered"; commandId: string; text: string; response: unknown }
   | { phase: "rejected"; commandId: string; error: ApiError }
   | { phase: DraftNotice };
 
@@ -67,7 +68,7 @@ export class OutcomeStore {
     let restored: OutcomeState | null = null;
     if (draft?.pending) {
       const { commandId } = draft.pending;
-      restored = { phase: "unsettled", commandId, since: draft.updatedAt };
+      restored = { phase: "unsettled", commandId, text: draft.text, since: draft.updatedAt };
     } else if (draft?.notice) restored = { phase: draft.notice };
     // Cached so that every read returns the same object; no listener needs telling.
     if (restored) this.#states.set(key, restored);
@@ -87,16 +88,16 @@ export class OutcomeStore {
     const commandId = (this.#deps.newId ?? newCommandId)();
     const since = Date.now();
     holdDraft(key, text, commandId);
-    this.#set(key, { phase: "sending", commandId });
+    this.#set(key, { phase: "sending", commandId, text });
     try {
       const value = await run(commandId);
       removeDraft(key);
       // The caller has the answer itself; `response` is only for one found out later.
-      this.#set(key, { phase: "delivered", commandId, response: null });
+      this.#set(key, { phase: "delivered", commandId, text, response: null });
       return { delivered: true, value };
     } catch (error) {
       if (isUnsettled(error)) {
-        this.#set(key, { phase: "unsettled", commandId, since });
+        this.#set(key, { phase: "unsettled", commandId, text, since });
         return { delivered: false };
       }
       // `command_closed`: an outcome query closed the id before the command got there.
@@ -115,7 +116,7 @@ export class OutcomeStore {
   async check(key: string): Promise<void> {
     const state = this.get(key);
     if (state?.phase !== "unsettled" || this.#checking.has(key)) return;
-    const { commandId } = state;
+    const { commandId, text } = state;
     this.#checking.add(key);
     try {
       let outcome: CommandOutcomeResult;
@@ -135,7 +136,7 @@ export class OutcomeStore {
       }
       if (outcome.httpStatus < 300) {
         removeDraft(key);
-        this.#set(key, { phase: "delivered", commandId, response: outcome.response });
+        this.#set(key, { phase: "delivered", commandId, text, response: outcome.response });
         return;
       }
       const error = toApiError(outcome.httpStatus, outcome.response);
@@ -161,6 +162,14 @@ export class OutcomeStore {
    */
   drop(key: string): void {
     this.giveUp(key);
+  }
+
+  /** The user emptied the box: a word about the text that was there is over. */
+  dismiss(key: string): void {
+    const phase = this.get(key)?.phase;
+    if (phase !== "never" && phase !== "unknown") return;
+    releaseDraft(key, null);
+    this.#set(key, null);
   }
 
   /** The view took a `delivered` or `rejected` end. */

@@ -95,6 +95,27 @@ describe("a tracked send", () => {
     expect(loadDraft("s1")).toMatchObject({ text: "hello", notice: "never" });
   });
 
+  it("says which text was delivered: another tab's box may hold something else", async () => {
+    const { store, reloaded } = setup({ state: "done", httpStatus: 200, response: {} });
+    await store.send("s1", "sent in tab one", lost);
+    const other = reloaded();
+    expect(other.get("s1")).toMatchObject({ phase: "unsettled", text: "sent in tab one" });
+    await other.check("s1");
+    expect(other.get("s1")).toMatchObject({ phase: "delivered", text: "sent in tab one" });
+  });
+
+  it("an emptied box ends the word about its text, never the waiting for an answer", async () => {
+    const { store, reloaded } = setup({ state: "never" });
+    await store.send("s1", "hello", lost);
+    store.dismiss("s1");
+    expect(store.get("s1")).toMatchObject({ phase: "unsettled" });
+    await store.check("s1");
+    store.dismiss("s1");
+    expect(store.get("s1")).toBeNull();
+    expect(reloaded().get("s1")).toBeNull();
+    expect(loadDraft("s1")).toMatchObject({ text: "hello" });
+  });
+
   it("done clears the text and hands the answer over", async () => {
     const response = {
       commandId: "cmd_1",

@@ -165,7 +165,10 @@ export function HistoryContinue({
   projectName,
   machine,
   away = false,
+  sessionHref = sessionPath,
 }: {
+  /** Where a continue found out later opens (the phone has its own path). */
+  sessionHref?: (sessionId: string) => string;
   /** The computer cannot be reached: nothing is sent to it. */
   away?: boolean;
   /** FB-83 R5: set for another computer's session: the continue is tracked. */
@@ -181,11 +184,13 @@ export function HistoryContinue({
   const [error, setError] = useState<string | null>(null);
   const discard = useDraftSaver(key ?? undefined, text, []);
   const outcome = useOutcome(key, machine, {
-    onDelivered: (response) => {
-      discard();
-      setText("");
+    onDelivered: (response, sent) => {
+      if (sent === text) {
+        discard();
+        setText("");
+      }
       const id = sessionIdOf(response);
-      if (id !== null) navigate(sessionPath(id));
+      if (id !== null) navigate(sessionHref(id));
     },
     onRejected: (failure) => setError(continueFailureText(failure)),
   });
@@ -226,7 +231,7 @@ export function HistoryContinue({
         onKeyDown={(e) => {
           if (e.key === "Escape") {
             e.preventDefault();
-            onCancel();
+            if (!outcome.held) onCancel();
           }
         }}
       >
@@ -247,11 +252,17 @@ export function HistoryContinue({
         >
           {busy ? t("history.continuing") : t("history.continue")}
         </button>
-        <button type="button" className="btn-ghost" onClick={onCancel}>
+        <button type="button" className="btn-ghost" disabled={outcome.held} onClick={onCancel}>
           {t("history.cancel")}
         </button>
       </form>
-      <OutcomeNotice state={outcome.state} machine={machine} onDrop={outcome.drop} />
+      <OutcomeNotice
+        state={outcome.state}
+        machine={machine}
+        text={text}
+        onDrop={outcome.drop}
+        onDismiss={outcome.dismiss}
+      />
       {error && (
         <p className="error small" role="alert">
           {error}
@@ -320,11 +331,19 @@ function HistoryRow({
   // FB-83 R5: a row with an unsettled continue shows its text also after a reload, and a
   // computer that is away offers none.
   const key = historyKey(item.sessionId);
-  const kept = machine !== undefined && outcomes.get(key) !== null;
+  // "Скасувати" closes the row's form; its text and the word about it come back when reopened.
+  const [closed, setClosed] = useState(false);
+  const kept = machine !== undefined && !closed && outcomes.get(key) !== null;
   const away = machine !== undefined && machineStateText(machine, now) !== null;
   const glyph = item.origin === null ? null : sessionGlyph({ holder: "none", origin: item.origin });
   const menu = historyMenu(item, href, {
-    onContinue: onContinue && offered && !away ? () => onToggleContinue(true) : undefined,
+    onContinue:
+      onContinue && offered && !away
+        ? () => {
+            setClosed(false);
+            onToggleContinue(true);
+          }
+        : undefined,
     onRestore: onRestore
       ? () => runRestoreAction(() => onRestore(item.sessionId), setRestoreError)
       : undefined,
@@ -386,7 +405,11 @@ function HistoryRow({
             away={away || !offered}
             projectName={projectName}
             onContinue={onContinue}
-            onCancel={() => onToggleContinue(false)}
+            sessionHref={sessionHref}
+            onCancel={() => {
+              setClosed(true);
+              onToggleContinue(false);
+            }}
           />
         </div>
       )}

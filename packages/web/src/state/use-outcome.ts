@@ -38,10 +38,11 @@ export function useOutcome(
   key: string | null,
   machine: ProviderMachine | null | undefined,
   handlers: {
-    onDelivered?: (response: unknown) => void;
+    /** `text`: what was sent; another tab's box may hold something else by now. */
+    onDelivered?: (response: unknown, text: string) => void;
     onRejected?: (error: unknown) => void;
   } = {},
-): { state: OutcomeState | null; held: boolean; drop: () => void } {
+): { state: OutcomeState | null; held: boolean; drop: () => void; dismiss: () => void } {
   const read = () => (key === null ? null : outcomes.get(key));
   const state = useSyncExternalStore(outcomes.subscribe, read, read);
   const latest = useRef(handlers);
@@ -52,7 +53,7 @@ export function useOutcome(
   const settle = useCallback(() => {
     if (key === null) return;
     const now = outcomes.get(key);
-    if (now?.phase === "delivered") latest.current.onDelivered?.(now.response);
+    if (now?.phase === "delivered") latest.current.onDelivered?.(now.response, now.text);
     else if (now?.phase === "rejected") latest.current.onRejected?.(now.error);
     else return;
     outcomes.consume(key);
@@ -68,5 +69,8 @@ export function useOutcome(
   const drop = useCallback(() => {
     if (key !== null) outcomes.drop(key);
   }, [key]);
-  return { state, held: isHeld(state), drop };
+  const dismiss = useCallback(() => {
+    if (key !== null) outcomes.dismiss(key);
+  }, [key]);
+  return { state, held: isHeld(state), drop, dismiss };
 }

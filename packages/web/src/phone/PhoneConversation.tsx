@@ -31,7 +31,7 @@ import {
 } from "../pages/ConversationPage.tsx";
 import { useCloseOnRemoval, useRefreshStatusOnLeave } from "../pages/closeOnRemoval.ts";
 import { can, providerOfSession, requestProviderId } from "../providers/capabilities.ts";
-import { sessionMachine } from "../providers/machines.ts";
+import { machineSteerReason, sessionMachine } from "../providers/machines.ts";
 import { useProviders } from "../providers/use-providers.ts";
 import { linkTo, sessionPath } from "../router.ts";
 import { useMarkSeen } from "../state/seen.ts";
@@ -209,7 +209,10 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
           renderRequest={(id) => <LiveRequest attentionId={id} live={live} variant="pinned" />}
         />
         {machine !== null && (
-          <MachineStateLine machine={machine} reason={controls.composer?.steer.reason} />
+          <MachineStateLine
+            machine={machine}
+            reason={machineSteerReason(provider, controls.composer?.steer)}
+          />
         )}
         {composer !== null && (
           <SteerControls
