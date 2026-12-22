@@ -51,14 +51,17 @@ export function registerAttentionRoutes(app: FastifyInstance, ctx: ApiContext): 
     { onRequest: requireToken(ctx) },
     async (request): Promise<Attention> => {
       const { attentionId } = request.params;
-      const found = AttentionId.safeParse(attentionId).success
-        ? await ctx.attention.read(attentionId)
+      const known = AttentionId.safeParse(attentionId).success
+        ? ctx.attention.get(attentionId)
         : null;
+      // Decided before the read: a request of another machine is not there for a hub, and its
+      // content is never asked for on that hub's behalf.
       const hidden =
         request.deviceRole === "core" &&
-        found !== null &&
-        (ctx.foreign?.session(found.summary.sessionId) ?? false);
-      if (found === null || hidden) {
+        known !== null &&
+        (ctx.foreign?.session(known.summary.sessionId) ?? false);
+      const found = known === null || hidden ? null : await ctx.attention.read(attentionId);
+      if (found === null) {
         throw new ApiError(404, ErrorCodes.attentionNotFound, "Unknown attention request.");
       }
       if (found === "unavailable") {
