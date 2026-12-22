@@ -4,6 +4,11 @@
  * check about a plugin's own signals and install lives in the plugin's setup module
  * (`<package>/setup`, `diagnose`).
  */
+import {
+  checkInterfaceFolder,
+  type InterfaceGuards,
+  parseInterfaceDir,
+} from "@agent-hub/platform/interface-folder";
 import type { ServiceKind } from "@agent-hub/platform/service";
 import { type Check, checkFrom } from "./report.ts";
 
@@ -14,6 +19,7 @@ export const TITLES = {
   "install.node": "Plist node path exists",
   "install.meta": "/api/meta answers",
   "install.acl": "State dir and secret files are private to the user",
+  "interface.folder": "Your own interface folder is usable",
   "remote.tailscale": "Tailscale CLI and state",
   "remote.serve": "Tailscale serve maps only the API port",
   "remote.funnel": "Tailscale Funnel is off",
@@ -46,6 +52,27 @@ export function pushDeliveryCheck(health: unknown): Check {
         : `${push.subscriptions} push subscription(s), none failing for a day`,
     ],
   });
+}
+
+/**
+ * `interface.folder` (FB-106): only when `interfaceDir` is written in `config.json`, so other
+ * reports stay as they are. A problem is a warning (the standard interface is shown); no path.
+ */
+export function interfaceChecks(
+  raw: unknown,
+  guards: InterfaceGuards,
+  env: NodeJS.ProcessEnv,
+): Check[] {
+  if (raw === undefined || raw === null) return [];
+  const value = parseInterfaceDir(raw, { env });
+  const check = value.dir === null ? null : checkInterfaceFolder(value.dir, guards);
+  const problem = value.problem ?? (check?.ok === false ? check.problem : null);
+  return [
+    checkFrom("interface.folder", TITLES["interface.folder"], {
+      warns: problem === null ? [] : [`${problem}; see agent-hub interface show`],
+      passes: ["the folder is usable"],
+    }),
+  ];
 }
 
 /** What doctor found about the service install (gathered only when the manifest is valid). */

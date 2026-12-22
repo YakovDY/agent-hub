@@ -14,7 +14,7 @@ import { isSetupCannotRun, SetupCannotRunError } from "@agent-hub/contract/provi
 import { winAcl } from "@agent-hub/platform/acl";
 import type { ServiceKind } from "@agent-hub/platform/service";
 import { aclCheck } from "../doctor/acl.ts";
-import { pushDeliveryCheck, serviceChecks, skipped } from "../doctor/checks.ts";
+import { interfaceChecks, pushDeliveryCheck, serviceChecks, skipped } from "../doctor/checks.ts";
 import {
   findTailscale,
   REMOTE_IDS,
@@ -30,7 +30,9 @@ import {
   InstallConfigError,
   type InstallContext,
   installPaths,
+  interfaceGuards,
   readInstallConfig,
+  readInterfaceDir,
   readRemoteOrigin,
 } from "../install/context.ts";
 import { readManifest } from "../install/manifest.ts";
@@ -148,6 +150,7 @@ async function liveReport(ctx: InstallContext): Promise<DoctorReport> {
     ...serviceChecks(service, await serviceKindFor(ctx)),
     // Windows only: POSIX modes are set by the installer and the core, and not part of this report.
     ...(os === "win32" ? [aclCheck(ctx.acl ?? winAcl, paths)] : []),
+    ...interfaceChecks(readInterfaceDir(paths), interfaceGuards(ctx), ctx.env),
   );
   const tailscaleBin = findTailscale(ctx);
   const tools: Record<RemoteRole, string> = {
