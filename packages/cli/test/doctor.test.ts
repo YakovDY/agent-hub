@@ -314,7 +314,7 @@ gated.describe("agent-hub doctor (live)", { timeout: 60_000 }, () => {
     // Newer than the last tested is a note: doctor stays green for it.
     expect(statusOf(report, "versions")).toBe("pass");
     expect(detailsOf(report, "versions")).toContain(
-      "claude 2.1.400 is newer than the last tested 2.1.353",
+      "claude 2.1.400 is newer than the last tested 2.1.355",
     );
     expect(detailsOf(report, "agents.live")).toEqual(["unknown row key foo"]);
   });
@@ -369,7 +369,7 @@ gated.describe("agent-hub doctor (live)", { timeout: 60_000 }, () => {
     expect(detailsOf(first.report, "versions")).toEqual(
       SWTTCH
         ? ["swttch version unknown"]
-        : ["claude 2.1.400 is newer than the last tested 2.1.353"],
+        : ["claude 2.1.400 is newer than the last tested 2.1.355"],
     );
     expect(detailsOf(first.report, "agents.live")).toEqual([
       "unknown kind value sdk",
@@ -432,7 +432,7 @@ gated.describe("agent-hub doctor (live)", { timeout: 60_000 }, () => {
     // No fixture was recorded for Claude 2.1.400: the newest older recording is used and named.
     expect(statusOf(report, "conversation.sdk")).toBe("pass");
     expect(detailsOf(report, "conversation.sdk").join(" ")).toContain(
-      "recorded with Claude Code 2.1.353",
+      "recorded with Claude Code 2.1.355",
     );
     // An SDK below the baseline's minimum fails.
     const other = join(t.root, "sdk-package.json");
@@ -855,7 +855,7 @@ gated.describe("agent-hub doctor --fixture", { timeout: 30_000 }, () => {
     expect(code).toBe(0);
     const report = JSON.parse(out) as DoctorReport;
     expect(detailsOf(report, "versions")).toEqual([
-      "claude 2.1.400 is newer than the last tested 2.1.353",
+      "claude 2.1.400 is newer than the last tested 2.1.355",
       "swttch 0.39.1 is supported",
     ]);
     expect(detailsOf(report, "history.sdk")).toEqual(["not in fixture"]);
