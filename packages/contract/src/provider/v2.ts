@@ -440,6 +440,11 @@ export const NoteSchemas = {
   }),
   "projects.set": z.object({ projects: z.array(ProjectInfo) }),
   "session.forget": z.object({ sessionId: OwnSessionId }),
+  /**
+   * FB-83: the user saw the session's turn end here; sent to an `ownsProjects` package only, which
+   * passes it on. A plugin may ignore it.
+   */
+  "session.seen": z.object({ sessionId: OwnSessionId, turnEndAt: Time }),
   "conversation.watch": z.object({ sessionId: OwnSessionId, on: z.boolean() }),
   /**
    * The plugin's own stored sessions (P4b-1), persisted metadata only, chunked: sent after
@@ -532,9 +537,37 @@ const SessionUpsert = z.object({
   hubOwned: z.boolean().optional(),
   /** P4b-2b: when the plugin last got a hook of the session; stored, handed back in the seed. */
   lastHookAt: Time.nullable().optional(),
+  /**
+   * FB-83, from an `ownsProjects` package only (ignored from any other): the project the session
+   * belongs to, as its `projects.report` named it. The core places the session there and never
+   * reads `cwd` as a path of its own computer.
+   */
+  projectRemoteId: z.string().min(1).max(128).optional(),
+  /** FB-83, `ownsProjects` only: `cwd` relative to the project root, as the other computer says. */
+  relativeCwd: z.string().max(4096).optional(),
+  /**
+   * FB-83, `ownsProjects` only: the user removed the session from the list on that computer. It is
+   * removed here too, also while it is live and resting; work clears it, as any removal.
+   */
+  removedByUser: z.boolean().optional(),
   /** Shown on the wire, never stored; `null` clears it. */
   display: SessionDisplay.nullable().optional(),
 });
+
+/**
+ * FB-83: one project of another computer. `root` is a path of that computer: the core keeps it as
+ * an opaque string (AD-119). Name, colour, shape and `active` are copied once, at first sight.
+ */
+export const ReportedProject = z.object({
+  remoteId: z.string().min(1).max(128),
+  root: absolutePath().max(4096),
+  name: z.string().min(1).max(64),
+  color: z.string().regex(/^#[0-9A-F]{6}$/),
+  shape: z.string().max(32),
+  ignoredFolders: z.array(z.string().max(256)).max(32),
+  active: z.boolean(),
+});
+export type ReportedProject = z.infer<typeof ReportedProject>;
 
 const SessionEnded = z.object({
   sessionId: OwnSessionId,
@@ -604,6 +637,15 @@ const AttentionOpen = z.object({
 export const EventSchemas = {
   "session.upsert": SessionUpsert,
   "session.ended": SessionEnded,
+  /**
+   * FB-83: the projects of another computer, from an `ownsProjects` package only. With
+   * `complete: true` the list is all of them: a project of this provider that is not in it is
+   * deleted here, with its sessions. Sent only from a picture read from that computer.
+   */
+  "projects.report": z.object({
+    projects: z.array(ReportedProject).max(PROVIDER_V2_LIMITS.batchItems),
+    complete: z.boolean(),
+  }),
   /**
    * Several session facts of one signal: one transaction, one metrics origin, one event against
    * the flood counter (P4b-1). `settle: true` attributes it to `reconcile` while the core reconciles.
