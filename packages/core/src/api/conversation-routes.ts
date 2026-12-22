@@ -18,7 +18,10 @@ import { ApiError } from "./errors.ts";
 import { requireToken } from "./request-auth.ts";
 import type { ApiContext } from "./server.ts";
 
-/** `?limit` (1–500, default 200) and `?before` (an `olderCursor`); other keys are ignored. */
+/**
+ * `?limit` (1–500, default 200) and `?before` (an `olderCursor`); other keys are ignored. The
+ * main conversation also takes `?after=<itemId>` (FB-83), not together with `before`.
+ */
 const ConversationQuery = z.object({
   limit: z
     .string()
@@ -27,15 +30,20 @@ const ConversationQuery = z.object({
     .pipe(z.number().int().min(CONVERSATION_PAGE_LIMIT.min).max(CONVERSATION_PAGE_LIMIT.max))
     .optional(),
   before: z.string().min(1).max(1024).optional(),
+  after: z.string().min(1).max(512).optional(),
 });
 
-function pageRequest(query: unknown): PageRequest {
+function pageRequest(query: unknown): PageRequest & { after: string | null } {
   const parsed = ConversationQuery.safeParse(query ?? {});
   if (!parsed.success) {
     throw new ApiError(400, ErrorCodes.badRequest, "Invalid limit or before cursor.");
   }
+  if (parsed.data.before !== undefined && parsed.data.after !== undefined) {
+    throw new ApiError(400, ErrorCodes.badRequest, "Give before or after, not both.");
+  }
   return {
     before: parsed.data.before ?? null,
+    after: parsed.data.after ?? null,
     limit: parsed.data.limit ?? CONVERSATION_PAGE_LIMIT.default,
   };
 }
@@ -91,7 +99,10 @@ export function registerConversationRoutes(app: FastifyInstance, ctx: ApiContext
     async (request): Promise<ConversationPage> => {
       const page = pageRequest(request.query);
       try {
-        const result = await ctx.conversation.page(request.params.sessionId, page);
+        const result =
+          page.after === null
+            ? await ctx.conversation.page(request.params.sessionId, page)
+            : await ctx.conversation.catchUp(request.params.sessionId, page.after, page.limit);
         const record = ctx.roster.entry(request.params.sessionId)?.record;
         return record && record.removedAt !== null ? { ...result, removed: true } : result;
       } catch (error) {

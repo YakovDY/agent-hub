@@ -90,6 +90,24 @@ describe("conversation routes", () => {
     return fixture;
   }
 
+  it("?after returns the items after that one, or the newest page as a reset (FB-83)", async () => {
+    liveFromFixture();
+    const whole = ConversationPage.parse((await conversation(LIVE)).body);
+    const anchor = whole.items.at(-3)?.itemId ?? "";
+    const next = ConversationPage.parse(
+      (await conversation(LIVE, `?after=${encodeURIComponent(anchor)}`)).body,
+    );
+    expect(next.items).toEqual(whole.items.slice(-2));
+    expect(next.headItemId).toBe(whole.headItemId);
+    expect(next.reset).not.toBe(true);
+    expect(next.session).toEqual(whole.session);
+
+    const gone = ConversationPage.parse((await conversation(LIVE, "?after=nowhere")).body);
+    expect(gone.reset).toBe(true);
+    expectError(await conversation(LIVE, `?after=${anchor}&before=x`), 400, "bad_request");
+    expectError(await conversation(HISTORY_ONLY, `?after=${anchor}`), 404, "session_not_found");
+  });
+
   it("reads a roster session's page: items in transcript order, contract-valid, head and live", async () => {
     const fixture = liveFromFixture();
     const response = await conversation(LIVE);
