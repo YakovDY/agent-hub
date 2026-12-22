@@ -10,8 +10,8 @@
  * 78 store too new.
  */
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { EventTypes, isAccountAlert, type Meta, toTime } from "@agent-hub/contract";
+import { homedir, hostname } from "node:os";
+import { EventTypes, isAccountAlert, type Meta, type Snapshot, toTime } from "@agent-hub/contract";
 import { fileGuard } from "@agent-hub/platform/fs";
 import { ipc } from "@agent-hub/platform/ipc";
 import { detectLayout } from "@agent-hub/platform/layout";
@@ -30,7 +30,7 @@ import { buildApi } from "./api/server.ts";
 import { type ControlPort, gatewayControl } from "./api/steer-control.ts";
 import { checkStore } from "./check-store.ts";
 import { type Config, ConfigError, loadConfig } from "./config.ts";
-import { CLAUDE_PACKAGE, CLAUDE_PROVIDER_ID } from "./config-defaults.ts";
+import { CLAUDE_PACKAGE, CLAUDE_PROVIDER_ID, REMOTE_PACKAGE } from "./config-defaults.ts";
 import { coreOs, readCoreInfo } from "./core-info.ts";
 import { ArtifactService } from "./domain/artifacts.ts";
 import { gatewayDelivery } from "./domain/attention/gateway-delivery.ts";
@@ -40,6 +40,7 @@ import { ConversationService, SessionNotFound } from "./domain/conversation.ts";
 import { ConversationHub } from "./domain/conversation-hub.ts";
 import { stopFolderRunner } from "./domain/folders-child.ts";
 import { ProjectHistory } from "./domain/history.ts";
+import { Machines } from "./domain/machines.ts";
 import { FLUSH_INTERVAL_MS, type MeasuredSignal, Metrics } from "./domain/metrics/index.ts";
 import { PluginTurns } from "./domain/plugin-turns.ts";
 import { Roster } from "./domain/roster.ts";
@@ -69,7 +70,7 @@ import { storedOwnSession } from "./providers/runtime/seed.ts";
 import { UsageService } from "./providers/usage.ts";
 import { WatchRouter } from "./providers/watch-router.ts";
 import { Reconciler } from "./reconcile.ts";
-import { RemoteMonitor } from "./remote-check.ts";
+import { findTailscaleBin, RemoteMonitor, tailscaleExecFor } from "./remote-check.ts";
 import { type HomePaths, homePaths, readSettings, SettingsError } from "./settings.ts";
 import { endForeignOpenAttention } from "./store/attention.ts";
 import { type Db, openStore, readUserVersion, StoreTooNewError, setMeta } from "./store/db.ts";
@@ -77,6 +78,7 @@ import { getDevice, toWireDevice } from "./store/devices.ts";
 import { MigrationError } from "./store/migrate.ts";
 import { folderTrustKnown, getProject, listProjects, markFolderTrusted } from "./store/projects.ts";
 import {
+  deleteAllProviderState,
   deleteProviderState,
   loadProviderState,
   putProviderState,
@@ -142,6 +144,8 @@ interface Running {
   pluginWatchdog: SubagentWatchdog;
   /** FB-64: the hub's own update (checks, the offer, the run); stopped with the core. */
   updates: UpdateService;
+  /** FB-83: the machines (other hubs) and their open pairings. */
+  machines: Machines;
 }
 
 /** The port a listening Fastify instance is bound to (0 when it listens on a socket). */
@@ -468,6 +472,8 @@ async function boot(): Promise<Running> {
       active: row.active ?? true,
     }));
   let claudeWiring: ClaudeWiring | null = null;
+  // FB-83: late-bound (needs the runtime).
+  let machinesRef: Machines | null = null;
   const claudeDeps: ClaudeCoreDeps = {
     config,
     paths,
@@ -550,6 +556,7 @@ async function boot(): Promise<Running> {
     },
     onProviderUpdated: (provider) => {
       bus.publish(EventTypes.providerUpdated, { provider });
+      if (provider.machine) machinesRef?.changed();
       pluginEvents.providerUpdated(provider.id, provider.capabilities);
       // FB-49 P14: a provider that is not on has no history to show; what it listed is dropped.
       if (provider.state !== "on") projectHistory?.forgetProvider(provider.id);
@@ -604,6 +611,53 @@ async function boot(): Promise<Running> {
       }
     },
   });
+  // FB-83: the machines; each is one instance of the link plugin, started with the workers.
+  const snapshotCore = () => ({
+    version: info.coreVersion,
+    os: coreOs(),
+    startedAt: lock.startedAt,
+    reconciledAt:
+      reconciler.reconciledAt === null ? lock.startedAt : toTime(reconciler.reconciledAt),
+  });
+  const machines = new Machines({
+    dir: paths.machines,
+    log,
+    runtime: {
+      add: (record) =>
+        runtime.addInstance({
+          specifier: REMOTE_PACKAGE,
+          instance: record.id,
+          label: record.label,
+          options: {
+            origin: record.origin,
+            deviceId: record.deviceId,
+            privateKeyJwk: record.privateKeyJwk,
+            coreId: record.coreId,
+          },
+        }),
+      remove: async (id) => {
+        await runtime.removeInstance(id);
+      },
+      reconnect: async (id) => {
+        await runtime.reconnectInstance(id);
+      },
+      rename: (id, label) => runtime.setInstanceLabel(id, label),
+      takenIds: () => runtime.takenIds(),
+      status: (id) => runtime.info().find((item) => item.id === id)?.machine ?? null,
+    },
+    publish: (list) => bus.publish(EventTypes.machinesChanged, { ...list }),
+    forgetState: (id) => deleteAllProviderState(db, id),
+    clientVersion: info.coreVersion,
+    epoch,
+    ownCoreId: () => (snapshotCore() as Snapshot["core"]).coreId ?? null,
+    ownOrigin: () => config.remoteOrigin,
+    deviceName: hostname().slice(0, 64) || "agent-hub",
+    tailscale: () => {
+      const bin = findTailscaleBin(process.env.PATH);
+      return bin === null ? null : tailscaleExecFor(bin);
+    },
+  });
+  machinesRef = machines;
   // FB-49 P5: the one way the API reaches a plugin's read side (commands, models, conversation).
   const gateway = new ProviderGateway({ runtime, roster });
   gatewayRef = gateway;
@@ -849,6 +903,7 @@ async function boot(): Promise<Running> {
   });
   const stopSources = () => {
     updates.stop();
+    machines.stop();
     // FB-49 runtime: plugins end with the other sources.
     void runtime.stop().catch(() => undefined);
     remoteMonitor.stop();
@@ -1000,13 +1055,7 @@ async function boot(): Promise<Running> {
       trustForwardedHost: config.trustForwardedHost,
       projects: { homeDir: homedir(), rosterWindowMs },
       // Set by `reconcile(start)` above, before this API binds; later wake reconciles move it.
-      snapshotCore: () => ({
-        version: info.coreVersion,
-        os: coreOs(),
-        startedAt: lock.startedAt,
-        reconciledAt:
-          reconciler.reconciledAt === null ? lock.startedAt : toTime(reconciler.reconciledAt),
-      }),
+      snapshotCore,
       health: () => claude.health(),
       roster,
       history,
@@ -1029,6 +1078,7 @@ async function boot(): Promise<Running> {
       launch: launchService,
       usage: usageService,
       updates,
+      machines,
       sessionContext: (sessionId) =>
         gateway.call({ sessionId }, "session.contextDetail", { sessionId }),
       push: {
@@ -1149,6 +1199,7 @@ async function boot(): Promise<Running> {
     usage: usageService,
     pluginWatchdog,
     updates,
+    machines,
   };
   running.retentionTimer.unref();
   running.sweepTimer.unref();
@@ -1167,6 +1218,7 @@ async function boot(): Promise<Running> {
   // FB-49 runtime: first-party plugins start after the API binds; workers start after
   // `core_ready`, so a plugin never delays the core.
   await runtime.startInline();
+  machines.load();
   runtime.startWorkers();
   return running;
 }
@@ -1211,6 +1263,7 @@ async function shutdown(running: Running, signal: string): Promise<never> {
   running.pluginWatchdog.stop();
   running.pushSender.stop();
   running.updates.stop();
+  running.machines.stop();
   // Stops the poller, probe, registry and watchdog, closes the host links (hosts keep running,
   // AD-39) and gives every held hook 204 before any listener closes (AD-52).
   running.claude.stop();
