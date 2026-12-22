@@ -434,7 +434,7 @@ export class Machines {
   /** A slug of the label, else of the host name, that no provider and no file holds. */
   private freeId(label: string, origin: string): string {
     const base = slug(label) || slug(hostLabel(origin)) || "machine";
-    const taken = new Set(["claude", ...this.options.runtime.takenIds(), ...this.records.keys()]);
+    const taken = new Set([...this.options.runtime.takenIds(), ...this.records.keys()]);
     let id = base;
     for (let n = 2; taken.has(id) || this.store.holds(id); n += 1) id = `${base}-${n}`;
     return id;

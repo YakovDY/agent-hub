@@ -484,10 +484,11 @@ export class ProviderRuntime {
 
   /** Every id a new instance must not take. */
   takenIds(): string[] {
-    return this.entries.flatMap((entry) => {
+    const ids = this.entries.flatMap((entry) => {
       const id = entry.instance?.instance ?? entry.id ?? entry.pendingId;
       return id === null ? [] : [id];
     });
+    return [RESERVED_ID, ...ids];
   }
 
   /** The link of a machine instance as `ProviderInfo` shows it; null for anything else. */
