@@ -70,14 +70,11 @@ export function mapProviderError(provider: string, error: unknown): ApiError {
       // P6: the plugin carries the API's own refusal (status, closed-list code, message).
       const status = Number(details?.status);
       const apiCode = details?.code;
-      // FB-104: the two 403s another computer may answer with; any other 403 is not passed on.
-      const forbidden =
-        status === 403 &&
-        (apiCode === ErrorCodes.rightMissing || apiCode === ErrorCodes.pathNotReadable);
+      // 403 too (FB-83 R5): another computer's refusal stays a refusal; the sign-in codes do not.
       if (
         Number.isInteger(status) &&
         status >= 400 &&
-        (forbidden || [400, 404, 409, 411, 413, 422, 429, 502, 503, 507].includes(status)) &&
+        [400, 403, 404, 409, 411, 413, 422, 429, 502, 503, 507].includes(status) &&
         typeof apiCode === "string" &&
         !REFUSED_DENIED.has(apiCode) &&
         (Object.values(ErrorCodes) as string[]).includes(apiCode)

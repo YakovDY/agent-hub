@@ -122,13 +122,17 @@ describe("store and migration runner", () => {
   });
 
   it("adds the command starts (0030) without changing what the previous release reads", async () => {
-    const before = join(dir, "migrations-29");
-    mkdirSync(before);
-    for (const migration of listMigrations()) {
-      if (migration.version <= 29) {
-        writeFileSync(join(before, migration.name), migration.sql);
+    const releaseAt = (version: number): string => {
+      const folder = join(dir, `migrations-${version}`);
+      mkdirSync(folder);
+      for (const migration of listMigrations()) {
+        if (migration.version <= version) {
+          writeFileSync(join(folder, migration.name), migration.sql);
+        }
       }
-    }
+      return folder;
+    };
+    const before = releaseAt(29);
     const columns = (db: Database) =>
       tablesOf(db).map(({ name }) => [
         name,
@@ -142,7 +146,7 @@ describe("store and migration runner", () => {
     const was = columns(old);
     old.close();
 
-    const db = await openStore({ path: dbPath, backupDir });
+    const db = await openStore({ path: dbPath, backupDir, migrationsDir: releaseAt(30) });
     try {
       expect(readUserVersion(db)).toBe(30);
       expect(columns(db).filter(([name]) => name !== "command_starts")).toEqual(was);

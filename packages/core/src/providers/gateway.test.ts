@@ -9,16 +9,16 @@ import { ProviderCallError, ProviderRuntime } from "./runtime/runtime.ts";
 import { recordingLog, until, V2_PRELUDE } from "./runtime/test-support.ts";
 
 describe("mapProviderError", () => {
-  it("passes on a 403 only for another computer's right and its unreadable folders (FB-104)", () => {
+  it("passes another computer's 403 on as a refusal, never a sign-in code (FB-104)", () => {
     const refusal = (code: string) =>
       mapProviderError(
         "pc",
         new ProviderCallError("refused", undefined, { details: { status: 403, code } }),
       );
-    for (const code of ["right_missing", "path_not_readable"]) {
+    for (const code of ["right_missing", "path_not_readable", "role_forbidden"]) {
       expect(refusal(code)).toMatchObject({ statusCode: 403, code });
     }
-    expect(refusal("role_forbidden")).toMatchObject({ statusCode: 502, code: "channel_failed" });
+    expect(refusal("device_unknown")).toMatchObject({ statusCode: 502, code: "channel_failed" });
   });
 
   const map = (code: string, details?: Record<string, unknown>) =>
