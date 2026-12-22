@@ -40,10 +40,21 @@ Everything below is in `master` and runs on the user's hub; `main` equals `maste
 
 **Known limits:** a new version whose core exits at once is found after 150 s; `install.ps1` and the Windows switch have not run on Windows; publishing on GitHub needs `gh` signed in on this Mac (`brew install gh && gh auth login`).
 
-**2026-12-22, running: FB-83 with FB-99, first stage only** (R1, R2, R3, R4 and the label part of R7; plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-83-stage-1.md`; stop after it, R5 to R8 and FB-94 only on the user's word). Guard: weekly cap 95%, until 18:00 at least 20% of the five-hour window stays free. Logs: `~/Library/Logs/agent-hub-overnight/fb83/`.
-- Done: Claude Code 2.1.355 supported, gate 54/54 (in two runs) and vitest e2e 188 of 189 with the last one 3 of 3 alone; local `main` = f65cf373 (not published).
-- Branches: `fb-83-int` is the joined code (R1, R2a, R2b with their reviews, the nonce commit of FB-99). `fb-83-r3` (foreign projects) and `fb-83-r7a` (web) are being built. Then: review of R3, R4 with its review, review of R7a, two temporary cores end to end, full gate, release.
-- Worktrees under `.claude/worktrees/` (`cc355`, `fb83-*`) go after the merge; the branches stay.
+**2026-12-22, built: FB-83 with FB-99, first stage** (R1, R2, R3, R4 and the label part of R7; plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-83-stage-1.md`). Released as 0.3.0, installed on the Mac; database schema 29, the copies before it are `~/.agent-hub/backup/hub-pre-0028.db` and `hub-pre-0029.db`. **Stopped here as the user answered (question 5): R5 to R8 and FB-94 start only on the user's word.** Local `main` = f65cf373 (everything accepted until 2026-12-22 and the support of Claude Code 2.1.355), not published; the first stage is only in `master` until the user accepts it. VERIFIED
+
+What works: projects and sessions of another computer in the lists, with its name; reading their conversations live; permission requests, questions and subagents, with answers from here; states when the other computer is offline; pairing from the pages with a six-digit code. What does not yet (R5, R6): launching and writing to agents there, their files, pictures and shared artifacts. Checked on two temporary cores on this Mac, also through a real `tailscale serve` (`spikes/fb83-probe/README.md`).
+
+**To check (about 15 minutes, needs the PC):**
+1. On the PC update both hubs, Windows and WSL, to 0.3.0: put the files of release v0.3.0 (`manifest.json`, `manifest.sig`, `agent-hub-0.3.0-win32-x64.zip`, `agent-hub-0.3.0-linux-x64.tar.gz`) into the folder set as the update source, then Налаштування → Оновлення → "Перевірити" and update, in each hub.
+2. On the PC in each hub (`http://localhost:47800` and `http://localhost:47810`): Налаштування → Комп'ютери → turn on "Доступ з інших комп'ютерів". Never proven on Windows and WSL: send the text the card shows if it refuses.
+3. On the Mac: Налаштування → Комп'ютери → "Додати комп'ютер", choose the hub, compare the six digits, press "Дозволити" on the PC. Pair one hub at a time: both share one tailnet address.
+4. Rename them there ("Windows", "WSL") in the row menu. Their projects appear with that name beside the project.
+5. Open a chat of the PC, let an agent there ask for a permission, answer it on the Mac or the phone.
+6. Put the PC to sleep: its projects say "не в мережі з …" after about 30 s, an open request stays without buttons; wake it: all comes back by itself.
+
+**Known limits of the first stage:** a computer with a session idle for more than 24 h drops it from the list while it is offline; restarting the Mac's hub while the PC is offline hides the PC's open requests until it returns; more than 500 projects of one computer are cut without a word; desktop notifications and metrics name the project without its computer.
+
+**Old test cores:** about 57 orphaned `agent-hub-core` processes of earlier sessions (left by `update-bundle.test.ts`, fixed 2026-12-22) still hold ports between 47820 and 49150; they go with a restart of the Mac, or on the user's word.
 
 **2026-12-21: FB-100 (command autocomplete anywhere in the message) and FB-101 (header of a chat from Історія) built, merged and accepted by the user** (`npm test` 4506, gate 54/54, vitest e2e 26 files / 125; in `master`, not in `main`).
 
