@@ -371,6 +371,23 @@ describe("a command passed on", () => {
     });
   });
 
+  it("offers the files of a hub that serves them, and none of an older one", async () => {
+    await start();
+    const counted = () =>
+      events.filter((e) => e.ev === "session.batch").flatMap((e) => e.data.items)[0]?.upsert;
+    expect(counted().artifactCount).toBeUndefined();
+    expect(events.some((e) => e.ev === "capabilities.changed")).toBe(false);
+    await op("stop", { graceMs: 100 });
+
+    hub.meta.features = ["core-link-1", "core-control-1", "core-bytes-1"];
+    hub.sessions = [session(UUID, { steer, artifactCount: 3 })];
+    events = [];
+    await start();
+    expect(counted().artifactCount).toBe(3);
+    const caps = events.findLast((e) => e.ev === "capabilities.changed")?.data.capabilities;
+    expect(caps).toMatchObject({ artifacts: true, message: true });
+  });
+
   it("takes every control of the other hub's sessions while it is away", async () => {
     hub.sessions = [
       session(UUID, { steer }),

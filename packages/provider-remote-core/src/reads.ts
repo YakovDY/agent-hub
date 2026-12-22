@@ -5,9 +5,12 @@
  * to the other hub by the id it has there, found by its root in the mirror.
  */
 import {
+  Artifact,
+  CORE_BYTES_FEATURE,
   ContextCategory,
   ConversationItem,
   ConversationOutline,
+  ErrorCodes,
   isWindowsDrivePath,
   ProjectHistory,
   ProjectModels,
@@ -18,13 +21,16 @@ import {
 import {
   type OpArgs,
   type OpValue,
+  PROVIDER_V2_LIMITS,
   type ProviderContext,
   ProviderError,
 } from "@agent-hub/contract/provider/v2";
-import { fetchThere, newCommandId, refusedThere, sendThere } from "./call.ts";
+import { assertFilesThere } from "./bytes.ts";
+import { fetchThere, isOnline, newCommandId, refusedThere, sendThere } from "./call.ts";
 import { ownSessionId, remoteSessionId } from "./forward.ts";
 import type { RemoteLink } from "./link.ts";
 import { shiftTimes, tolerantParse } from "./parse.ts";
+import { notSent, refusal } from "./send.ts";
 
 /** Below the core's op limits, so the plugin answers with its own error and not a timeout. */
 const READ_MS = 9000;
@@ -35,6 +41,8 @@ const CONTEXT_MS = 4000;
 const CURSOR_MAX = 1024;
 /** Heads remembered for the next subscription; the oldest goes first. */
 const MAX_HEADS = 500;
+/** An op's answer may be 8 MiB; the list is cut before that. */
+const ARTIFACT_LIST_BYTES = 6 * 1024 * 1024;
 
 type Raw = Record<string, unknown>;
 
@@ -78,6 +86,7 @@ export interface Reads {
   commands(args: OpArgs<"commands.list">): Promise<OpValue<"commands.list">>;
   models(args: OpArgs<"models.list">): Promise<OpValue<"models.list">>;
   usage(): Promise<OpValue<"usage.refresh">>;
+  artifacts(args: OpArgs<"artifacts.list">): Promise<OpValue<"artifacts.list">>;
   context(args: OpArgs<"session.contextDetail">): Promise<OpValue<"session.contextDetail">>;
   /** The head of the last page read, for a subscription that starts where the reader is. */
   headOf(sessionId: string): string | null;
@@ -148,12 +157,13 @@ export function createReads(link: RemoteLink, ctx: ProviderContext): Reads {
       );
       if (!Array.isArray(body.items)) throw new ProviderError("internal", "bad_answer");
       const offset = link.clockOffsetMs;
+      // Without the way of the bytes a thumbnail would be asked for and not come.
+      const previews = link.features.includes(CORE_BYTES_FEATURE);
       const items = body.items.flatMap((raw) => {
         const item = tolerantParse(ConversationItem, raw);
         if (item === null) return [];
         const here = atHere(shiftTimes(item, offset), offset);
-        // A thumbnail would be asked of this hub, which does not have the file (R6).
-        return here.attachments
+        return here.attachments && !previews
           ? [{ ...here, attachments: here.attachments.map((a) => ({ ...a, preview: false })) }]
           : [here];
       });
@@ -190,6 +200,31 @@ export function createReads(link: RemoteLink, ctx: ProviderContext): Reads {
         entries: parsed.entries.map((entry) => atHere(entry, offset)),
         more: parsed.more,
       };
+    },
+
+    async artifacts(args) {
+      assertFilesThere(link);
+      if (!isOnline(link)) throw notSent();
+      const response = await sendThere(link, `${sessionPath(args.sessionId)}/artifacts`, {
+        timeoutMs: READ_MS,
+      });
+      if (response.status === 404) {
+        throw refusal(404, ErrorCodes.sessionNotFound, "Unknown session.");
+      }
+      if (response.status !== 200) throw refusedThere(response);
+      const listed = record(response.body).items;
+      if (!Array.isArray(listed)) throw new ProviderError("internal", "bad_answer");
+      const items: Artifact[] = [];
+      let bytes = 0;
+      for (const raw of listed) {
+        const item = tolerantParse(Artifact, raw);
+        if (item === null) continue;
+        const here = { ...shifted(item), sessionId: args.sessionId };
+        bytes += Buffer.byteLength(JSON.stringify(here)) + 1;
+        if (items.length >= PROVIDER_V2_LIMITS.artifactItems || bytes > ARTIFACT_LIST_BYTES) break;
+        items.push(here);
+      }
+      return { items };
     },
 
     async history(args) {

@@ -1,10 +1,15 @@
 /**
  * What of the other hub changes this plugin's own description (FB-83 R5). Its plugins' texts
  * (option, trust and reason labels) are known only once linked, and are sent with
- * `texts.changed`. A hub too old to be controlled has its controls taken off
- * (`capabilities.changed`), so nothing offers what would only be refused.
+ * `texts.changed`. A hub too old to be controlled has its controls taken off, and the files of
+ * one that serves them are added (FB-83 R6, `capabilities.changed`), so nothing offers what
+ * would only be refused.
  */
-import type { ProviderCapabilities, TextCatalogue } from "@agent-hub/contract";
+import {
+  CORE_BYTES_FEATURE,
+  type ProviderCapabilities,
+  type TextCatalogue,
+} from "@agent-hub/contract";
 import type { ProviderContext } from "@agent-hub/contract/provider/v2";
 import { AGENT_LABEL, agentLabel } from "./control.ts";
 import { controllable } from "./forward.ts";
@@ -40,13 +45,30 @@ function textsThere(link: RemoteLink, own: TextCatalogue): TextCatalogue {
   return out;
 }
 
+/** What can be asked of the other hub as it is now. */
+function capabilitiesThere(link: RemoteLink, own: ProviderCapabilities): ProviderCapabilities {
+  const steered = controllable(link)
+    ? own
+    : {
+        ...own,
+        message: false,
+        interrupt: false,
+        stop: false,
+        continue: false,
+        takeOver: false,
+        models: { effort: true },
+      };
+  if (!link.features.includes(CORE_BYTES_FEATURE)) return steered;
+  return { ...steered, artifacts: true };
+}
+
 export function mirrorDescription(
   link: RemoteLink,
   ctx: ProviderContext,
   own: { texts: TextCatalogue; capabilities: ProviderCapabilities },
 ): void {
   let texts = JSON.stringify(own.texts);
-  let steering = true;
+  let capabilities = JSON.stringify(own.capabilities);
   const sendTexts = () => {
     if (!link.state) return;
     const next = textsThere(link, own.texts);
@@ -55,23 +77,17 @@ export function mirrorDescription(
     texts = json;
     ctx.emit("texts.changed", { texts: next });
   };
+  const sendCapabilities = () => {
+    const next = capabilitiesThere(link, own.capabilities);
+    const json = JSON.stringify(next);
+    if (json === capabilities) return;
+    capabilities = json;
+    ctx.emit("capabilities.changed", { capabilities: next });
+  };
   link.onChange((change) => {
     if (change.kind === "snapshot" || change.type === "provider.updated") sendTexts();
   });
   link.onStatus((status) => {
-    if (status.link !== "online" || controllable(link) === steering) return;
-    steering = !steering;
-    const capabilities = steering
-      ? own.capabilities
-      : {
-          ...own.capabilities,
-          message: false,
-          interrupt: false,
-          stop: false,
-          continue: false,
-          takeOver: false,
-          models: { effort: true },
-        };
-    ctx.emit("capabilities.changed", { capabilities });
+    if (status.link === "online") sendCapabilities();
   });
 }

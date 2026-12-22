@@ -47,6 +47,8 @@ export const GRACE_MS = 30_000;
 export const REQUEST_TIMEOUT_MS = 10_000;
 export const MAX_REQUESTS = 6;
 export const BACKOFF_MS: readonly number[] = [1000, 2000, 5000, 10_000, 30_000];
+/** A hub's tokens last 12 h; one this old is not trusted with a body that cannot be resent. */
+const TOKEN_RENEW_MS = 11 * 60 * 60_000;
 /** A clock that differs by less is left alone. */
 const CLOCK_TOLERANCE_MS = 2000;
 /** A second 4401 inside this time is a loss, not a new sign-in (no hot loop). */
@@ -182,6 +184,7 @@ export class RemoteLink {
   private socket: SocketLike | null = null;
   private ready = false;
   private token: string | null = null;
+  private tokenAt = 0;
   private signing: Promise<string> | null = null;
   private key: Promise<CryptoKey> | null = null;
   private metaEpoch: string | null = null;
@@ -331,6 +334,28 @@ export class RemoteLink {
     return this.authed(path, request, this.lifetime.signal);
   }
 
+  // --- byte transfers (FB-83 R6) ------------------------------------------------------------
+
+  /**
+   * What a request made outside the link needs: the origin and a token. A body that is streamed
+   * cannot be sent a second time after a 401, so a token near its end is renewed beforehand.
+   */
+  async streamAuth(): Promise<{ origin: string; token: string }> {
+    if (this.stopped) throw new LinkError("stopped");
+    const { link } = this.current;
+    if (link === "unpaired" || link === "outdated" || link === "main_outdated") {
+      throw new LinkError(link);
+    }
+    if (this.token !== null && this.now() - this.tokenAt >= TOKEN_RENEW_MS) this.token = null;
+    const token = this.token ?? (await this.signIn(this.lifetime.signal));
+    return { origin: this.options.record.origin, token };
+  }
+
+  /** The other hub did not accept this token: the next request signs in again. */
+  forgetToken(token: string): void {
+    if (this.token === token) this.token = null;
+  }
+
   // --- requests ---------------------------------------------------------------------------
 
   private url(path: string): string {
@@ -448,6 +473,7 @@ export class RemoteLink {
     const token = (answer.body as { token?: unknown } | null)?.token;
     if (typeof token !== "string") throw new LinkError("bad_answer");
     this.token = token;
+    this.tokenAt = this.now();
     return token;
   }
 

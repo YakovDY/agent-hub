@@ -181,7 +181,7 @@ describe("planFor", () => {
       "packages/core/src/api/machines-routes.ts",
     ]);
     expect(plan.all).toBe(false);
-    expect(plan.files).toEqual(["machines", "machines-control", "providers"]);
+    expect(plan.files).toEqual(["machines", "machines-control", "machines-files", "providers"]);
     expect(plan.gate).toEqual([]);
   });
 });

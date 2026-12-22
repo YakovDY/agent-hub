@@ -1,9 +1,9 @@
-import { ErrorCodes, UPLOAD_NAME_HEADER, type Upload } from "@agent-hub/contract";
+import { ErrorCodes, UPLOAD_NAME_HEADER, type Upload, UploadId } from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { uploadRefusal } from "../domain/attachments.ts";
 import { UploadError } from "../domain/uploads.ts";
-import { serveFile } from "./artifact-routes.ts";
+import { leaving, serveFar, serveFile } from "./artifact-routes.ts";
 import { UPLOAD_PATH } from "./body-limits.ts";
 import { coreSees, revoked, stillPaired, whilePaired } from "./core-files.ts";
 import { ApiError } from "./errors.ts";
@@ -112,11 +112,17 @@ export function registerUploadRoutes(app: FastifyInstance, ctx: ApiContext): voi
       },
     );
 
-    scope.get<{ Params: { uploadId: string } }>(
+    scope.get<{ Params: { uploadId: string }; Querystring: Record<string, unknown> }>(
       `${UPLOAD_PATH}/:uploadId/content`,
       { onRequest: guards },
       async (request, reply) => {
         const { uploadId } = request.params;
+        const far = ctx.machineFiles?.owner(request.query);
+        if (far && ctx.machineFiles) {
+          if (!UploadId.safeParse(uploadId).success) throw unknownUpload();
+          const file = await ctx.machineFiles.thumbnail(far, uploadId, leaving(reply));
+          return serveFar(request, reply, file, false);
+        }
         if (request.deviceRole === "core") {
           // Decided before anything else about the upload is told, its expiry included.
           const row = ctx.uploads.get(uploadId);
