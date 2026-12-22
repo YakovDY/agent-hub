@@ -162,9 +162,11 @@ export const messages = {
   "background.wakeAt": (p: { time: string }) => `о ${p.time}`,
   "activity.sleeping": "спить",
   "waitingFor.permission_prompt": "дозвіл",
+  "waitingFor.permission": "дозвіл",
   "waitingFor.idle_prompt": "очікує введення",
   "waitingFor.question": "питання",
   "waitingFor.input_needed": "потрібне введення",
+  "waitingFor.other": "інша причина",
 
   "subagents.shape.foreground.mark": "перед",
   "subagents.shape.background.mark": "фон",
@@ -1307,4 +1309,13 @@ export function openLabel(group: string, value: string): string {
     ? (messages as Record<string, unknown>)[key]
     : undefined;
   return typeof message === "string" ? message : value;
+}
+
+/**
+ * Why a session waits. The value is open: a plugin may send any code, and a code without words
+ * here is not shown to the user as it is.
+ */
+export function waitingForLabel(value: string): string {
+  const label = openLabel("waitingFor", value);
+  return label === value ? t("waitingFor.other") : label;
 }

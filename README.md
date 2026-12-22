@@ -102,6 +102,7 @@ It changes these things on your computer:
 | `~/.claude/settings.json` | hooks, so that Claude Code tells the hub what it does; a copy is saved first |
 | Claude Code's list of MCP servers | one local server, so an agent can share a file with you |
 | your user's startup services | one entry that starts the hub when you sign in |
+| `~/.local/bin` (on Windows the same folder in your user profile) | the `agent-hub` command. If that folder is not on your `PATH`, setup says so and prints the full path to use |
 
 Then add a project: a folder where you run agents. Its sessions appear.
 
@@ -113,7 +114,7 @@ agent-hub doctor      # check everything and say what is wrong
 agent-hub pair        # a link to connect another browser
 agent-hub update      # a newer version
 agent-hub rollback    # back to the previous version
-agent-hub uninstall   # remove it and put Claude Code's settings back
+agent-hub uninstall   # remove it and its data, and put Claude Code's settings back
 ```
 
 ### On your phone
@@ -148,7 +149,7 @@ An install from the code runs from this folder, so keep the folder. It does not 
 - **No relay.** Session content never goes through a third-party service. The agent itself still talks to its vendor, as it does without the hub.
 - **A private way in.** Remote access goes through Tailscale's private network. Never publish the hub with Tailscale Funnel, on a public port or through a public tunnel.
 - **Each device has its own key.** You pair it with a code that works once and for 5 minutes. You can revoke a device in the settings.
-- **A paired device can do everything.** It can read all sessions, launch agents and approve commands. Pair only devices you trust, and lock your phone. Another *hub* gets less: it cannot read your files, add projects or manage devices.
+- **A paired device can do everything.** It can read all sessions, launch agents and approve commands. Pair only devices you trust, and lock your phone. A linked *hub* of another computer gets less: it cannot open files through the hub, add projects or manage devices. It can still read sessions, start and write to agents and approve their commands, so link only computers of your own.
 - **Notifications** go through your browser maker's push service (Google, Apple, Mozilla or Microsoft). It learns that a notification was sent. The text you see is made on your device.
 - **Updates** are signed. The hub asks GitHub once a day whether there is a newer version and sends nothing about you. You can switch this off.
 - **Plugins run with your rights.** Connect only those you have read.
@@ -189,7 +190,7 @@ Checked on 22 December 2026 on each project's own page. These projects change qu
 - **Silent subagents.** The hub measures the silence of each subagent and flags one that seems stuck.
 - **No relay, not even an optional one.** With Remote Control, the transcript of a connected session is stored on Anthropic's servers ([their page](https://code.claude.com/docs/en/remote-control)). Happy syncs through a server and Paseo offers a relay, both with end-to-end encryption, and both can be run by yourself.
 - **Windows without WSL.** The hub's core runs on Windows itself. Agent Deck and Codeman, built on tmux, name macOS, Linux and WSL.
-- **The meadow.** You see the state of ten agents in a second, without reading.
+- **The meadow.** You see at a glance what each agent is doing, without reading.
 
 ## How it is built
 
@@ -221,7 +222,7 @@ Checked on 22 December 2026 on each project's own page. These projects change qu
 | [`packages/hook-shim`](packages/hook-shim/README.md) | the small script Claude Code's hooks run |
 | [`packages/mcp-share`](packages/mcp-share/README.md) | lets an agent share a file with you |
 | [`packages/platform`](packages/platform/README.md) | the differences between operating systems |
-| [`examples`](docs/examples.md) | example plugins |
+| [`examples`](examples/README.md) | example plugins |
 | [`e2e`](e2e/README.md), [`scripts`](scripts/README.md) | end-to-end tests; installers, releases, tools |
 
 ## Extend it
@@ -234,7 +235,7 @@ One TypeScript file connects another agent, from "just show its sessions" to a f
 
 - [Step-by-step guide](docs/plugins/README.md), for writing it by hand
 - [Reference](docs/providers.md) of every field, operation and event
-- [Example plugins](docs/examples.md) with an invented agent, so trying costs nothing
+- [Example plugins](examples/README.md) with an invented agent, so trying costs nothing
 
 ### 2. An interface of your own: possible, the tools are being built
 
@@ -265,7 +266,7 @@ The tests do not start a real agent. `npm run e2e` does: it uses your Claude acc
 
 Version 0.3. It is young software in daily use by one person, on macOS, Windows and WSL. Expect changes. It follows Claude Code closely, and Claude Code changes often; `agent-hub doctor` says when your version is newer than the last one tested.
 
-**Licence: none has been chosen yet.** Until there is one, you may read the code, but nobody has given you permission to reuse it.
+**Licence: none has been chosen yet.** Until there is one, you may read the code, but nobody has given you permission to reuse it. The copied BMad development tools in `.claude/skills` and `_bmad` are other people's work under the MIT licence: see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 ## Credits
 

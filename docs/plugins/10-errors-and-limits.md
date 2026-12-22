@@ -32,14 +32,13 @@ Any other code, any other kind of error and any timeout reach the user as "sendi
 | Operation | Time |
 |---|---|
 | `launch.describe` | 3 s |
-| `session.message`, `session.interrupt`, `session.stop` | 5 s by default (`hostCommandTimeoutMs`) |
+| `session.message`, `session.interrupt`, `session.stop`, `session.setModel` | 5 s by default (`hostCommandTimeoutMs`) |
 | `session.launch`, `session.continue` | 20 s by default (`launchTimeoutMs`) |
-| `session.setModel` | 5 s |
 | `conversation.page`, `history.list`, `attention.answer`, `start` | 10 s |
 | `usage.refresh` | 15 s |
 | `models.list`, `commands.list` | 25 s |
 
-The hub adds a small reserve to the first launch and message limits. Do not count on it.
+The hub waits a little longer than the first two lines say (2 s and 20 s), so that your own error arrives instead of its timeout. Do not count on the reserve.
 
 The owner can give an agent that starts slowly more time: `"providerOptions": { "tiny": { "launchTimeoutMs": 40000 } }`.
 

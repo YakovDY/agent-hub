@@ -18,8 +18,9 @@ When a plugin is off, the reason stands behind it.
 
 | Reason | What to do |
 |---|---|
-| `resolve_failed` | the path in `providers` is wrong, or the package was not found |
-| `prepare_failed` | the hub could not prepare the package; see its log |
+| `resolve_failed` | a package name in `providers` was not found |
+| `error`, `exit` | the plugin threw or ended before it said hello; often the path in `providers` is wrong |
+| `prepare_failed` | only for plugins that are part of the hub: it could not take its resources, such as a port |
 | `bad_hello` | the manifest breaks a rule: check the id, the text lengths, the capability names |
 | `id_taken` | another plugin has this `id`, or you used `claude` |
 | `api_unsupported` | the hub is older or newer than the `api` you ask for |

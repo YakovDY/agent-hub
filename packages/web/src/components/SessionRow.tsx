@@ -4,7 +4,7 @@ import { ApiError, NetworkError } from "../api/client.ts";
 import { DWELL_MS, scrollBox, shouldScroll } from "../hover-link/scroll.ts";
 import { useHoveredSession } from "../hover-link/store.ts";
 import { formatElapsed } from "../i18n/format.ts";
-import { openLabel, type PlainKey, t } from "../i18n/uk.ts";
+import { openLabel, type PlainKey, t, waitingForLabel } from "../i18n/uk.ts";
 import { can, LEGACY_PROVIDER, type WebProvider } from "../providers/capabilities.ts";
 import { attentionPath, linkTo, sessionPath } from "../router.ts";
 import { AccountAlertLine, accountAlertWords } from "./AccountAlert.tsx";
@@ -210,9 +210,7 @@ export function SessionChip({
 }) {
   const backgroundWait = backgroundWaitText(session);
   const stateText = `${backgroundWait ?? openLabel("state", session.state)}${
-    session.waitingFor
-      ? ` · ${openLabel("waitingFor", session.waitingFor).replaceAll("_", " ")}`
-      : ""
+    session.waitingFor ? ` · ${waitingForLabel(session.waitingFor)}` : ""
   }`;
   const chipState = backgroundWait !== null ? "background" : session.state;
   if (session.attentionCount === 0) {

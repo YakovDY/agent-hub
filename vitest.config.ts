@@ -7,7 +7,9 @@ export default defineConfig({
     projects: [
       "packages/*",
       "e2e",
+      // The folders only: `examples/README.md` is not a project.
       "examples/*",
+      "!examples/*.md",
       "scripts/agent-drift",
       "scripts/guard",
       "scripts/release",
