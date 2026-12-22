@@ -1,0 +1,78 @@
+# The published release files on a real Windows: install, update, restart, and what the logon task
+# looks like after each step (2026-12-22: a PC lost its task between an update and a restart).
+# By hand only. A stand-in `claude.exe` that knows nothing; no real Claude Code, no signing key.
+name: Windows update
+
+on:
+  workflow_dispatch:
+    inputs:
+      from:
+        description: Version to install first
+        default: "0.2.7"
+      to:
+        description: Version to update to
+        default: "0.3.0"
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: powershell
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      FROM: ${{ inputs.from }}
+      TO: ${{ inputs.to }}
+    steps:
+      - name: Release files, a stand-in claude.exe, the scheduler's own log
+        run: |
+          $ErrorActionPreference = "Stop"
+          foreach ($v in $env:FROM, $env:TO) {
+            gh release download "v$v" --dir "$env:RUNNER_TEMP\r$v" --pattern "manifest.*" --pattern "*win32-x64.zip" --pattern "install.ps1"
+            if ($LASTEXITCODE) { throw "download of $v failed" }
+          }
+          $bin = "$HOME\.local\bin"; New-Item -ItemType Directory -Force $bin | Out-Null
+          Add-Type -OutputType ConsoleApplication -OutputAssembly "$bin\claude.exe" -TypeDefinition @"
+          using System;
+          static class P { static int Main(string[] a) {
+            string l = string.Join(" ", a);
+            if (l.Contains("--version")) { Console.WriteLine("2.1.355 (Claude Code)"); return 0; }
+            if (l.StartsWith("agents")) { Console.WriteLine("[]"); return 0; }
+            if (l.StartsWith("mcp add") || l.StartsWith("mcp remove")) return 0;
+            return 1;
+          } }
+          "@
+          wevtutil.exe set-log Microsoft-Windows-TaskScheduler/Operational /enabled:true
+      - name: Install, update, restart
+        run: |
+          $h = "$HOME\.agent-hub"; $hub = "$HOME\.local\bin\agent-hub.cmd"
+          $t = "agent-hub-core-" + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+          function Show($what) {
+            "---- $what $((Get-Date).ToString('s'))"
+            $q = cmd.exe /c "schtasks.exe /Query /TN $t /FO LIST 2>&1"; ($q | Select-String 'Status|ERROR') -join ' '
+            $s = Get-ScheduledTask -TaskName $t -ErrorAction SilentlyContinue; "Get-ScheduledTask: $(if ($s) { $s.State } else { 'none' })"
+            try { $m = Invoke-RestMethod http://127.0.0.1:47800/api/meta -TimeoutSec 5; "core $($m.coreVersion)" } catch { "core: no answer" }
+          }
+          cmd.exe /c "powershell -NoProfile -ExecutionPolicy Bypass -File $env:RUNNER_TEMP\r$env:FROM\install.ps1 -From $env:RUNNER_TEMP\r$env:FROM -Yes -NoOpen 2>&1"
+          Show "after install"
+          cmd.exe /c "$hub update --yes --from $env:RUNNER_TEMP\r$env:TO 2>&1"
+          Show "after update"
+          foreach ($i in 1..3) {
+            cmd.exe /c "$hub restart 2>&1"; "restart ${i}: exit $LASTEXITCODE"
+            Show "after restart $i"
+          }
+          Start-Sleep 20
+          Show "20 s later"
+          exit 0
+      - name: What the scheduler and the hub wrote
+        if: always()
+        run: |
+          Get-WinEvent -LogName Microsoft-Windows-TaskScheduler/Operational -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'agent-hub' } | Sort-Object TimeCreated | ForEach-Object { "$($_.TimeCreated.ToString('s')) $($_.Id) $(($_.Message -split "`n")[0])" }
+          foreach ($f in "update-run.log", "service.err.log") { "== $f"; Get-Content "$HOME\.agent-hub\logs\$f" -Tail 30 -ErrorAction SilentlyContinue }
+          "== core log"; Get-ChildItem "$HOME\.agent-hub\logs\core-*.jsonl" | Get-Content | Select-String 'core_|admin_listening|boot'
+          exit 0
