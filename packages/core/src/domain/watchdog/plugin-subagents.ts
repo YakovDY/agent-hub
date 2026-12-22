@@ -262,22 +262,33 @@ export class PluginSubagents {
 }
 
 /**
- * One `WatchdogApi` over two watchdogs: the sessions `isPrimary` names go to `primary`, every
- * other session to `plugins`. Summaries are merged in the order each one keeps (start time, id).
+ * One `WatchdogApi` over the watchdogs: the sessions `isPrimary` names go to `primary`, the ones
+ * `reported` serves (FB-83: their provider clocks them itself) to `reported`, every other session
+ * to `plugins`. Summaries are merged in the order each one keeps (start time, id).
  */
 export function routedWatchdog(options: {
   primary: WatchdogApi;
   plugins: WatchdogApi;
+  reported?: WatchdogApi & { serves(sessionId: string): boolean };
   isPrimary: (sessionId: string) => boolean;
 }): WatchdogApi {
-  const { primary, plugins, isPrimary } = options;
-  const of = (sessionId: string): WatchdogApi => (isPrimary(sessionId) ? primary : plugins);
+  const { primary, plugins, reported, isPrimary } = options;
+  const of = (sessionId: string): WatchdogApi => {
+    if (isPrimary(sessionId)) return primary;
+    return reported?.serves(sessionId) ? reported : plugins;
+  };
   const order = (a: SubagentSummary, b: SubagentSummary): number =>
     Date.parse(a.startedAt) - Date.parse(b.startedAt) ||
     (a.agentId < b.agentId ? -1 : a.agentId > b.agentId ? 1 : 0);
   return {
     counts: (sessionId) => of(sessionId).counts(sessionId),
-    summaries: (now) => [...primary.summaries(now), ...plugins.summaries(now)].sort(order),
+    summaries: (now) =>
+      [
+        ...primary.summaries(now),
+        // What the signs half kept from before a provider started to report is not shown twice.
+        ...plugins.summaries(now).filter((s) => !reported?.serves(s.sessionId)),
+        ...(reported?.summaries(now) ?? []),
+      ].sort(order),
     republish: (sessionId) => of(sessionId).republish(sessionId),
     askStatus: (sessionId, agentId) => of(sessionId).askStatus(sessionId, agentId),
     markFalseAlarm: (sessionId, agentId, episodeId, value) =>

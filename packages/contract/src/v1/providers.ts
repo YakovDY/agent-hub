@@ -13,6 +13,14 @@ export const ProviderCapabilities = z.object({
   subagents: z
     .object({
       watchdog: z.object({ signs: z.array(z.enum(["event", "output", "cpu"])) }).optional(),
+      /**
+       * FB-83: the agent runs its own watchdog and sends its verdicts (`subagent.report`); the
+       * hub clocks nothing. Never together with `watchdog`.
+       */
+      reported: z.literal(true).optional(),
+    })
+    .refine((subagents) => subagents.watchdog === undefined || subagents.reported === undefined, {
+      message: "watchdog and reported exclude each other",
     })
     .optional(),
   conversation: z

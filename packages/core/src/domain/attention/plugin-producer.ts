@@ -14,7 +14,9 @@
  *   again under its own id;
  * - at most `MAX_OPEN` open requests per plugin;
  * - the content (detail) lives in the store's memory and the store's detail column only while
- *   open; this class keeps no content of its own, only the plugin's `answerAtCode` per key.
+ *   open; this class keeps no content of its own, only the plugin's `answerAtCode` per key;
+ * - an `onDemand` request (FB-83) carries no content: its identity is session, agent, kind, tool
+ *   and `rev`, and the store asks for the detail when it needs it.
  *
  * Logs carry the provider id, the event name and a code, never keys, ids of unknown sessions or
  * content.
@@ -26,7 +28,7 @@ import {
   type AttentionSuggestion,
   ErrorCodes,
 } from "@agent-hub/contract";
-import type { EventData } from "@agent-hub/contract/provider/v2";
+import type { EventData, PluginAttentionDetail } from "@agent-hub/contract/provider/v2";
 import type { AttentionRow } from "../../store/attention.ts";
 import type { Roster } from "../roster.ts";
 import {
@@ -68,11 +70,31 @@ export function cutUtf8(text: string, maxBytes: number): { text: string; cut: bo
 
 type OpenData = EventData<"attention.open">;
 
+/** A plugin's content as the store shows it: the text cut to the limit, an unknown scope `other`. */
+export function detailOf(detail: PluginAttentionDetail): AttentionDetail {
+  const input = cutUtf8(detail.inputText, ATTENTION_INPUT_TEXT_BYTES);
+  const suggestions: AttentionSuggestion[] = detail.suggestions.map((s) => ({
+    suggestionId: s.suggestionId,
+    label: s.label,
+    scope: (SCOPES.has(s.scope) ? s.scope : "other") as AttentionSuggestion["scope"],
+    subject: s.subject,
+  }));
+  return {
+    title: null,
+    description: null,
+    inputText: input.text,
+    cut: input.cut,
+    questions: detail.questions,
+    suggestions,
+  };
+}
+
 /**
  * SHA-256 over what the user is asked to approve: session, agent, kind, tool and detail, and the
  * plugin's `rev` when it sends one (a request without a `rev` hashes as before P13).
  */
 export function contentHash(sessionId: string, data: OpenData): string {
+  const { detail } = data;
   return createHash("sha256")
     .update(
       JSON.stringify([
@@ -80,14 +102,18 @@ export function contentHash(sessionId: string, data: OpenData): string {
         data.agentId ?? null,
         data.kind,
         data.toolName,
-        data.detail.inputText,
-        data.detail.suggestions.map((s) => [s.suggestionId, s.label, s.scope, s.subject]),
-        data.detail.questions.map((q) => [
-          q.question,
-          q.header,
-          q.multiSelect,
-          q.options.map((o) => [o.label, o.description]),
-        ]),
+        ...(detail === undefined
+          ? ["onDemand"]
+          : [
+              detail.inputText,
+              detail.suggestions.map((s) => [s.suggestionId, s.label, s.scope, s.subject]),
+              detail.questions.map((q) => [
+                q.question,
+                q.header,
+                q.multiSelect,
+                q.options.map((o) => [o.label, o.description]),
+              ]),
+            ]),
         ...(data.rev === undefined ? [] : [data.rev]),
       ]),
       "utf8",
@@ -193,13 +219,6 @@ export class PluginAttention implements AttentionProducer {
       return;
     }
     const reopen = this.port.reopenCandidate(sessionId, data.key, sha, data.toolUseId ?? null);
-    const input = cutUtf8(data.detail.inputText, ATTENTION_INPUT_TEXT_BYTES);
-    const suggestions: AttentionSuggestion[] = data.detail.suggestions.map((s) => ({
-      suggestionId: s.suggestionId,
-      label: s.label,
-      scope: (SCOPES.has(s.scope) ? s.scope : "other") as AttentionSuggestion["scope"],
-      subject: s.subject,
-    }));
     if (data.answerAtCode !== undefined && data.answerAtCode !== null) {
       this.codes.set(data.key, data.answerAtCode);
     } else this.codes.delete(data.key);
@@ -216,15 +235,8 @@ export class PluginAttention implements AttentionProducer {
       toolUseId: data.toolUseId ?? null,
       channel,
       match: { promptId: null, inputSha256: sha, hostRequestId: data.key },
-      detail: {
-        title: null,
-        description: null,
-        inputText: input.text,
-        cut: input.cut,
-        questions: data.detail.questions,
-        suggestions,
-      },
-      stored: { input: {}, suggestions: null },
+      detail: data.detail === undefined ? null : detailOf(data.detail),
+      stored: data.detail === undefined ? null : { input: {}, suggestions: null },
       source: this.provider,
       logFields: { provider: this.provider },
     });

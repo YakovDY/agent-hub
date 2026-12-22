@@ -25,7 +25,8 @@ const ListQuery = z.object({
 /**
  * `GET /api/v1/attention` (summaries only, AD-51) and `GET /api/v1/attention/{attentionId}`
  * (the display detail while the request is open, else `detail: null`; 404
- * `attention_not_found` for an unknown id). Both need a paired device's token.
+ * `attention_not_found` for an unknown id). Both need a paired device's token. A request with
+ * its detail on demand (FB-83) asks its provider here; 503 `channel_failed` when it did not come.
  */
 export function registerAttentionRoutes(app: FastifyInstance, ctx: ApiContext): void {
   app.get<{ Querystring: Record<string, unknown> }>(
@@ -51,10 +52,13 @@ export function registerAttentionRoutes(app: FastifyInstance, ctx: ApiContext): 
     async (request): Promise<Attention> => {
       const { attentionId } = request.params;
       const found = AttentionId.safeParse(attentionId).success
-        ? ctx.attention.get(attentionId)
+        ? await ctx.attention.read(attentionId)
         : null;
       if (found === null) {
         throw new ApiError(404, ErrorCodes.attentionNotFound, "Unknown attention request.");
+      }
+      if (found === "unavailable") {
+        throw new ApiError(503, ErrorCodes.channelFailed, "The request's detail did not come.");
       }
       return found;
     },
