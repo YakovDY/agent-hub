@@ -29,12 +29,12 @@ The plugin imports types from `@agent-hub/contract/provider/v2` (and shared wire
 |---|---|
 | `id` | `^[a-z][a-z0-9-]{0,31}$`, unique among the connected plugins (the order in `providers` decides) |
 | `name` | 1 to 64 characters |
-| `version` | the plugin's own version (shown by `agent-hub status`/`doctor`) |
+| `version` | the plugin's own version (shown by `agent-hub status`) |
 | `api` | `2`, or `{min, max}`; the hub speaks 1 to 2; above that the plugin is switched off with `api_unsupported` |
 | `agent` | `{name, supported?}`: the agent CLI it drives and the version range it supports (for drift checks) |
 | `capabilities` | section 3 |
 | `texts` | catalogue `{code: {en, uk?}}`, at most 500 entries, each text at most 160 characters: reason codes, notices, option labels, answer places, check names. `en` is required; the web shows `uk`, then `en`, then the bare code |
-| `options` | a JSON-Schema subset describing `providerOptions.<id>` (the plugin validates its own options; `doctor` shows them) |
+| `options` | a JSON-Schema subset describing `providerOptions.<id>` (the plugin validates its own options). The hub only checks the shape of this description; showing the options in `agent-hub doctor` is not built |
 | `limits` | `{eventsPer10s}`: may only lower the hub's default of 1000 |
 | `projectMarkers` | up to 16 root-relative names or one-level globs (`.reference`, `REFERENCE.md`, `*.refagent`) that show a project is set up for this agent. The hub checks that a name exists in a registered project's root (nothing is opened or read, nothing recursive) and only ranks the agent first in the launch choice; it never hides one |
 
@@ -63,7 +63,7 @@ Three levels; a lower level can only narrow a higher one: plugin (`manifest.capa
 | `usage` | the usage indicator (a battery and a short label at the right of the chat header's first line, left of the status) and its panel. The indicator should be the session-limit share; when it is another window, say so in the label (at most 12 characters, e.g. `63% week`) |
 | `context` (`categories`) | the context-window ring in the chat (from `session.context`, right after the model chip); `categories` makes an exact value clickable: the popover reads `GET /api/v1/sessions/{id}/context` (op `session.contextDetail`, ids, labels and token counts only, no paths or tool names) on each opening. A value with `approximate: true` (estimated by the plugin from a transcript) shows "≈N%" with a tooltip and is never clickable. A session without `context` shows no ring |
 | `activity` (`toolErrors`, `background`) | the tool-error flinch, background-task markers |
-| `diagnose` | the plugin's checks in `agent-hub doctor` |
+| `diagnose` | nothing yet: the op is in the protocol, but no part of the hub calls it. `agent-hub doctor` shows the checks of a plugin's [setup module](#7a-set-up-and-check-the-agent-from-the-cli-optional-setup-module) only |
 
 Per session, `steer` (`message`, `interrupt`, `continue`, `stop`, `takeOver`, `model`, `effort`, `reason`, `settingsReason`) enables the controls of that session; `reason` and `settingsReason` are codes the web looks up in your `texts`. Nothing in the web checks which agent it is.
 
@@ -80,16 +80,16 @@ Every message is JSON only (no functions, `Date`, `Buffer`). Session ids inside 
 | `projects.set` (note) | `{projects[]}` (root, ignored folders, active) on every change | always | one-way |
 | `start` / `stop` | `{}` / `{graceMs}` | always | 10 s / grace |
 | `reconcile` | `{trigger: start\|wake, budgetMs}` to `{poll: ok\|failed\|skipped}` | inline plugins on `start` and `wake`; a worker only on `wake` (it sends its picture after `welcome`, so never on `start`) | the budget |
-| `session.message` | `{sessionId, text, attachments[], origin, hubMessageId}` to `{delivery, messageId}` | `message` | `hostCommandTimeoutMs` |
+| `session.message` | `{sessionId, text, attachments[], origin, hubMessageId}` to `{delivery, messageId}` | `message` | `hostCommandTimeoutMs` (default 5 s) plus 2 s |
 | `session.interrupt` | `{sessionId}` to `{delivery}` | `interrupt` | same |
 | `session.stop` | `{sessionId, interrupt}` to `{}` | `stop` | same |
-| `session.launch` | `{projectRoot, prompt, attachments[], title?, model?, effort?, options}` to `{sessionId}` | `launch` | `launchTimeoutMs` (default 20 s) |
+| `session.launch` | `{projectRoot, prompt, attachments[], title?, model?, effort?, options}` to `{sessionId}` | `launch` | `launchTimeoutMs` (default 20 s) plus 20 s |
 | `session.continue` | `{sessionId, text, attachments[], model?, effort?, options, takeOver?}` to `{sessionId}` | `continue` | same |
-| `session.setModel` | `{sessionId, model?, effort?}` to the applied `{model?, effort?}` | `models.switchRunning` | 5 s |
+| `session.setModel` | `{sessionId, model?, effort?}` to the applied `{model?, effort?}` | `models.switchRunning` | as `session.message` |
 | `session.forget` (note) | `{sessionId}`: the user removed it in the hub | always | one-way |
 | `attention.answer` | `{key, behavior, message?, answers?, suggestionId?, rev?}` to `{}`, `{gone: {code, resolvedBy}}` or `{failed: {why}}` | `attention` | 10 s |
 | `attention.detail` | `{key, rev?}` to `{detail}` or `{gone: true}` | `attention` (only for `onDemand` requests) | 10 s |
-| `subagent.ask` | `{sessionId, agentId}` to `{delivery, messageId}` | `subagents.reported` | `hostCommandTimeoutMs` |
+| `subagent.ask` | `{sessionId, agentId}` to `{delivery, messageId}` | `subagents.reported` | as `session.message` |
 | `subagent.falseAlarm` | `{sessionId, agentId, episodeId, value}` to `{}` | `subagents.reported` | 10 s |
 | `conversation.page` | `{sessionId, agentId?, before?, after?, limit}` to a `ConversationPage` | `conversation` | 10 s |
 | `conversation.outline` | `{sessionId, q?}` to a `ConversationOutline` | `conversation.outline` | 10 s |
@@ -100,7 +100,9 @@ Every message is JSON only (no functions, `Date`, `Buffer`). Session ids inside 
 | `launch.describe` | `{projectRoot}` to `{available, reasonCode?, options[], warningCode?, folderTrust?}` | `launch` | 3 s |
 | `usage.refresh` | `{}` to a `UsageSnapshot` or null | `usage` | 15 s |
 | `session.contextDetail` | `{sessionId}` to `{categories[]}` or null | `context.categories` | 5 s |
-| `diagnose` | `{}` to `{checks[]}` | `diagnose` | 30 s |
+| `diagnose` | `{}` to `{checks[]}` | `diagnose` (no caller yet) | 30 s |
+
+The two times with "plus" are reserves of the hub: its limit is longer than the one you were given, so that your own error arrives instead of the hub's timeout.
 
 An op your plugin does not define answers `unknown_op`, which the hub treats as "capability absent". `defineProvider()` does this for you.
 
@@ -240,7 +242,7 @@ In `config.json` (`~/.agent-hub/config.json`):
 - **Start.** The worker sends `hello`; the hub validates the manifest and the version, answers with the `welcome` note, then `start` (10 s). After a core restart a plugin's sessions are asleep until it reports them again, so send the full picture after `welcome`: every open session, then its open requests, then its running subagents.
 - **Health.** The hub pings a worker every 30 s (5 s to answer); three misses count as a crash.
 - **Crash.** A v2 worker is restarted after 1 s, 5 s and 30 s, its sessions asleep meanwhile (state `restarting`). A fourth crash within 10 minutes switches it off with `crash_loop`.
-- **Switch-off for good** (one `provider_off {index, provider, reason}` log line, its sessions go asleep, restart the core to try again): `bad_hello` (invalid manifest), `id_taken` (id already used by an earlier entry, or `claude`), `api_unsupported`, `flood` (more than 1000 events within 10 s; the rest is dropped unparsed), `crash_loop`, `start_timeout`, `start_failed` (the plugin answered `start` with an error).
+- **Switch-off for good** (one `provider_off {index, provider, reason}` log line, its sessions go asleep, restart the core to try again): `bad_hello` (invalid manifest), `id_taken` (id already used by an earlier entry, or `claude`), `api_unsupported`, `flood` (more than 1000 events within 10 s; the rest is dropped unparsed), `crash_loop`, `start_timeout`, `start_failed` (the plugin answered `start` with an error), `resolve_failed` (a package name in `providers` is not found), `prepare_failed` (a first-party plugin could not take its resources; a plugin of your own never gets it), `error` and `exit` (the worker threw or ended before its `hello`, for example because an absolute path does not exist).
 - **Stop.** The hub sends `stop {graceMs}`, then ends the worker after 1 s.
 
 ### Projects of another computer
