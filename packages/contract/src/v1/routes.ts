@@ -230,6 +230,12 @@ const PageQuery = z.object({
 const ListingQuery = z.object({
   refresh: flag("`1`: read the list again now instead of using the cached one."),
   provider: text("Whose list to read; default: the project's own provider.").optional(),
+  agent: text(
+    "For a project of another computer: which of its agents' list; default: its first one. 422 for a project of this one.",
+  ).optional(),
+  sessionId: text(
+    "For a project of another computer: the session that asks; its agent's list is read. Ignored for a project of this one.",
+  ).optional(),
 });
 
 /** What the provider behind a session or project may answer. */

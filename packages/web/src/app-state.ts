@@ -10,6 +10,8 @@ import { type SessionState, session } from "./auth/session.ts";
 import { browserNotifierDeps, DesktopNotifier } from "./notify/desktop.ts";
 import { browserPushApi, PushAlerts } from "./notify/push.ts";
 import { isPhonePath } from "./phone/routes.ts";
+import { effectiveProviders } from "./providers/capabilities.ts";
+import { projectTitleById } from "./providers/machines.ts";
 import { navigate } from "./router.ts";
 import { isProjectActive } from "./state/inactive.ts";
 import { type RosterState, RosterStore } from "./state/roster.ts";
@@ -54,8 +56,10 @@ export const desktopNotifier = new DesktopNotifier(
     enabled: () => session.notifyStored(),
     // One alert per device: a device the core holds a push subscription for shows none itself.
     pushCovered: () => session.corePush() === "on",
-    projectName: (projectId) =>
-      roster.getState().projects.find((p) => p.projectId === projectId)?.name ?? null,
+    projectName: (projectId) => {
+      const { projects, providers } = roster.getState();
+      return projectTitleById(projects, effectiveProviders(providers), projectId);
+    },
     projectActive: (projectId) => isProjectActive(roster.getState().projects, projectId),
     open: (path) => {
       window.focus();

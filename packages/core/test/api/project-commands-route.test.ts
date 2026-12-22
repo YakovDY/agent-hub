@@ -123,4 +123,41 @@ describe("project commands route (FB-45)", () => {
     commands.mockRestore();
     models.mockRestore();
   });
+
+  it("FB-83 R7: says which agent of another computer is meant, never for a project here", async () => {
+    const asked: unknown[] = [];
+    vi.spyOn(api.commands, "getByCwd").mockImplementation(async (_cwd, options) => {
+      asked.push(options);
+      return { source: "none", fetchedAt: null, commands: [] };
+    });
+    vi.spyOn(api.models, "get").mockImplementation(async (_cwd, options) => {
+      asked.push(options);
+      return { source: "none", fetchedAt: null, models: [], defaultEffort: null };
+    });
+    const read = async (route: string, query: string) =>
+      (
+        await client.http({
+          method: "GET",
+          url: `/api/v1/projects/${projectId}/${route}?${query}`,
+          token: client.token ?? "",
+        })
+      ).status;
+    for (const route of ["models", "commands"]) {
+      expect(await read(route, "agent=codex")).toBe(422);
+      expect(await read(route, "sessionId=abc")).toBe(200);
+      expect(asked.at(-1)).not.toHaveProperty("sessionId");
+    }
+    api.db
+      .prepare("UPDATE projects SET owner = 'pc', remote_id = 'x', root_path = ? WHERE id = ?")
+      .run("pc::C:\\work\\shop", projectId);
+    for (const route of ["models", "commands"]) {
+      expect(await read(route, "agent=codex&sessionId=pc:p.codex.abc")).toBe(200);
+      expect(asked.at(-1)).toMatchObject({
+        provider: "pc",
+        agent: "codex",
+        sessionId: "pc:p.codex.abc",
+      });
+      expect(await read(route, "agent=no%20such")).toBe(400);
+    }
+  });
 });

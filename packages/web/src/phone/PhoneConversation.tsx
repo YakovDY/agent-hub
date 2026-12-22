@@ -148,7 +148,7 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
           projectName={projectName}
           projectColor={project?.color}
           machineLabel={machine?.label}
-          usage={<UsageIndicator provider={provider} store={usageStore} />}
+          usage={<UsageIndicator provider={provider} providers={providers} store={usageStore} />}
         >
           {rosterSession ? (
             <RenameableHeading

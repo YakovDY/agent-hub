@@ -4,7 +4,8 @@
  * the session route: one listing run per cwd, cached per cwd, memory only, never logged.
  * `?provider=<id>` (FB-49 P14) reads that agent's list; a malformed id is 400 `bad_request`, a
  * provider that is not connected the empty `source: "none"` answer, one without the capability the
- * gateway's 422 `unsupported`. 404 `project_not_found` for an unknown project. Same read auth as the other read routes.
+ * gateway's 422 `unsupported`. For a project of another computer `?agent=` or `?sessionId=`
+ * (FB-83 R7) says which of its agents' list is read. 404 `project_not_found` for an unknown project. Same read auth as the other read routes.
  */
 import {
   ErrorCodes,
@@ -24,14 +25,22 @@ import {
 import { ApiError } from "./errors.ts";
 import { requireToken } from "./request-auth.ts";
 import type { ApiContext } from "./server.ts";
+import type { ListingOptions } from "./steer-ports.ts";
 
 /** FB-49 P14: `?provider=<id>` names whose list is read; absent is Claude's (today's answer). */
 const ProviderQuery = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/);
 
-function providerOf(query: { provider?: string }): string | undefined {
-  if (query.provider === undefined) return undefined;
-  const parsed = ProviderQuery.safeParse(query.provider);
-  if (!parsed.success) throw new ApiError(400, ErrorCodes.badRequest, "Invalid provider.");
+interface Listing {
+  refresh?: string;
+  provider?: string;
+  agent?: string;
+  sessionId?: string;
+}
+
+function idOf(value: string | undefined, name: string): string | undefined {
+  if (value === undefined) return undefined;
+  const parsed = ProviderQuery.safeParse(value);
+  if (!parsed.success) throw new ApiError(400, ErrorCodes.badRequest, `Invalid ${name}.`);
   return parsed.data;
 }
 
@@ -43,37 +52,46 @@ function providerOf(query: { provider?: string }): string | undefined {
 function listingFor(
   ctx: ApiContext,
   project: ProjectRow,
-  named: string | undefined,
-): { root: string; provider: string | undefined; trusted: boolean } {
+  query: Listing,
+): { root: string; options: ListingOptions } {
+  const named = idOf(query.provider, "provider");
+  const agent = idOf(query.agent, "agent");
   const owner = ownerOfRow(project);
   const machine = (id: string) =>
     ctx.providers?.().some((info) => info.id === id && info.machine !== undefined) === true;
-  if (named !== undefined && (owner !== null ? named !== owner : machine(named))) {
+  if (
+    (named !== undefined && (owner !== null ? named !== owner : machine(named))) ||
+    // FB-83 R7: only another computer has agents behind one provider.
+    (agent !== undefined && owner === null)
+  ) {
     throw new ApiError(422, ErrorCodes.unsupported, "The provider cannot read this project.", {
       reason: "provider_unavailable",
     });
   }
+  const provider = owner ?? named;
   return {
     root: ownerPath(project),
-    provider: owner ?? named,
-    // FB-95: the core's own records only, no call to the plugin.
-    trusted: owner === null && folderTrustKnown(ctx.db, project.id),
+    options: {
+      refresh: query.refresh === "1",
+      // FB-95: the core's own records only, no call to the plugin.
+      trusted: owner === null && folderTrustKnown(ctx.db, project.id),
+      ...(provider === undefined ? {} : { provider }),
+      ...(agent === undefined ? {} : { agent }),
+      // A session of this computer's project changes nothing.
+      ...(owner === null || !query.sessionId ? {} : { sessionId: query.sessionId }),
+    },
   };
 }
 
 export function registerProjectCommandsRoute(app: FastifyInstance, ctx: ApiContext): void {
-  app.get<{ Params: { projectId: string }; Querystring: { refresh?: string; provider?: string } }>(
+  app.get<{ Params: { projectId: string }; Querystring: Listing }>(
     "/api/v1/projects/:projectId/commands",
     { onRequest: requireToken(ctx) },
     async (request): Promise<SessionCommands> => {
       const project = getProject(ctx.db, request.params.projectId);
       if (project === null) throw new ApiError(404, ErrorCodes.projectNotFound, "Unknown project.");
-      const { root, provider, trusted } = listingFor(ctx, project, providerOf(request.query));
-      return ctx.commands.getByCwd(root, {
-        refresh: request.query.refresh === "1",
-        trusted,
-        ...(provider === undefined ? {} : { provider }),
-      });
+      const { root, options } = listingFor(ctx, project, request.query);
+      return ctx.commands.getByCwd(root, options);
     },
   );
 }
@@ -85,18 +103,14 @@ export function registerProjectCommandsRoute(app: FastifyInstance, ctx: ApiConte
  * the user's retry) lists again at once, past the failure back-off (both routes).
  */
 export function registerProjectModelsRoute(app: FastifyInstance, ctx: ApiContext): void {
-  app.get<{ Params: { projectId: string }; Querystring: { refresh?: string; provider?: string } }>(
+  app.get<{ Params: { projectId: string }; Querystring: Listing }>(
     "/api/v1/projects/:projectId/models",
     { onRequest: requireToken(ctx) },
     async (request): Promise<ProjectModels> => {
       const project = getProject(ctx.db, request.params.projectId);
       if (project === null) throw new ApiError(404, ErrorCodes.projectNotFound, "Unknown project.");
-      const { root, provider, trusted } = listingFor(ctx, project, providerOf(request.query));
-      return ctx.models.get(root, {
-        refresh: request.query.refresh === "1",
-        trusted,
-        ...(provider === undefined ? {} : { provider }),
-      });
+      const { root, options } = listingFor(ctx, project, request.query);
+      return ctx.models.get(root, options);
     },
   );
 }

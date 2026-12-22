@@ -41,6 +41,13 @@ import {
   watchFailedList,
 } from "./project-models.ts";
 
+type LoadModels = (
+  projectId: string,
+  provider?: string,
+  refresh?: boolean,
+  sessionId?: string,
+) => Promise<ProjectModels>;
+
 type Listing =
   | { status: "loading" }
   | { status: "failed" }
@@ -55,8 +62,9 @@ type Listing =
 function useModelList(
   projectId: string,
   enabled: boolean,
-  load: (projectId: string, provider?: string, refresh?: boolean) => Promise<ProjectModels>,
+  load: LoadModels,
   provider: string | undefined,
+  sessionId: string | undefined,
 ): { listing: Listing; retry: () => void; retryQuietly: () => void } {
   const [listing, setListing] = useState<Listing>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
@@ -73,10 +81,11 @@ function useModelList(
         tries: autoTries,
         projectId,
         provider,
+        sessionId,
         countTry: () => setAutoTries((n) => n + 1),
         reload,
       }),
-    [enabled, failed, autoTries, projectId, provider],
+    [enabled, failed, autoTries, projectId, provider, sessionId],
   );
   // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` re-runs the load
   useEffect(() => {
@@ -85,7 +94,11 @@ function useModelList(
     const refresh = refreshNext.current;
     refreshNext.current = false;
     setListing({ status: "loading" });
-    load(projectId, provider, refresh).then(
+    const read =
+      sessionId === undefined
+        ? load(projectId, provider, refresh)
+        : load(projectId, provider, refresh, sessionId);
+    read.then(
       (models) =>
         live &&
         setListing(models.source === "none" ? { status: "failed" } : { status: "ready", models }),
@@ -94,15 +107,15 @@ function useModelList(
     return () => {
       live = false;
     };
-  }, [projectId, enabled, load, provider, attempt]);
+  }, [projectId, enabled, load, provider, sessionId, attempt]);
   return {
     listing,
     retry: () => {
       refreshNext.current = true;
-      forgetProjectModels(projectId, provider);
+      forgetProjectModels(projectId, provider, sessionId);
       reload();
     },
-    retryQuietly: () => retryOnOpen({ failed, projectId, provider, reload }),
+    retryQuietly: () => retryOnOpen({ failed, projectId, provider, sessionId, reload }),
   };
 }
 
@@ -127,7 +140,7 @@ export interface SessionModelChipProps {
   onApplied: () => void;
   /** The inline message under the composer; null clears it. */
   onError: (message: string | null) => void;
-  loadModels?: (projectId: string, provider?: string, refresh?: boolean) => Promise<ProjectModels>;
+  loadModels?: LoadModels;
   switchModel?: (
     sessionId: string,
     change: { model?: string | null; effort?: EffortLevel | null },
@@ -161,6 +174,8 @@ export function SessionModelChip({
     mode !== "hidden",
     loadModels,
     requestProviderId(provider),
+    // FB-83 R7: on another computer the list is the one of this session's agent.
+    provider.machine === undefined ? undefined : session.sessionId,
   );
   const models = listing.status === "ready" ? listing.models : EMPTY_MODELS;
 

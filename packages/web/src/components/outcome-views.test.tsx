@@ -16,7 +16,7 @@ import {
 import { continueFailureText } from "../pages/continueFailure.ts";
 import { HistoryList, historyKey, rowAgent } from "../pages/HistoryPage.tsx";
 import {
-  isFirstAgent,
+  chosenAgent,
   type LaunchChoice,
   LaunchForm,
   launchView,
@@ -234,11 +234,10 @@ describe("the launch form of another computer's project", () => {
     expect(ids({})).toEqual(["agent", "claude.permissions", "shared"]);
     expect(ids({ agent: "codex" })).toEqual(["agent", "codex.sandbox", "shared"]);
     expect(visibleOptions([d("a.b")], {})).toHaveLength(1);
-    // The model and command lists are the first agent's: they are not offered for another one.
-    expect(isFirstAgent(all, {})).toBe(true);
-    expect(isFirstAgent(all, { agent: "claude" })).toBe(true);
-    expect(isFirstAgent(all, { agent: "codex" })).toBe(false);
-    expect(isFirstAgent([d("a.b")], {})).toBe(true);
+    // Whose model and command lists the form reads.
+    expect(chosenAgent(all, {})).toBe("claude");
+    expect(chosenAgent(all, { agent: "codex" })).toBe("codex");
+    expect(chosenAgent([d("a.b")], {})).toBeUndefined();
   });
 });
 

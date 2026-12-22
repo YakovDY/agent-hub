@@ -75,6 +75,35 @@ export function projectTitle(
   return machine?.label ? `${project.name} · ${machine.label}` : project.name;
 }
 
+/** `projectTitle` of a project by its id; null for one the roster does not hold. */
+export function projectTitleById(
+  projects: readonly Pick<Project, "projectId" | "name" | "provider">[],
+  providers: readonly WebProvider[],
+  projectId: string,
+): string | null {
+  const project = projects.find((p) => p.projectId === projectId);
+  return project ? projectTitle(project, projectMachine(providers, project)) : null;
+}
+
+/**
+ * FB-83 R7: the providers that may read the same account on another computer: for this hub's own
+ * provider the computers, for a computer every other one. Only those that report usage.
+ */
+export function sameAccountCandidates(
+  providers: readonly WebProvider[],
+  provider: WebProvider | undefined,
+): readonly string[] {
+  if (provider === undefined) return [];
+  return providers
+    .filter(
+      (other) =>
+        other.id !== provider.id &&
+        can(other, "usage") &&
+        (provider.machine !== undefined || other.machine !== undefined),
+    )
+    .map((other) => other.id);
+}
+
 /** The computer's name in a sentence, also in the moment when its provider is already gone. */
 export function machineName(machine: ProjectMachine): string {
   return machine.label || t("machines.unnamed");
