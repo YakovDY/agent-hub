@@ -566,7 +566,9 @@ describe.skipIf(process.platform === "win32")(
       await online();
       const film = upload({ name: "stuck.mp4", size: 200 * MB });
       film.answer.catch(() => {});
-      await until("under way", async () => film.sent() > 0);
+      // Over there, not only on the way: a hub stopped before it made the file would make it
+      // after the check below that nothing is left.
+      await until("under way", async () => uploadsThere().some((one) => one.endsWith("stuck.mp4")));
       const there = b.core.child.pid as number;
       process.kill(there, "SIGSTOP");
       try {
