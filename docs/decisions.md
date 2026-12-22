@@ -2,6 +2,14 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-22 — FB-83 R4 built: reading and answering across two hubs
+
+- **A request's `rev` is its id on the other hub**, not id plus opening time as the stage plan had it. A hub opens a request again under its id only with the same content, and its own web answers by id alone; with the time in the `rev`, a restart of the other hub replaced the card here (the old one "gone", a new one with a new push). The command id of an answer still holds the opening time, so a request that opened again there takes a new command.
+- **Offline requests stay, for machines only.** A session that falls asleep because its computer is away keeps its open requests (`machine_offline`, not answerable). A plugin that goes off still ends them; the restarted plugin opens them again under the same ids.
+- **Absence is not an answer.** A request missing from the mirror (which drops what it cannot read) is looked up on the other hub before it is resolved, read or answered.
+- **The link has its own event budgets** below the core's flood limit; the capabilities of a machine are static (not the union of the other hub's providers).
+- Accepted limits: a restart of this hub while the other is away drops its cards until it returns; a request that goes offline within the push delay is not pushed; an answer with an unknown outcome that did arrive shows as "answered elsewhere".
+
 ## 2026-12-22 — FB-83 R3 review: what counts as deleted there, and what is seen
 
 - **A project is deleted here only on proof.** A `projects.report` is `complete` only when every project of the other hub could be read; one unreadable project (a newer hub, a broken answer) deletes nothing, because a deletion takes the user's name, colour and sessions with it.
