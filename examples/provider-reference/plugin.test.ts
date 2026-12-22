@@ -106,6 +106,8 @@ describe("reference plugin", { timeout: 30_000 }, () => {
     });
     await until("boots", () => events("storage.put").length > 0);
     expect(events("storage.put")[0]).toEqual({ key: "boots", value: 3 });
+    // As the core does: `start` answers once the agent link is up.
+    expect((await call("start", {})).ok).toBe(true);
   });
 
   it("launches, steers, answers and reads one session through every op", async () => {
