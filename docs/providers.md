@@ -79,7 +79,7 @@ Every message is JSON only (no functions, `Date`, `Buffer`). Session ids inside 
 | `sessions.resend` (note) | `{sessionIds[]}` (1 to 500 own ids): the core could not apply those sessions' last `session.batch` items; send each again, whole (every field, as a first item). Asked once per session until an apply of it succeeds, never while the core stops | always (a plugin may ignore it) | one-way |
 | `projects.set` (note) | `{projects[]}` (root, ignored folders, active) on every change | always | one-way |
 | `start` / `stop` | `{}` / `{graceMs}` | always | 10 s / grace |
-| `reconcile` | `{trigger: start\|wake, budgetMs}` to `{poll: ok\|failed\|skipped}` | inline plugins on `start` and `wake`; a worker only on `wake` (it sends its picture after `welcome`, so never on `start`) | the budget |
+| `reconcile` | `{trigger: start\|wake, budgetMs}` to `{poll: ok\|failed\|skipped}` | inline plugins on `start` and `wake`; a worker on `wake`, and on `start` only with `resume` (see section 7) | the budget |
 | `session.message` | `{sessionId, text, attachments[], origin, hubMessageId, commandId?}` to `{delivery, messageId}` | `message` | `hostCommandTimeoutMs` (default 5 s) plus 2 s |
 | `session.interrupt` | `{sessionId, commandId?}` to `{delivery}` | `interrupt` | same |
 | `session.stop` | `{sessionId, interrupt, commandId?}` to `{}` | `stop` | same |
