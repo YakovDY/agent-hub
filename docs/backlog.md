@@ -530,7 +530,7 @@ From the user's recording: in a project with no agents, opening the project's ac
 
 From the user: the agent in Lumen ("Планове оновлення") loads a tool, loads a monitor, and its slime plays the idle animation. Tie this to an existing animation or a new one.
 
-Checked on 2026-12-11 (orchestrator): the agent ran `ToolSearch select:Monitor` (0.25 s, shown as `think`), one `Bash` check of a long updater script started outside the turn, then ended its turn with "Baseline ще виконується… Продовжу, щойно він завершиться". It never called `Monitor`, a background `Bash` or `ScheduleWakeup`, so nothing will wake it: the session is truly `idle`, and the slime is right. The user's need still stands: an agent that has armed something that will wake it should look different from one that waits for the user.
+Checked on 2026-12-11 (orchestrator): the agent ran `ToolSearch select:Monitor` (0.25 s, shown as `think`), one `Bash` check of a long updater script started outside the turn, then ended its turn saying it would continue once the check finished. It never called `Monitor`, a background `Bash` or `ScheduleWakeup`, so nothing will wake it: the session is truly `idle`, and the slime is right. The user's need still stands: an agent that has armed something that will wake it should look different from one that waits for the user.
 
 Plan: (1) a short spike on how the core can see a session's pending background work (background `Bash` and `Monitor` tasks and their task notifications, `ScheduleWakeup` and `/loop` wakeups, from hooks or the transcript); (2) a new activity, for example `waiting_background` (an idle session with pending background work, with the time it expects to wake when known), shown in the sidebar ("чекає фонову задачу") and on the meadow with the existing `sub-silent` hourglass art scaled for a main slime, or a new animation if the user picks one; (3) optionally an `idle` session whose last message promises to continue with nothing armed is flagged as a hint ("обіцяв продовжити, але нічого не чекає").
 
@@ -644,7 +644,7 @@ From the user: redesign the metrics page; show some figures as charts. Design fi
 
 ## FB-75 — Composer, change items and menu polish (2026-12-15)
 
-From the user, with screenshots (`_bmad-output/initiative-agent-hub-mvp/feedback/fb-75-*.png`): (1) the "Зусилля змінено" pills look ragged next to the design (uneven widths, the time wraps to a second line); (2) the model picker opened from the chat chip is clipped by the conversation area, so the model list cannot be seen; (3) a horizontal scrollbar appears under the composer; (4) "Надіслати", "Перервати" and "Зупинити" are large text buttons that do not fit one row with the paperclip and the chip — make them intuitive icon buttons with the name shown on hover (tooltip); (5) the "⋯" row-menu items ("Перейменувати", "Прибрати") are centred — align them left. The user suspects the implementer model was too weak for the visual detail; build this one with Opus.
+From the user, with screenshots (not published): (1) the "Зусилля змінено" pills look ragged next to the design (uneven widths, the time wraps to a second line); (2) the model picker opened from the chat chip is clipped by the conversation area, so the model list cannot be seen; (3) a horizontal scrollbar appears under the composer; (4) "Надіслати", "Перервати" and "Зупинити" are large text buttons that do not fit one row with the paperclip and the chip — make them intuitive icon buttons with the name shown on hover (tooltip); (5) the "⋯" row-menu items ("Перейменувати", "Прибрати") are centred — align them left. The user suspects the implementer model was too weak for the visual detail; build this one with Opus.
 
 ## FB-76 — Chart tooltips above everything (2026-12-15)
 
@@ -652,7 +652,7 @@ From the user (screenshot `_bmad-output/initiative-agent-hub-mvp/feedback/fb-76-
 
 ## FB-77 — No horizontal scroll in the sidebar (2026-12-15)
 
-From the user (screenshot `_bmad-output/initiative-agent-hub-mvp/feedback/fb-77-launch-overflow.png`): a long prompt (code lines) on the launch page grows the prompt box past the card, the "Дозволи" field overflows too, and the whole sidebar gets a horizontal scrollbar. Cause (orchestrator): the prompt textarea uses `field-sizing: content`, which sizes the width to the content as well as the height. The user proposed auto-widening the sidebar when a horizontal scroll appears (only on opening a session or a paste, never overriding a width the user set) and asked for other options. Orchestrator's recommendation, built first: fix the cause — nothing may make the sidebar scroll sideways (text wraps, fields and rows never exceed the card, wide content such as code blocks and tables scrolls inside its own block); auto-widening stays an option for the user to decide after seeing the fix.
+From the user (screenshot not published): a long prompt (code lines) on the launch page grows the prompt box past the card, the "Дозволи" field overflows too, and the whole sidebar gets a horizontal scrollbar. Cause (orchestrator): the prompt textarea uses `field-sizing: content`, which sizes the width to the content as well as the height. The user proposed auto-widening the sidebar when a horizontal scroll appears (only on opening a session or a paste, never overriding a width the user set) and asked for other options. Orchestrator's recommendation, built first: fix the cause — nothing may make the sidebar scroll sideways (text wraps, fields and rows never exceed the card, wide content such as code blocks and tables scrolls inside its own block); auto-widening stays an option for the user to decide after seeing the fix.
 
 ## FB-79 — Composer drafts per session (2026-12-15)
 
@@ -838,7 +838,7 @@ From the user, checking the first stage of FB-83 with the PC paired: the project
 
 From the user: a README that describes the project and its advantages over similar projects; READMEs in every part where users will build their own things, first of all a detailed guide to writing a plugin for another LLM, written for a person who does it by hand; the project ready to be opened. The repository was public for a short time on 2026-12-22 and is private again.
 
-Found in the first scan: a real screenshot with a client's name and code (`feedback/fb-77-launch-overflow.png`), clients' project names in docs, backlog and mock-ups, the author's work email in every commit, a Tailscale host name in one old revision, no licence. No keys or tokens by known patterns. Not looked at yet: the other raw screenshots, `spikes/*/out`.
+The first scan found private data in the tracked files (screenshots of real sessions, names of other projects, user names in paths) and in the history, and no licence. No keys or tokens by known patterns. In the tracked files of the current revision it was removed or replaced with invented values on 2026-12-22; a screenshot mentioned in an older entry may no longer be in the repository.
 
 Order: files first, then a cleaned copy of the history prepared beside the repository (nothing pushed), a second scan of that copy, then the user's word for the push, the old branches and the releases.
 

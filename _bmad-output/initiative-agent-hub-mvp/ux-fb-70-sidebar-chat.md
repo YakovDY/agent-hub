@@ -80,7 +80,7 @@ Row 1 carries five things and row 2 three; the long-lived parts (tabs) sit on th
 ```
 ┌──────────────────────────────────────────────────────┐
 │ ● plan-r2.md для runtime-upgrade: перенесення     [⋯] │  line 1–2: title, wraps, clamp 2
-│   модулів звітів на нову версію             │
+│   модулів звітів на нову версію                      │
 │   [! чекає · дозвіл 1]  пише · Edit · 12 с      ▣   │  meta: state, activity, time, origin
 │   ▸ 4 субагенти                                     │  subagent / background lines (as today)
 └──────────────────────────────────────────────────────┘
@@ -102,7 +102,7 @@ Grid: `grid-template-columns: 10px minmax(0, 1fr) auto` with gap `0 var(--space-
 
 ```
 ┌ ▌ OrionMarket — маркетплейс садового інвентарю  (3)   ◯━  [＋|▾] ┐
-│   та декору                                                │
+│   та декору                                                     │
 ```
 
 - Name wraps to at most 2 lines (clamp 2, `overflow-wrap: anywhere`), full name and root path in the tooltip (`"<name>\n<root path>"`).
@@ -120,9 +120,9 @@ One line: the attention link (as today, only when requests wait) on the left; "�
 ```
 ┌──────────────────────────────────────────────────────┐
 │ [←]  ● OrionMarket — маркетплейс        [● активна] │ crumb wraps; live chip at its end
-│        садового інвентарю та декору                    │
+│        садового інвентарю та декору                  │
 │      Fix flaky login e2e tests in Playwright      │ title 16 px/700, wraps, clamp 3
-│      after the auth library upgrade               │
+│      after the auth library upgrade                  │
 ├──────────────────────────────────────────────────────┤
 │ [Розмова|Сторож]              [↑][↓] [Інструменти ▾] │ row 2 toolbar, wraps when narrow
 └──────────────────────────────────────────────────────┘
