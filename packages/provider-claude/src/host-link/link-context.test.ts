@@ -5,8 +5,8 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { join } from "node:path";
-import type { ContextFrame } from "@agent-hub/contract/host";
 import { createLogger } from "@agent-hub/core/internal/log";
+import type { ContextFrame } from "@agent-hub/session-host/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import type { HostSignal } from "../signals.ts";
 import { HostLinks } from "./link.ts";

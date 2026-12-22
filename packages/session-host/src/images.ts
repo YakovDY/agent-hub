@@ -7,8 +7,8 @@
 import { constants } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { sep } from "node:path";
-import { HOST_IMAGE_MAX_BYTES } from "@agent-hub/contract/host";
 import { fileGuard } from "@agent-hub/platform/fs";
+import { HOST_IMAGE_MAX_BYTES } from "./protocol/v1.ts";
 
 export type ImageMediaType = "image/png" | "image/jpeg" | "image/gif" | "image/webp";
 

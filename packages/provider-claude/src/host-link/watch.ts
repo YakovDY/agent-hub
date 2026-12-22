@@ -30,7 +30,6 @@
 import { execFile } from "node:child_process";
 import { type FSWatcher, readdirSync, watch } from "node:fs";
 import { join } from "node:path";
-import { HostSessionId, hostSocketName } from "@agent-hub/contract/host";
 import { type Clock, stampOf, systemClock } from "@agent-hub/platform/clock";
 import { ipc as defaultIpc, type Ipc } from "@agent-hub/platform/ipc";
 import {
@@ -40,6 +39,7 @@ import {
 } from "@agent-hub/platform/lifecycle";
 import type { Logger } from "@agent-hub/platform/log";
 import { osKind } from "@agent-hub/platform/os";
+import { HostSessionId, hostSocketName } from "@agent-hub/session-host/protocol";
 import { isAlive as defaultIsAlive } from "../process-probe.ts";
 import type { HostSignal } from "../signals.ts";
 import { type HostLinks, LinkError } from "./link.ts";

@@ -11,9 +11,9 @@
  * Memory only (the windows are the one stored thing); logs carry error names only.
  */
 import type { ContextCategory, SessionContext } from "@agent-hub/contract";
-import type { ContextFrame } from "@agent-hub/contract/host";
 import { PROVIDER_V2_LIMITS } from "@agent-hub/contract/provider/v2";
 import type { Logger } from "@agent-hub/platform/log";
+import type { ContextFrame } from "@agent-hub/session-host/protocol";
 import type { ContextReading } from "./transcript.ts";
 import { ContextWindows } from "./windows.ts";
 

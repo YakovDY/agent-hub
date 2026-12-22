@@ -6,8 +6,8 @@
  * snapshot only in the core's memory. Logs carry result codes only (AD-105).
  */
 import type { UsageSnapshot } from "@agent-hub/contract";
-import type { RateLimitWindow } from "@agent-hub/contract/host";
 import type { Logger } from "@agent-hub/platform/log";
+import type { RateLimitWindow } from "@agent-hub/session-host/protocol";
 import { buildSnapshot, mergeRateLimit } from "./snapshot.ts";
 import type { RawUsage, RawWindow, ReadUsage } from "./source.ts";
 

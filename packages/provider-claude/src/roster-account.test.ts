@@ -4,8 +4,8 @@
  * "not signed in" off every other session.
  */
 import { Session } from "@agent-hub/contract";
-import type { ReadyFrame } from "@agent-hub/contract/host";
 import { Membership } from "@agent-hub/core/internal/domain/membership";
+import type { ReadyFrame } from "@agent-hub/session-host/protocol";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { claudeRoster } from "../../core/test/support/claude-roster.ts";
 import type { HookEventName, HookMeta } from "./hook-ingress/meta.ts";

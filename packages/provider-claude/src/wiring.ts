@@ -17,11 +17,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { EventTypes, toTime } from "@agent-hub/contract";
-import {
-  type ContextFrame,
-  HOST_PROTOCOL_VERSION,
-  type RateLimitFrame,
-} from "@agent-hub/contract/host";
 import { CLAUDE_PROVIDER } from "@agent-hub/contract/provider";
 import {
   type EventData,
@@ -37,6 +32,11 @@ import { getMeta, setMeta } from "@agent-hub/core/internal/store/db";
 import { getProject, listProjects, localRoot } from "@agent-hub/core/internal/store/projects";
 import { stampOf, systemClock } from "@agent-hub/platform/clock";
 import { ipc } from "@agent-hub/platform/ipc";
+import {
+  type ContextFrame,
+  HOST_PROTOCOL_VERSION,
+  type RateLimitFrame,
+} from "@agent-hub/session-host/protocol";
 import type { ClaudeAccount } from "./account.ts";
 import { AgentsPoller, runAgentsJson } from "./agents-poller/poller.ts";
 import { AttentionDomain } from "./attention/domain.ts";

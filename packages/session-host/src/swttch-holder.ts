@@ -18,10 +18,10 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { join } from "node:path";
-import { SWTTCH_HOLDER_OWNER_PREFIX } from "@agent-hub/contract/host";
 import { isAlive as platformIsAlive } from "@agent-hub/platform/lifecycle";
 import type { HolderActivity } from "./host.ts";
 import type { HostLog } from "./log.ts";
+import { SWTTCH_HOLDER_OWNER_PREFIX } from "./protocol/v1.ts";
 
 /** Largest request body the route reads. */
 export const ROUTE_MAX_BODY_BYTES = 1024 * 1024;

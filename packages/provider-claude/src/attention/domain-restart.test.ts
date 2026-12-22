@@ -14,10 +14,10 @@ import {
   type EventEnvelope,
   type Session,
 } from "@agent-hub/contract";
-import type { PermissionRequestFrame, ReadyFrame } from "@agent-hub/contract/host";
 import { EventBus } from "@agent-hub/core/internal/events/bus";
 import { createLogger } from "@agent-hub/core/internal/log";
 import { type Db, openStore } from "@agent-hub/core/internal/store/db";
+import type { PermissionRequestFrame, ReadyFrame } from "@agent-hub/session-host/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChannelOutcome, Responder, RoutedRequest } from "../control/approval-responder.ts";
 import type { PluginRoute } from "../control/message-router.ts";

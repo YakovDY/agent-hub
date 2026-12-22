@@ -11,9 +11,9 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
-import type { PermissionRequestFrame, ReadyFrame } from "@agent-hub/contract/host";
 import { Membership } from "@agent-hub/core/internal/domain/membership";
 import { createLogger } from "@agent-hub/core/internal/log";
+import type { PermissionRequestFrame, ReadyFrame } from "@agent-hub/session-host/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   claudeRoster,

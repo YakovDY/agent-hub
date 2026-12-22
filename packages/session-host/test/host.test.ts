@@ -14,8 +14,8 @@ import {
   statSync,
 } from "node:fs";
 import { join } from "node:path";
-import type { ReadyFrame } from "@agent-hub/contract/host";
 import { afterEach, describe, expect, it } from "vitest";
+import type { ReadyFrame } from "../src/protocol/v1.ts";
 import { HostServer } from "../src/server.ts";
 import { alive, type HostClient, openClient, startHost, type TestHost, until } from "./support.ts";
 

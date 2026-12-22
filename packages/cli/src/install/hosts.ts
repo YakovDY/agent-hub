@@ -12,6 +12,8 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import type { Socket } from "node:net";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { ipc as defaultIpc, type Ipc } from "@agent-hub/platform/ipc";
+import { createProcessLifecycle, type ProcessLifecycle } from "@agent-hub/platform/lifecycle";
 import {
   encodeFrame,
   HOST_PROTOCOL_VERSION,
@@ -20,9 +22,7 @@ import {
   hostSocketName,
   LineSplitter,
   type ReadyFrame,
-} from "@agent-hub/contract/host";
-import { ipc as defaultIpc, type Ipc } from "@agent-hub/platform/ipc";
-import { createProcessLifecycle, type ProcessLifecycle } from "@agent-hub/platform/lifecycle";
+} from "@agent-hub/session-host/protocol";
 
 /** How long `busy` is retried before a host counts as unreachable. */
 export const HOST_BUSY_WINDOW_MS = 3_000;

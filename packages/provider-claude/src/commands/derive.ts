@@ -3,7 +3,7 @@
  * into API `SessionCommand`s. Pure; nothing is logged.
  */
 import type { SessionCommand, SessionCommandKind } from "@agent-hub/contract";
-import type { HostSlashCommand } from "@agent-hub/contract/host";
+import type { HostSlashCommand } from "@agent-hub/session-host/protocol";
 
 /**
  * Where a command comes from. The SDK item has no source field: Claude Code's own are

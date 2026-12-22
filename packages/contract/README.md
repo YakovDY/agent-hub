@@ -10,9 +10,10 @@ Everything is written as [Zod](https://zod.dev) schemas. They give the TypeScrip
 | `@agent-hub/contract/provider/v2`    | the plugin protocol, `defineProvider()`, `ProviderError` | plugins                      |
 | `@agent-hub/contract/provider`       | plugin protocol v1, watch-only, frozen                   | old plugins                  |
 | `@agent-hub/contract/provider/setup` | the setup module of a plugin package                     | the command line             |
-| `@agent-hub/contract/host`           | messages between the core and a session process          | core parts only              |
 
 `schema/v1.json` is API v1 as JSON Schema, for people who write in another language. It is generated, so do not edit it by hand. It describes the **data**. A description of the **routes** (which address, which method, which errors) is being built; until then the routes are in [`packages/core/src/api`](../core/src/api).
+
+The messages between the Claude plugin and its session processes are not part of this package: they belong to the plugin (`@agent-hub/session-host/protocol`).
 
 Guides: [write a plugin](../../docs/plugins/README.md), [plugin reference](../../docs/providers.md).
 

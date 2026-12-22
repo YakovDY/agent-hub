@@ -1,8 +1,8 @@
 /**
  * FB-15 / FB-49 (AD-115) boundary. The domain layer may not reach `src/providers`, the Claude SDK
- * or the host protocol (FB-15), and the core and the Claude plugin are separated by five checks:
+ * or the session host's protocol (FB-15), and the core and the Claude plugin are separated by five checks:
  *
- * 1. no core file imports `@agent-hub/provider-*`, `@anthropic-ai/*` or `@agent-hub/contract/host`;
+ * 1. no core file imports `@agent-hub/provider-*`, `@anthropic-ai/*` or `@agent-hub/session-host`;
  * 2. no core file names Claude, Swttch, PhpStorm or Anthropic in code (comments stripped);
  * 3. the core's package.json has no `@anthropic-ai/*` dependency;
  * 4. the Claude package imports nothing from `packages/core/src` it should not (a ratchet: the
@@ -24,7 +24,7 @@ const DOMAIN = join(SRC, "domain");
 const PROVIDERS = join(SRC, "providers");
 
 const SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(["'])([^"']+)\1/g;
-const FORBIDDEN = [/^@anthropic-ai\//, /^@agent-hub\/contract\/host(?:$|\/)/];
+const FORBIDDEN = [/^@anthropic-ai\//, /^@agent-hub\/session-host(?:$|\/)/];
 
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -76,7 +76,7 @@ export function findViolation(starts: string[]): string[] | null {
 }
 
 describe("domain boundary (FB-15)", () => {
-  it("no domain file reaches providers/, @anthropic-ai/* or contract/host", () => {
+  it("no domain file reaches providers/, @anthropic-ai/* or session-host", () => {
     const starts = walk(DOMAIN).filter((path) => path.endsWith(".ts") && !isTest(path));
     expect(starts.length).toBeGreaterThan(0);
     const violation = findViolation(starts);
@@ -151,7 +151,7 @@ const KNOWN_CLAUDE_IMPORTS = new Set([
 const REFUSED_CLAUDE_IMPORTS = new Set(["store/hosts", "domain/roster", "domain/roster-sink"]);
 
 describe("core boundary (AD-115, FB-49 P6)", () => {
-  it("1. imports no provider package, Anthropic package or host protocol (ratchet)", () => {
+  it("1. imports no provider package, Anthropic package or session host (ratchet)", () => {
     const forbidden = [/^@agent-hub\/provider-/, ...FORBIDDEN];
     const offenders = coreFiles()
       .filter((path) => specifiers(path).some((spec) => forbidden.some((p) => p.test(spec))))

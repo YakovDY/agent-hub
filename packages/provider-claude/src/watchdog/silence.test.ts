@@ -9,8 +9,8 @@ import {
   type SubagentSummary,
   toTime,
 } from "@agent-hub/contract";
-import type { PermissionRequestFrame } from "@agent-hub/contract/host";
 import { loadSessionEvents } from "@agent-hub/core/internal/store/watchdog-events";
+import type { PermissionRequestFrame } from "@agent-hub/session-host/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { createTestApi, pairedDevice, type TestApi } from "../../../core/test/support/api.ts";
 import { newCommandId } from "../../../core/test/support/device-client.ts";

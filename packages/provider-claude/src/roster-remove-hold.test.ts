@@ -4,9 +4,10 @@
  * a hub launch or continue, a working or waiting session, or R1 clear it. FB-88 follow-up: a new
  * process that only starts (a SessionStart, a poll row with another pid) keeps it too.
  */
-import type { ReadyFrame } from "@agent-hub/contract/host";
+
 import { Membership } from "@agent-hub/core/internal/domain/membership";
 import type { SessionRecord } from "@agent-hub/core/internal/store/sessions";
+import type { ReadyFrame } from "@agent-hub/session-host/protocol";
 import { beforeEach, describe, expect, it } from "vitest";
 import { claudeRoster } from "../../core/test/support/claude-roster.ts";
 import type { AgentRow } from "./agents-poller/row.ts";

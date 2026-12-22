@@ -6,9 +6,9 @@
  * `load` rule, and `steer.continue` following the registry.
  */
 import { Session } from "@agent-hub/contract";
-import type { ReadyFrame } from "@agent-hub/contract/host";
 import { Membership } from "@agent-hub/core/internal/domain/membership";
 import type { SessionRecord } from "@agent-hub/core/internal/store/sessions";
+import type { ReadyFrame } from "@agent-hub/session-host/protocol";
 import { beforeEach, describe, expect, it } from "vitest";
 import { claudeRoster } from "../../core/test/support/claude-roster.ts";
 import type { AgentRow } from "./agents-poller/row.ts";

@@ -20,12 +20,6 @@ import { delimiter, isAbsolute, join, posix, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type EffortLevel, ErrorCodes, type PermissionMode } from "@agent-hub/contract";
 import {
-  HOST_HELLO_TIMEOUT_MS,
-  type HostSpec,
-  hostSocketName,
-  hostTakesUploads,
-} from "@agent-hub/contract/host";
-import {
   type ContinueInput,
   type LaunchAnswer,
   type LaunchInput,
@@ -49,6 +43,12 @@ import { realPathOf } from "@agent-hub/platform/layout";
 import { createProcessLifecycle, type ProcessLifecycle } from "@agent-hub/platform/lifecycle";
 import type { Logger } from "@agent-hub/platform/log";
 import { createPaths, type Paths } from "@agent-hub/platform/paths";
+import {
+  HOST_HELLO_TIMEOUT_MS,
+  type HostSpec,
+  hostSocketName,
+  hostTakesUploads,
+} from "@agent-hub/session-host/protocol";
 import { ulid } from "ulid";
 import { type HostLink, type HostLinks, LinkError, type LinkFrame } from "../host-link/link.ts";
 import { PROBE_TIMEOUT_MS, probeHostSocket, type SocketProbe } from "../host-link/probe.ts";
