@@ -286,6 +286,7 @@ declare const session: import("./hub-client.js").Session;
 declare const request: import("./hub-client.js").AttentionSummary;
 declare const file: File;
 declare function show(text: string): void;
+declare function words(code: string): string;
 `,
     );
     writeFileSync(join(dir, "package.json"), '{"type":"module"}\n');

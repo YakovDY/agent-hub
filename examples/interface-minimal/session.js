@@ -2,7 +2,7 @@
 // different agents, so every control here asks what is possible and never which agent it is.
 import { $, el, keyed } from "./dom.js";
 import { explain } from "./errors.js";
-import { can, newCommandId, providerOf, providerText } from "./hub-client.js";
+import { can, newCommandId, providerOf, providerText, visibleText } from "./hub-client.js";
 
 /**
  * Why no message can be sent now (`session.steer.reason`), for an agent whose plugin brings no
@@ -139,7 +139,7 @@ export function createSessionView(hub, changed) {
           "theirs",
           "Question",
           [
-            ...(entry.question?.questions ?? []).map((q) => q.question),
+            ...(entry.question?.questions ?? []).map((q) => visibleText(q.question)),
             ...(entry.question?.answers ?? []).map((a) => `→ ${a.answer}`),
           ].join("\n"),
         );
@@ -183,7 +183,9 @@ export function createSessionView(hub, changed) {
 
   /** `session` is undefined when the hub does not list the agent (any more). */
   function render(session) {
-    $("#session-title").textContent = session ? (session.title ?? "Untitled agent") : "Not listed";
+    $("#session-title").textContent = session
+      ? visibleText(session.title ?? "Untitled agent")
+      : "Not listed";
     const { providers } = hub.roster.state;
     // An older hub names no providers: then assume it can.
     const provider = providerOf(providers, session);

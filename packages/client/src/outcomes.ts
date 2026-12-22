@@ -27,7 +27,7 @@ export type Attempt<N extends CommandName = CommandName> =
   /** It ran. `result` is null when only that is known (an answer read later may lack parts). */
   | { state: "done"; result: CommandResult<N>["result"] | null }
   /** It did not run, and `error` says why. Pressing again is safe: with a new id. */
-  | { state: "failed"; error: Error }
+  | { state: "failed"; error: ApiError | NotPairedError }
   /** Nobody can tell whether it ran: the person has to look before pressing again. */
   | { state: "unknown" }
   /** No answer yet. Keep the id and the text, send nothing, and call `hub.settle` later. */
@@ -91,7 +91,8 @@ export async function attemptOf<N extends CommandName>(
   } catch (error) {
     // A mistake in the call itself never became a command.
     if (commandIdOf(error) === undefined) throw error;
-    if (!isUnsettled(error)) return { state: "failed", error: error as Error };
+    // Only the hub's refusal and a missing pairing settle a command.
+    if (!isUnsettled(error)) return { state: "failed", error: error as ApiError | NotPairedError };
     return settledOf(name, commandId, ask, onUnknown);
   }
 }

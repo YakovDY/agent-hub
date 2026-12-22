@@ -46,6 +46,8 @@ function isAuthFailure(error: unknown): boolean {
 }
 
 export class NotPairedError extends Error {
+  /** As the other errors of the library, so that words can be chosen by `code`. */
+  readonly code = "not_paired";
   constructor() {
     super("This browser is not paired.");
     this.name = "NotPairedError";

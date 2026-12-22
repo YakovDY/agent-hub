@@ -2200,8 +2200,8 @@ What is asked. All of it was written by an agent: show it as plain text.
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
-| `title` | string or null | yes |  |
-| `description` | string or null | yes |  |
+| `title` | string or null | yes | The agent's own short wording of what it wants, when it gives one; often null. Show it above `inputText`, never instead of it. |
+| `description` | string or null | yes | The agent's own further explanation, when it gives one; often null. What really happens is `inputText`. |
 | `inputText` | string | yes |  |
 | `cut` | boolean | yes |  |
 | `questions` | list of [AttentionQuestion](#attentionquestion) | yes |  |

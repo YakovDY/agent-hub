@@ -92,8 +92,9 @@ export function createRequests(hub, changed) {
     } else {
       const text = detail?.inputText ?? (loading ? "Reading what it wants to do…" : "");
       body = [
+        // The agent's own words about the request, when it has some; `inputText` is what will happen.
         detail?.title || detail?.description
-          ? el("p", {}, detail.title ?? detail.description)
+          ? el("p", {}, visibleText(detail.title ?? detail.description))
           : null,
         text ? el("pre", {}, text) : null,
         detail?.cut ? el("p", { class: "quiet" }, "Only the beginning. ", link("See all")) : null,

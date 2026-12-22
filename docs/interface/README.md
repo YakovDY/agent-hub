@@ -6,7 +6,7 @@ So you can build a completely different one: a wall board, a chat, a phone page 
 
 **An interface has all your rights.** It can read every conversation and every file your projects share with the hub, start agents, answer their requests for you, and pair another device. Use only an interface you or your AI wrote, or whose code you have read. See [An interface from somebody else](#an-interface-from-somebody-else).
 
-**Contents:** [What does what](#what-does-what) · [A page in ten minutes](#a-page-in-ten-minutes) · [Words](#the-words-of-the-hub) · [Pairing](#pairing) · [Live data](#live-data) · [A conversation](#a-conversation) · [Sending](#sending-a-message) · [Lost answers](#when-the-answer-is-lost) · [Requests](#permission-requests-and-questions) · [Read marks](#tell-the-hub-what-was-read) · [Starting and stopping](#starting-continuing-and-stopping) · [Files](#files) · [What to offer](#what-to-offer) · [Values and words](#values-you-give-words-to) · [What the browser allows](#what-the-browser-allows) · [Frameworks](#a-framework-with-a-build-step) · [Outside the hub's address](#outside-the-hubs-address) · [Phone](#on-the-phone) · [The way back](#back-to-the-standard-interface) · [Versions](#versions-and-what-stays) · [Other languages](#without-the-library)
+**Contents:** [What does what](#what-does-what) · [A page in ten minutes](#a-page-in-ten-minutes) · [Words](#the-words-of-the-hub) · [Pairing](#pairing) · [Live data](#live-data) · [A conversation](#a-conversation) · [Sending](#sending-a-message) · [Lost answers](#when-the-answer-is-lost) · [Requests](#permission-requests-and-questions) · [Read marks](#tell-the-hub-what-was-read) · [Starting and stopping](#starting-continuing-and-stopping) · [Files](#files) · [What to offer](#what-to-offer) · [Values and words](#values-you-give-words-to) · [What the browser allows](#what-the-browser-allows) · [Frameworks](#a-framework-with-a-build-step) · [Outside the hub's address](#outside-the-hubs-address) · [Phone](#on-the-phone) · [Tablets](#on-a-tablet) · [Trying it](#try-it-without-your-real-agents) · [The way back](#back-to-the-standard-interface) · [Versions](#versions-and-what-stays) · [Other languages](#without-the-library)
 
 ## What does what
 
@@ -60,6 +60,7 @@ Agents keep working during the restart. Now open the address that `set` printed,
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width" />
     <title>My agents</title>
+    <link rel="icon" href="data:," />
     <script type="module" src="./first.js"></script>
   </head>
   <body>
@@ -102,7 +103,7 @@ $("pair").onsubmit = async (event) => {
   try {
     await hub.auth.pair(code, "My agents");
   } catch (error) {
-    $("status").textContent = `Not paired: ${error.code ?? error.message}`;
+    $("status").textContent = `Not paired: ${error.code ?? "the hub cannot be reached"}`;
   }
 };
 
@@ -115,7 +116,7 @@ Open `http://localhost:47800/own/first.html`. Start an agent in one of your proj
 
 That is the whole pattern: **draw everything from the state, on every change**. The rest of this guide adds one ability at a time. The code of the example shows each of them in a full page: [`app.js`](../../examples/interface-minimal/app.js), [`requests.js`](../../examples/interface-minimal/requests.js), [`session.js`](../../examples/interface-minimal/session.js), [`errors.js`](../../examples/interface-minimal/errors.js).
 
-In the pieces below `hub` is the hub of the page above, and `show(text)` stands for your own way to say something to the person.
+In the pieces below `hub` is the hub of the page above, `show(text)` stands for your own way to say something to the person, and `words(code)` for your own sentence about an error code, as [`errors.js`](../../examples/interface-minimal/errors.js) does it.
 
 ## The words of the hub
 
@@ -186,6 +187,31 @@ conversation.stop();
 - The core streams at most four conversations at a time to one page. For a fifth `state.stream.status` is `refused`: it can be read, with `reload()`, but does not move by itself.
 - `hub.conversation(sessionId, { agentId })` reads what a subagent did.
 
+**The last thing an agent said**, for a card or a list, without following the conversation. The newest page may hold only tool calls, or nothing, so go back a few pages:
+
+```js
+import { visibleText } from "./hub-client.js";
+
+async function lastWords(sessionId) {
+  const query = {};
+  for (let page = 0; page < 3; page += 1) {
+    const { items, olderCursor } = await hub.request("GET /api/v1/sessions/:sessionId/conversation", {
+      params: { sessionId },
+      query,
+    });
+    const said = items.findLast((item) => item.kind === "assistant_text" && item.text);
+    if (said) return said.text;
+    if (olderCursor === null) break;
+    query.before = olderCursor;
+  }
+  return null; // it has said nothing lately
+}
+
+show(visibleText((await lastWords(session.sessionId)) ?? "Nothing said yet"));
+```
+
+Ask when a card appears and when its `unseenTurnEndAt` changes, not on every update. It needs `can(provider, "conversation")`.
+
 ## Sending a message
 
 A session says itself whether it takes a message now: `session.steer.message`.
@@ -205,7 +231,7 @@ function finish(sessionId, sent) {
   if (sent.state === "open") return show("No answer yet. The text is kept.");
   localStorage.removeItem(`unsent:${sessionId}`);
   if (sent.state === "done") show("Sent");
-  if (sent.state === "failed") show(`Not sent: ${sent.error.code ?? sent.error.message}`);
+  if (sent.state === "failed") show(`Not sent: ${words(sent.error.code)}`);
   if (sent.state === "unknown") show("Nobody can tell. Read the conversation before you send again.");
 }
 ```
@@ -227,7 +253,9 @@ You press Send, the hub gets the message, and the network breaks before it can s
 | `unknown` | nobody can tell | say so. The person looks, then decides |
 | `open` | no answer yet | keep the text and the id, send nothing, ask later |
 
-Ask later with `hub.settle`: when the connection is back, and when the page opens and finds a kept id. It sends nothing again, so it is always safe.
+`error.code` of a `failed` end is the hub's code. One of them is `command_closed`: the hub never got the command and will not run it any more, so the person may press again.
+
+Ask later with `hub.settle`: when the connection is back, and when the page opens and finds a kept id. It sends nothing again, so it is always safe. An answer can also be lost while the connection stays up, and then nothing will tell you to ask: show a button, "Ask the hub again", or call `settle` again every ten seconds or so until the state is no longer `open`.
 
 ```js
 async function askAgain(sessionId) {
@@ -255,6 +283,8 @@ const { detail } = await hub.request("GET /api/v1/attention/:attentionId", {
   params: { attentionId: request.id },
 });
 show(`The agent wants to use ${visibleText(request.toolName)}`);
+const about = detail?.title ?? detail?.description; // the agent's own wording, often null
+if (about) show(visibleText(about));
 if (detail) show(detail.inputText); // the command, the file: what will really happen
 if (detail?.cut) show("This is only the beginning.");
 
@@ -262,7 +292,7 @@ if (detail?.cut) show("This is only the beginning.");
 async function answer(behavior) {
   const input = { attentionId: request.id, behavior }; // "allow" or "deny"
   const end = await hub.attempt("attention.answer", input, { commandId: newCommandId() });
-  if (end.state === "failed") show(end.error.message);
+  if (end.state === "failed") show(words(end.error.code));
 }
 ```
 
@@ -271,6 +301,7 @@ async function answer(behavior) {
 - `request.answerable` is false when the hub cannot answer; `request.answerAt` says where the person can.
 - The first answer wins, from here, from another device or from the terminal. A late one fails with `already_resolved`. The request leaves the list by itself.
 - `detail` is null when the request was closed meanwhile.
+- `detail.title` and `detail.description` are the agent's own words about the request, one short and one longer. Both are often null. Show them beside `inputText`, never in its place: `inputText` is what will really happen.
 - `visibleText` shows characters that hide or turn text around as codes. The hub does this for `inputText` already. Use it for names and questions.
 
 A **question** (`request.kind === "question"`) has `detail.questions`. Answer with `allow` and a text for every question. The key is the question's own text, unchanged:
@@ -288,6 +319,43 @@ for (const { question, options, multiSelect } of detail?.questions ?? []) {
 await hub.command("attention.answer", { attentionId: request.id, behavior: "allow", answers });
 ```
 
+### Keys and queues
+
+A request can arrive the moment a finger or a key is coming down. If your page shows one request at a time, or takes keys:
+
+- **Keep the card that is shown.** New requests wait behind it. It changes only when it is answered or gone.
+- **Never give Allow the focus by itself**, so that Enter or Space that was meant for something else does not allow.
+- **Ignore a held key**: `if (event.repeat) return;`. Otherwise one long press answers the whole queue.
+- **Wait about half a second** after a card appears before its buttons and keys work, and after an answer before the next card's do.
+
+```js
+import { newCommandId } from "./hub-client.js";
+
+let shownId = null;
+let readyAt = 0;
+
+/** The request to show: the one already shown while it is open, then the oldest. */
+function current() {
+  const open = hub.roster.state.attention;
+  const next = open.find((one) => one.id === shownId) ?? open[0];
+  if (next?.id !== shownId) {
+    shownId = next?.id ?? null;
+    readyAt = Date.now() + 500;
+  }
+  return next;
+}
+
+addEventListener("keydown", (event) => {
+  const request = current();
+  if (event.repeat || Date.now() < readyAt) return;
+  // A letter of its own, never Enter or Space. The same for Allow, once `detail` is on the screen.
+  if (request && event.key === "d") {
+    const commandId = newCommandId();
+    void hub.attempt("attention.answer", { attentionId: request.id, behavior: "deny" }, { commandId });
+  }
+});
+```
+
 You do not have to build this. The standard page of one request is `/attention/<id>`: link to it for questions, or for a kind you do not know.
 
 ## Tell the hub what was read
@@ -302,6 +370,8 @@ if (turnEndAt && document.visibilityState === "visible") {
 ```
 
 Send it once for each `turnEndAt`, and only when the end of the conversation is really on the screen.
+
+A page that lists what is unread has two traps. The mark removes the item from the list at once, so keep the card until the person leaves it, not until the field is null. And a screen that is always on, such as a wall board or a tablet on the desk, is "visible" with nobody in front of it: there mark only when the person presses the card or replies.
 
 ## Starting, continuing and stopping
 
@@ -544,6 +614,47 @@ The phone reaches the hub through your own private network (Tailscale). If you h
 2. Open the address that `agent-hub interface show` prints, `https://…/own/`. The phone is paired already.
 
 The code opens the standard phone app at `/m/`, which stays as it is, notifications included. A tap on a notification opens the standard page of that request. To put your own interface on the home screen, add a web app manifest with `"scope": "/own/"` and `"start_url": "/own/"`, then add `/own/` to the home screen. You may register your own service worker as `/own/sw.js`.
+
+## On a tablet
+
+A tablet on the desk opens the same `/own/` over your private network: `agent-hub pair --remote` prints a link for it, then open `/own/`. Lay out for both directions; the manifest can ask for one of them, but some systems, iPad among them, ignore that. To run full screen from the home screen, add `site/manifest.webmanifest`:
+
+```json
+{
+  "name": "My agents",
+  "start_url": "/own/",
+  "scope": "/own/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#111111",
+  "theme_color": "#111111",
+  "icons": [{ "src": "./icon-512.png", "sizes": "512x512", "type": "image/png" }]
+}
+```
+
+and `<link rel="manifest" href="./manifest.webmanifest">` in the page. Put your own `icon-512.png` beside it.
+
+To keep the screen on, ask for a wake lock. It works only on a secure address (`https://…`, or `localhost` on the computer itself) and ends whenever the page is hidden:
+
+```js
+async function keepAwake() {
+  if (document.visibilityState !== "visible" || !navigator.wakeLock) return;
+  // Refused, for example, when the battery is low: the screen then sleeps as usual.
+  await navigator.wakeLock.request("screen").catch(() => {});
+}
+document.addEventListener("visibilitychange", keepAwake);
+void keepAwake();
+```
+
+A screen that is always on shows your agents' words to whoever walks by.
+
+## Try it without your real agents
+
+```sh
+agent-hub interface try ~/my-interface/site
+```
+
+It starts a second, throwaway hub with invented agents and shows your folder there. Your real hub, its setting and your agents are not touched, no network is needed, and Ctrl+C removes everything it made. It prints a link that pairs your browser, and a list of things you can make happen, by typing a name and Enter: a permission request, a question, an agent that finishes, an alert, an agent that falls asleep, lost answers, a restart of the hub, and `log`, which shows what reached the agents. A program, or an AI, does the same with a plain request to the control address it prints, `…/<name>`. A changed file shows with a reload. `--port <n>` keeps the address the same from one run to the next.
 
 ## Back to the standard interface
 

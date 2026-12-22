@@ -16119,13 +16119,15 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "The agent's own short wording of what it wants, when it gives one; often null. Show it above `inputText`, never instead of it."
           },
           "description": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "The agent's own further explanation, when it gives one; often null. What really happens is `inputText`."
           },
           "inputText": {
             "type": "string"

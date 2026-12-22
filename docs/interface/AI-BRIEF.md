@@ -35,8 +35,9 @@ You are in the start kit of a web interface for agent-hub, a program that watche
 - **Unknown values will come.** Every `switch` and every table of words needs a branch for "something else" that shows the value or a neutral word.
 - Offer an action by `session.steer` and `can(provider, …)`, never by the name of an agent.
 - Tell "nothing there" (`loaded` and an empty list) from "not read yet", and old data (`connection` is not `live`) from live data.
-- Call `sessions.markSeen` with the session's `unseenTurnEndAt` when its conversation is on the screen.
+- Call `sessions.markSeen` with the session's `unseenTurnEndAt` when its conversation is on the screen. Keep that card until the person leaves it. On a screen that is always on, mark only on a press or a reply.
 - Keep a text being typed, the focus and the scroll position over live updates. Data changes several times a second: do not rebuild a button under the finger.
+- With keys or one request at a time: keep the shown request when others arrive, ignore a held key (`event.repeat`), never give Allow the focus by itself, and let its buttons work only after about half a second.
 - The hub's content security policy refuses inline scripts, `onclick` in HTML, `eval`, and anything from another host. Copy what you need into `site/`.
 - `site/` is given out without sign-in. No keys, no source notes, no tests in it.
 
@@ -47,9 +48,10 @@ Link to it instead of building it, unless the person asks: `/pair`, `/settings` 
 ## Check yourself
 
 1. `node --check` for every script. No `innerHTML`, no `http://` or `https://` address in `site/` except in text.
-2. If the person lets you use a hub: `agent-hub interface set <this folder>/site`, then `agent-hub restart`, both run or allowed by the person. Open `/own/`. The browser's console must be empty. A line about "Content Security Policy" is a mistake to fix.
-3. Try: not paired; no agents; an agent working; a request; a message; the hub restarting (`agent-hub restart`) while the page is open; a phone's width; light and dark.
-4. No hub at hand: give the page a small fake `hub` object with the same fields, and say clearly that it was not tried with a real one.
+2. Run `agent-hub interface try <this folder>/site` and leave it running. It is a throwaway hub with invented agents: it changes nothing of the person's, so you may run it without asking, and its pairing codes are not secrets. Open the printed link. The browser's console must be empty. A line about "Content Security Policy" is a mistake to fix. During `restart` the browser logs a refused WebSocket: that is expected.
+3. Go through: not paired (the link without `#code=`); a request (`request`) and a question (`question`); an agent that finishes (`finish`, `finish-several`); `alert`; `sleep`; a message, then `log` to see that it reached the agent once; `lost`, send, see that nothing is sent twice, then `lost/off`; `restart` while the page is open; a phone's width; light and dark. A trigger is a GET of the control address, for example `curl <control address>/request`.
+4. No way to run it: give the page a small fake `hub` object with the same fields, and say clearly that it was not tried with a hub.
+5. Only when the person wants it on their real hub: `agent-hub interface set <this folder>/site`, then `agent-hub restart`, both run or allowed by the person.
 
 ## Never
 

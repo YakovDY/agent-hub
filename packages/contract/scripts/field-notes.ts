@@ -114,6 +114,10 @@ export const FIELD_NOTES: Readonly<Record<string, string>> = {
   "AttentionSummary.answerAt": "Where the user can answer when the hub cannot.",
   "AttentionSummary.answerAtCode": "A key of the provider's `texts` saying where to answer.",
   AttentionDetail: "What is asked. All of it was written by an agent: show it as plain text.",
+  "AttentionDetail.title":
+    "The agent's own short wording of what it wants, when it gives one; often null. Show it above `inputText`, never instead of it.",
+  "AttentionDetail.description":
+    "The agent's own further explanation, when it gives one; often null. What really happens is `inputText`.",
   "AttentionDetail.suggestions": "Offers to allow this for the rest of the session.",
   "attention.answer.behavior": "`allow` or `deny`.",
   "attention.answer.message": "Told to the agent when denying.",

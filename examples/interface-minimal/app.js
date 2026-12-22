@@ -9,7 +9,7 @@
 //   dom.js       small helpers
 import { $, age, el, keyed } from "./dom.js";
 import { explain } from "./errors.js";
-import { createHub } from "./hub-client.js";
+import { createHub, visibleText } from "./hub-client.js";
 import { createRequests } from "./requests.js";
 import { createSessionView } from "./session.js";
 
@@ -64,12 +64,13 @@ function laneOf(agent, asks) {
 }
 
 function line({ agent, project }) {
+  // Names and titles are written by others: `visibleText` shows hidden characters as codes.
   const about = [
-    project,
+    visibleText(project ?? ""),
     agent.activity.kind === "idle" || agent.activity.kind === "sleeping"
       ? (STATES[agent.state] ?? agent.state)
       : (ACTIVITIES[agent.activity.kind] ?? STATES[agent.state] ?? agent.state),
-    agent.activity.tool,
+    agent.activity.tool && visibleText(agent.activity.tool),
     agent.subagentCounts.running > 0 ? `subagents: ${agent.subagentCounts.running}` : null,
   ];
   const marks = [
@@ -87,7 +88,7 @@ function line({ agent, project }) {
         href: `#agent=${encodeURIComponent(agent.sessionId)}`,
         "aria-current": selected() === agent.sessionId ? "true" : false,
       },
-      el("span", { class: "title" }, agent.title ?? "Untitled agent"),
+      el("span", { class: "title" }, visibleText(agent.title ?? "Untitled agent")),
       el("span", { class: "age quiet" }, age(agent.stateSince)),
       el("span", { class: "about quiet" }, about.filter(Boolean).join(" · ")),
       marks.some(Boolean) ? el("span", { class: "marks" }, ...marks) : null,
@@ -191,7 +192,7 @@ function render() {
     const agent = sessions.find((s) => s.sessionId === id);
     const project = hub.roster.state.projects.find((p) => p.projectId === agent?.projectId);
     $("#session-about").textContent = agent
-      ? `${project?.name ?? ""} · ${STATES[agent.state] ?? agent.state}`
+      ? `${visibleText(project?.name ?? "")} · ${STATES[agent.state] ?? agent.state}`
       : "";
     session.render(agent);
   }
