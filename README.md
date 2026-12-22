@@ -145,7 +145,7 @@ An install from the code runs from this folder, so keep the folder. It does not 
 
 ## Security
 
-- **Local.** The hub listens only on `127.0.0.1`. Nobody else in your network can open it.
+- **Local.** The hub listens only on this computer (`127.0.0.1` and `[::1]`). Nobody else in your network can open it.
 - **No relay.** Session content never goes through a third-party service. The agent itself still talks to its vendor, as it does without the hub.
 - **A private way in.** Remote access goes through Tailscale's private network. Never publish the hub with Tailscale Funnel, on a public port or through a public tunnel.
 - **Each device has its own key.** You pair it with a code that works once and for 5 minutes. You can revoke a device in the settings.

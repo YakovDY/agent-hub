@@ -33,7 +33,7 @@ import {
 } from "@agent-hub/contract";
 import { createProcessTable } from "@agent-hub/platform/process";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { listeningAddresses } from "../../../test-support/listening.ts";
+import { ipv6Loopback, listeningAddresses } from "../../../test-support/listening.ts";
 import { adminRequest, BASE_API, BASE_HOOK, freeOffset } from "./support/core-process.ts";
 import { DeviceClient, fetchHttp, newCommandId } from "./support/device-client.ts";
 import { createSandbox, type Sandbox } from "./support/sandbox.ts";
@@ -211,7 +211,7 @@ describe.skipIf(!BUILT || process.platform === "win32")(
       expect(firstEpoch).toMatch(/^ep_/);
       if (process.platform === "linux" || process.platform === "darwin") {
         expect(listeningAddresses(core?.pid ?? 0).sort()).toEqual(
-          [`127.0.0.1:${apiPort}`, `127.0.0.1:${hookPort}`].sort(),
+          [`127.0.0.1:${apiPort}`, `127.0.0.1:${hookPort}`, ...ipv6Loopback(apiPort)].sort(),
         );
       }
     });

@@ -87,7 +87,7 @@ describe("startTimeOf", () => {
       exec: () => ({ ok: true, stdout: "133800000000000000\r\n" }),
     });
     expect(await lc.startTimeOf(7)).toBe("133800000000000000");
-    expect(calls[0]?.file).toBe("powershell.exe");
+    expect(calls[0]?.file).toBe("C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe");
     expect(calls[0]?.args.join(" ")).toContain("Get-Process -Id 7");
     expect(
       await make("win32", { exec: () => ({ ok: true, stdout: "err" }) }).lc.startTimeOf(7),
@@ -166,8 +166,8 @@ describe("killTree", () => {
     expect(await lc.killTree(9, "SIGTERM")).toBe(true);
     expect(await lc.killTree(9, "SIGKILL")).toBe(true);
     expect(calls.map((c) => [c.file, ...c.args])).toEqual([
-      ["taskkill", "/PID", "9", "/T"],
-      ["taskkill", "/PID", "9", "/T", "/F"],
+      ["C:\\Windows\\System32\\taskkill.exe", "/PID", "9", "/T"],
+      ["C:\\Windows\\System32\\taskkill.exe", "/PID", "9", "/T", "/F"],
     ]);
     expect(await lc.killTree(9, "SIGKILL", { exited: () => true })).toBe(false);
     expect(calls).toHaveLength(2);

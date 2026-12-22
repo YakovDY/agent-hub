@@ -10,3 +10,9 @@ export const POSIX_FORM: HookForm = { kind: "posix" };
 export function hookForm(options: { platform: string; nodePath: string }): HookForm {
   return options.platform === "win32" ? { kind: "node", nodePath: options.nodePath } : POSIX_FORM;
 }
+
+/**
+ * The line of `hook.url` when the core could not make its hook socket: the scripts send nothing.
+ * Not a bare word: a script of an older version would take that for a host name.
+ */
+export const HOOKS_OFF = "unix:off";

@@ -3,10 +3,11 @@
  *
  * macOS asks `lsof`; Linux reads `/proc`: the socket inodes under `/proc/<pid>/fd`, matched against
  * the LISTEN rows of `/proc/net/tcp` and `/proc/net/tcp6`. Both give `host:port` for IPv4
- * (`127.0.0.1:4000`), sorted. Windows is not covered here.
+ * (`127.0.0.1:4000`) and `[::1]:4000` for IPv6 loopback, sorted. Windows is not covered here.
  */
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, readlinkSync } from "node:fs";
+import { networkInterfaces } from "node:os";
 
 const LISTEN = "0A";
 
@@ -32,6 +33,7 @@ function procAddress(raw: string): string {
     const bytes = host.match(/../g)?.map((b) => Number.parseInt(b, 16)) ?? [];
     return `${bytes.reverse().join(".")}:${portNumber}`;
   }
+  if (host === "00000000000000000000000001000000") return `[::1]:${portNumber}`;
   return `[${host}]:${portNumber}`;
 }
 
@@ -65,4 +67,12 @@ export function listeningAddresses(pid: number): string[] {
   if (process.platform === "linux") return linuxListening(pid);
   if (process.platform === "darwin") return macListening(pid);
   throw new Error(`listeningAddresses: not implemented on ${process.platform}`);
+}
+
+/** `[::1]:<port>`, where the core also listens when this machine has IPv6; else nothing. */
+export function ipv6Loopback(port: number): string[] {
+  const has = Object.values(networkInterfaces())
+    .flat()
+    .some((entry) => entry?.address === "::1");
+  return has ? [`[::1]:${port}`] : [];
 }

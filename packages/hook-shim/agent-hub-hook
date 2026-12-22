@@ -1,8 +1,16 @@
 #!/bin/sh
 ev="$1"; mt="${2:-3}"; home="${3:-$HOME/.agent-hub}"
 if [ ! -r "$home/hook.token" ] || [ ! -r "$home/hook.url" ]; then cat >/dev/null 2>&1; exit 0; fi
-read -r url < "$home/hook.url" || exit 0
-curl -s --fail --connect-timeout 1 --max-time "$mt" -X POST \
+{ read -r url < "$home/hook.url"; } 2>/dev/null || url=
+# A current hub listens on a socket only the user can open; a bare address is an older hub's. Any
+# other line: not a hub this script knows, so it sends nothing.
+case $url in
+  unix:hook.sock) url=http://localhost/hook/v1; set -- --unix-socket "$home/hook.sock" ;;
+  http://127.0.0.1:*) set -- ;;
+  *) cat >/dev/null 2>&1; exit 0 ;;
+esac
+# The request goes to the hub itself: no .curlrc (-q, first) and no proxy of the environment.
+curl -q -s --fail --noproxy '*' --connect-timeout 1 --max-time "$mt" -X POST "$@" \
   -H @"$home/hook.token" -H 'content-type: application/json' -H "x-agent-hub-pid: $PPID" \
   --data-binary @- "$url/$ev" 2>/dev/null || exit 0
 exit 0

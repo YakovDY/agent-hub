@@ -266,7 +266,7 @@ export async function buildRunDeps(ctx: InstallContext): Promise<RunDeps> {
     },
     copyStore: (dest) => copyStore(db, dest),
     storeSchema: () => readStoreSchema(db),
-    restoreStore: (copy) => restoreStore(copy, db),
+    restoreStore: (copy, known) => restoreStore(copy, db, known),
     walLeft: () => existsSync(`${db}-wal.replaced`),
     removeFile: (path) => removeStoreFiles(path),
     switchTo: (version) => switchCurrent(root, version),

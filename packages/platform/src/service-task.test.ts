@@ -17,6 +17,25 @@ function native(script: Script = () => undefined) {
   });
 }
 
+it("starts the Windows tools by their full path", async () => {
+  const files: string[] = [];
+  const rec = native();
+  await serviceManager(
+    "task-scheduler",
+    depsOf(tempDir(), {
+      platform: "win32",
+      env: { SystemRoot: "C:\\Windows", USER: "u" },
+      runnerPath: "C:\\hub\\service-runner.js",
+      run: (file, args) => {
+        files.push(file);
+        return rec.run(file, args);
+      },
+    }),
+  );
+  expect(files).toContain("C:\\Windows\\System32\\whoami.exe");
+  for (const file of files) expect(file).toMatch(/^C:\\Windows\\System32\\/);
+});
+
 describe("quoteArg", () => {
   it("follows the MSVC rules", () => {
     expect(quoteArg("plain")).toBe("plain");

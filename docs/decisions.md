@@ -10,6 +10,31 @@ After a trial in which an agent with only the kit built another interface, tryin
 - **`AGENT_HUB_THROWAWAY=1`** tells that core to stay away from the computer: no update or rollback (it runs from the real install's folder), no Tailscale command. It also adds the admin route that loses command answers, for the lost-answer drill.
 - **Triggers** are lines in the terminal and GETs on a second loopback port with a random path; a request with `Origin` or a browser's `Sec-Fetch-Site` other than `none` is refused.
 
+## 2026-12-22 — FB-107: the fixes of the security audit
+
+The audit of the whole code (report outside the repository) confirmed no high finding, six medium and three low ones. All confirmed ones are fixed, each with a test; so are the leads that needed a check on other systems and had a cheap fix.
+
+**Core and web**
+
+- **A command is allowed when it runs, not when its headers arrive.** The device, its role and rights are read again once the body is there. A pairing code ends with the device that made it.
+- **Only the user's answer, or the agent's own record of that folder, ends the folder trust question.** A stored session no longer does (changes the FB-95 entry).
+- **A card shows all of what it grants:** every input key its short form leaves out, the scope of "Allow (All)", and unseen characters as escapes. A session grant whose text cannot name all of it is not offered.
+- **Another hub gets no request of a third machine,** whether that machine's link is up or not.
+
+**Hooks**
+
+- **A hook goes only to the hub.** macOS, Linux and WSL: a Unix socket `hook.sock` (0600) in the state dir. Windows: the hook port, where the hub first proves with the hook token and a fresh nonce that it is the hub; the script sends neither token nor content before that, on the same connection. No proxy variable and no `.curlrc` has a say. The TCP hook port stays bound everywhere as the guard against a second core.
+- **The core replaces the installed script at its start** (one atomic rename), because an update runs `install` only when the settings change. Every pair works or stays silent: an old script with a new core sends nothing, a new script with an old core (after a rollback) works as before. A new `hook.token` is made once, on the first start after an older core.
+- **A hook socket that cannot be made does not stop the hub.** It runs without hooks, `hook.url` says so, and `agent-hub doctor` fails `install.shim`. The open port is no way out there: the `sh` script cannot check who listens. A path too long for `hook.sock` is also too long for `admin.sock`, which every version needed, so no computer that worked before is affected.
+- **A Windows script waits at most 3 s for the proof,** also for a permission: a port held by a silent program must not keep a hook for a day.
+
+**Platform**
+
+- **Putting an older database back takes nothing back that was removed:** devices, roles, rights and push subscriptions stay as the newer database has them, also where the older schema lacks the columns (a linked hub is removed there, because the older core would take it for a person's device). The way back of a failed rollback keeps devices that were paired after the older copy. When the newer database cannot be read, the copy comes back as it is and the run's log says to check the device list.
+- **Windows system tools are started by their full path** under `%SystemRoot%\System32`; a missing or odd `SystemRoot` counts as `C:\Windows`. WSL is unchanged.
+- **The API also listens on `[::1]`,** because `localhost` stands for both addresses. A taken or missing `[::1]` never stops the hub; doctor warns when another program has it. `Host` and `Origin` rules are unchanged: `[::1]` is not an allowed host name, and `tailscale serve` still goes to `127.0.0.1`.
+- **The release smoke sends a real hook** through the bundled script on each system, with the core running and stopped.
+
 ## 2026-12-22 — FB-106 S6 and S7: the library's last pieces, the guide
 
 - **One word for what to show.** `hub.view` (`loading`, `pair`, `offline`, `failed`, `data`) joins `auth` and `roster`; `hub.subscribe` now tells of every change. `roster.state.loaded` tells an empty list from an unread one. The library derives both; the stores our web client uses are unchanged.

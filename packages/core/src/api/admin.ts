@@ -25,6 +25,8 @@ export interface AdminContext {
   auth: AuthState;
   apiPort: () => number;
   hookPort: () => number;
+  /** Whether the API also listens on `[::1]`. */
+  apiIpv6?: () => "on" | "taken" | "unavailable";
   pid: number;
   startedAt: string;
   /** `AGENT_HUB_DEV=1`: debug routes exist only then (AD-29). */
@@ -118,6 +120,7 @@ export function buildAdmin(ctx: AdminContext): FastifyInstance {
       pid: ctx.pid,
       startedAt: ctx.startedAt,
       ports: { api: ctx.apiPort(), hook: ctx.hookPort() },
+      ...(ctx.apiIpv6 ? { apiIpv6: ctx.apiIpv6() } : {}),
       counts: counts(ctx.db, ctx.auth),
       health: {
         store: storeHealth(ctx.db),

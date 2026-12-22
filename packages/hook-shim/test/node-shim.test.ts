@@ -4,6 +4,7 @@
  * never in argv. Temp homes only; the core is a stub HTTP server or a closed port.
  */
 import { execFileSync, spawn } from "node:child_process";
+import { createHmac } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -220,6 +221,91 @@ describe("agent-hub-hook.mjs (Node shim)", { timeout: 20_000 }, () => {
       expectSilent(await runShim(["PreToolUse", bad, home]));
     }
     expect(core.got).toHaveLength(0);
+  });
+
+  /** A hub of the `proof` form; `prove` answers the hello, or leaves it unproven. */
+  async function proving(prove: (port: number, nonce: string) => string | null) {
+    const got: Array<{ url: string; authorization: string | undefined; body: string }> = [];
+    let connections = 0;
+    const server = createServer((request, response) => {
+      let text = "";
+      request.on("data", (chunk) => {
+        text += String(chunk);
+      });
+      request.on("end", () => {
+        got.push({
+          url: request.url ?? "",
+          authorization: request.headers.authorization,
+          body: text,
+        });
+        if (request.url !== "/hook/v1/hello") return void response.end('{"decision":"allow"}');
+        const proof = prove(
+          request.socket.localPort as number,
+          String(request.headers["x-agent-hub-nonce"]),
+        );
+        response.writeHead(204, proof === null ? {} : { "x-agent-hub-proof": proof });
+        response.end();
+      });
+    });
+    server.on("connection", () => {
+      connections += 1;
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    servers.push(server);
+    const { port } = server.address() as AddressInfo;
+    writeHome(null);
+    writeFileSync(join(home, "hook.url"), `proof http://127.0.0.1:${port}/hook/v1\n`);
+    return { got, connections: () => connections };
+  }
+
+  const proofWith = (token: string) => (port: number, nonce: string) =>
+    createHmac("sha256", token)
+      .update(`agent-hub-hook/1\0server\0${port}\0${nonce}`)
+      .digest("base64url");
+
+  it("sends the hook down the connection on which the hub proved itself", async () => {
+    const hub = await proving(proofWith(TOKEN));
+    const run = await runShim(["PermissionRequest", "3", home]);
+    expect(run.stdout).toBe('{"decision":"allow"}');
+    expect(hub.got.map((r) => r.url)).toEqual(["/hook/v1/hello", "/hook/v1/PermissionRequest"]);
+    expect(hub.got[0]?.authorization).toBeUndefined();
+    expect(hub.got[1]?.body).toBe(PAYLOAD);
+    expect(hub.connections()).toBe(1);
+  });
+
+  it("sends neither token nor payload to a peer that does not prove itself", async () => {
+    for (const prove of [
+      () => null,
+      () => "",
+      proofWith("some-other-token"),
+      // A proof for another port: passed on from somewhere else.
+      (port: number, nonce: string) => proofWith(TOKEN)(port + 1, nonce),
+    ]) {
+      const peer = await proving(prove);
+      expectSilent(await runShim(["PermissionRequest", "3", home]));
+      expect(peer.got).toEqual([{ url: "/hook/v1/hello", authorization: undefined, body: "" }]);
+    }
+  });
+
+  it("does not wait for a peer that takes the connection and says nothing", async () => {
+    const server = createServer(() => {});
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    servers.push(server);
+    writeHome(null);
+    const { port } = server.address() as AddressInfo;
+    writeFileSync(join(home, "hook.url"), `proof http://127.0.0.1:${port}/hook/v1\n`);
+    const run = await runShim(["PermissionRequest", "86400", home]);
+    expectSilent(run);
+    expect(run.ms).toBeLessThan(6000);
+  });
+
+  it("takes no proof made with an empty or cut token", async () => {
+    for (const cut of ["", "short"]) {
+      const peer = await proving(proofWith(cut));
+      writeFileSync(join(home, "hook.token"), cut === "" ? "" : `Authorization: Bearer ${cut}\n`);
+      expectSilent(await runShim(["PermissionRequest", "3", home]));
+      expect(peer.got).toEqual([]);
+    }
   });
 
   it.skipIf(process.platform === "win32")(

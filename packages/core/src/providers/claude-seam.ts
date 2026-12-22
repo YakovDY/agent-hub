@@ -62,8 +62,10 @@ export interface WatchdogPort extends WatchdogApi {
 
 /** What the core still reads from the Claude plugin after `prepare` (P5/P6 remove each). */
 export interface ClaudeWiring {
-  /** The bound hook port (`hook.url`, `core_ready`, admin status). */
+  /** The bound hook port (`core_ready`, admin status). */
   readonly hookPort: number;
+  /** The line of `hook.url`: where the hook script finds this core. */
+  readonly hookAddress: string;
   readonly watchdog: WatchdogPort;
   readonly steer: {
     launcher: LauncherPort;
@@ -116,6 +118,7 @@ export function absentClaudeWiring(): ClaudeWiring {
   } as const;
   return {
     hookPort: 0,
+    hookAddress: "",
     watchdog: {
       counts: () => ({ running: 0, silent: 0, flagged: 0 }),
       summaries: () => [],

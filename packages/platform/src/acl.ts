@@ -10,6 +10,7 @@
  * runner, so the win32 branches are tested on any host.
  */
 import { execFileSync } from "node:child_process";
+import { system32 } from "./os.ts";
 
 /** SYSTEM. */
 export const SID_SYSTEM = "S-1-5-18";
@@ -214,13 +215,6 @@ export function foreignTrustees(sddl: string, userSid: string): string[] | "unpa
   return found;
 }
 
-/** The Windows tools by full path, so a folder earlier on PATH cannot stand in for them. */
-function system32(env: NodeJS.ProcessEnv, tool: string, sub = ""): string {
-  const key = Object.keys(env).find((k) => k.toLowerCase() === "systemroot");
-  const root = (key === undefined ? undefined : env[key]) || "C:\\Windows";
-  return `${root}\\System32\\${sub}${tool}`;
-}
-
 const PS_ARGS = ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command"] as const;
 /** Pure .NET, no cmdlet module: nothing here depends on `PSModulePath`. */
 const PS_READ =
@@ -245,12 +239,12 @@ export function createWinAcl(deps: WinAclDeps = {}): WinAcl {
   /** Only a successful read is kept: a failed `whoami` is asked again, never remembered as null. */
   const userSid = (): string | null => {
     if (sid !== null) return sid;
-    const result = run(system32(env, "whoami.exe"), ["/user", "/fo", "csv", "/nh"]);
+    const result = run(system32("whoami.exe", env), ["/user", "/fo", "csv", "/nh"]);
     sid = result.ok ? parseUserSid(result.stdout) : null;
     return sid;
   };
 
-  const powershell = (): string => system32(env, "powershell.exe", "WindowsPowerShell\\v1.0\\");
+  const powershell = (): string => system32("powershell.exe", env);
 
   const inspect = (path: string): AclInspect => {
     if (!isWinAbsolute(path))
