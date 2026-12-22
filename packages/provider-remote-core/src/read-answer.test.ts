@@ -436,6 +436,30 @@ describe("the reads", () => {
     });
   });
 
+  it("reads the first agent's lists where the other hub has no Claude", async () => {
+    hub.extra = {
+      projects: [project()],
+      providers: [
+        {
+          id: "codex",
+          name: "codex",
+          version: "1",
+          state: "on",
+          capabilities: { models: { effort: true } },
+          texts: {},
+          notices: [],
+        },
+      ],
+    };
+    await start();
+    hub.answer = () => ({
+      status: 200,
+      body: { source: "listing", fetchedAt: AT, models: [], defaultEffort: null },
+    });
+    await op("models.list", { projectRoot: ROOT });
+    expect(hub.requests.at(-1)?.search).toBe("?provider=codex");
+  });
+
   it("reads the lists of the agent that is named, or of the session's own", async () => {
     const info = (id: string, capabilities: Record<string, unknown>) => ({
       id,

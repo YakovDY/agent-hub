@@ -111,7 +111,14 @@ export function createReads(link: RemoteLink, ctx: ProviderContext): Reads {
    * the mirror holds it or as its id says. Undefined: that hub's own default.
    */
   const agentFor = (args: { agent?: string | undefined; sessionId?: string | undefined }) => {
-    if (args.agent !== undefined || args.sessionId === undefined) return args.agent;
+    if (args.agent !== undefined) return args.agent;
+    if (args.sessionId === undefined) {
+      // That hub reads Claude's by itself; without a Claude there it would answer with nothing.
+      const agents = [...(link.state?.providers.values() ?? [])].filter(
+        (info) => info.machine === undefined,
+      );
+      return agents.some((info) => info.id === "claude") ? undefined : agents[0]?.id;
+    }
     const id = remoteSessionId(args.sessionId);
     const colon = id.indexOf(":");
     return link.state?.sessions.get(id)?.provider ?? (colon < 0 ? undefined : id.slice(0, colon));
