@@ -162,21 +162,36 @@ function freePort(wanted: number): Promise<number | null> {
   });
 }
 
+/** What the system's own programs need; PowerShell hangs in Windows without some of them. */
+const SYSTEM_VARIABLES = [
+  ...["TMPDIR", "TEMP", "TMP", "SystemRoot", "SystemDrive", "windir", "ComSpec", "PATHEXT", "OS"],
+  ...["ProgramData", "ALLUSERSPROFILE", "PUBLIC", "ProgramFiles", "ProgramFiles(x86)"],
+  ...["ProgramW6432", "CommonProgramFiles", "CommonProgramFiles(x86)", "CommonProgramW6432"],
+  ...["NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "COMPUTERNAME", "USERNAME", "USERDOMAIN"],
+];
+
 /** Nothing of the user's: an own home, and a `PATH` without `claude` or `tailscale`. */
-function coreEnv(tmp: string, ctx: InstallContext): NodeJS.ProcessEnv {
+export function coreEnv(
+  tmp: string,
+  from: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform = process.platform,
+): NodeJS.ProcessEnv {
+  // Git Bash writes the names of Windows in capitals.
+  const given = new Map(Object.entries(from).map(([name, value]) => [name.toLowerCase(), value]));
   const home = join(tmp, "home");
+  const root = given.get("systemroot") ?? "C:\\Windows";
   const env: NodeJS.ProcessEnv = {
     HOME: home,
     USERPROFILE: home,
     APPDATA: join(home, "AppData", "Roaming"),
     LOCALAPPDATA: join(home, "AppData", "Local"),
-    PATH: process.platform === "win32" ? `${ctx.env.SystemRoot}\\System32` : "/usr/bin:/bin",
+    PATH: platform === "win32" ? `${root}\\System32;${root}` : "/usr/bin:/bin",
     AGENT_HUB_HOME: join(tmp, "s"),
     AGENT_HUB_INSTALL_ROOT: join(tmp, "install"),
     AGENT_HUB_THROWAWAY: "1",
   };
-  for (const name of ["TMPDIR", "TEMP", "TMP", "SystemRoot", "ComSpec", "PATHEXT"]) {
-    const value = ctx.env[name];
+  for (const name of SYSTEM_VARIABLES) {
+    const value = given.get(name.toLowerCase());
     if (value !== undefined) env[name] = value;
   }
   return env;
@@ -247,7 +262,8 @@ export async function tryInterface(
     for (const name of ["home", "s", "install", ...PROJECTS.map((p) => join("projects", p))]) {
       mkdirSync(join(tmp, name), { recursive: true, mode: 0o700 });
     }
-    const env = coreEnv(tmp, ctx);
+    const env = coreEnv(tmp, ctx.env);
+    for (const dir of [env.APPDATA, env.LOCALAPPDATA]) if (dir) mkdirSync(dir, { recursive: true });
 
     const agent = spawn(
       process.execPath,
