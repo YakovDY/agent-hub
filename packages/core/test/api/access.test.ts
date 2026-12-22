@@ -1,0 +1,290 @@
+/**
+ * FB-83: what a `core` device (another hub) may reach. The tables deny by default, so this file
+ * also walks every registered route and every command for one nobody decided on; and depth one
+ * (AD-125): nothing of another machine leaves towards a `core` device.
+ */
+import { CommandNames, Device, EventTypes, PairResponse, Snapshot } from "@agent-hub/contract";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  COMMAND_ACCESS,
+  coreMayCall,
+  EVENT_ACCESS,
+  PUBLIC_ROUTES,
+  ROUTE_ACCESS,
+} from "../../src/api/access.ts";
+import { eventForCore, type Foreign, foreignFrom } from "../../src/api/depth.ts";
+import { createTestApi, META, pairedDevice, TEST_EPOCH, type TestApi } from "../support/api.ts";
+import { DeviceClient, fetchHttp, newCommandId } from "../support/device-client.ts";
+import { authed } from "../support/ws.ts";
+
+const PORTS = {
+  remote: {
+    current: () => ({ origin: null, managed: false }),
+    enable: async () => ({ ok: false, problem: { reason: "cli_missing", fix: null } }),
+    disable: async () => ({ ok: false, problem: { reason: "not_managed", fix: null } }),
+  },
+  launch: { candidates: async () => ({ providers: [] }) },
+  usage: { get: () => null, has: () => false, refresh: async () => null },
+  sessionContext: async () => null,
+  updates: {
+    status: () => ({}),
+    check: async () => ({}),
+    install: async () => ({}),
+    rollback: async () => ({}),
+  },
+} as never;
+
+/** A route pattern with its parameters filled in. */
+function concrete(route: string): string {
+  return route.replace(/:[A-Za-z]+/g, "x");
+}
+
+async function coreDevice(api: TestApi, listen = false): Promise<DeviceClient> {
+  const http = listen ? fetchHttp(`http://${api.host}`) : api.http;
+  const client = await DeviceClient.create(http);
+  const response = await http({
+    method: "POST",
+    url: "/api/v1/pair",
+    body: {
+      code: api.auth.createPairingCode(api.port()).code,
+      name: "Other hub",
+      publicKey: client.publicKey,
+      role: "core",
+    },
+  });
+  const { device } = PairResponse.parse(response.body);
+  expect(device.role).toBe("core");
+  client.deviceId = device.deviceId;
+  await client.signIn();
+  return client;
+}
+
+describe("roles (AD-121)", () => {
+  let api: TestApi;
+  afterEach(() => api?.close());
+
+  it("has a decision for every registered route and every command, and none that is stale", async () => {
+    const routes = new Set<string>();
+    api = await createTestApi({
+      ...(PORTS as object),
+      onRoute: (method, url) => {
+        if (method !== "HEAD" && url.startsWith("/api/")) routes.add(`${method} ${url}`);
+      },
+    });
+    const commands = new Set<string>();
+    const undecided: string[] = [];
+    for (const route of routes) {
+      const command = /^POST \/api\/v1\/commands\/(.+)$/.exec(route)?.[1];
+      if (command !== undefined) {
+        commands.add(command);
+        if (!Object.hasOwn(COMMAND_ACCESS, command)) undecided.push(route);
+      } else if (!PUBLIC_ROUTES.has(route) && !Object.hasOwn(ROUTE_ACCESS, route)) {
+        undecided.push(route);
+      }
+    }
+    expect(undecided).toEqual([]);
+    expect([...commands].sort()).toEqual(Object.values(CommandNames).sort());
+    const stale = [...Object.keys(ROUTE_ACCESS), ...PUBLIC_ROUTES].filter(
+      (key) => !routes.has(key),
+    );
+    expect(stale).toEqual([]);
+    expect(Object.keys(EVENT_ACCESS).sort()).toEqual(Object.values(EventTypes).sort());
+    expect(coreMayCall("GET", "/api/v1/something-new")).toBe(false);
+    expect(coreMayCall("POST", "/api/v1/commands/something.new")).toBe(false);
+  });
+
+  it("refuses a core device everything that is a person's, and lets it read what is listed", async () => {
+    api = await createTestApi(PORTS as object);
+    const core = await coreDevice(api);
+    const call = (method: string, url: string) =>
+      core.http({
+        method: method as "GET",
+        url: concrete(url),
+        token: core.token ?? "",
+        ...(method === "POST" ? { body: {} } : {}),
+      });
+    for (const [key, access] of Object.entries(ROUTE_ACCESS)) {
+      const [method = "", url = ""] = key.split(" ");
+      // Uploads check their own headers and DELETE is not in the test transport.
+      if (method === "DELETE") continue;
+      const { status, body } = await call(method, url);
+      if (access === "person") expect([key, status]).toEqual([key, 403]);
+      else expect([key, status, body]).not.toEqual([key, 403, body]);
+    }
+    for (const [name, access] of Object.entries(COMMAND_ACCESS)) {
+      const { status } = await core.command(name, { commandId: newCommandId() });
+      // A listed command gets as far as its body schema.
+      expect([name, status]).toEqual([name, access === "person" ? 403 : 400]);
+    }
+  });
+
+  it("lets a core device revoke itself only", async () => {
+    api = await createTestApi();
+    const person = await pairedDevice(api);
+    const core = await coreDevice(api);
+    const other = await core.command(CommandNames.devicesRevoke, {
+      commandId: newCommandId(),
+      deviceId: person.deviceId,
+    });
+    expect(other.status).toBe(403);
+    expect((await person.listDevices()).map((d) => Device.parse(d).role)).toEqual([
+      undefined,
+      "core",
+    ]);
+    const self = await core.command(CommandNames.devicesRevoke, {
+      commandId: newCommandId(),
+      deviceId: core.deviceId,
+    });
+    expect(self.status).toBe(200);
+    const after = await core.http({
+      method: "GET",
+      url: "/api/v1/snapshot",
+      token: core.token ?? "",
+    });
+    expect(after.status).toBe(401);
+  });
+
+  it("applies a changed role to a token already issued", async () => {
+    api = await createTestApi();
+    const client = await pairedDevice(api);
+    expect((await client.listDevicesRaw()).status).toBe(200);
+    api.db.prepare("UPDATE devices SET role = 'core' WHERE id = ?").run(client.deviceId);
+    expect((await client.listDevicesRaw()).status).toBe(403);
+  });
+});
+
+const FOREIGN: Foreign = {
+  provider: (id) => id === "pc",
+  session: (id) => id.startsWith("pc:"),
+  project: (id) => id === "prj_far",
+};
+
+const AT = "2026-12-22T10:00:00.000Z";
+
+describe("depth one (AD-125)", () => {
+  let api: TestApi;
+  afterEach(() => api?.close());
+
+  const event = (type: string, data: Record<string, unknown>) => ({
+    epoch: TEST_EPOCH,
+    seq: 1,
+    type,
+    at: AT,
+    data,
+  });
+
+  it("drops events of another machine's sessions, projects and providers", () => {
+    const cases: Array<[string, Record<string, unknown>, boolean]> = [
+      [EventTypes.sessionUpdated, { session: { sessionId: "pc:a", provider: "pc" } }, false],
+      [EventTypes.sessionUpdated, { session: { sessionId: "a", provider: "claude" } }, true],
+      [EventTypes.sessionRemoved, { sessionId: "pc:a", projectId: "p" }, false],
+      [EventTypes.projectUpdated, { project: { projectId: "prj_far" } }, false],
+      [EventTypes.projectRemoved, { projectId: "prj_far" }, false],
+      [EventTypes.attentionOpened, { attention: { sessionId: "pc:a", projectId: "p" } }, false],
+      [EventTypes.subagentUpdated, { subagent: { sessionId: "pc:a" } }, false],
+      [EventTypes.sessionCommandsChanged, { sessionId: "pc:a" }, false],
+      [EventTypes.providerUpdated, { provider: { id: "pc" } }, false],
+      [EventTypes.providerUsage, { provider: "pc", usage: null }, false],
+      [EventTypes.providerUsage, { provider: "claude", usage: null }, true],
+      [EventTypes.pairRequestsChanged, { items: [] }, false],
+      ["something.new", {}, false],
+    ];
+    for (const [type, data, shown] of cases) {
+      expect([type, data, eventForCore(FOREIGN, event(type, data))]).toEqual([type, data, shown]);
+    }
+  });
+
+  it("knows a machine's provider by its mark, also after it is gone", () => {
+    let providers: Array<{ id: string; machine?: unknown }> = [{ id: "claude" }];
+    const foreign = foreignFrom({
+      providers: () => providers,
+      providerOfSession: (id) => (id === "known" ? "claude" : null),
+    });
+    expect([foreign.provider("pc"), foreign.session("pc:x")]).toEqual([false, false]);
+    providers = [{ id: "claude" }, { id: "pc", machine: { label: "PC" } }];
+    expect([foreign.session("pc:x"), foreign.session("known")]).toEqual([true, false]);
+    providers = [{ id: "claude" }];
+    expect(foreign.provider("pc")).toBe(true);
+  });
+
+  it("filters the live and the replayed events without renumbering, and refuses reads by id", async () => {
+    api = await createTestApi({ listen: true, foreign: FOREIGN });
+    const core = await coreDevice(api, true);
+    const publish = () => {
+      api.bus.publish(EventTypes.sessionCommandsChanged, { sessionId: "pc:a", fetchedAt: AT });
+      api.bus.publish(EventTypes.sessionCommandsChanged, { sessionId: "b", fetchedAt: AT });
+    };
+    const from = api.bus.seq;
+    publish();
+    const { socket, ready } = await authed(api, core.token ?? "", { epoch: TEST_EPOCH, seq: from });
+    expect(ready.replayed).toBe(1);
+    expect(await socket.next()).toMatchObject({ seq: from + 2, data: { sessionId: "b" } });
+    publish();
+    expect(await socket.next()).toMatchObject({ seq: from + 4, data: { sessionId: "b" } });
+    socket.ws.send(JSON.stringify({ op: "subscribe", sessionId: "pc:a" }));
+    expect(await socket.next()).toMatchObject({
+      status: "refused",
+      reason: "session_not_found",
+    });
+    socket.ws.close();
+
+    const get = async (url: string) =>
+      (await core.http({ method: "GET", url, token: core.token ?? "" })).status;
+    expect(await get("/api/v1/sessions/pc:a/conversation")).toBe(404);
+    expect(await get("/api/v1/sessions/pc:a/conversation/outline")).toBe(404);
+    expect(await get("/api/v1/sessions/pc:a/subagents/x/conversation")).toBe(404);
+    expect(await get("/api/v1/projects/prj_far/history")).toBe(404);
+    expect(await get("/api/v1/projects/prj_near/models?provider=pc")).toBe(404);
+    const sent = await core.command(CommandNames.sessionsInterrupt, {
+      commandId: newCommandId(),
+      sessionId: "pc:a",
+    });
+    expect(sent.status).toBe(404);
+    const snapshot = await core.http({
+      method: "GET",
+      url: "/api/v1/snapshot",
+      token: core.token ?? "",
+    });
+    expect(Snapshot.parse(snapshot.body).sessions).toEqual([]);
+  });
+});
+
+describe("the hub's own address (FB-99)", () => {
+  let api: TestApi;
+  afterEach(() => api?.close());
+
+  const origin = "https://desk.tail-test.ts.net:47843";
+  const meta = { ...META };
+  const remote = {
+    current: () => ({ origin: meta.remoteOrigin ?? null, managed: true }),
+    enable: async () => {
+      meta.remoteOrigin = origin;
+      return { ok: true as const, remote: { origin, managed: true } };
+    },
+    disable: async () => ({ ok: false as const, problem: { reason: "not_managed", fix: null } }),
+  };
+
+  it("is changed from the computer only, and the guard follows without a restart", async () => {
+    api = await createTestApi({ remote, meta: () => meta });
+    const client = await pairedDevice(api);
+    const host = new URL(origin).host;
+    const viaTunnel = () => client.http({ method: "GET", url: "/api/meta", headers: { host } });
+    expect((await viaTunnel()).status).toBe(421);
+    const on = await client.command(CommandNames.remoteEnable, { commandId: newCommandId() });
+    expect(on.status).toBe(200);
+    expect((await viaTunnel()).body).toMatchObject({ remoteOrigin: origin });
+    const far = await client.http({
+      method: "POST",
+      url: "/api/v1/commands/remote.disable",
+      token: client.token ?? "",
+      headers: { host },
+      body: { commandId: newCommandId() },
+    });
+    expect([far.status, far.body]).toMatchObject([403, { error: { code: "local_only" } }]);
+    const near = await client.command(CommandNames.remoteDisable, { commandId: newCommandId() });
+    expect([near.status, near.body]).toMatchObject([
+      409,
+      { error: { code: "remote_unavailable", details: { reason: "not_managed" } } },
+    ]);
+  });
+});

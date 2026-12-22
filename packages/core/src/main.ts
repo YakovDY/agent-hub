@@ -76,6 +76,7 @@ import { storedOwnSession } from "./providers/runtime/seed.ts";
 import { UsageService } from "./providers/usage.ts";
 import { WatchRouter } from "./providers/watch-router.ts";
 import { Reconciler } from "./reconcile.ts";
+import { RemoteAccessService } from "./remote-access.ts";
 import { RemoteMonitor } from "./remote-check.ts";
 import { type HomePaths, homePaths, readSettings, SettingsError } from "./settings.ts";
 import { endForeignOpenAttention } from "./store/attention.ts";
@@ -97,6 +98,7 @@ import {
   recordPushFailure,
   recordPushOk,
 } from "./store/push.ts";
+import { takenPortStore } from "./store/remote-port.ts";
 import { RETENTION_INTERVAL_MS, runRetention } from "./store/retention.ts";
 import {
   loadSessions,
@@ -801,8 +803,12 @@ async function boot(): Promise<Running> {
     log,
   });
   // FB-65: tunnel check, started after the API binds (below); its verdict rides `health.remote`.
+  // FB-99: the origin can change while the core runs (`remote.enable`), so it is read here.
+  let remoteOrigin = config.remoteOrigin;
   const remoteMonitor = new RemoteMonitor({
-    remoteOrigin: config.remoteOrigin,
+    get remoteOrigin() {
+      return remoteOrigin;
+    },
     apiPort: () => apiPort,
     pathEnv: process.env.PATH,
     onChange: (remote) => {
@@ -962,11 +968,23 @@ async function boot(): Promise<Running> {
     minClientVersion: info.minClientVersion,
     coreVersion: info.coreVersion,
     epoch,
-    remoteOrigin: config.remoteOrigin,
+    remoteOrigin,
     features: [CORE_LINK_FEATURE],
     os: coreOs(),
   };
   const coreId = coreIdOf(db);
+  const remoteAccess = new RemoteAccessService({
+    origin: () => remoteOrigin,
+    setOrigin: (origin) => {
+      remoteOrigin = origin;
+      meta.remoteOrigin = origin;
+      void remoteMonitor.tick();
+    },
+    apiPort: () => apiPort,
+    configPath: paths.config,
+    taken: takenPortStore(db),
+    log,
+  });
   // One control port for the API's steer commands and the watchdog's status ask (FB-49 P6b).
   const plainControl = gatewayControl({
     gateway,
@@ -1049,6 +1067,7 @@ async function boot(): Promise<Running> {
       launch: launchService,
       usage: usageService,
       updates,
+      remote: remoteAccess,
       sessionContext: (sessionId) =>
         gateway.call({ sessionId }, "session.contextDetail", { sessionId }),
       push: {

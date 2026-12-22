@@ -50,6 +50,7 @@ import {
 } from "./project-commands-route.ts";
 import type { PushSender } from "./push/sender.ts";
 import { registerPushRoutes } from "./push-routes.ts";
+import { type RemoteAccessPort, registerRemoteRoutes } from "./remote-routes.ts";
 import { registerSessionCommands } from "./session-commands.ts";
 import { registerSessionCommandsRoute } from "./session-commands-route.ts";
 import { registerSnapshotRoute } from "./snapshot-route.ts";
@@ -137,6 +138,8 @@ export interface ApiContext {
    * gateway (`GET /sessions/:id/context`); null: the provider has none now. Absent: no route.
    */
   sessionContext?: (sessionId: string) => Promise<SessionContextDetail | null>;
+  /** FB-99: the hub's own address (`GET /remote`, `remote.*`); absent: no route. */
+  remote?: RemoteAccessPort;
   /** FB-64: the hub's own update (`GET /updates`, `updates.*`); absent: no route. */
   updates?: UpdatesPort;
 }
@@ -220,7 +223,10 @@ export async function buildApi(ctx: ApiContext): Promise<FastifyInstance> {
   installHostGuard(app, {
     apiPort: ctx.apiPort,
     allowedHosts: ctx.allowedHosts,
-    remoteOrigin: ctx.meta().remoteOrigin ?? null,
+    // Read per request: `remote.enable` changes it while the core runs (FB-99).
+    get remoteOrigin() {
+      return ctx.meta().remoteOrigin ?? null;
+    },
     trustForwardedHost: ctx.trustForwardedHost ?? true,
   });
 
@@ -269,6 +275,7 @@ export async function buildApi(ctx: ApiContext): Promise<FastifyInstance> {
   registerProjectLaunchRoute(app, ctx);
   registerUsageRoutes(app, ctx);
   registerUpdatesRoutes(app, ctx);
+  registerRemoteRoutes(app, ctx);
   registerSessionContextRoute(app, ctx);
   registerHistoryRoute(app, ctx);
   registerConversationRoutes(app, ctx);

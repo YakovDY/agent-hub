@@ -12,6 +12,7 @@ import type { z } from "zod";
 import { findCommand, insertCommand, inTransaction } from "../store/commands.ts";
 import { deleteDevice } from "../store/devices.ts";
 import { NOTHING_FOREIGN } from "./depth.ts";
+import type { OriginKind } from "./host-guard.ts";
 import { foreignNamed, parseBody, requireToken } from "./request-auth.ts";
 import type { ApiContext } from "./server.ts";
 
@@ -102,7 +103,7 @@ export interface AsyncCommandSpec<S extends z.ZodType<{ commandId: string }>> {
   /** Runs outside any transaction; its outcome (accepted or rejected) is persisted. */
   run(
     body: z.output<S>,
-    call: { deviceId: string | null; bodyHash: string },
+    call: { deviceId: string | null; bodyHash: string; originKind: OriginKind },
   ): Promise<CommandOutcome>;
 }
 
@@ -180,7 +181,7 @@ export function registerAsyncCommand<S extends z.ZodType<{ commandId: string }>>
           name: spec.name,
           bodyHash,
           result: spec
-            .run(body, { deviceId: request.deviceId, bodyHash })
+            .run(body, { deviceId: request.deviceId, bodyHash, originKind: request.originKind })
             .catch((error: unknown) => {
               log.error("command_failed", {
                 name: spec.name,

@@ -236,6 +236,10 @@ export interface TestApiOptions {
   foreign?: NonNullable<ApiContext["foreign"]>;
   /** FB-83: called for every registered route. */
   onRoute?: NonNullable<ApiContext["onRoute"]>;
+  /** FB-99: replaces the fixed test `Meta` (for a value that changes while it runs). */
+  meta?: () => Meta;
+  /** FB-99: the service behind `GET /remote` and `remote.*`. */
+  remote?: NonNullable<ApiContext["remote"]>;
   /** FB-49 P6: the launch candidates route. */
   launch?: NonNullable<ApiContext["launch"]>;
   /** FB-64: the update service behind `GET /updates` and `updates.*`. */
@@ -615,7 +619,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
   modelsRef = models;
   let port = FAKE_API_PORT;
   const app = await buildApi({
-    meta: () => meta,
+    meta: options.meta ?? (() => meta),
     log: capture,
     webDist: options.webDist ?? join(dir, "no-web"),
     db,
@@ -658,6 +662,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     uploads,
     ...(options.foreign ? { foreign: options.foreign } : {}),
     ...(options.onRoute ? { onRoute: options.onRoute } : {}),
+    ...(options.remote ? { remote: options.remote } : {}),
     ...(options.launch ? { launch: options.launch } : {}),
     ...(options.usage ? { usage: options.usage } : {}),
     ...(options.updates ? { updates: options.updates } : {}),
