@@ -251,7 +251,7 @@ export const RULES: readonly Rule[] = [
   {
     name: "remote access, auth and push",
     match: new RegExp(
-      `^(${CORE}api/(auth|devices-routes|request-auth|host-guard|push)|${CORE}store/devices|e2e/src/support/(tls-proxy|fake-push))`,
+      `^(${CORE}api/(access|auth|depth|devices-routes|pair-requests-routes|remote-routes|request-auth|host-guard|push)|${CORE}remote-access|${CORE}store/(devices|remote-port)|e2e/src/support/(tls-proxy|fake-push))`,
     ),
     gate: ["E06"],
     files: ["remote", "push", "signed-out"],

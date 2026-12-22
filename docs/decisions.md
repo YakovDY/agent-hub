@@ -1988,3 +1988,10 @@ Two causes made a session continued from History fade in instead of arriving. (1
 ## 2026-12-22: Windows unpacks the release zip itself (no tar.exe)
 
 Windows' `tar.exe` (libarchive) failed on the one non-ASCII name in the win32 zip (`node_modules/@fastify/send/test/fixtures/snow ☃/index.html`) with "Archive entry has empty or unreadable filename". The hub no longer leans on a separate unpacking program there: `install.ps1` unpacks with .NET (`ZipFile.OpenRead` + `ExtractToFile`, refusing entries that leave the folder), and the updater unpacks `.zip` in process (`packages/platform/src/zip-extract.ts`, `node:zlib`, one entry in memory at a time); POSIX keeps `tar` for `.tar.gz`. The release build leaves out `test`, `tests` and `__tests__` folders inside dependencies and fails when any staged file name is not printable ASCII.
+
+## 2026-12-22: FB-83 R2a and FB-99, what a hub needs to be shown by another hub
+
+- **Roles (AD-121).** `devices.role` (`person` or `core`). The allowlist is one file (`api/access.ts`), checked where every token is checked and on the event socket; the role is read from the store on every request and event, so a change applies to issued tokens. A `core` device may revoke only itself. Uploads, artifacts, files and the watchdog log stay a person's until the stories that need them (R5, R6).
+- **Depth one (AD-125).** One predicate (provider carries `machine`; projects from R3) filters the snapshot, live and replayed events (event numbers unchanged), subscriptions, reads and commands. Nothing is foreign before R2b.
+- **Pairing (FB-99).** Commit, nonce, reveal, then a six-digit code on both sides, confirmed by a person's device. Added beyond the plan: a request not revealed within 30 s ends, so unrevealed ones cannot hold the three places for 5 minutes; a new request with the same key replaces the older one; the status poll has its own rate bucket.
+- **The hub's own address.** `remoteOrigin` can change while the core runs. `remote.enable` uses a mapping of the hub that already exists without claiming it, and records the port it takes before it takes it.
