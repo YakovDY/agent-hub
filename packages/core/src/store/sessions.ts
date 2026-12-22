@@ -138,6 +138,7 @@ export function toWireSession(record: SessionRecord): StoredWireSession {
     alert: record.alert,
     alertAt: record.alertAt === null ? null : toTime(record.alertAt),
     unseenTurnEndAt: unseenTurnEndAtOf(record),
+    lastTurnEndAt: record.lastTurnEndAt === null ? null : toTime(record.lastTurnEndAt),
     warning: record.warning,
   };
 }

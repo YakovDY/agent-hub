@@ -11,7 +11,13 @@
  */
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { EventTypes, isAccountAlert, type Meta, toTime } from "@agent-hub/contract";
+import {
+  CORE_LINK_FEATURE,
+  EventTypes,
+  isAccountAlert,
+  type Meta,
+  toTime,
+} from "@agent-hub/contract";
 import { fileGuard } from "@agent-hub/platform/fs";
 import { ipc } from "@agent-hub/platform/ipc";
 import { detectLayout } from "@agent-hub/platform/layout";
@@ -73,6 +79,7 @@ import { RemoteMonitor } from "./remote-check.ts";
 import { type HomePaths, homePaths, readSettings, SettingsError } from "./settings.ts";
 import { endForeignOpenAttention } from "./store/attention.ts";
 import { type Db, openStore, readUserVersion, StoreTooNewError, setMeta } from "./store/db.ts";
+import { coreIdOf } from "./store/core-id.ts";
 import { getDevice, toWireDevice } from "./store/devices.ts";
 import { MigrationError } from "./store/migrate.ts";
 import { folderTrustKnown, getProject, listProjects, markFolderTrusted } from "./store/projects.ts";
@@ -955,7 +962,10 @@ async function boot(): Promise<Running> {
     coreVersion: info.coreVersion,
     epoch,
     remoteOrigin: config.remoteOrigin,
+    features: [CORE_LINK_FEATURE],
+    os: coreOs(),
   };
+  const coreId = coreIdOf(db);
   // One control port for the API's steer commands and the watchdog's status ask (FB-49 P6b).
   const plainControl = gatewayControl({
     gateway,
@@ -1003,6 +1013,7 @@ async function boot(): Promise<Running> {
       snapshotCore: () => ({
         version: info.coreVersion,
         os: coreOs(),
+        coreId,
         startedAt: lock.startedAt,
         reconciledAt:
           reconciler.reconciledAt === null ? lock.startedAt : toTime(reconciler.reconciledAt),
