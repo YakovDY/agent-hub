@@ -98,11 +98,14 @@ export async function publish({
     return 1;
   }
   const refs = gh(
-    ["api", `repos/{owner}/{repo}/git/matching-refs/tags/${tag}`, "--jq", ".[].object.sha"],
+    ["api", `repos/{owner}/{repo}/git/matching-refs/tags/${tag}`, "--jq", '.[] | .ref + " " + .object.sha'],
     repo,
   );
-  const tagged = refs.status === 0 ? refs.stdout.split("\n").filter(Boolean) : [];
-  if (tagged.some((sha) => sha !== manifest.commit)) {
+  // The route answers by the beginning of the name: v1.0.0 also finds v1.0.0-rc.1.
+  const tagged = (refs.status === 0 ? refs.stdout.split("\n") : [])
+    .map((line) => line.trim().split(" "))
+    .filter(([ref]) => ref === `refs/tags/${tag}`);
+  if (tagged.some(([, sha]) => sha !== manifest.commit)) {
     say(`The tag ${tag} already exists on GitHub at another commit; nothing changed.`);
     return 1;
   }
