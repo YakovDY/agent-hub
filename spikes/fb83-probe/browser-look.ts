@@ -93,7 +93,8 @@ class Page {
       const all = [...document.querySelectorAll('button,a,[role=button],[role=menuitem],[role=option],summary,label,input[type=radio]')]
         .filter((e) => e.getClientRects().length && !e.disabled
           && ((e.innerText || '') + ' ' + (e.getAttribute('aria-label') || '')).includes(${JSON.stringify(label)}));
-      all.at(-1)?.click();
+      const exact = all.filter((e) => (e.innerText || '').trim().startsWith(${JSON.stringify(label)}));
+      (exact.at(-1) ?? all.at(-1))?.click();
       return all.length > 0;
     })()`);
     if (!ok) {
@@ -200,7 +201,7 @@ try {
   await pageA.shot("06-a-chat");
   await line("assistant", "I will remove the second one.");
   await pageA.until("I will remove the second one.", 10_000);
-  await script({ cmd: "script.emit", event: { ev: "ask", key: "k1", rev: "1", id: "s1", kind: "permission", tool: "Bash", input: { command: "npm run check-totals" }, title: "Run a command" } });
+  await script({ cmd: "script.emit", event: { ev: "ask", key: "k1", rev: "1", id: "s1", kind: "permission", tool: "Bash", input: "npm run check-totals" } });
   await pageA.until("npm run check-totals", 15_000);
   await sleep(500);
   await pageA.shot("07-a-request");

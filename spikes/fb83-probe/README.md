@@ -10,6 +10,8 @@ Measured on the joined code (R1 to R3):
 - `machines.remove` on A revokes A's device on B.
 - Discovery finds hubs on the same Mac too, and lists the user's Windows PC as a computer without a reachable hub until "Доступ з інших комп'ютерів" is on there.
 
+`browser-look.ts` drives the real pages of two temporary cores in a headless browser (a small CDP client, no dependency; `CHROME` names a headless shell): pairs from the pages, reads a conversation live, gets a permission request, stops the other hub (the card stays, not answerable, badge 0), starts it again (back by itself in about 17 s) and answers. A picture per step goes to `OUT`.
+
 Before the build (same day): Node's global `WebSocket` works through `tailscale serve` on the main thread and in a worker (a refusal arrives as 4401, no `Origin` needed); a frozen peer closes nothing, so the link needs its own ping; a dead core is close 1006 or HTTP 502.
 
 Not provable on this Mac: `tailscale serve` under Windows and WSL.
