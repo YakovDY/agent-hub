@@ -19,6 +19,7 @@ export const E2E_FILES = [
   "held-hook",
   "history",
   "hooks",
+  "interface",
   "launch",
   "machines",
   "machines-control",
@@ -62,6 +63,15 @@ const CLAUDE = "packages/provider-claude/src/";
 
 /** First match wins; order matters (specific before general). */
 export const RULES: readonly Rule[] = [
+  // FB-106: the example interface and the library it is built on. Their e2e and `interface:smoke`
+  // start no real `claude`.
+  {
+    name: "client library and example interface",
+    match:
+      /^(examples\/interface-minimal\/(?!.*\.md$)|packages\/client\/(src|scripts)\/(?!.*\.test\.ts$))/,
+    gate: NONE,
+    files: ["interface"],
+  },
   // Nothing a real `claude` can notice.
   {
     name: "unit tests only",

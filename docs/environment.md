@@ -35,6 +35,7 @@ Needs `npm run build` first (the dev core serves the built web client and the se
 
 | Changed path | Gate groups | Vitest e2e files |
 |---|---|---|
+| `examples/interface-minimal/`, `packages/client/src/` and `scripts/` (FB-106; also run `npm run interface:smoke` by hand and in the epic gate: the example page in headless Chrome) | none | interface (no real `claude`) |
 | `packages/web/`, `packages/cli/`, `docs/`, `spikes/`, `_bmad*`, `*.md`, unit-test files, fixtures | none | none |
 | hook shim, `packages/provider-claude/src/hook-ingress/`, `e2e/src/support/hook-settings.ts` | E01, E03 | hooks, held-hook, attention, question, restart-attention, recovery, metrics, subagents, tty-hold, signed-out |
 | `core/src/domain/folders*.ts`, `api/folders-route.ts` (FB-97 folder browser) | none | none |

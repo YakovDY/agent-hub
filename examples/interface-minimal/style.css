@@ -1,12 +1,400 @@
 :root {
   color-scheme: light dark;
+  --page: #f4f2ee;
+  --card: #fff;
+  --ink: #1d1b18;
+  --quiet: #6b665e;
+  --rule: #ddd8cf;
+  --accent: #9a4d00;
+  --accent-ink: #fff;
+  --ask: #fff5e6;
+  --bad: #b3261e;
   font:
-    16px / 1.5 system-ui,
+    16px / 1.45 system-ui,
     sans-serif;
 }
 
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #141310;
+    --card: #1f1d19;
+    --ink: #ece8e1;
+    --quiet: #a39d93;
+    --rule: #37332c;
+    --accent: #ffb25c;
+    --accent-ink: #231400;
+    --ask: #2b2317;
+    --bad: #ff8a80;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* `display` of a class must not show what the script has hidden. */
+[hidden] {
+  /* biome-ignore lint/complexity/noImportantStyles: it has to win over every rule below */
+  display: none !important;
+}
+
 body {
-  max-width: 40rem;
   margin: 0 auto;
+  max-width: 76rem;
+  padding: 0 1rem 2rem;
+  background: var(--page);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+  padding: 1rem 0;
+}
+
+h1,
+h2,
+p,
+ul,
+ol {
+  margin: 0;
+}
+
+ul,
+ol {
+  padding: 0;
+  list-style: none;
+}
+
+h1 {
+  font-size: 1.25rem;
+}
+
+h2 {
+  font-size: 1rem;
+}
+
+a {
+  color: var(--accent);
+}
+
+header a {
+  margin-left: auto;
+  font-size: 0.9rem;
+}
+
+#connection:not(:empty) {
+  font-size: 0.85rem;
+  padding: 0.1rem 0.6rem;
+  border-radius: 1rem;
+  border: 1px solid var(--bad);
+  color: var(--bad);
+}
+
+#connection[data-live="true"] {
+  border-color: var(--rule);
+  color: var(--quiet);
+}
+
+.quiet {
+  color: var(--quiet);
+  font-size: 0.875rem;
+}
+
+.error {
+  color: var(--bad);
+}
+
+.card,
+.agent,
+.banner {
+  background: var(--card);
+  border: 1px solid var(--rule);
+  border-radius: 0.6rem;
+}
+
+.card,
+.banner {
   padding: 1rem;
+}
+
+#pair,
+#starting {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 28rem;
+  margin: 2rem auto;
+}
+
+#pair-form,
+#composer,
+.buttons {
+  display: flex;
+  gap: 0.5rem;
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+  background: var(--card);
+  border: 1px solid var(--rule);
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.9rem;
+}
+
+input,
+textarea {
+  flex: 1;
+  min-width: 0;
+}
+
+button {
+  cursor: pointer;
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+button:disabled,
+textarea:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* The board */
+#lanes {
+  display: grid;
+  gap: 1.5rem;
+  align-items: start;
+}
+
+#lanes h2 {
+  padding-bottom: 0.4rem;
+  margin-bottom: 0.6rem;
+  border-bottom: 2px solid var(--rule);
+}
+
+#lanes section:first-child h2 {
+  border-color: var(--accent);
+}
+
+.count {
+  color: var(--quiet);
+  font-weight: normal;
+}
+
+.lane {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.agent > a {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 0.75rem;
+  padding: 0.6rem 0.75rem;
+  color: inherit;
+  text-decoration: none;
+  border-radius: inherit;
+}
+
+.agent > a[aria-current] {
+  outline: 2px solid var(--accent);
+}
+
+.title {
+  font-weight: 600;
+}
+
+.about,
+.marks {
+  grid-column: 1 / -1;
+}
+
+.mark {
+  display: inline-block;
+  margin: 0.25rem 0.4rem 0 0;
+  padding: 0 0.5rem;
+  font-size: 0.8rem;
+  border: 1px solid var(--rule);
+  border-radius: 1rem;
+}
+
+.mark.bad {
+  color: var(--bad);
+  border-color: var(--bad);
+}
+
+#resting-box {
+  margin-top: 1.5rem;
+}
+
+summary {
+  cursor: pointer;
+  font-weight: 600;
+  margin-bottom: 0.6rem;
+}
+
+/* A request */
+.requests:not(:empty) {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0 0.5rem 0.5rem;
+}
+
+.request {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.6rem 0.75rem;
+  background: var(--ask);
+  border-radius: 0.5rem;
+}
+
+.request-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+pre {
+  margin: 0;
+  max-height: 10rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  font:
+    0.85rem / 1.4 ui-monospace,
+    monospace;
+  background: var(--card);
+  border: 1px solid var(--rule);
+  border-radius: 0.4rem;
+  padding: 0.5rem;
+}
+
+/* One agent */
+#session {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  height: calc(100dvh - 6.5rem);
+  min-height: 24rem;
+}
+
+.session-head {
+  display: flex;
+  gap: 1rem;
+  align-items: start;
+}
+
+#session-requests:not(:empty) {
+  padding: 0;
+  max-height: 45%;
+  overflow: auto;
+}
+
+#scroll {
+  flex: 1;
+  min-height: 5rem;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: 0.6rem;
+}
+
+#scroll > * {
+  flex-shrink: 0;
+}
+
+#items {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+#items p {
+  white-space: pre-wrap;
+}
+
+#items .mine {
+  border-left: 3px solid var(--accent);
+  padding-left: 0.6rem;
+}
+
+#items .theirs {
+  padding-left: calc(0.6rem + 3px);
+}
+
+.who {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--quiet);
+}
+
+#items .tool {
+  padding-left: calc(0.6rem + 3px);
+  color: var(--quiet);
+  font:
+    0.8rem / 1.4 ui-monospace,
+    monospace;
+}
+
+#items .error {
+  color: var(--bad);
+}
+
+#check {
+  align-self: start;
+}
+
+/* A phone shows the board or one agent; a wide screen both. */
+@media (min-width: 44rem) {
+  #lanes {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .open #lanes {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 59.99rem) {
+  .open #board {
+    display: none;
+  }
+}
+
+@media (min-width: 60rem) {
+  main.open {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap: 1.5rem;
+    align-items: start;
+  }
+
+  #back {
+    order: 1;
+    margin-left: auto;
+  }
+
+  .session-head {
+    justify-content: space-between;
+  }
+
+  #session {
+    position: sticky;
+    top: 1rem;
+    /* The header is above it until you scroll. */
+    height: calc(100dvh - 5rem);
+  }
 }

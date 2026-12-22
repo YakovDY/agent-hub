@@ -57,8 +57,12 @@ describe("the start kit", () => {
       "reference/reference.md",
       "site",
       "site/app.js",
+      "site/dom.js",
+      "site/errors.js",
       "site/hub-client.js",
       "site/index.html",
+      "site/requests.js",
+      "site/session.js",
       "site/style.css",
     ]);
     for (const part of [/^ulid \d/m, /^zod \d/m, /Permission is hereby granted/]) {
