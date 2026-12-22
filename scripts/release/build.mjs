@@ -76,6 +76,15 @@ async function prepareTree(src) {
   run("npm", ["run", "build"], { cwd: src, stdio: "inherit", shell });
 }
 
+/** The start kit of an own interface, built by the source tree itself with the release version. */
+export function buildKit(src, version, out) {
+  run(
+    process.execPath,
+    [join(src, "packages/client/scripts/build-kit.ts"), "--version", version, "--out", out],
+    { cwd: src },
+  );
+}
+
 const loadTs = (root, file) =>
   import(pathToFileURL(join(root, "packages/platform/src", file)).href);
 
@@ -157,6 +166,10 @@ export async function buildRelease(options = {}) {
     rmSync(join(out, "manifest.json"), { force: true });
     rmSync(join(out, "manifest.sig"), { force: true });
 
+    const kitDir = join(work, "kit");
+    log("building the start kit of an own interface");
+    await (options.kit ?? buildKit)(src, version, kitDir);
+
     const platforms = options.platforms ?? DEFAULT_PLATFORMS;
     const files = [];
     const report = [];
@@ -175,6 +188,7 @@ export async function buildRelease(options = {}) {
         mtimeMs,
         packages: options.packages,
         settings,
+        kitDir,
         licenseDirs: webDeps ? [join(webDeps, "node_modules")] : [],
       });
       const name = `agent-hub-${version}-${platform}.${platform.startsWith("win32") ? "zip" : "tar.gz"}`;

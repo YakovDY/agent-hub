@@ -6,6 +6,7 @@ import {
   lstatSync,
   mkdirSync,
   readdirSync,
+  readFileSync,
   rmSync,
   utimesSync,
   writeFileSync,
@@ -35,6 +36,42 @@ export const BUNDLE_PACKAGES = [
   },
   { name: "web" },
 ];
+
+/** The start kit of an own interface (FB-106), and the only declaration files a bundle carries. */
+export const KIT_DIR = "interface-kit";
+const KIT_TYPES = `${KIT_DIR}/client/types/`;
+const KIT_FILES = [
+  "README.md",
+  "AGENTS.md",
+  "CLAUDE.md",
+  "LICENSES.txt",
+  "reference/reference.md",
+  "reference/openapi.json",
+  "site/index.html",
+  "site/hub-client.js",
+  "client/package.json",
+  "client/hub-client.js",
+  "client/types/client/index.d.ts",
+];
+
+/** Copies the built kit as it is, after a check that it is whole and of this version. */
+function copyKit(from, to, version) {
+  for (const file of KIT_FILES) {
+    if (!existsSync(join(from, file))) throw new Error(`the start kit has no ${file}`);
+  }
+  const built = JSON.parse(readFileSync(join(from, "client/package.json"), "utf8")).version;
+  if (built !== version) throw new Error(`the start kit is of ${built}, the release of ${version}`);
+  for (const item of walk(from)) {
+    const target = join(to, item.rel);
+    if (item.stat.isDirectory()) mkdirSync(target, { recursive: true });
+    else if (!item.stat.isFile()) throw new Error(`a link inside the kit: ${item.rel}`);
+    else {
+      mkdirSync(dirname(target), { recursive: true });
+      copyFileSync(item.abs, target);
+      chmodSync(target, 0o644);
+    }
+  }
+}
 
 const SKIP = /\.(map|d\.ts|d\.mts|d\.cts|tsbuildinfo)$|(^|\/)\.DS_Store$/;
 
@@ -93,8 +130,9 @@ function allLicenses(dirs) {
  * Builds `<root>/<version>/` for `platform`. `depsDir` holds `node_modules` with the
  * production dependencies; `node` is `{binary, license, version}`; `licenseDirs` are further
  * `node_modules` folders whose packages are compiled in (the web client's), licences only.
- * The Agent SDK is left out (FB-105): `bundle.json` pins the version and hash that the user's
- * computer fetches from npm.
+ * `kitDir` holds the built start kit of this version, copied to `interface-kit/`. The Agent SDK is
+ * left out (FB-105): `bundle.json` pins the version and hash that the user's computer fetches from
+ * npm.
  */
 export function stageVersion({
   repo,
@@ -108,6 +146,7 @@ export function stageVersion({
   packages = BUNDLE_PACKAGES,
   licenseDirs = [],
   settings,
+  kitDir,
 }) {
   const out = join(root, version);
   rmSync(out, { recursive: true, force: true });
@@ -135,6 +174,9 @@ export function stageVersion({
       copyTree(source, join(to, part));
     }
   }
+
+  if (!kitDir) throw new Error("no start kit to put in the bundle");
+  copyKit(kitDir, join(out, KIT_DIR), version);
 
   writeFileSync(
     join(out, "bundle.json"),
@@ -173,7 +215,10 @@ export function stageVersion({
     utimesSync(item.abs, mtimeMs / 1000, mtimeMs / 1000);
   }
   const bad = walk(out).filter(
-    (i) => i.stat.isSymbolicLink() || /\.(map|d\.ts|tsbuildinfo)$/.test(i.rel),
+    (i) =>
+      i.stat.isSymbolicLink() ||
+      (/\.(map|d\.ts|tsbuildinfo)$/.test(i.rel) &&
+        !(i.rel.startsWith(KIT_TYPES) && i.rel.endsWith(".d.ts"))),
   );
   if (bad.length > 0)
     throw new Error(`unwanted files in the bundle: ${bad.map((b) => b.rel).join(", ")}`);

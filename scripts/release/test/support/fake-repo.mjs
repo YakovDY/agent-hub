@@ -93,6 +93,26 @@ export function fakeDeps(extra = {}) {
   return { deps, m };
 }
 
+/** A built start kit of `version`, with the files the stage asks for. */
+export function fakeKit(out, version) {
+  for (const file of [
+    "README.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "LICENSES.txt",
+    "reference/reference.md",
+    "reference/openapi.json",
+    "site/index.html",
+    "site/hub-client.js",
+    "client/hub-client.js",
+    "client/types/client/index.d.ts",
+  ]) {
+    put(join(out, file), file);
+  }
+  put(join(out, "client/package.json"), JSON.stringify({ version }));
+  return out;
+}
+
 export function fakeNode(platform = "darwin-arm64", options = {}) {
   const dir = tmp("rel-node-");
   void options;

@@ -32,7 +32,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import { buildRelease, installDeps } from "./build.mjs";
+import { buildKit, buildRelease, installDeps } from "./build.mjs";
 import { KEY_FILES, makeKeys, publicRaw, writePublicKeys } from "./lib/keys.mjs";
 import { SDK_PACKAGE, sdkPaths, sdkPin } from "./lib/sdk.mjs";
 
@@ -170,6 +170,8 @@ async function buildBundles(T, log) {
       signKey,
       depsDir,
       prepare: prepare(version),
+      // The worktree of this rehearsal has no dependencies: the clone builds the kit.
+      kit: (_src, v, to) => buildKit(clone, v, to),
       ...(version === "0.1.5" ? { fingerprint: async () => fingerprint5 } : {}),
     });
     manifests[version] = built.manifest;

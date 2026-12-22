@@ -6,6 +6,7 @@ import { copyTree, productionProblems, stageVersion } from "../lib/stage.mjs";
 import { walk } from "../lib/util.mjs";
 import {
   fakeDeps,
+  fakeKit,
   fakeLock,
   fakeNode,
   fakeRepo,
@@ -25,7 +26,7 @@ afterAll(() => {
   for (const d of made) rmSync(d, { recursive: true, force: true });
 });
 
-function stage(platform = "linux-x64", deps = fakeDeps().deps) {
+function stage(platform = "linux-x64", deps = fakeDeps().deps, extra = {}) {
   const { repo } = fakeRepo();
   const root = track(tmp("rel-stage-"));
   track(repo);
@@ -40,6 +41,8 @@ function stage(platform = "linux-x64", deps = fakeDeps().deps) {
     node: fakeNode(platform),
     mtimeMs: Date.UTC(2026, 11, 1),
     settings: "s".repeat(64),
+    kitDir: fakeKit(track(tmp("rel-kit-")), "1.2.3"),
+    ...extra,
   });
   return out;
 }
@@ -75,9 +78,11 @@ describe("stageVersion", () => {
     expect(rel).toContain("node_modules/@agent-hub/web/dist/main.js");
     expect(rel).not.toContain("node_modules/@agent-hub/web/src");
   });
-  it("has no links, maps, type files, build info or dotfiles of npm", () => {
+  it("has no links, maps, build info, dotfiles of npm or type files but the start kit's", () => {
     expect(walk(out).filter((i) => i.stat.isSymbolicLink())).toEqual([]);
-    expect(rel.filter((r) => /\.(map|d\.ts|tsbuildinfo)$/.test(r))).toEqual([]);
+    expect(rel.filter((r) => /\.(map|d\.ts|tsbuildinfo)$/.test(r))).toEqual([
+      "interface-kit/client/types/client/index.d.ts",
+    ]);
     expect(rel).not.toContain("node_modules/.package-lock.json");
   });
   it("sets the executable bits and writes the licences", () => {
@@ -124,6 +129,29 @@ describe("stageVersion", () => {
         mtimeMs: 0,
       }),
     ).toThrow(/migrations is missing/);
+  });
+});
+
+describe("the start kit in a bundle", () => {
+  const kit = () => fakeKit(track(tmp("rel-kit-")), "1.2.3");
+
+  it("is copied whole to interface-kit/", () => {
+    const out = stage();
+    expect(readFileSync(join(out, "interface-kit/site/hub-client.js"), "utf8")).toBe(
+      "site/hub-client.js",
+    );
+    expect(existsSync(join(out, "interface-kit/client/package.json"))).toBe(true);
+  });
+  it("must be there, whole, of the release's version and without other type files", () => {
+    const failing = (kitDir) => () => stage("linux-x64", fakeDeps().deps, { kitDir });
+    expect(failing(undefined)).toThrow(/no start kit/);
+    const partial = kit();
+    rmSync(join(partial, "site/hub-client.js"));
+    expect(failing(partial)).toThrow(/no site\/hub-client\.js/);
+    expect(failing(fakeKit(track(tmp()), "1.2.2"))).toThrow(/kit is of 1\.2\.2/);
+    const stray = kit();
+    put(join(stray, "site/x.d.ts"), "export {}");
+    expect(failing(stray)).toThrow(/unwanted files.*site\/x\.d\.ts/);
   });
 });
 

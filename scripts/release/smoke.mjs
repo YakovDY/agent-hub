@@ -2,7 +2,8 @@
 // node scripts/release/smoke.mjs <archive or folder>: unpack, fetch the Agent SDK the bundle pins
 // with its own Node from the npm registry (needs a network, FB-105), load the session host, start
 // the core from it on a throwaway state folder and a free port offset, check /api/meta, the web
-// client and `agent-hub --help`, stop it. For the host's own platform.
+// client, `agent-hub --help` and the start kit (`interface create`, `set`, `/own/`), stop it. For
+// the host's own platform. The copy is laid out as an install: `<work>/install/versions/<version>`.
 import { spawn, spawnSync } from "node:child_process";
 import {
   cpSync,
@@ -11,6 +12,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -69,8 +71,12 @@ export async function smoke(source) {
     if (!ok) throw new Error(`${name} failed`);
   };
   try {
-    const root = unpack(resolve(source), join(work, "unpacked"));
-    const bundle = JSON.parse(readFileSync(join(root, "bundle.json"), "utf8"));
+    const unpacked = unpack(resolve(source), join(work, "unpacked"));
+    const bundle = JSON.parse(readFileSync(join(unpacked, "bundle.json"), "utf8"));
+    // Where an install puts it: the CLI finds what the bundle carries from there.
+    const root = join(work, "install", "versions", bundle.version);
+    mkdirSync(dirname(root), { recursive: true });
+    renameSync(unpacked, root);
     check("bundle.json", bundle.schema === 1, `${bundle.version} ${bundle.platform}`);
     const exe =
       process.platform === "win32"
@@ -144,6 +150,25 @@ export async function smoke(source) {
       `exit ${help.status}`,
     );
 
+    const cli = (...args) =>
+      spawnSync(exe, [join(pkg("cli"), "bin", "agent-hub.mjs"), ...args], {
+        env,
+        encoding: "utf8",
+        timeout: 60000,
+      });
+    const own = join(userHome, "my interface");
+    for (const args of [
+      ["interface", "create", own],
+      ["interface", "set", join(own, "site")],
+    ]) {
+      const r = cli(...args);
+      check(
+        `agent-hub ${args.slice(0, 2).join(" ")}`,
+        r.status === 0,
+        r.status === 0 ? "" : (r.stderr || r.stdout).trim().slice(-400),
+      );
+    }
+
     core = spawn(exe, [join(pkg("core"), "dist", "main.js")], {
       env,
       stdio: ["ignore", "pipe", "pipe"],
@@ -179,6 +204,11 @@ export async function smoke(source) {
       page.ok && /<html/i.test(html),
       `HTTP ${page.status}, ${html.length} bytes`,
     );
+    for (const path of ["/own/", "/own/hub-client.js"]) {
+      const r = await fetch(`${base}${path}`);
+      const text = await r.text();
+      check(`own interface ${path}`, r.ok && text.length > 0, `HTTP ${r.status}`);
+    }
   } finally {
     if (core && core.exitCode === null) {
       core.kill();

@@ -90,6 +90,10 @@ In Node, or to keep the key elsewhere: `createHub({ baseUrl: "http://127.0.0.1:4
 
 `@agent-hub/client/internal` holds the pieces that our own web client wires itself. It is no part of the promise: names in it change without notice.
 
+## The start kit
+
+`scripts/build-kit.ts` (`npm run kit:build`, part of `npm run build`; a release passes its version) writes what `agent-hub interface create` copies: `examples/interface-minimal/` as `site/`, the main entry as one file (`hub-client.js`) and as a package with types (`client/`, with the contract's and zod's declarations inside, so it needs nothing), the reference, `docs/interface/` and the licences. `internal` is not in it. Do not break: `kit-jitless.ts` stays the first import (the core's CSP has no `'unsafe-eval'`), and a new import of a public type from a fourth package fails the build.
+
 ## Test
 
 ```sh

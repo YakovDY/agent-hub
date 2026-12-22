@@ -35,18 +35,24 @@ export function listPackages(modulesDir) {
   return found;
 }
 
+/** Name, version, licence field and licence texts of the package in `dir`. */
+export function packageLicense(dir, pkg) {
+  const manifest = pkg ?? JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+  return {
+    name: manifest.name,
+    version: manifest.version ?? "?",
+    license: licenseField(manifest),
+    texts: readdirSync(dir)
+      .filter((f) => LICENSE_FILE.test(f))
+      .sort()
+      .map((f) => readFileSync(join(dir, f), "utf8").trim()),
+  };
+}
+
 /** Name, version, licence field and licence texts of each package, sorted by name then version. */
 export function collectLicenses(modulesDir) {
   return listPackages(modulesDir)
-    .map(({ dir, pkg }) => ({
-      name: pkg.name,
-      version: pkg.version ?? "?",
-      license: licenseField(pkg),
-      texts: readdirSync(dir)
-        .filter((f) => LICENSE_FILE.test(f))
-        .sort()
-        .map((f) => readFileSync(join(dir, f), "utf8").trim()),
-    }))
+    .map(({ dir, pkg }) => packageLicense(dir, pkg))
     .sort((a, b) => (a.name + a.version < b.name + b.version ? -1 : 1));
 }
 

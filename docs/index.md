@@ -10,6 +10,7 @@ Read the file that matches your task before acting on it. Keep this index curren
 | [environment.md](environment.md) | You run, install or integrate anything on this Mac (Claude Code version, IDE plugin, toolchain) |
 | [providers.md](providers.md) | You write or configure a provider plugin for another kind of agent (API v2 guide, v1 watch-only; reference plugin in `examples/provider-reference/`) |
 | [interface/reference.md](interface/reference.md) | You build an interface of your own or change the API: every route, command, event and socket frame (generated from `packages/contract` by `npm run contract:check`, never edited by hand; `npm run contract:routes` checks that the core's tests reach every route and command) |
+| [interface/README.md](interface/README.md), [interface/AI-BRIEF.md](interface/AI-BRIEF.md) | You change the start kit of `agent-hub interface create`: these two are copied into it as `README.md` and `AGENTS.md` (its builder: `packages/client/scripts/build-kit.ts`; its starter page: `examples/interface-minimal/`) |
 | [plugins/](plugins/README.md) | You write a provider plugin by hand, or change the step-by-step guide (its code: `examples/provider-tutorial/`; keep both the same) |
 | [../examples/README.md](../examples/README.md) | You look for an example plugin |
 | [../README.md](../README.md), [../SECURITY.md](../SECURITY.md), [../CONTRIBUTING.md](../CONTRIBUTING.md) | You change what the public reads: the project page with the dated comparison, the security model, how to contribute. Pictures in `images/` show invented data only |

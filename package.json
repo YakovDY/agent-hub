@@ -22,12 +22,13 @@
     "node": ">=26"
   },
   "scripts": {
-    "build": "tsc -b packages/platform packages/contract packages/client packages/core packages/provider-claude packages/provider-remote-core packages/cli packages/session-host packages/mcp-share && npm run build -w @agent-hub/web && npm run csp:scan",
+    "build": "tsc -b packages/platform packages/contract packages/client packages/core packages/provider-claude packages/provider-remote-core packages/cli packages/session-host packages/mcp-share && npm run build -w @agent-hub/web && npm run csp:scan && npm run kit:build",
     "typecheck": "tsc -b packages/platform packages/contract packages/client packages/core packages/provider-claude packages/provider-remote-core packages/cli packages/session-host packages/mcp-share e2e examples/provider-reference examples/provider-tutorial && tsc -p packages/web && tsc -p packages/client/test",
     "lint": "biome check .",
     "format": "biome format --write .",
     "test": "vitest run",
     "csp:scan": "node packages/web/scripts/csp-scan.ts",
+    "kit:build": "node packages/client/scripts/build-kit.ts",
     "contract:check": "node --conditions=development packages/contract/scripts/contract-check.ts",
     "contract:routes": "node --conditions=development packages/contract/scripts/contract-routes.ts",
     "dev": "node scripts/dev.ts",

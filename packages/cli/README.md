@@ -1,6 +1,6 @@
 # @agent-hub/cli
 
-The `agent-hub` command: install, setup, update, rollback, uninstall, pair, remote, restart, status, doctor.
+The `agent-hub` command: install, setup, update, rollback, uninstall, pair, remote, restart, status, interface, doctor.
 
 | Where               | What                                                |
 | ------------------- | --------------------------------------------------- |
