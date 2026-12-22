@@ -2,13 +2,14 @@
 
 They start a real core in a temporary folder on free ports. Your installed hub is not used.
 
-| What                                   | Command                                                                             | Real Claude Code? |
-| -------------------------------------- | ----------------------------------------------------------------------------------- | ----------------- |
-| plugins, with the fake agent           | `AGENT_HUB_E2E=1 npx vitest run --project @agent-hub/e2e src/providers.e2e.test.ts` | no                |
-| two linked hubs                        | `AGENT_HUB_E2E=1 npx vitest run --project @agent-hub/e2e src/machines.e2e.test.ts`  | no                |
-| what your change can break             | `npm run e2e:changed`                                                               | usually yes       |
-| the whole gate                         | `npm run e2e`                                                                       | yes               |
-| browser memory with the meadow (macOS) | `npm run memory`                                                                    | no                |
+| What                                   | Command                                                                                                                      | Real Claude Code? |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| plugins, with the fake agent           | `AGENT_HUB_E2E=1 npx vitest run --project @agent-hub/e2e src/providers.e2e.test.ts`                                          | no                |
+| two linked hubs                        | `AGENT_HUB_E2E=1 npx vitest run --project @agent-hub/e2e src/machines.e2e.test.ts`                                           | no                |
+| a released old hub linked (FB-83)      | `AGENT_HUB_E2E=1 npx vitest run --project @agent-hub/e2e src/machines-old.e2e.test.ts` (needs the bundles; before a release) | no                |
+| what your change can break             | `npm run e2e:changed`                                                                                                        | usually yes       |
+| the whole gate                         | `npm run e2e`                                                                                                                | yes               |
+| browser memory with the meadow (macOS) | `npm run memory`                                                                                                             | no                |
 
 Run `npm run build` first. **"Yes" means it uses your Claude account and costs usage.** Those tests use the cheapest model, but look first with `npm run e2e:changed -- --dry-run`, which only prints the plan.
 

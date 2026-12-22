@@ -2,6 +2,13 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-22 — FB-83 R8: a refusal that meets a writer
+
+- **Measured behind a real `tailscale serve`:** a 60 MB file that the other hub refuses by its type reached the page as "the transfer broke" or "the channel failed" about 1 time in 3 (19 of 30 in one variant). The writer's broken write (`EPIPE`) throws the unread answer away; the proxy also holds an early answer back while it waits for more of the body.
+- **An upload over 50 MB starts slowly between hubs** (256 KB, then a piece every 200 ms, ten times) and stops at the first answer. 40 of 40 refusals then arrived with their reason. Costs about 2 s on a large video. Chosen over `Expect: 100-continue` (the other hub decides after reading the head) and over a full pause (the proxy then holds the answer).
+- **A refused upload closes its connection lingeringly** (write side first, the rest read and dropped for 2 s), in the upload route: the same loss hit a browser on the same computer.
+- **Doctor's rows of other computers never fail** and name no address or label (R6-R8 plan, section 8).
+
 ## 2026-12-22 — FB-106 S2 and S3: one's own interface at `/own/`
 
 Plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-106-own-interface.md`. The user: a client must be able to build a completely different interface through the core's API, with no tie to the meadow or the sidebar.
