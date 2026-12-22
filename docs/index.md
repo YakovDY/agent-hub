@@ -43,6 +43,8 @@ Verified behaviour on this Mac (spikes) lives in `spikes/`:
 - Usage limits without a model turn (FB-49 P8.0): SDK `usage_EXPERIMENTAL…({skipBehaviors: true})` + `accountInfo()` in a no-turn run (no tokens, ~0.3 s), answer shape and units, `rate_limit_event` units (fractions, epoch seconds) (2026-12-17): `spikes/p8-probe/README.md` — read before changing the usage indicator, its Claude source or the host `rate_limit` frame.
 - Context-window fill from the SDK's `getContextUsage()`: no turn, 3–11 ms with `detail: "summary"` idle and mid-turn, `maxTokens` is the auto-compact window and settles only with the first turn, transcript `usage` matches it without output tokens (2026-12-18): `spikes/p11-probe/README.md` — read before changing the context ring or the host's `context` frame.
 
+- Two hubs through a real `tailscale serve`: pairing, link, offline and return, the address turned on and off, discovery (2026-12-22): `spikes/fb83-probe/README.md` — read before changing the link between hubs, pairing or `remote.enable`.
+
 E02 Steer & launch technical design (AD-37…AD-49): `_bmad-output/initiative-agent-hub-mvp/tickets/epic-steer-and-launch/arch-epic-steer-and-launch/arch-epic-steer-and-launch.md` — read before building any E02 story.
 E03 Attention & approvals technical design (AD-50…AD-60): `_bmad-output/initiative-agent-hub-mvp/tickets/epic-attention-and-approvals/arch-epic-attention-and-approvals/arch-epic-attention-and-approvals.md` — read before building any E03 story.
 E04 Subagent watchdog technical design (AD-61…AD-70): `_bmad-output/initiative-agent-hub-mvp/tickets/epic-subagent-watchdog/arch-epic-subagent-watchdog/arch-epic-subagent-watchdog.md` — read before building any E04 story.
