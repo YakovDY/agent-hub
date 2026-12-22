@@ -293,7 +293,16 @@ export function AddMachineDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const running = useRef<AbortController | null>(null);
+  const closed = useRef(new AbortController());
   const step = addStep(started, pairings, items);
+
+  // The pressed button leaves with its step: the focus goes to the title, not out of the dialog.
+  const shownStep = useRef(step.kind);
+  useEffect(() => {
+    if (shownStep.current === step.kind) return;
+    shownStep.current = step.kind;
+    document.getElementById(titleId)?.focus();
+  }, [step.kind, titleId]);
 
   const look = useCallback(() => {
     running.current?.abort();
@@ -319,7 +328,7 @@ export function AddMachineDialog({
     setBusy(true);
     setError(null);
     machinesStore
-      .pair(target)
+      .pair(target, closed.current.signal)
       .then(({ machine, pairing }) => setStarted(pairing ?? (machine ? { machine } : null)))
       .catch((failure) => setError(machineFailureText(failure)))
       .finally(() => setBusy(false));
@@ -334,6 +343,7 @@ export function AddMachineDialog({
   }
 
   function close() {
+    closed.current.abort();
     drop();
     onClose();
   }

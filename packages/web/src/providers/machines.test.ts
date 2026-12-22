@@ -4,9 +4,12 @@ import { t } from "../i18n/uk.ts";
 import { BARE_INFO, FULL_INFO } from "../testing/provider-fixtures.ts";
 import { agentNameShown, effectiveProviders } from "./capabilities.ts";
 import {
+  blockedText,
   countedAttention,
+  machineById,
   machineStateText,
   projectMachine,
+  projectTitle,
   providersForProject,
   requestBlockedBy,
 } from "./machines.ts";
@@ -71,11 +74,32 @@ describe("projects and requests of a computer", () => {
     const request = (projectId: string, answerable: boolean) =>
       ({ projectId, answerable }) as AttentionSummary;
     const items = [request("prj_A", false), request("prj_B", false), request("prj_B", true)];
-    expect(countedAttention(items, projects, providersWith("offline"))).toHaveLength(2);
+    expect(countedAttention(items, projects, providersWith("offline"))).toEqual([items[0]]);
     expect(countedAttention(items, projects, providersWith("online"))).toHaveLength(3);
     expect(requestBlockedBy(providersWith("offline"), projects, items[0] as never)).toBeNull();
     const coded = { ...request("prj_B", false), answerAtCode: "machine_offline" };
     expect(requestBlockedBy(providersWith("online"), projects, coded)?.label).toBe("ПК");
+  });
+
+  it("blocks by the link alone, whichever of the two events comes first", () => {
+    const stillAnswerable = { projectId: "prj_B", answerable: true } as AttentionSummary;
+    for (const link of ["offline", "unpaired", "outdated", "main_outdated"] as const) {
+      expect(requestBlockedBy(providersWith(link), projects, stillAnswerable)?.label).toBe("ПК");
+      expect(countedAttention([stillAnswerable], projects, providersWith(link))).toEqual([]);
+    }
+    // A short loss changes nothing: neither the badge nor the buttons blink.
+    const elsewhere = { projectId: "prj_B", answerable: false } as AttentionSummary;
+    expect(requestBlockedBy(providersWith("connecting"), projects, elsewhere)).toBeNull();
+    expect(requestBlockedBy(providersWith("connecting"), projects, stillAnswerable)).toBeNull();
+  });
+
+  it("words a computer whose provider is already gone", () => {
+    const gone = machineById(effectiveProviders([FULL_INFO]), "pc");
+    expect(blockedText(gone)).toBe("«інший комп’ютер» не в мережі");
+    expect(projectTitle({ name: "Shop" }, gone)).toBe("Shop");
+    expect(projectTitle({ name: "Shop" }, machineById(providersWith("online"), "pc"))).toBe(
+      "Shop · ПК",
+    );
   });
 
   it("never counts a computer as one more agent", () => {

@@ -102,7 +102,12 @@ import {
   type WebProvider,
 } from "../providers/capabilities.ts";
 import { ProviderContext, useConversationProvider } from "../providers/context.ts";
-import { machineStateText, type ProjectMachine, sessionMachine } from "../providers/machines.ts";
+import {
+  machineName,
+  machineStateText,
+  type ProjectMachine,
+  sessionMachine,
+} from "../providers/machines.ts";
 import { useProviders } from "../providers/use-providers.ts";
 import { linkTo, sessionFilePath, sessionPath, subagentPath } from "../router.ts";
 import { type ConversationState, ConversationStore } from "../state/conversation.ts";
@@ -344,13 +349,18 @@ export function ConversationItemView({
             <ul className="file-paths">
               {item.tool.filePaths.map((path) => (
                 <li key={path} className="path">
-                  {/* Opened through the confined /file route, in the artifact viewer. */}
-                  <a
-                    href={sessionFilePath(sessionId, path)}
-                    onClick={linkTo(sessionFilePath(sessionId, path))}
-                  >
-                    {path}
-                  </a>
+                  {/* Opened through the confined /file route, in the artifact viewer; FB-83: another
+                      computer's files are not on this disk, so there it is only the name. */}
+                  {provider.machine === undefined ? (
+                    <a
+                      href={sessionFilePath(sessionId, path)}
+                      onClick={linkTo(sessionFilePath(sessionId, path))}
+                    >
+                      {path}
+                    </a>
+                  ) : (
+                    path
+                  )}
                 </li>
               ))}
             </ul>
@@ -1263,7 +1273,7 @@ export function MachineReadOnly({ machine }: { machine: ProjectMachine }) {
   const state = machineStateText(machine, now);
   return (
     <p className="muted small machine-read-only">
-      {t("machines.readOnly", { name: machine.label })}
+      {t("machines.readOnly", { name: machineName(machine) })}
       {state !== null && ` ${state[0]?.toUpperCase()}${state.slice(1)}.`}
     </p>
   );

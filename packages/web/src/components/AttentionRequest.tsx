@@ -30,6 +30,26 @@ export function unreadText(machine: ProjectMachine | null): string {
     : t("attention.unreadFrom", { name: machine.label });
 }
 
+/** The hub has no such request (any more): reading it again cannot help. */
+function isUnknown(failure: unknown): boolean {
+  return failure instanceof ApiError && failure.code === "attention_not_found";
+}
+
+/**
+ * What the card shows: the open request, else the one read before, else how it ended. Null when
+ * the hub no longer knows it (its project or computer was removed): nothing is left to answer.
+ */
+export function shownSummary(
+  open: AttentionSummary | undefined,
+  loaded: AttentionSummary | null,
+  resolved: AttentionSummary | null,
+  failure: unknown,
+): AttentionSummary | null {
+  if (open !== undefined) return open;
+  if (resolved === null && isUnknown(failure)) return null;
+  return loaded ?? resolved;
+}
+
 /**
  * One request as a live card: loads its detail, sends the answer (allow, deny, answers) and
  * fades when it resolves. Used by `/attention/:id` and, pinned above the composer, by the
@@ -125,7 +145,7 @@ export function AttentionRequest({
     setRetries((n) => n + 1);
   };
 
-  const summary = open ?? loaded?.summary ?? null;
+  const summary = shownSummary(open, loaded?.summary ?? null, resolved, failure);
   if (summary === null) {
     return failure !== null ? (
       <>
@@ -134,9 +154,11 @@ export function AttentionRequest({
             ? unreadText(null)
             : attentionFailureText(failure)}
         </p>
-        <button type="button" className="btn-ghost" onClick={retry}>
-          {t("common.retry")}
-        </button>
+        {!isUnknown(failure) && (
+          <button type="button" className="btn-ghost" onClick={retry}>
+            {t("common.retry")}
+          </button>
+        )}
       </>
     ) : (
       <p className="muted">{t("common.loading")}</p>

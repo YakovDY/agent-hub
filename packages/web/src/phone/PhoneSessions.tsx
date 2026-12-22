@@ -28,7 +28,12 @@ import {
   providerOf,
   type WebProvider,
 } from "../providers/capabilities.ts";
-import { type ProjectMachine, projectMachine, providersForProject } from "../providers/machines.ts";
+import {
+  type ProjectMachine,
+  projectMachine,
+  projectTitle,
+  providersForProject,
+} from "../providers/machines.ts";
 import { useProviders } from "../providers/use-providers.ts";
 import { linkTo } from "../router.ts";
 import { groupedAsleep } from "../state/idle-settings.ts";
@@ -84,6 +89,7 @@ function PhoneProjectRow({
   const launch = phoneLaunchPath(project.projectId);
   const history = phoneHistoryPath(project.projectId);
   const machine = projectMachine(providers, project);
+  const title = projectTitle(project, machine);
   const served = providersForProject(providers, project);
   const now = useNow(15_000);
   const launchable = machine === null && launchProviders(served).length > 0;
@@ -119,12 +125,12 @@ function PhoneProjectRow({
                   title: t("home.launch"),
                   href: launch,
                   onClick: linkTo(launch),
-                  ariaLabel: t("launch.formLabel", { project: project.name }),
+                  ariaLabel: t("launch.formLabel", { project: title }),
                 },
               }
             : {})}
           items={items}
-          menuLabel={t("home.moreActions", { project: project.name })}
+          menuLabel={t("home.moreActions", { project: title })}
         />
       )}
     </li>
@@ -219,9 +225,7 @@ function SessionItems({
           key={project.projectId}
           projectId={project.projectId}
           label={t("asleep.groupOf", {
-            project: [project.name, projectMachine(providers, project)?.label]
-              .filter(Boolean)
-              .join(" · "),
+            project: projectTitle(project, projectMachine(providers, project)),
             n: asleep.length,
           })}
         >
@@ -280,6 +284,7 @@ function PhoneSessionRow({
     path: phoneSessionPath,
     onRename: () => setRenaming(true),
     onRemove: () => void remove(),
+    provider,
   });
   const href = phoneSessionPath(session.sessionId);
   return (

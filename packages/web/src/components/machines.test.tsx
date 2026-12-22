@@ -1,6 +1,8 @@
 /** FB-83 R7a: the computer's label and states, and the pages of pairing. */
 import {
+  type AttentionDetail,
   type AttentionSummary,
+  type ConversationItem,
   DEFAULT_HEALTH,
   type Machine,
   type MachinePairing,
@@ -13,24 +15,31 @@ import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client.ts";
 import { t } from "../i18n/uk.ts";
 import { AttentionList } from "../pages/AttentionPage.tsx";
-import { MachineReadOnly } from "../pages/ConversationPage.tsx";
+import { ConversationItemView, MachineReadOnly } from "../pages/ConversationPage.tsx";
 import { HomePage } from "../pages/HomePage.tsx";
+import { deriveChoices } from "../pages/LaunchPage.tsx";
 import { ProjectItem } from "../pages/ProjectsSettings.tsx";
 import { PhoneSessionList } from "../phone/PhoneSessions.tsx";
-import { effectiveProviders } from "../providers/capabilities.ts";
+import { effectiveProviders, type WebProvider } from "../providers/capabilities.ts";
+import { ProviderContext } from "../providers/context.ts";
 import { machineById } from "../providers/machines.ts";
+import { pairRequestsStore } from "../state/machines.ts";
 import { BARE_INFO, FULL_INFO } from "../testing/provider-fixtures.ts";
 import { addStep, ChooseMachine, machineErrorText, PairingProgress } from "./AddMachineDialog.tsx";
 import { AttentionCard } from "./AttentionCard.tsx";
-import { unreadText } from "./AttentionRequest.tsx";
+import { shownSummary, unreadText } from "./AttentionRequest.tsx";
 import { ConversationTitle } from "./ConversationTitle.tsx";
 import { MachineRow } from "./MachinesCard.tsx";
-import { liveRequests, PairRequestView, swallowEnter } from "./PairRequestDialog.tsx";
+import { PairRequestDialog, PairRequestView, swallowEnter } from "./PairRequestDialog.tsx";
 import { isLoopbackHost, RemoteAccessView, remoteProblemView } from "./RemoteAccessSection.tsx";
+import { rowMenuItems } from "./SessionRow.tsx";
 
 const T = "2026-12-01T10:00:00.000Z";
 const rosterState = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
-vi.mock("../app-state.ts", () => ({ useRoster: () => rosterState.current }));
+vi.mock("../app-state.ts", () => ({
+  useRoster: () => rosterState.current,
+  useSession: () => ({ status: "ready" }),
+}));
 
 const link = (state: "online" | "offline") => ({
   label: "Мій ПК",
@@ -92,6 +101,18 @@ describe("sidebar", () => {
     expect(html).not.toContain('href="/projects/prj_2/launch"');
     expect(html).toContain('href="/projects/prj_1/launch"');
     expect(html).not.toContain("не в мережі");
+  });
+
+  it("tells the menus of two projects with one name apart", () => {
+    const html = sidebar([project(1), project(2, "pc")], [FULL_INFO, PC()]);
+    const name = project(1).name;
+    expect(html).toContain(`aria-label="${t("home.moreActions", { project: name })}"`);
+    expect(html).toContain(
+      `aria-label="${t("home.moreActions", { project: `${name} · Мій ПК` })}"`,
+    );
+    expect(html).toContain(
+      `aria-label="${t("home.projectActive", { project: `${name} · Мій ПК` })}"`,
+    );
   });
 
   it("says once at the header that the computer is away", () => {
@@ -211,6 +232,56 @@ describe("attention", () => {
   });
 });
 
+describe("a request whose text was read before the computer went away", () => {
+  it("keeps its text and takes no answer", () => {
+    const detail: AttentionDetail = {
+      title: null,
+      description: null,
+      inputText: "npm test",
+      cut: false,
+      questions: [],
+      suggestions: [],
+    };
+    const html = renderToStaticMarkup(
+      <AttentionCard
+        summary={summary(true)}
+        detail={detail}
+        project={project(2, "pc")}
+        session={undefined}
+        resolved={null}
+        now={Date.parse(T)}
+        busy={false}
+        error={null}
+        onAllow={() => {}}
+        onDeny={() => {}}
+        onAnswer={() => {}}
+        machine={machineById(providers("offline"), "pc")}
+        blocked
+      />,
+    );
+    expect(html).toContain("npm test");
+    expect(html).toMatch(/<button[^>]*btn-primary[^>]*disabled=""/);
+  });
+});
+
+describe("what a card shows of a request that left the list", () => {
+  const open = summary(true);
+  const done = { ...open, state: "answered_elsewhere" as const };
+  const unknown = new ApiError(404, "attention_not_found", "x");
+
+  it("the resolved one when its text was never read", () => {
+    expect(shownSummary(undefined, null, done, new ApiError(503, "channel_failed", "x"))).toBe(
+      done,
+    );
+  });
+
+  it("nothing answerable once the hub no longer knows it (its computer was removed)", () => {
+    expect(shownSummary(undefined, open, null, unknown)).toBeNull();
+    expect(shownSummary(open, open, null, unknown)).toBe(open);
+    expect(shownSummary(undefined, open, null, null)).toBe(open);
+  });
+});
+
 describe("a detail that could not be read", () => {
   it("is worded without codes, for a computer and for an on-demand request", () => {
     const pc = machineById(providers(), "pc");
@@ -237,6 +308,7 @@ describe("a detail that could not be read", () => {
     );
     expect(html).toContain(t("attention.unread"));
     expect(html).toContain(`>${t("common.retry")}<`);
+    expect(html.indexOf(t("attention.unread"))).toBeLessThan(html.indexOf(t("common.retry")));
     expect(html).not.toContain(`>${t("attention.allow")}<`);
     expect(html).not.toContain(t("common.loading"));
   });
@@ -383,6 +455,22 @@ describe("computers card", () => {
     expect(html).not.toContain(`>${t("machines.remove")}<`);
   });
 
+  it("says how to connect a computer that withdrew the access", () => {
+    const html = renderToStaticMarkup(
+      <MachineRow
+        machine={{ ...machine, link: "unpaired" }}
+        now={Date.parse(T)}
+        renaming={false}
+        onRename={nothing}
+        onStartRename={nothing}
+        onEndRename={nothing}
+        onReconnect={nothing}
+        onRemove={nothing}
+      />,
+    );
+    expect(html).toContain(t("machines.unpairedHint"));
+  });
+
   it("words the reason of the address with its fix", () => {
     const problem = (reason: string, fix: string) =>
       remoteProblemView(new ApiError(409, "remote_unavailable", "x", undefined, { reason, fix }));
@@ -446,6 +534,10 @@ describe("the request on the other hub", () => {
     expect(view(true)).not.toContain('disabled=""');
   });
 
+  it("tells all the rights the other hub gets, starting agents too", () => {
+    expect(view(true)).toContain("запускати");
+  });
+
   it("swallows Enter on Allow", () => {
     const preventDefault = vi.fn();
     swallowEnter({ key: "Enter", preventDefault });
@@ -454,22 +546,60 @@ describe("the request on the other hub", () => {
   });
 });
 
-describe("a pair request past its time", () => {
-  const request = (id: string, expiresAt: string) => ({
-    requestId: id,
-    name: "desk",
-    code: "482915",
-    createdAt: T,
-    expiresAt,
+describe("a pair request and a wrong clock on this device", () => {
+  it("shows although its expiresAt is past here", () => {
+    rosterState.current = { epoch: "ep", providers: null };
+    const items = vi.spyOn(pairRequestsStore, "getState").mockReturnValue({
+      items: [{ requestId: "pr_1", name: "desk", code: "482915", createdAt: T, expiresAt: T }],
+    });
+    expect(renderToStaticMarkup(<PairRequestDialog />)).toContain("482 915");
+    items.mockRestore();
+  });
+});
+
+describe("another computer's session stays read-only", () => {
+  const pc = effectiveProviders([FULL_INFO, PC()])[1];
+  const steer = { message: true, continue: true, takeOver: true, reason: null };
+  const session = { sessionId: "pc:1", state: "idle", steer } as unknown as Session;
+
+  it("the row menu offers no take-over even when the session says it could", () => {
+    const labels = (provider: typeof pc) =>
+      rowMenuItems({
+        session,
+        name: "Fix",
+        renameable: true,
+        removable: true,
+        busy: false,
+        onRename: nothing,
+        onRemove: nothing,
+        ...(provider ? { provider } : {}),
+      }).map((item) => item.label);
+    expect(labels(undefined)).toContain(t("takeOver.action"));
+    expect(labels(pc)).not.toContain(t("takeOver.action"));
   });
 
-  it("is hidden from its expiresAt on", () => {
-    const items = [
-      request("a", "2026-12-01T10:05:00.000Z"),
-      request("b", "2026-12-01T10:06:00.000Z"),
-    ];
-    const at = Date.parse("2026-12-01T10:05:00.000Z");
-    expect(liveRequests(items, at - 1)).toHaveLength(2);
-    expect(liveRequests(items, at).map((r) => r.requestId)).toEqual(["b"]);
+  it("names of files in the chat are text, not links", () => {
+    const item = {
+      itemId: "i1",
+      kind: "tool_call",
+      at: T,
+      cut: false,
+      tool: { name: "Edit", inputPreview: "", filePaths: ["src/a.ts"] },
+    } as unknown as ConversationItem;
+    const html = (provider: typeof pc) =>
+      renderToStaticMarkup(
+        <ProviderContext.Provider value={provider as WebProvider}>
+          <ConversationItemView item={item} sessionId="pc:1" />
+        </ProviderContext.Provider>,
+      );
+    expect(html(effectiveProviders([FULL_INFO])[0])).toContain("<a ");
+    expect(html(pc)).toContain("src/a.ts");
+    expect(html(pc)).not.toContain("<a ");
+  });
+
+  it("a local project never offers the computer when the launch route fails", () => {
+    const launcher = { ...PC(), capabilities: { sessions: true, launch: true } } as ProviderInfo;
+    const list = effectiveProviders([FULL_INFO, launcher]);
+    expect(deriveChoices(list, "failed").map((c) => c.provider.id)).not.toContain("pc");
   });
 });

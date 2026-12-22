@@ -46,7 +46,7 @@ import {
   type WebProvider,
 } from "../providers/capabilities.ts";
 import { LEGACY_LAUNCH_OPTIONS, legacyLaunchBody } from "../providers/legacy-claude.ts";
-import { projectMachine } from "../providers/machines.ts";
+import { machineName, projectMachine } from "../providers/machines.ts";
 import { useProviders } from "../providers/use-providers.ts";
 import { linkTo, navigate, sessionPath } from "../router.ts";
 import {
@@ -104,7 +104,9 @@ export function deriveChoices(
   fetched: ProjectLaunch | "failed",
 ): LaunchChoice[] {
   if (fetched === "failed") {
-    return launchProviders(providers).map((provider) => ({
+    // FB-83: another computer never serves this hub's own project.
+    const own = providers.filter((provider) => provider.machine === undefined);
+    return launchProviders(own).map((provider) => ({
       provider,
       options: [],
       markersMatch: false,
@@ -859,7 +861,9 @@ export function LaunchPage({
         <h2>{t("launch.heading")}</h2>
       </div>
       {project && machine !== null ? (
-        <p className="muted launch-none">{t("machines.readOnly", { name: machine.label })}</p>
+        <p className="muted launch-none">
+          {t("machines.readOnly", { name: machineName(machine) })}
+        </p>
       ) : project ? (
         choices === null ? (
           <LaunchSkeleton />

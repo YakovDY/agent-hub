@@ -21,12 +21,12 @@ export function getMachines(token: string): Promise<MachineList> {
   return requestJson("/api/v1/machines", { token, schema: MachineList });
 }
 
-/** Asks the user's other computers for a hub; each has a few seconds to answer. */
+/** Asks up to 50 computers on four ports, 8 questions at once and 2.5 s each: a minute at worst. */
 export function discoverMachines(token: string, signal?: AbortSignal): Promise<MachineDiscovery> {
   return requestJson("/api/v1/machines/discover", {
     token,
     schema: MachineDiscovery,
-    timeoutMs: 30_000,
+    timeoutMs: 90_000,
     ...(signal ? { signal } : {}),
   });
 }

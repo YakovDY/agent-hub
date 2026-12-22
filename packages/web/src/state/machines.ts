@@ -6,6 +6,8 @@ import {
   type MachinePairing,
   PairRequestList,
   type PendingPairRequest,
+  type ReadyFrame,
+  type ResyncFrame,
 } from "@agent-hub/contract";
 import { useSyncExternalStore } from "react";
 import { ApiError } from "../api/client.ts";
@@ -23,7 +25,17 @@ import {
 /** What the stores need from the app (fakes in tests). */
 export interface MachinesDeps {
   authed: <T>(call: (token: string) => Promise<T>) => Promise<T>;
-  socket: { onEvent(listener: (event: EventEnvelope) => void): () => void };
+  socket: {
+    onEvent(listener: (event: EventEnvelope) => void): () => void;
+    onControl(listener: (frame: ReadyFrame | ResyncFrame) => void): () => void;
+  };
+}
+
+/** Events were lost for good (`resync`, also of the same core run): what is shown is read again. */
+function onResync(socket: MachinesDeps["socket"], read: () => void): () => void {
+  return socket.onControl((frame) => {
+    if (frame.op === "resync") read();
+  });
 }
 
 class Store<S> {
@@ -66,13 +78,18 @@ export class MachinesStore extends Store<MachinesState> {
     if (this.deps === deps) return;
     this.off?.();
     this.deps = deps;
-    this.off = deps.socket.onEvent((event) => {
+    const offControl = onResync(deps.socket, () => void this.load());
+    const offEvent = deps.socket.onEvent((event) => {
       if (event.type !== EventTypes.machinesChanged) return;
       const parsed = MachineList.safeParse(event.data);
       if (!parsed.success) return;
       this.version += 1;
       this.set({ ...parsed.data, support: "yes", failed: false });
     });
+    this.off = () => {
+      offControl();
+      offEvent();
+    };
   }
 
   private need(): MachinesDeps {
@@ -87,7 +104,7 @@ export class MachinesStore extends Store<MachinesState> {
       if (at === this.version) this.set({ ...list, support: "yes", failed: false });
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) this.set({ support: "no" });
-      else this.set({ failed: true });
+      else if (at === this.version) this.set({ failed: true });
     }
   }
 
@@ -98,8 +115,13 @@ export class MachinesStore extends Store<MachinesState> {
     this.set({ items: rest });
   }
 
-  async pair(target: { origin: string } | { link: string }) {
+  /** `closed`: the dialog went away; a pairing that starts after that is cancelled at once. */
+  async pair(target: { origin: string } | { link: string }, closed?: AbortSignal) {
     const result = await this.need().authed((token) => pairMachine(token, target));
+    if (closed?.aborted && result.pairing !== null) {
+      await this.cancelPairing(result.pairing.pairingId);
+      return result;
+    }
     if (result.machine !== null) this.keep(result.machine);
     const { pairing } = result;
     // An event may already have told of it: the newer word wins.
@@ -134,11 +156,19 @@ export interface PairRequestsState {
   items: readonly PendingPairRequest[];
 }
 
-/** FB-99: the requests another hub made to this one: `GET`, then `pairRequests.changed`. */
+/** How often the core is asked again while a request shows. */
+export const PAIR_REQUESTS_POLL_MS = 5000;
+
+/**
+ * FB-99: the requests another hub made to this one: `GET`, then `pairRequests.changed`. No event
+ * tells of an expiry, and this device's clock may be wrong, so while a request shows the core is
+ * asked again: it lists only what can still be answered.
+ */
 export class PairRequestsStore extends Store<PairRequestsState> {
   private deps: MachinesDeps | null = null;
   private off: (() => void) | null = null;
   private version = 0;
+  private timer: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
     super({ items: [] });
@@ -148,11 +178,16 @@ export class PairRequestsStore extends Store<PairRequestsState> {
     if (this.deps === deps) return;
     this.stop();
     this.deps = deps;
-    this.off = deps.socket.onEvent((event) => {
+    const offControl = onResync(deps.socket, () => void this.load());
+    const offEvent = deps.socket.onEvent((event) => {
       if (event.type !== EventTypes.pairRequestsChanged) return;
       const parsed = PairRequestList.safeParse(event.data);
       if (parsed.success) this.take(parsed.data.items);
     });
+    this.off = () => {
+      offControl();
+      offEvent();
+    };
   }
 
   stop(): void {
@@ -161,6 +196,16 @@ export class PairRequestsStore extends Store<PairRequestsState> {
     this.deps = null;
     this.version += 1;
     this.set({ items: [] });
+    this.watch();
+  }
+
+  /** Asks again later while something shows. */
+  private watch(): void {
+    if (this.timer !== null) clearTimeout(this.timer);
+    this.timer =
+      this.deps === null || this.state.items.length === 0
+        ? null
+        : setTimeout(() => void this.load(), PAIR_REQUESTS_POLL_MS);
   }
 
   private take(items: readonly PendingPairRequest[]): void {
@@ -168,6 +213,7 @@ export class PairRequestsStore extends Store<PairRequestsState> {
     this.set({
       items: [...items].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)),
     });
+    this.watch();
   }
 
   async load(): Promise<void> {
@@ -178,6 +224,7 @@ export class PairRequestsStore extends Store<PairRequestsState> {
       if (at === this.version) this.take(list.items);
     } catch {
       // A core without pairing, or no link: the event brings the list.
+      this.watch();
     }
   }
 

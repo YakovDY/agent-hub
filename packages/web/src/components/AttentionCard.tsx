@@ -516,7 +516,7 @@ export function AttentionCard({
 }: AttentionCardProps) {
   const pinned = variant === "pinned";
   const final = resolved ?? (summary.state === "open" ? null : summary);
-  const answerable = final === null && summary.answerable;
+  const answerable = final === null && summary.answerable && !blocked;
   const disabled = !answerable || busy;
 
   const agentTag =
@@ -574,13 +574,7 @@ export function AttentionCard({
           {resolvedText(final)}
         </p>
       ) : detail === null ? (
-        blocked ? null : onRetry ? (
-          <p>
-            <button type="button" className="btn-ghost" onClick={onRetry}>
-              {t("common.retry")}
-            </button>
-          </p>
-        ) : (
+        blocked || onRetry ? null : (
           <p className="muted">{t("common.loading")}</p>
         )
       ) : (
@@ -655,6 +649,14 @@ export function AttentionCard({
       {error && (
         <p className="error small" role="alert">
           {error}
+        </p>
+      )}
+      {/* Under the words it answers. */}
+      {!final && detail === null && !blocked && onRetry && (
+        <p>
+          <button type="button" className="btn-ghost" onClick={onRetry}>
+            {t("common.retry")}
+          </button>
         </p>
       )}
     </article>

@@ -102,6 +102,7 @@ export function MachineRow({
         )}
         <div className="small">{machineListState(machine, now)}</div>
         <div className="muted small">{details(machine, now)}</div>
+        {machine.link === "unpaired" && <div className="small">{t("machines.unpairedHint")}</div>}
         <div className="muted small machine-origin">{machine.origin}</div>
       </div>
       <DropButton
@@ -109,7 +110,10 @@ export function MachineRow({
         menuLabel={t("machines.actions", { name: machine.label })}
         items={[
           { label: t("machines.rename"), onClick: onStartRename },
-          { label: t("machines.reconnect"), onClick: onReconnect },
+          // A withdrawn key never works again: only adding the computer anew helps.
+          ...(machine.link === "unpaired"
+            ? []
+            : [{ label: t("machines.reconnect"), onClick: onReconnect }]),
           { label: t("machines.remove"), separatorBefore: true, onClick: onRemove },
         ]}
       />

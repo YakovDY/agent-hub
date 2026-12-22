@@ -1149,6 +1149,7 @@ export const messages = {
 
   // FB-83/FB-99: the other computers.
   "machines.heading": "Комп’ютери",
+  "machines.unnamed": "інший комп’ютер",
   "machines.none": "Інших комп’ютерів не під’єднано.",
   "machines.add": "Додати комп’ютер",
   "machines.online": "у мережі",
@@ -1175,6 +1176,7 @@ export const messages = {
   "machines.state.outdated": (p: { name: string }) => `оновіть хаб на «${p.name}»`,
   "machines.state.mainOutdated": "оновіть хаб тут",
   "machines.state.unpaired": "доступ відкликано",
+  "machines.unpairedHint": "Щоб під’єднати знову, відключіть його тут і додайте ще раз.",
   "machines.blocked.offline": (p: { name: string }) => `«${p.name}» не в мережі`,
   "machines.blocked.unpaired": (p: { name: string }) => `доступ до «${p.name}» відкликано`,
   "machines.readOnly": (p: { name: string }) =>
@@ -1264,7 +1266,7 @@ export const messages = {
   "pairRequest.who": "Хоче під’єднатися до цього хаба:",
   "pairRequest.compare": "Порівняйте код із тим, що на його екрані.",
   "pairRequest.what":
-    "Після дозволу він бачитиме ваші проєкти й розмови та зможе відповідати на запити.",
+    "Після дозволу він бачитиме ваші проєкти й розмови, а також зможе відповідати на запити, запускати агентів і писати їм.",
   "pairRequest.allow": "Дозволити",
   "pairRequest.decline": "Відхилити",
   "pairRequest.more": (p: { n: number }) => `Ще запитів: ${p.n}`,

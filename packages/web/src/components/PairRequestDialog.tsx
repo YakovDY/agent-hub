@@ -24,14 +24,6 @@ export function CodeDigits({ code }: { code: string }) {
   );
 }
 
-/** No event tells of an expiry: a request is hidden from its `expiresAt` on. */
-export function liveRequests(
-  items: readonly PendingPairRequest[],
-  now: number,
-): readonly PendingPairRequest[] {
-  return items.filter((r) => Date.parse(r.expiresAt) > now);
-}
-
 /** Enter never allows: a person who was typing must not accept by it. */
 export function swallowEnter(event: Pick<KeyboardEvent, "key" | "preventDefault">): void {
   if (event.key === "Enter") event.preventDefault();
@@ -131,7 +123,8 @@ function PairRequestModal({ request, waiting }: { request: PendingPairRequest; w
 
 /**
  * FB-99: on every page of a signed-in device, another hub's request to connect. One at a time,
- * the oldest first; it leaves by itself when the request is answered elsewhere or runs out.
+ * the oldest first; it leaves by itself when the core no longer lists the request (answered
+ * elsewhere, or run out).
  */
 export function PairRequestDialog() {
   const signedIn = useSession().status === "ready";
@@ -142,16 +135,7 @@ export function PairRequestDialog() {
     if (!signedIn) stopPairRequests();
     else if (epoch !== null) loadPairRequests();
   }, [signedIn, epoch]);
-  const [, setExpired] = useState(0);
-  const live = liveRequests(items, Date.now());
-  const nextExpiry =
-    live.length === 0 ? null : Math.min(...live.map((r) => Date.parse(r.expiresAt)));
-  useEffect(() => {
-    if (nextExpiry === null) return;
-    const timer = setTimeout(() => setExpired((n) => n + 1), nextExpiry - Date.now() + 1);
-    return () => clearTimeout(timer);
-  }, [nextExpiry]);
-  const request = live[0];
+  const request = items[0];
   if (!signedIn || request === undefined) return null;
-  return <PairRequestModal key={request.requestId} request={request} waiting={live.length - 1} />;
+  return <PairRequestModal key={request.requestId} request={request} waiting={items.length - 1} />;
 }

@@ -19,7 +19,12 @@ import {
   providerOf,
   type WebProvider,
 } from "../providers/capabilities.ts";
-import { countedAttention, projectMachine, providersForProject } from "../providers/machines.ts";
+import {
+  countedAttention,
+  projectMachine,
+  projectTitle,
+  providersForProject,
+} from "../providers/machines.ts";
 import { useProviders } from "../providers/use-providers.ts";
 import { attentionPath, launchPath, linkTo } from "../router.ts";
 import { groupedAsleep } from "../state/idle-settings.ts";
@@ -105,6 +110,8 @@ export function projectMenuItems(
   act: Act,
   /** FB-49: a provider of the roster can list non-live sessions; without one there is no history entry. */
   history = true,
+  /** FB-83: the project's name with its computer's. */
+  title = project.name,
 ): DropItem[] {
   const items: DropItem[] = [];
   if (history) {
@@ -122,7 +129,7 @@ export function projectMenuItems(
         act(
           () =>
             removeAllAsleep(
-              project.name,
+              title,
               project.projectId,
               (message) => window.confirm(message),
               (id) => authSession.authed((token) => removeAsleepSessions(token, id)),
@@ -172,10 +179,11 @@ function ProjectGroup({
 
   // FB-83: a computer's project has only what that computer offers, and no launch yet.
   const machine = projectMachine(providers, project);
+  const title = projectTitle(project, machine);
   const served = providersForProject(providers, project);
   const history = historyProviders(served).length > 0;
   const launchable = machine === null && launchProviders(served).length > 0;
-  const items = projectMenuItems(project, own, busy, act, history);
+  const items = projectMenuItems(project, own, busy, act, history, title);
   // FB-50: the asleep sessions fold into one row at the bottom, unless the project opted out.
   const { shown, asleep } = groupedAsleep(own, project.groupAsleep !== false, selectedSessionId);
   const row = (session: Session) => (
@@ -210,7 +218,7 @@ function ProjectGroup({
           </span>
         </span>
         <Toggle
-          ariaLabel={t("home.projectActive", { project: project.name })}
+          ariaLabel={t("home.projectActive", { project: title })}
           checked={project.active !== false}
           disabled={busy}
           onChange={(next) => setProjectActiveFromSidebar(project, next, act)}
@@ -225,12 +233,12 @@ function ProjectGroup({
                     title: t("home.launch"),
                     href: launchPath(project.projectId),
                     onClick: linkTo(launchPath(project.projectId)),
-                    ariaLabel: t("launch.formLabel", { project: project.name }),
+                    ariaLabel: t("launch.formLabel", { project: title }),
                   },
                 }
               : {})}
             items={items}
-            menuLabel={t("home.moreActions", { project: project.name })}
+            menuLabel={t("home.moreActions", { project: title })}
           />
         )}
       </div>

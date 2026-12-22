@@ -705,6 +705,10 @@
   overflow: visible;
 }
 
+.phone .phone-project-name .machine-state {
+  margin-inline: 0;
+}
+
 .phone .phone-project .dropbutton {
   flex: none;
 }

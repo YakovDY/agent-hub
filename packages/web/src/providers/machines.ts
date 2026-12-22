@@ -24,6 +24,14 @@ export function machineById(providers: readonly WebProvider[], id: string): Proj
   return { id, label: status?.label ?? "", status };
 }
 
+/** Whether a session's provider is another computer (also for the meadow's slice of the roster). */
+export function runsOnMachine(
+  providers: readonly { id: string; machine?: unknown }[] | null | undefined,
+  session: { provider?: string | undefined },
+): boolean {
+  return providers?.some((p) => p.id === session.provider && p.machine !== undefined) ?? false;
+}
+
 /** The computer that owns the project, or null for this hub's own. */
 export function projectMachine(
   providers: readonly WebProvider[],
@@ -57,6 +65,19 @@ export function providersForProject(
   return providers.some((p) => p.machine !== undefined)
     ? providers.filter((p) => p.machine === undefined)
     : providers;
+}
+
+/** "Shop · ПК": the project's name where a label cannot be drawn (menus' names, questions). */
+export function projectTitle(
+  project: Pick<Project, "name">,
+  machine: ProjectMachine | null,
+): string {
+  return machine?.label ? `${project.name} · ${machine.label}` : project.name;
+}
+
+/** The computer's name in a sentence, also in the moment when its provider is already gone. */
+export function machineName(machine: ProjectMachine): string {
+  return machine.label || t("machines.unnamed");
 }
 
 /** "14:05", with the date when it is not today's. */
@@ -93,8 +114,12 @@ export function machineStateText(
   }
 }
 
+/** Links over which no answer travels. `connecting` is not one: a short loss shows nothing. */
+const AWAY: ReadonlySet<string> = new Set(["offline", "unpaired", "outdated", "main_outdated"]);
+
 /**
- * The computer that keeps a request from being answered now, or null. Such a request stays in the
+ * The computer that keeps a request from being answered now, or null: its link is away (also
+ * before the core has said so of the request), or the core says so of the request itself. Such a request stays in the
  * lists with its reason and is left out of the counts and the badge.
  */
 export function requestBlockedBy(
@@ -102,19 +127,18 @@ export function requestBlockedBy(
   projects: readonly Project[],
   summary: Pick<AttentionSummary, "projectId" | "answerable" | "answerAtCode">,
 ): ProjectMachine | null {
-  if (summary.answerable) return null;
   const machine = projectMachine(
     providers,
     projects.find((p) => p.projectId === summary.projectId),
   );
   if (machine === null) return null;
-  const offline = summary.answerAtCode === "machine_offline";
-  return offline || (machine.status !== null && machine.status.link !== "online") ? machine : null;
+  const offline = !summary.answerable && summary.answerAtCode === "machine_offline";
+  return offline || (machine.status !== null && AWAY.has(machine.status.link)) ? machine : null;
 }
 
 /** Why the request of an unreachable computer cannot be answered. */
 export function blockedText(machine: ProjectMachine): string {
-  const name = machine.label;
+  const name = machineName(machine);
   switch (machine.status?.link) {
     case "unpaired":
       return t("machines.blocked.unpaired", { name });

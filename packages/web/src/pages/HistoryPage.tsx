@@ -21,7 +21,7 @@ import {
   providerText,
   type WebProvider,
 } from "../providers/capabilities.ts";
-import { projectMachine, providersForProject } from "../providers/machines.ts";
+import { projectMachine, projectTitle, providersForProject } from "../providers/machines.ts";
 import { useProviders } from "../providers/use-providers.ts";
 import { launchPath, linkTo, navigate, sessionPath } from "../router.ts";
 import {
@@ -645,13 +645,7 @@ export function HistoryPage({
         <h1>{t("history.heading")}</h1>
       </header>
       <SettingsCard
-        title={
-          project
-            ? machine?.label
-              ? `${project.name} · ${machine.label}`
-              : project.name
-            : t("history.heading")
-        }
+        title={project ? projectTitle(project, machine) : t("history.heading")}
         note={note}
         flush
       >
