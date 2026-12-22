@@ -9,6 +9,8 @@ Two protocol versions are accepted:
 
 The reference plugin `examples/provider-reference/plugin.ts` implements every v2 capability against a fake agent (`fake-agent.ts`) and is the plugin of the hub's end-to-end tests. Every section below is written from it.
 
+This file is the reference. If you write your first plugin, start with the step-by-step guide in [`docs/plugins/`](plugins/README.md); its code is in `examples/provider-tutorial/`.
+
 ## 1. Write a plugin in five steps
 
 1. Copy `examples/provider-reference/` to a folder **outside any client project** (an agent working in a client project could otherwise change the plugin). Keep `plugin.ts` as `.ts`/`.mts` (Node strips types only from those) or compile it to `.mjs`.
@@ -17,7 +19,7 @@ The reference plugin `examples/provider-reference/plugin.ts` implements every v2
 4. Delete every block marked "delete this block if your agent has no X", together with that capability key in `manifest.capabilities` and its ops. What stays is what the hub offers for your agent.
 5. Run `npx vitest run` on a copy of `plugin.test.ts` (it validates every op value and every event with the same schemas the core uses), then connect it (section 6).
 
-The plugin imports types from `@agent-hub/contract/provider/v2` (and shared wire types from `@agent-hub/contract`) plus the helper `defineProvider()` and `ProviderError` from the same subpath. It must not import anything from the hub's other packages.
+The plugin imports types from `@agent-hub/contract/provider/v2` (and shared wire types from `@agent-hub/contract`) plus the helper `defineProvider()` and `ProviderError` from the same subpath. It must not import anything from the hub's other packages. The contract package is not on npm yet: a plugin outside the checkout needs a link to it in its own `node_modules` ([how](plugins/12-connect.md#let-it-find-the-contract)).
 
 ## 2. The manifest
 
