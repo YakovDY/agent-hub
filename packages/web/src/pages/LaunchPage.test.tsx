@@ -10,6 +10,7 @@ import { ApiError, NetworkError } from "../api/client.ts";
 import { OptionField } from "../components/OptionField.tsx";
 import { SessionRow, sessionGlyph } from "../components/SessionRow.tsx";
 import { t } from "../i18n/uk.ts";
+import { shortcutText } from "../keyboard.ts";
 import { LEGACY_PROVIDER, providerText } from "../providers/capabilities.ts";
 import { LEGACY_LAUNCH_OPTIONS } from "../providers/legacy-claude.ts";
 import { launchPath, parseLaunchPath } from "../router.ts";
@@ -108,7 +109,7 @@ describe("launch page layout and states (FB-73)", () => {
     expect(html).toContain("/w/shop");
     expect(html).toContain('class="prompt-box"');
     expect(html).toContain(`placeholder="${t("launch.promptPlaceholder")}"`);
-    expect(html).toContain(t("launch.hint"));
+    expect(html).toContain(t("launch.hint", { keys: shortcutText("submit") ?? "" }));
     expect(html).toContain('class="launch-foot"');
     expect(html).toContain(`title="${t("launch.needsInput")}"`);
   });
