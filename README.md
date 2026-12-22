@@ -213,6 +213,7 @@ Checked on 22 December 2026 on each project's own page. These projects change qu
 | Folder | What is inside |
 |---|---|
 | [`packages/contract`](packages/contract/README.md) | the API and the plugin protocol as schemas |
+| [`packages/client`](packages/client/README.md) | the client library for an interface of one's own |
 | [`packages/core`](packages/core/README.md) | the background process |
 | [`packages/web`](packages/web/README.md) | the web client, the phone pages, the meadow |
 | [`packages/cli`](packages/cli/README.md) | the `agent-hub` command |

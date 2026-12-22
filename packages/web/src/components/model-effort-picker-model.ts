@@ -15,7 +15,8 @@ const EFFORT_KEY: Record<EffortLevel, PlainKey> = {
 
 /** The level in full Ukrainian words (the code value goes in the tooltip). */
 export function effortWord(level: EffortLevel): string {
-  return t(EFFORT_KEY[level]);
+  // A level a newer core added is shown as it was sent.
+  return Object.hasOwn(EFFORT_KEY, level) ? t(EFFORT_KEY[level]) : level;
 }
 
 /** The same word in lower case, for the trigger's "Opus 5.5 · високе". */

@@ -9,6 +9,7 @@ import {
   type ReadyFrame,
   type ResyncFrame,
 } from "@agent-hub/contract";
+import { type OnUnknown, readEventData } from "./tolerant.ts";
 import { tolerantItems } from "./tolerant-items.ts";
 
 /**
@@ -47,7 +48,13 @@ export interface EventSocketOptions {
   staleGraceMs?: number;
   /** Clock for `getLastFrameAt` (epoch ms). */
   now?: () => number;
+  /** Told when a frame holds a value this library does not know. */
+  onUnknown?: OnUnknown;
 }
+
+/** Frames a newer core may extend inside; a frame with another `op` is left alone. */
+const CONTROL_OPS: ReadonlySet<unknown> = new Set(["ready", "resync", "ping", "pong"]);
+const CONVERSATION_OPS: ReadonlySet<unknown> = new Set(["conversation", "subscription"]);
 
 /** The socket of the page's own address. Outside a browser pass `url`. */
 function defaultUrl(): string {
@@ -91,6 +98,7 @@ export class EventSocket {
       staleMs: STALE_AFTER_MS,
       staleGraceMs: STALE_GRACE_MS,
       now: Date.now,
+      onUnknown: () => {},
       ...options,
     };
   }
@@ -264,9 +272,10 @@ export class EventSocket {
     } catch {
       return;
     }
-    const control = ControlFrame.safeParse(json);
-    if (control.success) {
-      const frame = control.data;
+    const op = (json as { op?: unknown } | null)?.op;
+    const { onUnknown } = this.options;
+    const frame = CONTROL_OPS.has(op) ? readEventData(ControlFrame, json, onUnknown) : null;
+    if (frame) {
       if (frame.op === "ready") {
         this.attempt = 0;
         this.setStatus("live");
@@ -280,9 +289,10 @@ export class EventSocket {
       return;
     }
     this.sawFrame(ws);
-    const conversation = ConversationStreamFrame.safeParse(tolerantItems(json));
-    if (conversation.success) {
-      for (const listener of this.conversationListeners) listener(conversation.data);
+    if (CONVERSATION_OPS.has(op)) {
+      const conversation = readEventData(ConversationStreamFrame, tolerantItems(json), onUnknown);
+      if (!conversation) return;
+      for (const listener of this.conversationListeners) listener(conversation);
       return;
     }
     const event = EventEnvelope.safeParse(json);

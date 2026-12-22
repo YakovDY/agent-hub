@@ -60,6 +60,8 @@ export class DeviceSession<R extends DeviceRecord = DeviceRecord> {
   private token: { value: string; expiresAt: number } | null = null;
   private signingIn: Promise<string> | null = null;
   private refreshTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Raised by `stop`: a sign-in that ends after it keeps no token and starts no timer. */
+  private generation = 0;
   private readonly listeners = new Set<() => void>();
   protected readonly deps: DeviceSessionDeps<R>;
 
@@ -143,6 +145,7 @@ export class DeviceSession<R extends DeviceRecord = DeviceRecord> {
   private async doSignIn(): Promise<string> {
     const record = this.record;
     if (!record) throw new NotPairedError();
+    const generation = this.generation;
     if (this.state.status !== "ready") {
       this.setState({ status: "signing-in", deviceName: record.name });
     }
@@ -158,8 +161,10 @@ export class DeviceSession<R extends DeviceRecord = DeviceRecord> {
         nonce,
         signature: toBase64url(signature),
       });
-      this.token = { value: issued.token, expiresAt: Date.parse(issued.expiresAt) };
-      this.scheduleRefresh();
+      if (generation === this.generation) {
+        this.token = { value: issued.token, expiresAt: Date.parse(issued.expiresAt) };
+        this.scheduleRefresh();
+      }
       this.setState({ status: "ready", device: issued.device });
       return issued.token;
     } catch (error) {
@@ -222,6 +227,7 @@ export class DeviceSession<R extends DeviceRecord = DeviceRecord> {
 
   /** Stops the token's renewal and drops the token; the key stays. `getToken` signs in again. */
   stop(): void {
+    this.generation += 1;
     if (this.refreshTimer) clearTimeout(this.refreshTimer);
     this.refreshTimer = null;
     this.token = null;

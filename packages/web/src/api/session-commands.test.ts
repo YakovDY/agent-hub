@@ -71,7 +71,8 @@ describe("getSessionCommands", () => {
   it("surfaces a refusal as an ApiError and rejects a malformed answer", async () => {
     stubFetch(404, { error: { code: "session_not_found", message: "Unknown session." } });
     await expect(getSessionCommands("tok", "x")).rejects.toBeInstanceOf(ApiError);
-    stubFetch(200, { source: "weird", fetchedAt: null, commands: [] });
+    // FB-106: a source of a newer core would pass; a list that is no list is still refused.
+    stubFetch(200, { source: "weird", fetchedAt: null, commands: "weird" });
     await expect(getSessionCommands("tok", "x")).rejects.toBeDefined();
   });
 });

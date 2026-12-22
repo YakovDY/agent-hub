@@ -1,3 +1,4 @@
+import { readTolerant } from "@agent-hub/client";
 import { UPLOAD_NAME_HEADER, Upload } from "@agent-hub/contract";
 import { fetchContent } from "./artifacts.ts";
 import { ApiError, NetworkError, toApiError } from "./client.ts";
@@ -52,10 +53,11 @@ export function uploadFile(
     request.onload = () => {
       const json = parseJson(request.responseText);
       if (request.status >= 200 && request.status < 300) {
-        const parsed = Upload.safeParse(json);
-        if (parsed.success) resolve(parsed.data);
-        else
+        try {
+          resolve(readTolerant(Upload, json));
+        } catch {
           reject(new ApiError(request.status, "unknown", "The core's answer was not an upload."));
+        }
       } else {
         reject(toApiError(request.status, json));
       }

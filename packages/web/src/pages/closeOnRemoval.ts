@@ -1,3 +1,4 @@
+import { readEventData } from "@agent-hub/client";
 import { type EventEnvelope, EventTypes, SessionRemovedData } from "@agent-hub/contract";
 import { useEffect, useRef } from "react";
 import { events } from "../app-state.ts";
@@ -12,9 +13,9 @@ export function shouldCloseOnRemoval(
   sessionId: string,
 ): boolean {
   if (event.type !== EventTypes.sessionRemoved) return false;
-  const parsed = SessionRemovedData.safeParse(event.data);
-  if (!parsed.success || parsed.data.sessionId !== sessionId) return false;
-  return parsed.data.reason === "user" || parsed.data.reason === "project_removed";
+  const data = readEventData(SessionRemovedData, event.data);
+  if (!data || data.sessionId !== sessionId) return false;
+  return data.reason === "user" || data.reason === "project_removed";
 }
 
 /**
@@ -27,8 +28,8 @@ export function shouldReloadOnAgedOut(
   sessionId: string,
 ): boolean {
   if (event.type !== EventTypes.sessionRemoved) return false;
-  const parsed = SessionRemovedData.safeParse(event.data);
-  return parsed.success && parsed.data.sessionId === sessionId && parsed.data.reason === "aged_out";
+  const data = readEventData(SessionRemovedData, event.data);
+  return data?.sessionId === sessionId && data.reason === "aged_out";
 }
 
 /**

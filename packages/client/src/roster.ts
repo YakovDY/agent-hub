@@ -25,6 +25,7 @@ import {
   type SubagentSummary,
 } from "@agent-hub/contract";
 import type { ResumePosition, SocketStatus } from "./events.ts";
+import { type OnUnknown, readEventData, type Schema } from "./tolerant.ts";
 
 /**
  * `idle` before start and after stop; `loading` until the first snapshot; `live` while
@@ -88,6 +89,8 @@ export interface RosterDeps {
   loadSnapshot: () => Promise<Snapshot>;
   /** Delay before snapshot retry `n` (1-based) after a failed load. */
   retryMs?: (attempt: number) => number;
+  /** Told when an event holds a value this library does not know. */
+  onUnknown?: OnUnknown;
 }
 
 function defaultRetry(attempt: number): number {
@@ -197,7 +200,7 @@ export class RosterStore {
   private socketStarted = false;
 
   constructor(deps: RosterDeps) {
-    this.deps = { retryMs: defaultRetry, ...deps };
+    this.deps = { retryMs: defaultRetry, onUnknown: () => {}, ...deps };
     deps.socket.onEvent((event) => this.onEvent(event));
     deps.socket.onControl((frame) => this.onControl(frame));
     deps.socket.subscribeStatus(() => this.refreshBanner());
@@ -338,21 +341,25 @@ export class RosterStore {
     this.update({ seq: event.seq, ...this.fold(event) });
   }
 
+  private read<T>(schema: Schema<T>, event: EventEnvelope): T | null {
+    return readEventData(schema, event.data, this.deps.onUnknown);
+  }
+
   private fold(event: EventEnvelope): Partial<RosterState> {
     const { projects, sessions, attention, subagents, resolvedAttention } = this.state;
     switch (event.type) {
       case EventTypes.projectRegistered: {
-        const parsed = ProjectRegisteredData.safeParse(event.data);
-        return parsed.success ? { projects: upsert(projects, parsed.data.project) } : {};
+        const data = this.read(ProjectRegisteredData, event);
+        return data ? { projects: upsert(projects, data.project) } : {};
       }
       case EventTypes.projectUpdated: {
-        const parsed = ProjectUpdatedData.safeParse(event.data);
-        return parsed.success ? { projects: upsert(projects, parsed.data.project) } : {};
+        const data = this.read(ProjectUpdatedData, event);
+        return data ? { projects: upsert(projects, data.project) } : {};
       }
       case EventTypes.projectRemoved: {
-        const parsed = ProjectRemovedData.safeParse(event.data);
-        if (!parsed.success) return {};
-        const { projectId } = parsed.data;
+        const data = this.read(ProjectRemovedData, event);
+        if (!data) return {};
+        const { projectId } = data;
         return {
           projects: projects.filter((p) => p.projectId !== projectId),
           sessions: sessions.filter((s) => s.projectId !== projectId),
@@ -361,21 +368,21 @@ export class RosterStore {
         };
       }
       case EventTypes.sessionAdded: {
-        const parsed = SessionAddedData.safeParse(event.data);
-        return parsed.success ? { sessions: upsertSession(sessions, parsed.data.session) } : {};
+        const data = this.read(SessionAddedData, event);
+        return data ? { sessions: upsertSession(sessions, data.session) } : {};
       }
       case EventTypes.sessionUpdated: {
-        const parsed = SessionUpdatedData.safeParse(event.data);
-        return parsed.success ? { sessions: upsertSession(sessions, parsed.data.session) } : {};
+        const data = this.read(SessionUpdatedData, event);
+        return data ? { sessions: upsertSession(sessions, data.session) } : {};
       }
       case EventTypes.subagentUpdated: {
-        const parsed = SubagentEventData.safeParse(event.data);
-        return parsed.success ? { subagents: upsertSubagent(subagents, parsed.data.subagent) } : {};
+        const data = this.read(SubagentEventData, event);
+        return data ? { subagents: upsertSubagent(subagents, data.subagent) } : {};
       }
       case EventTypes.providerUpdated: {
-        const parsed = ProviderUpdatedData.safeParse(event.data);
-        if (!parsed.success) return {};
-        const next = parsed.data.provider;
+        const data = this.read(ProviderUpdatedData, event);
+        if (!data) return {};
+        const next = data.provider;
         const list = this.state.providers ?? [];
         return {
           providers: list.some((p) => p.id === next.id)
@@ -385,45 +392,41 @@ export class RosterStore {
       }
       case EventTypes.machinesChanged: {
         // FB-83: a removed computer sends no `provider.updated`, so its provider is dropped here.
-        const parsed = MachineList.safeParse(event.data);
+        const data = this.read(MachineList, event);
         const list = this.state.providers;
-        if (!parsed.success || list === null) return {};
-        const ids = new Set(parsed.data.items.map((m) => m.id));
+        if (!data || list === null) return {};
+        const ids = new Set(data.items.map((m) => m.id));
         const kept = list.filter((p) => p.machine === undefined || ids.has(p.id));
         return kept.length === list.length ? {} : { providers: kept };
       }
       case EventTypes.healthUpdated: {
-        const parsed = HealthUpdatedData.safeParse(event.data);
-        return parsed.success ? { health: parsed.data.health } : {};
+        const data = this.read(HealthUpdatedData, event);
+        return data ? { health: data.health } : {};
       }
       case EventTypes.attentionOpened: {
-        const parsed = AttentionEventData.safeParse(event.data);
-        return parsed.success
-          ? { attention: upsertAttention(attention, parsed.data.attention) }
-          : {};
+        const data = this.read(AttentionEventData, event);
+        return data ? { attention: upsertAttention(attention, data.attention) } : {};
       }
       case EventTypes.attentionUpdated: {
-        const parsed = AttentionEventData.safeParse(event.data);
-        if (!parsed.success || !attention.some((a) => a.id === parsed.data.attention.id)) {
-          return {};
-        }
-        return { attention: upsertAttention(attention, parsed.data.attention) };
+        const data = this.read(AttentionEventData, event);
+        if (!data || !attention.some((a) => a.id === data.attention.id)) return {};
+        return { attention: upsertAttention(attention, data.attention) };
       }
       case EventTypes.attentionResolved: {
-        const parsed = AttentionEventData.safeParse(event.data);
-        if (!parsed.success) return {};
-        const summary = parsed.data.attention;
+        const data = this.read(AttentionEventData, event);
+        if (!data) return {};
+        const summary = data.attention;
         return {
           attention: attention.filter((a) => a.id !== summary.id),
           resolvedAttention: keepResolved(resolvedAttention, summary),
         };
       }
       case EventTypes.sessionRemoved: {
-        const parsed = SessionRemovedData.safeParse(event.data);
-        if (!parsed.success) return {};
+        const data = this.read(SessionRemovedData, event);
+        if (!data) return {};
         return {
-          sessions: sessions.filter((s) => s.sessionId !== parsed.data.sessionId),
-          subagents: subagents.filter((a) => a.sessionId !== parsed.data.sessionId),
+          sessions: sessions.filter((s) => s.sessionId !== data.sessionId),
+          subagents: subagents.filter((a) => a.sessionId !== data.sessionId),
         };
       }
       default:

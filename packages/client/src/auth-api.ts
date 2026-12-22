@@ -8,6 +8,7 @@ import {
   type PublicKeyJwk,
 } from "@agent-hub/contract";
 import { requestJson, type Transport } from "./client.ts";
+import type { OnUnknown } from "./tolerant.ts";
 
 export interface DeviceAuthApi {
   /** `POST /api/v1/pair`: redeem a one-time code for this client's public key. */
@@ -26,7 +27,9 @@ export interface DeviceAuthApi {
 }
 
 /** The calls of one core; without `transport`, of the page's own address. */
-export function deviceAuthApi(transport: Transport = {}): DeviceAuthApi {
+export function deviceAuthApi(
+  transport: Transport & { onUnknown?: OnUnknown } = {},
+): DeviceAuthApi {
   return {
     async pairDevice(body) {
       const { device } = await requestJson("/api/v1/pair", {

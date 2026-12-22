@@ -1,3 +1,4 @@
+import { readEventData } from "@agent-hub/client";
 import {
   type EventEnvelope,
   EventTypes,
@@ -36,8 +37,7 @@ export const UPDATES_INITIAL: UpdatesState = {
 /** The status an `updates.changed` event carries; null for any other or a malformed event. */
 export function statusOfEvent(event: EventEnvelope): UpdateStatus | null {
   if (event.type !== EventTypes.updatesChanged) return null;
-  const parsed = UpdatesChangedData.safeParse(event.data);
-  return parsed.success ? parsed.data.updates : null;
+  return readEventData(UpdatesChangedData, event.data)?.updates ?? null;
 }
 
 /** What the store needs from the app (fakes in tests). */

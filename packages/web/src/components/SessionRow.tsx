@@ -67,11 +67,14 @@ const STATE_ORDER: Record<SessionState, number> = {
   ended: 4,
 };
 
+/** A state a newer core added sorts last. */
+const stateRank = (state: SessionState): number => STATE_ORDER[state] ?? 5;
+
 /** Orders the core's sessions for display; it decides nothing about them (INV-1). */
 export function orderSessions(sessions: readonly Session[]): Session[] {
   return [...sessions].sort(
     (a, b) =>
-      STATE_ORDER[a.state] - STATE_ORDER[b.state] ||
+      stateRank(a.state) - stateRank(b.state) ||
       Date.parse(b.lastActivityAt) - Date.parse(a.lastActivityAt) ||
       (a.sessionId < b.sessionId ? -1 : a.sessionId > b.sessionId ? 1 : 0),
   );
@@ -127,7 +130,9 @@ export function sessionGlyph(session: Pick<Session, "holder" | "origin">): {
   label: string;
 } {
   if (session.holder === "host") return { glyph: ORIGIN_GLYPH.hub, label: t("session.heldByHub") };
-  return { glyph: ORIGIN_GLYPH[session.origin], label: t(ORIGIN_LABEL[session.origin]) };
+  // An origin a newer core added reads as unknown.
+  const origin = Object.hasOwn(ORIGIN_GLYPH, session.origin) ? session.origin : "unknown";
+  return { glyph: ORIGIN_GLYPH[origin], label: t(ORIGIN_LABEL[origin]) };
 }
 
 /** Current time, re-read every `intervalMs` (the "since" column ticks every 15 s). */

@@ -1,0 +1,239 @@
+/** `createHub` against a scripted core: what goes out, and what the hub makes of the answers. */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiError, NetworkError } from "../src/client.ts";
+import { memoryStore } from "../src/device-store.ts";
+import { createHub, type Hub } from "../src/hub.ts";
+import { isUnsettled } from "../src/outcomes.ts";
+import { commandIdOf } from "../src/routes.ts";
+import { CLIENT_VERSION } from "../src/version.ts";
+import { FakeSocket, tick } from "./support/fake-socket.ts";
+import { EPOCH, session, snapshot, T } from "./support/fixtures.ts";
+
+const DEVICE = {
+  deviceId: "dev_01J9Z3K5V7X8Y9Z0A1B2C3D4E5",
+  name: "test",
+  createdAt: T,
+  lastSeenAt: null,
+  current: true,
+};
+
+interface Call {
+  url: string;
+  method: string;
+  body: Record<string, unknown> | undefined;
+  auth: string | undefined;
+}
+
+function json(status: number, body: unknown) {
+  return new Response(JSON.stringify(body), { status });
+}
+
+let hub: Hub | null = null;
+afterEach(() => {
+  hub?.stop();
+  hub = null;
+});
+
+function setup(options: { minClientVersion?: string } = {}) {
+  FakeSocket.instances = [];
+  const calls: Call[] = [];
+  const answers = new Map<string, () => Response>();
+  answers.set("/api/meta", () =>
+    json(200, {
+      apiVersion: 1,
+      minClientVersion: options.minClientVersion ?? "0.1.0",
+      coreVersion: "0.1.0",
+      epoch: EPOCH,
+    }),
+  );
+  answers.set("/api/v1/pair", () => json(200, { device: DEVICE }));
+  answers.set("/api/v1/auth/challenge", () => json(200, { nonce: "n", expiresAt: T }));
+  answers.set("/api/v1/auth/token", () =>
+    json(200, {
+      token: "tok",
+      expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+      device: DEVICE,
+    }),
+  );
+  answers.set("/api/v1/snapshot", () => json(200, snapshot([session("s1")])));
+  const fetchFake = (async (url: string, init: RequestInit) => {
+    const path = url.replace("http://core.test", "");
+    const headers = init.headers as Record<string, string>;
+    calls.push({
+      url: path,
+      method: init.method ?? "GET",
+      body: typeof init.body === "string" ? JSON.parse(init.body) : undefined,
+      auth: headers.authorization,
+    });
+    const answer = answers.get(path.split("?")[0] ?? "");
+    if (!answer) throw new TypeError("fetch failed");
+    return answer();
+  }) as typeof fetch;
+  hub = createHub({
+    baseUrl: "http://core.test/",
+    store: memoryStore(),
+    fetch: fetchFake,
+    WebSocket: FakeSocket as unknown as typeof WebSocket,
+  });
+  return { hub, calls, answers };
+}
+
+async function paired(options?: { minClientVersion?: string }) {
+  const t = setup(options);
+  t.hub.start();
+  await tick();
+  await t.hub.auth.pair("K7QM-2XRT", "test");
+  await tick();
+  return t;
+}
+
+describe("createHub", () => {
+  it("pairs, loads the roster and follows the socket", async () => {
+    const t = setup();
+    t.hub.start();
+    await tick();
+    expect(t.hub.auth.state).toEqual({ status: "unpaired" });
+    expect(t.hub.roster.state.connection).toBe("idle");
+    await t.hub.auth.pair("K7QM-2XRT", "test");
+    await tick();
+    expect(t.hub.auth.state.status).toBe("ready");
+    expect(t.hub.roster.state.sessions).toHaveLength(1);
+    expect(t.hub.roster.state).toBe(t.hub.roster.state);
+    const ws = FakeSocket.last();
+    expect(ws.url).toBe("ws://core.test/api/v1/events");
+    ws.open();
+    ws.receive({ op: "ready", epoch: EPOCH, seq: 1, replayed: 0 });
+    expect(t.hub.roster.state.connection).toBe("live");
+    const seen: string[] = [];
+    t.hub.onEvent((event) => seen.push(event.type));
+    ws.receive({ epoch: EPOCH, seq: 2, type: "brand.new", at: T, data: {} });
+    expect(seen).toEqual(["brand.new"]);
+    t.hub.stop();
+    expect(ws.closed).toBe(1000);
+    expect(t.hub.roster.state.connection).toBe("idle");
+  });
+
+  it("builds a request from its route, signed in only where the route asks", async () => {
+    const t = await paired();
+    t.answers.set("/api/v1/projects/a%2Fb/history", () =>
+      json(200, { items: [], nextCursor: null }),
+    );
+    const history = await t.hub.request("GET /api/v1/projects/:projectId/history", {
+      params: { projectId: "a/b" },
+      query: { limit: "5", cursor: undefined },
+    });
+    expect(history.items).toEqual([]);
+    expect(t.calls.at(-1)).toMatchObject({
+      url: "/api/v1/projects/a%2Fb/history?limit=5",
+      method: "GET",
+      auth: "Bearer tok",
+    });
+    await t.hub.request("GET /api/meta");
+    expect(t.calls.at(-1)?.auth).toBeUndefined();
+  });
+
+  it("repeats a lost command under one id, then hands the id to the caller", async () => {
+    const t = await paired();
+    const error = await t.hub
+      .command("sessions.sendMessage", { sessionId: "s1", text: "go" })
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(NetworkError);
+    expect(isUnsettled(error)).toBe(true);
+    const sends = t.calls.filter((c) => c.url === "/api/v1/commands/sessions.sendMessage");
+    expect(sends).toHaveLength(3);
+    const ids = new Set(sends.map((c) => c.body?.commandId));
+    expect([...ids]).toEqual([commandIdOf(error)]);
+
+    t.answers.set("/api/v1/command-outcomes", () => json(200, { state: "never" }));
+    expect(await t.hub.outcome(commandIdOf(error) ?? "")).toEqual({ state: "never" });
+  });
+
+  it("returns the whole envelope, and a refusal as an ApiError with its id", async () => {
+    const t = await paired();
+    const commandId = "cmd_01J9Z3K5V7X8Y9Z0A1B2C3D4E5";
+    t.answers.set("/api/v1/commands/sessions.interrupt", () =>
+      json(200, { commandId, status: "accepted", result: { messageId: "m1", delivery: "host" } }),
+    );
+    const done = await t.hub.command("sessions.interrupt", { sessionId: "s1" }, { commandId });
+    expect(done.commandId).toBe(commandId);
+    t.answers.set("/api/v1/commands/sessions.interrupt", () =>
+      json(409, { error: { code: "something_new", message: "" } }),
+    );
+    const error = await t.hub
+      .command("sessions.interrupt", { sessionId: "s1" })
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ code: "something_new" });
+    expect(commandIdOf(error)).toMatch(/^cmd_/);
+    expect(isUnsettled(error)).toBe(false);
+  });
+
+  it("reads a conversation, subscribes and drops repeated items", async () => {
+    const t = await paired();
+    const item = (itemId: string) => ({
+      itemId,
+      at: T,
+      kind: "user_text",
+      agentId: null,
+      parentToolUseId: null,
+      cut: false,
+      text: itemId,
+    });
+    t.answers.set("/api/v1/sessions/s1/conversation", () =>
+      json(200, {
+        sessionId: "s1",
+        agentId: null,
+        items: [item("i1")],
+        headItemId: "i1",
+        olderCursor: null,
+        live: true,
+        truncated: false,
+      }),
+    );
+    const ws = FakeSocket.last();
+    ws.open();
+    ws.receive({ op: "ready", epoch: EPOCH, seq: 1, replayed: 0 });
+    const conversation = t.hub.conversation("s1");
+    conversation.start();
+    await tick();
+    expect(ws.sent.at(-1)).toEqual({ op: "subscribe", sessionId: "s1", after: "i1" });
+    ws.receive({
+      op: "conversation",
+      sessionId: "s1",
+      items: [item("i1"), item("i2")],
+      headItemId: "i2",
+      reset: false,
+    });
+    expect(conversation.state.items.map((i) => i.itemId)).toEqual(["i1", "i2"]);
+    conversation.stop();
+    expect(ws.sent.at(-1)).toEqual({ op: "unsubscribe", sessionId: "s1" });
+  });
+
+  it("says when the core asks for a newer library", async () => {
+    expect((await paired()).hub.compatibility).toBe("ok");
+    expect((await paired({ minClientVersion: "9.0.0" })).hub.compatibility).toBe("client_too_old");
+  });
+
+  it("wants an address outside a page", () => {
+    vi.stubGlobal("location", undefined);
+    expect(() => createHub()).toThrow(TypeError);
+    vi.unstubAllGlobals();
+  });
+});
+
+describe("library version", () => {
+  const read = (path: string) =>
+    JSON.parse(readFileSync(join(import.meta.dirname, path), "utf8")) as {
+      version: string;
+      agentHub?: { minClientVersion?: string };
+    };
+
+  it("is the package's, and not below what the core of this repo asks for", () => {
+    expect(CLIENT_VERSION).toBe(read("../package.json").version);
+    const core = read("../../core/package.json");
+    const asked = core.agentHub?.minClientVersion ?? core.version;
+    expect(CLIENT_VERSION.localeCompare(asked, "en", { numeric: true })).toBeGreaterThanOrEqual(0);
+  });
+});

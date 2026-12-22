@@ -1,3 +1,4 @@
+import { readEventData } from "@agent-hub/client";
 import {
   type EventEnvelope,
   EventTypes,
@@ -62,9 +63,8 @@ export function mergeLog(
 /** The log entry of a `watchdog.logged` event of this session; null for any other event. */
 export function liveEntry(event: EventEnvelope, sessionId: string): WatchdogLogEntry | null {
   if (event.type !== EventTypes.watchdogLogged) return null;
-  const parsed = WatchdogLoggedEventData.safeParse(event.data);
-  if (!parsed.success || parsed.data.entry.sessionId !== sessionId) return null;
-  return parsed.data.entry;
+  const entry = readEventData(WatchdogLoggedEventData, event.data)?.entry;
+  return entry?.sessionId === sessionId ? entry : null;
 }
 
 /** True when the roster just came back to live after a resync: the log must be refetched. */
