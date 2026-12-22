@@ -6,6 +6,11 @@ import type { ServiceDeps, ServiceSpec, ToolResult, ToolRunner } from "./service
 /** Not a `.test.ts` file, but only tests import it (the boundary test reads every `src` file). */
 export type Script = (file: string, args: readonly string[]) => Partial<ToolResult> | undefined;
 
+/** `taskkill.exe` for `C:\\Windows\\System32\\taskkill.exe`; any other program as it is. */
+export function toolName(file: string): string {
+  return file.replace(/^C:\\Windows\\System32\\(WindowsPowerShell\\v1\.0\\)?/, "");
+}
+
 export function recorder(script: Script = () => undefined): {
   calls: string[];
   run: ToolRunner;
@@ -13,7 +18,9 @@ export function recorder(script: Script = () => undefined): {
   const calls: string[] = [];
   return {
     calls,
-    run: async (file, args) => {
+    run: async (tool, args) => {
+      // Scripts and expectations name a tool without its Windows folder.
+      const file = toolName(tool);
       calls.push([file, ...args].join(" "));
       return { ok: true, code: "0", stdout: "", stderr: "", ...script(file, args) };
     },

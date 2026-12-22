@@ -2,6 +2,8 @@
 import { execFileSync } from "node:child_process";
 import {
   cpSync,
+  existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -13,6 +15,14 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import {
+  ActivityKind,
+  AnswerAt,
+  AttentionKind,
+  SessionAlert,
+  SessionState,
+  SubagentState,
+} from "@agent-hub/contract";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { scanDist } from "../../web/scripts/csp-scan.ts";
 import * as library from "../src/index.ts";
@@ -27,6 +37,11 @@ const work = mkdtempSync(join(tmpdir(), "ah-kit-"));
 const kit = join(work, "kit");
 const node = (args: string[], cwd = work) =>
   execFileSync(process.execPath, args, { cwd, encoding: "utf8" });
+/** The code blocks of the guide, by language. */
+const blocks = (language: string) =>
+  [...read("README.md").matchAll(/^```(\w+)\n([\s\S]*?)^```$/gm)]
+    .filter((match) => match[1] === language)
+    .map((match) => match[2] ?? "");
 const read = (...parts: string[]) => readFileSync(join(kit, ...parts), "utf8");
 
 beforeAll(() => {
@@ -36,6 +51,33 @@ beforeAll(() => {
   node([builder, "--version", "9.8.7", "--out", kit]);
 }, 180_000);
 afterAll(() => rmSync(work, { recursive: true, force: true }));
+
+/** GitHub's anchors of a page's headings. */
+function anchorsOf(text: string): Set<string> {
+  const prose = text.replace(/^```[\s\S]*?^```$/gm, "");
+  return new Set(
+    [...prose.matchAll(/^#+ (.+)$/gm)].map((match) =>
+      (match[1] ?? "")
+        .toLowerCase()
+        .replace(/[^a-z0-9 _-]/g, "")
+        .replaceAll(" ", "-"),
+    ),
+  );
+}
+
+/** Links of a page whose file or heading is not there. */
+function brokenLinks(folder: string, page: string): string[] {
+  const text = readFileSync(join(folder, page), "utf8");
+  return [...text.matchAll(/\]\(([^)\s]+)\)/g)]
+    .map((match) => match[1] ?? "")
+    .filter((link) => !/^https?:/.test(link))
+    .filter((link) => {
+      const [path = "", anchor] = link.split("#");
+      const file = join(folder, path === "" ? page : path);
+      if (!existsSync(file)) return true;
+      return anchor !== undefined && !anchorsOf(readFileSync(file, "utf8")).has(anchor);
+    });
+}
 
 describe("the start kit", () => {
   it("holds the guide, the brief, the reference, the licences and a site of its own", () => {
@@ -57,8 +99,12 @@ describe("the start kit", () => {
       "reference/reference.md",
       "site",
       "site/app.js",
+      "site/dom.js",
+      "site/errors.js",
       "site/hub-client.js",
       "site/index.html",
+      "site/requests.js",
+      "site/session.js",
       "site/style.css",
     ]);
     for (const part of [/^ulid \d/m, /^zod \d/m, /Permission is hereby granted/]) {
@@ -146,4 +192,136 @@ export async function probe(): Promise<number> {
       expect(() => node([TSC, "-p", "."], app)).not.toThrow();
     }
   }, 60_000);
+
+  it("has an example that uses the library as its types say", () => {
+    const site = join(work, "typed-site");
+    cpSync(join(kit, "site"), site, { recursive: true });
+    cpSync(join(kit, "client"), join(work, "client"), { recursive: true });
+    // Beside the bundle, where the compiler looks for its types.
+    rmSync(join(site, "hub-client.js"));
+    writeFileSync(
+      join(site, "hub-client.d.ts"),
+      'export * from "../client/types/client/index.js";\n',
+    );
+    // The page's own helpers take any element and any arguments; the hub's types are checked.
+    writeFileSync(join(site, "hub.d.ts"), "type Hub = import('./hub-client.js').Hub;\n");
+    for (const file of ["requests.js", "session.js"]) {
+      const code = readFileSync(join(site, file), "utf8");
+      const typed = code.replace(
+        /^export function create\w+\(hub, changed\)/m,
+        (line) => `/** @param {Hub} hub */\n${line}`,
+      );
+      expect(typed).not.toBe(code);
+      writeFileSync(join(site, file), typed);
+    }
+    const dom = readFileSync(join(site, "dom.js"), "utf8");
+    writeFileSync(
+      join(site, "dom.js"),
+      dom.replace("export const $ =", "/** @type {(selector: string) => any} */\nexport const $ ="),
+    );
+    writeFileSync(
+      join(site, "tsconfig.json"),
+      JSON.stringify({ compilerOptions: LOOSE, include: ["*.js", "*.d.ts"] }),
+    );
+    expect(compile(site)).toBe("");
+  }, 60_000);
+});
+
+/** Plain JavaScript: what is checked is how the hub is used, not the page's own habits. */
+const LOOSE = {
+  allowJs: true,
+  checkJs: true,
+  noEmit: true,
+  strict: false,
+  target: "es2024",
+  lib: ["es2024", "dom", "dom.iterable"],
+  module: "esnext",
+  moduleResolution: "bundler",
+  skipLibCheck: true,
+  types: [] as string[],
+};
+
+/** The compiler's complaints about the project in `dir`; empty when there are none. */
+function compile(dir: string): string {
+  try {
+    node([TSC, "-p", "."], dir);
+    return "";
+  } catch (error) {
+    return String((error as { stdout?: string }).stdout ?? error);
+  }
+}
+
+describe("the guide", () => {
+  const docs = join(REPO, "docs", "interface");
+
+  it("links to what is there, in the repository and in the kit", () => {
+    for (const page of ["README.md", "AI-BRIEF.md", "reference.md"]) {
+      expect(brokenLinks(docs, page), page).toEqual([]);
+    }
+    for (const page of ["README.md", "AGENTS.md", "reference/reference.md"]) {
+      const folder = join(kit, dirname(page));
+      expect(brokenLinks(folder, page.split("/").at(-1) ?? ""), page).toEqual([]);
+    }
+  });
+
+  it("has only code that fits the library", () => {
+    const dir = join(work, "guide");
+    mkdirSync(join(dir, "node_modules", "@agent-hub"), { recursive: true });
+    cpSync(join(kit, "client"), join(dir, "client"), { recursive: true });
+    cpSync(join(kit, "client"), join(dir, "node_modules", "@agent-hub", "client"), {
+      recursive: true,
+    });
+    for (const name of ["vite", "@types"]) {
+      symlinkSync(join(REPO, "node_modules", name), join(dir, "node_modules", name), "junction");
+    }
+    const types = 'export * from "./types/client/index.js";\n';
+    writeFileSync(join(dir, "client", "hub-client.d.ts"), types);
+    writeFileSync(join(dir, "hub-client.d.ts"), types.replace("./types", "./client/types"));
+    // What the text says is there: the hub, one session, one request, a chosen file.
+    writeFileSync(
+      join(dir, "given.d.ts"),
+      `type Library = typeof import("./hub-client.js");
+declare const hub: import("./hub-client.js").Hub;
+declare const session: import("./hub-client.js").Session;
+declare const request: import("./hub-client.js").AttentionSummary;
+declare const file: File;
+declare function show(text: string): void;
+declare function words(code: string): string;
+`,
+    );
+    writeFileSync(join(dir, "package.json"), '{"type":"module"}\n');
+    const scripts = blocks("js");
+    expect(scripts.length).toBeGreaterThan(12);
+    scripts.forEach((code, index) => {
+      // `watch.js` imports `device.js` by its name.
+      const name = code.includes("export function fileStore") ? "device" : `block-${index}`;
+      // Every piece is a module of its own, although it does not say so.
+      writeFileSync(join(dir, `${name}.js`), `${code}\nexport {};\n`);
+    });
+    blocks("ts").forEach((code, index) => {
+      writeFileSync(join(dir, `typed-${index}.ts`), code);
+    });
+    writeFileSync(
+      join(dir, "tsconfig.json"),
+      JSON.stringify({
+        compilerOptions: { ...LOOSE, types: ["node"] },
+        include: ["*.js", "*.ts"],
+      }),
+    );
+    expect(compile(dir)).toBe("");
+  }, 60_000);
+
+  it("names every value an author has to give words to", () => {
+    const text = read("README.md");
+    for (const value of [
+      ...SessionState.options,
+      ...ActivityKind.options,
+      ...Object.values(SessionAlert),
+      ...AttentionKind.options,
+      ...AnswerAt.unwrap().options,
+      ...SubagentState.options,
+    ]) {
+      expect(text, value).toContain(`\`${value}\``);
+    }
+  });
 });

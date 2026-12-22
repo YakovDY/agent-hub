@@ -5,7 +5,7 @@
  */
 import { execFile, type SpawnOptions, spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
-import { type OsKind, osKind } from "./os.ts";
+import { type OsKind, osKind, system32 } from "./os.ts";
 
 export const LIFECYCLE_TIMEOUT_MS = 5000;
 
@@ -145,7 +145,7 @@ export function createProcessLifecycle(deps: LifecycleDeps = {}): ProcessLifecyc
         return boot.length > 0 && ticks !== null ? `${boot}:${ticks}` : null;
       }
       const out = await exec(
-        "powershell.exe",
+        system32("powershell.exe"),
         [
           "-NoLogo",
           "-NoProfile",
@@ -208,7 +208,7 @@ export function createProcessLifecycle(deps: LifecycleDeps = {}): ProcessLifecyc
     try {
       if (options.exited?.()) return false;
       const args = ["/PID", String(pid), "/T", ...(signal === "SIGKILL" ? ["/F"] : [])];
-      const out = await exec("taskkill", args, { timeoutMs: LIFECYCLE_TIMEOUT_MS });
+      const out = await exec(system32("taskkill.exe"), args, { timeoutMs: LIFECYCLE_TIMEOUT_MS });
       return out.ok;
     } catch {
       return false;

@@ -85,6 +85,11 @@
       "types": "./dist/acl.d.ts",
       "default": "./dist/acl.js"
     },
+    "./linger": {
+      "development": "./src/linger.ts",
+      "types": "./dist/linger.d.ts",
+      "default": "./dist/linger.js"
+    },
     "./login-path": {
       "development": "./src/login-path.ts",
       "types": "./dist/login-path.d.ts",

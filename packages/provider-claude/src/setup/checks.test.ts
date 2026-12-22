@@ -16,6 +16,7 @@ import {
   holdProblems,
   hookFieldsCheck,
   hostProtocolCheck,
+  type InstallFacts,
   installChecks,
   permissionPromptCheck,
   rowCensusOf,
@@ -257,11 +258,12 @@ describe("doctor checks (pure)", () => {
   });
 
   it("install.shim: the node script (Windows) is 'present', not 'executable'; the shell shim keeps its words", () => {
-    const facts = (shimExecutable: boolean, node: boolean) => ({
+    const facts = (shimExecutable: boolean, node: boolean, more: Partial<InstallFacts> = {}) => ({
       blockProblems: [],
       holdProblems: [],
       shimExecutable,
       ...(node ? { shimIsNodeScript: true } : {}),
+      ...more,
       mcp: {
         serverExpected: false,
         allowRuleExpected: false,
@@ -282,6 +284,14 @@ describe("doctor checks (pure)", () => {
     expect(installChecks(facts(false, true))[1]?.details).toEqual([
       "the hook shim script is missing",
     ]);
+    for (const [more, words] of [
+      [{ shimStale: true }, "not this version's"],
+      [{ hooksOff: true }, "gets no hooks"],
+    ] as const) {
+      const check = installChecks(facts(true, false, more))[1];
+      expect(check?.status).toBe("fail");
+      expect(check?.details.join()).toContain(words);
+    }
   });
 
   it("install: facts pass or fail each; no manifest warns each; fixture mode skips each", () => {

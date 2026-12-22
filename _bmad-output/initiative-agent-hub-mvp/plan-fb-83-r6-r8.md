@@ -125,7 +125,7 @@ Built: labels in the lists, chat, cards, history and settings; states; greyed re
 | Models and commands of a second agent on B: the ops name no agent, so the chip uses the first agent's list | **Build.** `models.list` and `commands.list` gain `agent?`, `models.list` also `sessionId?`; A's project routes take `agent=` and `sessionId=`, for a machine's project only. The plugin takes the agent from its mirror or the id prefix and asks B with `?provider=`, which B already understands. The `isFirstAgent` guard goes |
 | Desktop notification without the computer's name (`app-state.ts:56`) | **Build:** `projectTitle` |
 | More than 500 projects of one computer cut without a word (`forward.ts:195-200`) | **Build:** a notice with the number, like `session_ids_skipped` |
-| The same account on both computers: the newer usage snapshot in both chats (design 2.4) | **Build,** web only: equal reset times in every bar row, the newer one is drawn |
+| The same account on both computers: the newer usage snapshot in both chats (design 2.4) | **Not built** (U5 review, 2026-12-22): two accounts can have equal reset times, and one account's usage must never be drawn as another's. Each chat shows its own computer's reading with its age |
 | The battery in a chat of B's second agent shows the first agent's usage | **Not now:** needs usage per agent in the protocol and a real second agent (FB-94). Stays a known limit |
 
 ## 8. R8 without the PC

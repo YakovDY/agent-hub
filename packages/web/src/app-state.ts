@@ -1,5 +1,5 @@
 import { readEventData } from "@agent-hub/client/internal";
-import { DeviceUpdatedData, EventTypes } from "@agent-hub/contract";
+import { DeviceUpdatedData, EventTypes, visibleText } from "@agent-hub/contract";
 import { useSyncExternalStore } from "react";
 import { listDevices } from "./api/devices.ts";
 import { EventSocket } from "./api/events.ts";
@@ -10,6 +10,8 @@ import { type SessionState, session } from "./auth/session.ts";
 import { browserNotifierDeps, DesktopNotifier } from "./notify/desktop.ts";
 import { browserPushApi, PushAlerts } from "./notify/push.ts";
 import { isPhonePath } from "./phone/routes.ts";
+import { effectiveProviders } from "./providers/capabilities.ts";
+import { projectTitleById } from "./providers/machines.ts";
 import { navigate } from "./router.ts";
 import { isProjectActive } from "./state/inactive.ts";
 import { type RosterState, RosterStore } from "./state/roster.ts";
@@ -54,8 +56,12 @@ export const desktopNotifier = new DesktopNotifier(
     enabled: () => session.notifyStored(),
     // One alert per device: a device the core holds a push subscription for shows none itself.
     pushCovered: () => session.corePush() === "on",
-    projectName: (projectId) =>
-      roster.getState().projects.find((p) => p.projectId === projectId)?.name ?? null,
+    projectName: (projectId) => {
+      const { projects, providers } = roster.getState();
+      const title = projectTitleById(projects, effectiveProviders(providers), projectId);
+      // A name of another computer may hold characters that reorder the line it is shown in.
+      return title === null ? null : visibleText(title);
+    },
     projectActive: (projectId) => isProjectActive(roster.getState().projects, projectId),
     open: (path) => {
       window.focus();

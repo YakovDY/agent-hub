@@ -211,6 +211,107 @@ describe("createHub", () => {
     expect(ws.sent.at(-1)).toEqual({ op: "unsubscribe", sessionId: "s1" });
   });
 
+  it("says what became of an attempt: done, refused, unknown or still open", async () => {
+    const t = await paired();
+    const path = "/api/v1/commands/sessions.interrupt";
+    const outcomes = "/api/v1/command-outcomes";
+    const commandId = "cmd_01J9Z3K5V7X8Y9Z0A1B2C3D4E5";
+    const result = { messageId: "m1", delivery: "host" };
+    const press = () => t.hub.attempt("sessions.interrupt", { sessionId: "s1" }, { commandId });
+    const refused = (code: string) => ({
+      commandId,
+      status: "rejected",
+      error: { code, message: "" },
+    });
+
+    t.answers.set(path, () => json(200, { commandId, status: "accepted", result }));
+    expect(await press()).toEqual({ state: "done", result });
+    t.answers.set(path, () => json(409, refused("session_not_live")));
+    expect(await press()).toMatchObject({ state: "failed", error: { code: "session_not_live" } });
+    expect(t.calls.some((c) => c.url === outcomes)).toBe(false);
+
+    // From here every answer is lost, and the hub is asked.
+    t.answers.delete(path);
+    const asked = async (status: number, body: unknown) => {
+      t.answers.set(outcomes, () => json(status, body));
+      const first = await press();
+      expect(await t.hub.settle("sessions.interrupt", commandId)).toEqual(first);
+      return first;
+    };
+    const response = { commandId, status: "accepted", result };
+    expect(await asked(200, { state: "done", httpStatus: 200, response })).toEqual({
+      state: "done",
+      result,
+    });
+    // An answer that lacks something still says that it ran.
+    expect(await asked(200, { state: "done", httpStatus: 200, response: {} })).toEqual({
+      state: "done",
+      result: null,
+    });
+    expect(
+      await asked(200, { state: "done", httpStatus: 409, response: refused("channel_busy") }),
+    ).toMatchObject({ state: "failed", error: { code: "channel_busy", commandId } });
+    expect(
+      await asked(200, { state: "done", httpStatus: 500, response: refused("internal") }),
+    ).toEqual({ state: "unknown" });
+    expect(await asked(200, { state: "never" })).toMatchObject({
+      state: "failed",
+      error: { code: "command_closed" },
+    });
+    expect(await asked(200, { state: "unknown" })).toEqual({ state: "unknown" });
+    expect(await asked(404, { error: { code: "not_found", message: "" } })).toEqual({
+      state: "unknown",
+    });
+    const open = { state: "open", commandId };
+    expect(await asked(200, { state: "running" })).toEqual(open);
+    expect(await asked(502, { error: { code: "machine_unreachable", message: "" } })).toEqual(open);
+    t.answers.delete(outcomes);
+    expect(await press()).toEqual(open);
+    // A mistake of the caller is thrown, not reported as an end.
+    await expect(
+      t.hub.attempt("sessions.nothing" as never, {} as never, { commandId }),
+    ).rejects.toThrow(/no such command/);
+  });
+
+  it("tells in one word what to show, and an empty list from an unread one", async () => {
+    const t = setup();
+    const views: string[] = [];
+    t.hub.subscribe(() => {
+      if (views.at(-1) !== t.hub.view) views.push(t.hub.view);
+    });
+    expect(t.hub.view).toBe("loading");
+    t.answers.set("/api/v1/snapshot", () => json(200, snapshot([])));
+    t.hub.start();
+    await tick();
+    expect(t.hub.view).toBe("pair");
+    expect(t.hub.roster.state.loaded).toBe(false);
+    await t.hub.auth.pair("K7QM-2XRT", "test");
+    await tick();
+    expect(t.hub.view).toBe("data");
+    expect(t.hub.roster.state).toMatchObject({ loaded: true, sessions: [] });
+    // The connection is gone, the data stays.
+    FakeSocket.last().open();
+    FakeSocket.last().serverClose(1006);
+    expect(t.hub.view).toBe("data");
+    expect(views).toEqual(["pair", "loading", "data"]);
+    t.hub.stop();
+    expect(t.hub.roster.state.loaded).toBe(false);
+  });
+
+  it("is offline or failed only while there is no data", async () => {
+    const t = setup();
+    t.hub.start();
+    await tick();
+    t.answers.delete("/api/v1/auth/challenge");
+    await t.hub.auth.pair("K7QM-2XRT", "test").catch(() => {});
+    expect(t.hub.view).toBe("offline");
+    t.answers.set("/api/v1/auth/challenge", () =>
+      json(429, { error: { code: "rate_limited", message: "" } }),
+    );
+    await t.hub.auth.retry();
+    expect(t.hub.view).toBe("failed");
+  });
+
   it("knows that a refused repeat of a lost command settles nothing", async () => {
     const t = await paired();
     const path = "/api/v1/commands/sessions.sendMessage";

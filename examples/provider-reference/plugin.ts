@@ -474,6 +474,14 @@ function onAgentEvent(e: Record<string, unknown>): void {
       });
       break;
     }
+    case "alert":
+      // Something is wrong with the session (null: it is fine again); the hub marks it.
+      emit("session.upsert", {
+        sessionId: id,
+        alert: (e.alert as string | null) ?? null,
+        alertAt: e.alert ? nowIso() : null,
+      });
+      break;
     case "turn":
       // A turn starts and ends; the hub matches `promptHash` against the messages it sent (so
       // the user's own typing at the terminal is never counted as the hub's). The hash is of

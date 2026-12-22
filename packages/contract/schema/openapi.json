@@ -2122,6 +2122,22 @@
               "type": "string",
               "description": "Whose list to read; default: the project's own provider."
             }
+          },
+          {
+            "in": "query",
+            "name": "agent",
+            "schema": {
+              "type": "string",
+              "description": "For a project of another computer: which of its agents' list; default: its first one. 422 for a project of this one."
+            }
+          },
+          {
+            "in": "query",
+            "name": "sessionId",
+            "schema": {
+              "type": "string",
+              "description": "For a project of another computer: the session that asks; its agent's list is read. Ignored for a project of this one."
+            }
           }
         ],
         "responses": {
@@ -2289,6 +2305,22 @@
             "schema": {
               "type": "string",
               "description": "Whose list to read; default: the project's own provider."
+            }
+          },
+          {
+            "in": "query",
+            "name": "agent",
+            "schema": {
+              "type": "string",
+              "description": "For a project of another computer: which of its agents' list; default: its first one. 422 for a project of this one."
+            }
+          },
+          {
+            "in": "query",
+            "name": "sessionId",
+            "schema": {
+              "type": "string",
+              "description": "For a project of another computer: the session that asks; its agent's list is read. Ignored for a project of this one."
             }
           }
         ],
@@ -16119,13 +16151,15 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "The agent's own short wording of what it wants, when it gives one; often null. Show it above `inputText`, never instead of it."
           },
           "description": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "The agent's own further explanation, when it gives one; often null. What really happens is `inputText`."
           },
           "inputText": {
             "type": "string"
@@ -20647,14 +20681,16 @@
                 "const": "done"
               },
               "httpStatus": {
-                "type": "integer"
+                "type": "integer",
+                "description": "The status the command itself was answered with."
               },
               "response": {
                 "type": "object",
                 "propertyNames": {
                   "type": "string"
                 },
-                "additionalProperties": {}
+                "additionalProperties": {},
+                "description": "The command's own answer: `{commandId, status: \"accepted\", result}`, or the refusal `{commandId, status: \"rejected\", error}`."
               }
             },
             "required": [
@@ -20700,7 +20736,8 @@
             ]
           }
         ],
-        "type": "object"
+        "type": "object",
+        "description": "`done`: the command answered. `running`: ask again. `never`: it did not run and never will. `unknown`: nobody can tell."
       },
       "DevicesRequestRightsAccepted": {
         "type": "object",

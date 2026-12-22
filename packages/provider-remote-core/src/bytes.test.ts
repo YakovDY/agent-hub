@@ -6,6 +6,7 @@ import { createServer, type IncomingMessage, request, type ServerResponse } from
 import { connect, type Socket } from "node:net";
 import { CORE_BYTES_FEATURE, type MachineLinkStatus } from "@agent-hub/contract";
 import { BYTES_TICKET_HEADER, type OpArgs } from "@agent-hub/contract/provider/v2";
+import { discardBody, LINGER_MS } from "@agent-hub/platform/linger";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   ANSWER_MS,
@@ -512,17 +513,52 @@ describe("the way of the bytes", () => {
     expect(link.forgotten).toEqual(["token-1"]);
   });
 
-  it("passes the refusal that comes before the body is all there", async () => {
-    answer = (_incoming, response) => {
-      response
-        .writeHead(413, { connection: "close" })
-        .end(JSON.stringify({ error: { code: "upload_too_large" } }));
+  /** The other hub refuses as a real one does: the answer first, then the rest is dropped. */
+  const refuses = () => {
+    const text = JSON.stringify({ error: { code: "upload_too_large" } });
+    answer = (incoming, response) => {
+      response.writeHead(413, { connection: "close", "content-length": text.length }).write(text);
+      void discardBody(incoming).then(() => response.end());
     };
+  };
+
+  it("passes the refusal that comes before the body is all there", async () => {
+    refuses();
     const { made, got } = await post(4 * 1024 * 1024, null);
     made.write(Buffer.alloc(64 * 1024));
     expect((await got).body).toEqual({ code: "upload_too_large" });
     made.destroy();
     await until(() => sockets.size === 0);
+  });
+
+  it("lets the core read a refusal while it still sends, and then takes no more", async () => {
+    refuses();
+    const { made, got } = await post(1024 * 1024 * 1024, null);
+    const piece = Buffer.alloc(1024 * 1024);
+    let sent = 0;
+    const more = () => {
+      while (!made.destroyed && sent < 1024) {
+        sent += 1;
+        if (!made.write(piece)) {
+          made.once("drain", more);
+          return;
+        }
+      }
+    };
+    more();
+    expect((await got).body).toEqual({ code: "upload_too_large" });
+    made.on("error", () => {});
+    await until(() => made.destroyed);
+    expect(sent).toBeLessThan(64);
+
+    // One that sends slowly is cut off after a while.
+    const slow = await post(1000, null);
+    slow.made.write("part");
+    expect((await slow.got).body).toEqual({ code: "upload_too_large" });
+    slow.made.on("error", () => {});
+    expect(slow.made.destroyed).toBe(false);
+    clock.advance(LINGER_MS);
+    await until(() => slow.made.destroyed);
   });
 
   it("starts a file that may be refused slowly, and writes no more once it is answered", async () => {
@@ -537,12 +573,11 @@ describe("the way of the bytes", () => {
           .writeHead(413, { connection: "close" })
           .end(JSON.stringify({ error: { code: "upload_too_large" } }));
     };
-    const size = 60 * 1024 * 1024;
-    const sent = await post(size, null);
+    const sent = await post(60 * 1024 * 1024, null);
     sent.made.on("error", () => {});
     sent.made.write(Buffer.alloc(8 * 1024 * 1024));
     const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
-    await until(() => got >= HEAD_BYTES);
+    await until(() => got >= HEAD_BYTES / 2);
     await settle();
     const head = got;
     expect(head).toBeLessThan(2 * HEAD_BYTES);

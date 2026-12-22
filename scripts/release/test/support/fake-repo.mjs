@@ -50,6 +50,9 @@ export function fakeRepo(version = "1.2.3") {
       put(join(dir, e), `extra ${e}`, e.includes("hook") && !e.endsWith("json") ? 0o755 : 0o644);
     }
   }
+  for (const file of ["plugin.ts", "fake-agent.ts", "plugin.test.ts"]) {
+    put(join(repo, "examples", "provider-reference", file), file);
+  }
   const when = "2026-12-01T10:00:00Z";
   const git = (...a) =>
     spawnSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", ...a], {

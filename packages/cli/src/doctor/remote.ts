@@ -304,6 +304,8 @@ export interface RemoteInput {
   hookPort: number;
   /** The core's pid from `/admin/v1/status`; null when the core is not reachable. */
   corePid: number | null;
+  /** The core's `[::1]` listener from `/admin/v1/status`; absent when it cannot tell. */
+  apiIpv6?: "on" | "taken" | "unavailable";
   remoteOrigin: string | null;
   /** Registered project names from the census; empty when the core is down. Never printed. */
   projectNames: readonly string[];
@@ -542,7 +544,11 @@ async function tailscaleChecks(input: RemoteInput): Promise<Check[]> {
 }
 
 /** The verdict over a listener list, the same words whichever tool produced it. */
-function listenVerdict(id: "remote.listen", listeners: readonly Listener[]): Check {
+function listenVerdict(
+  id: "remote.listen",
+  listeners: readonly Listener[],
+  input: RemoteInput,
+): Check {
   if (listeners.length === 0) {
     return checkFrom(id, T[id], { warns: ["no listening sockets found for the core"] });
   }
@@ -550,7 +556,16 @@ function listenVerdict(id: "remote.listen", listeners: readonly Listener[]): Che
     fails: listeners
       .filter((listener) => !listener.loopback)
       .map((listener) => `the core listens on ${listener.addr}:${listener.port}`),
-    passes: [`${listeners.length} listener(s), all on loopback`],
+    warns:
+      input.apiIpv6 === "taken"
+        ? [
+            `another program listens on [::1]:${input.apiPort}, so http://localhost:${input.apiPort} may lead to it; stop it, then run agent-hub restart`,
+          ]
+        : [],
+    passes: [
+      `${listeners.length} listener(s), all on loopback` +
+        (input.apiIpv6 === "unavailable" ? "; none on [::1] (no IPv6 here)" : ""),
+    ],
   });
 }
 
@@ -581,7 +596,7 @@ async function listenCheck(input: RemoteInput): Promise<Check> {
                 : `netstat exited with code ${result.code}`,
           };
   }
-  if (read.ok) return listenVerdict(id, read.listeners);
+  if (read.ok) return listenVerdict(id, read.listeners, input);
   const outcome = await connectProbe(
     [input.apiPort, input.hookPort],
     input.connectIo ?? realConnectIo,
@@ -615,5 +630,5 @@ async function lsofListenCheck(input: RemoteInput, corePid: number): Promise<Che
   }
   const parsed = parseLsofListen(result.stdout);
   if (!parsed.ok) return checkFrom(id, T[id], { fails: [parsed.drift] });
-  return listenVerdict(id, parsed.listeners);
+  return listenVerdict(id, parsed.listeners, input);
 }

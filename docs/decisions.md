@@ -2,12 +2,58 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
-## 2026-12-22 — FB-83 R8: a refusal that meets a writer
+## 2026-12-22 — FB-83 R8: a refusal behind `tailscale serve`
 
-- **Measured behind a real `tailscale serve`:** a 60 MB file that the other hub refuses by its type reached the page as "the transfer broke" or "the channel failed" about 1 time in 3 (19 of 30 in one variant). The writer's broken write (`EPIPE`) throws the unread answer away; the proxy also holds an early answer back while it waits for more of the body.
-- **An upload over 50 MB starts slowly between hubs** (256 KB, then a piece every 200 ms, ten times) and stops at the first answer. 40 of 40 refusals then arrived with their reason. Costs about 2 s on a large video. Chosen over `Expect: 100-continue` (the other hub decides after reading the head) and over a full pause (the proxy then holds the answer).
-- **A refused upload closes its connection lingeringly** (write side first, the rest read and dropped for 2 s), in the upload route: the same loss hit a browser on the same computer.
+- **Measured on two temporary hubs behind a real `tailscale serve`:** with the orderly end of a refused upload (`discardBody`, U5 review), a 60 MB file that the other hub refuses by its type still reached the page as "the transfer broke" 16 times of 40: the proxy holds the early answer back until more of the body comes, then closes, and the fast writer's broken write throws the unread answer away.
+- **So an upload over 50 MB also starts slowly between hubs** (256 KB, then one piece every 200 ms, ten times) and stops at the first answer: 40 of 40 refusals arrived with their reason. Costs about 2 s on a large video. Not `Expect: 100-continue` (the other hub decides only after reading the head), not a full pause (the proxy then holds the answer).
 - **Doctor's rows of other computers never fail** and name no address or label (R6-R8 plan, section 8).
+
+## 2026-12-22 — FB-106: `agent-hub interface try`
+
+After a trial in which an agent with only the kit built another interface, trying it needed a hand-written stand.
+
+- **A second core, not a fake library.** `try` runs the real core with the reference plugin and its fake agent, on its own temporary home and free ports. A release carries the two files in `interface-try-invented-agents/`, outside `node_modules`.
+- **`AGENT_HUB_THROWAWAY=1`** tells that core to stay away from the computer: no update or rollback (it runs from the real install's folder), no Tailscale command. It also adds the admin route that loses command answers, for the lost-answer drill.
+- **Triggers** are lines in the terminal and GETs on a second loopback port with a random path; a request with `Origin` or a browser's `Sec-Fetch-Site` other than `none` is refused.
+
+## 2026-12-22 — FB-107: the fixes of the security audit
+
+The audit of the whole code (report outside the repository) confirmed no high finding, six medium and three low ones. All confirmed ones are fixed, each with a test; so are the leads that needed a check on other systems and had a cheap fix.
+
+**Core and web**
+
+- **A command is allowed when it runs, not when its headers arrive.** The device, its role and rights are read again once the body is there. A pairing code ends with the device that made it.
+- **Only the user's answer, or the agent's own record of that folder, ends the folder trust question.** A stored session no longer does (changes the FB-95 entry).
+- **A card shows all of what it grants:** every input key its short form leaves out, the scope of "Allow (All)", and unseen characters as escapes. A session grant whose text cannot name all of it is not offered.
+- **Another hub gets no request of a third machine,** whether that machine's link is up or not.
+
+**Hooks**
+
+- **A hook goes only to the hub.** macOS, Linux and WSL: a Unix socket `hook.sock` (0600) in the state dir. Windows: the hook port, where the hub first proves with the hook token and a fresh nonce that it is the hub; the script sends neither token nor content before that, on the same connection. No proxy variable and no `.curlrc` has a say. The TCP hook port stays bound everywhere as the guard against a second core.
+- **The core replaces the installed script at its start** (one atomic rename), because an update runs `install` only when the settings change. Every pair works or stays silent: an old script with a new core sends nothing, a new script with an old core (after a rollback) works as before. A new `hook.token` is made once, on the first start after an older core.
+- **A hook socket that cannot be made does not stop the hub.** It runs without hooks, `hook.url` says so, and `agent-hub doctor` fails `install.shim`. The open port is no way out there: the `sh` script cannot check who listens. A path too long for `hook.sock` is also too long for `admin.sock`, which every version needed, so no computer that worked before is affected.
+- **A Windows script waits at most 3 s for the proof,** also for a permission: a port held by a silent program must not keep a hook for a day.
+
+**Platform**
+
+- **Putting an older database back takes nothing back that was removed:** devices, roles, rights and push subscriptions stay as the newer database has them, also where the older schema lacks the columns (a linked hub is removed there, because the older core would take it for a person's device). The way back of a failed rollback keeps devices that were paired after the older copy. When the newer database cannot be read, the copy comes back as it is and the run's log says to check the device list.
+- **Windows system tools are started by their full path** under `%SystemRoot%\System32`; a missing or odd `SystemRoot` counts as `C:\Windows`. WSL is unchanged.
+- **The API also listens on `[::1]`,** because `localhost` stands for both addresses. A taken or missing `[::1]` never stops the hub; doctor warns when another program has it. `Host` and `Origin` rules are unchanged: `[::1]` is not an allowed host name, and `tailscale serve` still goes to `127.0.0.1`.
+- **The release smoke sends a real hook** through the bundled script on each system, with the core running and stopped.
+
+## 2026-12-22 — FB-83 U5 review: a refused upload, and whose usage is shown
+
+- **A refusal of an upload is sent whole before the connection closes.** Closing with bytes unread resets the connection, and the reset destroyed the answer: the user read "the link broke" instead of "too large". `discardBody` (`@agent-hub/platform/linger`) throws the rest away for at most 5 s and 32 MB. It is used by the upload routes and by the link's one-time address, so it also holds behind a proxy. The sender stops at the first answer.
+- **One computer's usage is never drawn in another one's chat** (replaces design 2.4 of `design-fb-83-several-cores.md`). Equal reset times do not prove one account, and the account's identity must not leave the plugin (AD-105). An older reading says its age; another account's reading would be wrong without a sign of it.
+
+## 2026-12-22 — FB-106 S6 and S7: the library's last pieces, the guide
+
+- **One word for what to show.** `hub.view` (`loading`, `pair`, `offline`, `failed`, `data`) joins `auth` and `roster`; `hub.subscribe` now tells of every change. `roster.state.loaded` tells an empty list from an unread one. The library derives both; the stores our web client uses are unchanged.
+- **A lost answer is the library's work.** `hub.attempt` (its id is required, made and kept by the author) and `hub.settle` end in `done`, `failed`, `unknown` or `open`. A `done` whose own answer proves nothing (`internal`, `unknown_outcome`) is `unknown`, and an id the hub closed is `failed`. The typed `response` lives in the client only: the contract's schema stays open, because provider plugins pass such answers through it.
+- **`visibleText` is a public name of the library**: tool names and questions reach an interface as the agent wrote them.
+- **A folder inside a release's install is refused** for `set` and `create`: the next update would delete it. A checkout still serves its own kit.
+- **The guide is tested as code.** Its links are written for the repository and rewritten for the kit's root (`withKitLinks`); every block is type-checked against the kit, the example too (this would have caught its `markSeen` without `turnEndAt`); the first page and the Node program run in `interface:smoke`.
+- **A program without a browser keeps its own key.** The library's keys cannot be exported, so the guide shows a store that pairs through `POST /api/v1/pair` with a key it writes to a file. Not in the library: where a key lies is the author's decision.
 
 ## 2026-12-22 — FB-106 S2 and S3: one's own interface at `/own/`
 
@@ -199,7 +245,6 @@ Accepted by the user 2026-12-19 and merged.
 
   Nothing is near 1 s and the live paths are not slower than noise. The older page and the outline read the whole file and re-parse it each time; if a real transcript turns out much heavier, the cheapest remedy is to cache the parsed rows before the last boundary per session (bounded, dropped when the file is replaced or shrinks).
 
-
 ## 2026-12-19 — FB-49 leftover: clock, logger type and activity leave the core's internal list
 
 - **Moved.** `domain/clock` (`Stamp`, `Clock`, `Timers`, `systemClock`, `systemTimers`, `stampOf`) to `@agent-hub/platform/clock`; the `Logger`, `LogFields` and `LogLevel` types to `@agent-hub/platform/log` (types only, node-free); `domain/activity` (`activityKindOf`, `deriveActivity`, `ActivityValue`; it depends only on contract types) to `@agent-hub/contract`. The old core paths (`domain/clock.ts`, `domain/activity.ts`, `log.ts`) are thin re-exports, so no other core file changed. `createLogger` and the log writer stay in the core; `provider-claude` non-test files no longer import `domain/clock`, `log` or `domain/activity` from the core (its tests still take `createLogger` from `core/internal/log`, which the ratchet does not count). Logic, names and logged fields unchanged.
@@ -224,7 +269,6 @@ Maintenance story, same procedure as 2.1.352.
 - **2.1.353 added to `packages/provider-claude/src/supported-versions.json`** after recording `packages/core/fixtures/claude-2.1.353/` with `e2e/src/record-fixtures.ts` (`ANTHROPIC_MODEL=haiku`) and `can-use-tool.json` with gate group E03 in record mode (11/11). `packages/cli/test/doctor.test.ts` expectations list 2.1.353. `subagent-meta.json` was not recorded; the doctor `subagents.trace` warning stays.
 - **No drift against 2.1.352:** the key paths with value types of all five fixture files are identical, and the same hook events were not observed (`PermissionDenied`, `StopFailure`, `SubagentStart`, `SubagentStop`, `Notification(idle_prompt)`).
 - **Answers to questions (FB-85):** the wordings the hub parses are still in the 2.1.353 binary. "The user asked for more questions" is now put together from parts; the parser matches only that beginning, so it still holds. Found by searching the binary, not by a recorded session.
-
 
 ## 2026-12-19 — FB-3 follow-up: messages from other agents hidden by the record's marker
 
@@ -273,7 +317,6 @@ A user record with `origin.kind: "peer"` (returned by `getSessionMessages`, thou
 - **The Linux CI job blocks** (`ci.yml`): the whole container run, install to e2e, was green twice in a row after the last change (numbers in `docs/environment.md`). Windows stays non-blocking.
 - **Windows half still needs:** `.mjs` fakes launched as `node file` (shebangs), `taskkill` teardown, pipe names in the test helpers, `os.tmpdir()` for short paths, `selfsigned` instead of `openssl`, a `proc-info` branch for win32, `script`-free pair tests (no pty), and a Windows runner to run all of it.
 
-
 ## 2026-12-19 — FB-82 X10: Doctor and remote access per OS
 
 - **`remote.listen` without `lsof`, by OS.** macOS keeps `lsof`: it lists every listening socket of the core's pid, which no connect probe can (a probe only tests ports it is told about). Linux reads `/proc` (`/proc/<pid>/fd` sockets matched by inode to the LISTEN rows of `/proc/net/tcp` and `tcp6`), Windows reads `netstat -ano` and keeps rows with foreign port 0 and the core's pid (locale-proof: only the state word is translated). Both find every listener of the pid, so they catch what `lsof` catches. The research's connect probe is the fallback when neither can be read (a `hidepid` mount, no `netstat`): it connects to the API and hook ports on every non-loopback address, fails on an answer and otherwise only warns ("partial proof"), because a firewall hides a listener from it.
@@ -310,7 +353,6 @@ A user record with `origin.kind: "peer"` (returned by `getSessionMessages`, thou
 - **WSL uses a Windows logon task even when systemd is on** (orchestrator, technical; refines U1): Microsoft's WSL page says systemd services do not keep an instance alive, and nothing starts a distro at Windows logon. One task covers systemd on and off. The systemd unit is the fallback when Windows programs cannot be called from the distro.
 - **`agent-hub` on Windows** is `~/.local/bin/agent-hub.cmd`, because a standard user may not create symlinks. A checkout path outside ASCII gets no file and the full command is printed.
 - **Not verified:** nothing ran on Windows, WSL or Linux; the tool calls are tested with recorders. The check list for the PC is in `plan-fb-82-x9-service.md`.
-
 
 ## 2026-12-18 — FB-82 X7: ProcessLifecycle
 
@@ -384,7 +426,6 @@ A user record with `origin.kind: "peer"` (returned by `getSessionMessages`, thou
 - **`openssl` is not in any unit test** (only `e2e/src/support/tls-proxy.ts`, e2e). Replacing it with `selfsigned` (5.5.0, last published 2026-01-12, two maintainers; its API is async, the three callers of `makeCertificate` are sync) moves to X11 with the Windows e2e.
 - **Not proven here:** nothing was run on Windows or Linux (no Docker image with Node 26 is present and none was pulled). Whether the ungated tests pass there, and whether `npm ci` resolves every platform's optional native packages from the macOS-made lockfile, only the first CI run shows.
 
-
 ## 2026-12-18 — FB-49 P4b-3: session hosts and the hook census live in the Claude plugin's storage
 
 - **Keys:** `provider_state('claude', 'host/<sessionId>')` = `{hostPid, claudePid, socketPath, origin, startedAt}` for a host that has not ended (put when the launcher's host says `ready`, deleted when it ends; the old `ended_at`/`exit_reason` are gone: the reason is logged as `host_record_ended {sessionId, reason}`), and `hookFieldCensus` = the same JSON object `meta.hook_field_census` held (v2 or E01 shape). The plugin reads and writes them only through its own storage (`welcome.storage`, `storage.put`, `storage.delete`; `packages/provider-claude/src/{storage,host-store}.ts`). At `prepare`, before `claude.load`, `keepOnly(seed ids)` deletes host keys whose session the core does not hold (the stand-in for the foreign-key cascade) and malformed ones.
@@ -404,7 +445,6 @@ A user record with `origin.kind: "peer"` (returned by `getSessionMessages`, thou
 - **Window source:** the per-model window is learned from the frame's `maxTokens` (the 400 000 auto-compact window Claude Code fills against), not from `result.modelUsage.contextWindow` (1 000 000 in the same session; the two rings would disagree 2.5 times). Output tokens are left out of the estimate because the SDK's total leaves them out (`spikes/p11-probe/README.md`). Windows are kept in plugin storage (`contextWindows`, at most 32 models).
 - **Claude's value reaches the session** through its own `session.upsert {context}` (`plugin.ts`), not as a batch field: `ClaudeContexts` spaces the values the way the core accepts them (10 s), and a context change is no fact of the session's state.
 - **Reason:** AD-118; the user wanted the context fill visible without typing `/context` and without an extra model turn.
-
 
 ## 2026-12-18 — A process that starts and ends with no work leaves the roster as it was (FB-88 follow-up)
 
@@ -429,7 +469,6 @@ A user record with `origin.kind: "peer"` (returned by `getSessionMessages`, thou
 - **Review fixes (same day):** (1) `hookIdle` is memory only, so `load()` sets it for a removed idle record that had hooks; the CLI's `input needed` then reads as idle in `refresh` and `revive` (shared `settledPoll`); accepted trade-off: a question first asked while the core was down stays hidden until the next main-agent hook. (2) A second writer attaching to the session, or an attached one turning working or waiting, clears the removal. (3) For a live record a known pid that differs from the stored known one clears it (`followRow`, H2). (4) HL1 also clears when `lastTurn.startedAt` is after `removedAt` (a background turn while the link was down). (5) `gone()` removes a ghost only when its pid is null or dead. (6) H5 clears only for a different known pid (hooks that start work clear through R1); H1 of the same pid keeps the removal for `source=compact` (like H2) and clears for `startup`, `resume` and `clear`. The rule-(b) conditions on HL1 and P3 were dropped: R1 in `setState` already clears for them. The `expected` condition on P3 stays (the session appears when the launcher expects its host, not only at HL1). Restart fixtures now load Claude rows as `live: true` (host row: holder `host`), as a real restart does. The follow-up for a still-running removed session is FB-90.
 - **Not done:** hosts are not stopped on removal (the session can still be continued, and a removed live session keeps its host until idle stop). A removed live session is also absent from the history list (the history join skips live records); acceptable because it ends up asleep and listed there after its host stops.
 - **Part 2 (a hub session missing from the sidebar, `f9ed277d`):** no defect found. Two designed rules hide an asleep session: the project's sleep sweep (`agent-hub` has `sleep_sweep_ms` 7 200 000, i.e. 2 h; the core log shows one `sessions_swept_asleep` at 19:53:32Z, the only candidate being this session once its turn end was seen) and the web sidebar's collapsed "Сплячі (N)" group for a seen, not-live asleep session. See `docs/backlog.md` FB-88.
-
 
 ## 2026-12-18 — Session guard replaces the overnight script
 
@@ -513,7 +552,6 @@ Maintenance story, same procedure as 2.1.348.
 - **Poll CPU is null off macOS:** `runAgentsJson` spawns `claude agents --json` directly on linux and win32 (no `/usr/bin/time`), so the poll-child CPU metric is `null` there; win32 kill falls back to `child.kill()`.
 - **Windows cost:** run `AGENT_HUB_PROCESS_COST=1 npx vitest run packages/platform/src/process.test.ts --reporter=verbose` (prints wall ms per snapshot and, on win32, the PowerShell helper's CPU ms per snapshot from its own row; `AGENT_HUB_PROCESS_COUNT` sets the run count, default 20; X4 CI runs it on Windows). macOS measured 11-15 ms wall per snapshot (the `ps` child).
 
-
 ## 2026-12-17 — FB-82 X1: `@agent-hub/platform`
 
 - **New workspace package `packages/platform`** is the one place for OS-specific code (paths, power; more in X2-X12). It imports only `node:*` built-ins (no `@agent-hub/*`, no npm dependencies); `boundary.test.ts` enforces it.
@@ -536,7 +574,6 @@ User bug: with `providers` in the snapshot the launch form's permissions picker 
 
 - **The whole catalogue moved verbatim into `packages/provider-claude/src/texts.ts`** (`CLAUDE_TEXTS`, pure data, type-only import), which `manifest.texts` uses (AD-114). The legacy notice `agents-poll-failing` (+ `.body`) is the plugin's `poll_failing` (+ `.body`), with the legacy words; the old one-line `poll_failing` text is gone. 41 entries, every text within the contract's 160 characters (the existing `Manifest.parse` test checks it).
 - **The web keeps its `legacy-claude.ts` copy for a core without `providers`** instead of importing the provider package: the web learns provider texts only from the snapshot and has no dependency on any provider package (AD-115); the copy goes when P6 deletes the legacy path. `packages/web/src/providers/claude-catalogue.test.tsx` reads the plugin's `texts.ts` (test-only) and fails when the two copies differ, when a code the web passes to `providerText` is missing, or when the launch form, steer/settings reasons, warning, notice toast or take-over form word differently from the legacy provider. `plugin.test.ts` checks every code of `PERMISSIONS_OPTION` and the poll notice.
-
 
 ## 2026-12-16 — Claude Code 2.1.348 supported
 
@@ -575,7 +612,6 @@ Maintenance story, same procedure as 2.1.347.
 - **Decision:** the Pixi renderer uploads each atlas texture in `setAtlas` and releases its source canvas at once (0x0). Nothing keeps the decoded pixels, and each atlas source has `autoGarbageCollect = false` because Pixi's idle unload would re-upload from the released canvas (Pixi's GC stays on for everything else). The engine's own eviction is what frees unused atlases.
 - **Re-decode rule:** if the GPU loses the textures (WebGL context restore) the renderer drops them and calls `onAtlasesLost`; the engine re-bakes the ones still wanted through the normal idle bake queue. The source is never kept for that case. A bake that needs an earlier atlas later (translucency change) already re-bakes from the spec.
 - **Accounting:** `atlasMB` stays the RGBA size of atlases held on the GPU; `engine.cpuMB` is the decoded CPU copy of the atlases still held (0 after S2; the grass texture's canvas is not counted).
-
 
 ## 2026-12-16 — FB-49 P5: Claude read side on provider API v2
 
@@ -705,7 +741,6 @@ Core half of the FB-74 metrics charts (Q11); all additive in contract v1, web un
 - `waits.byWaitingFor[].p90Ms`: nearest rank over the same uncensored episodes as the median.
 - `GET /api/v1/metrics/trend?weeks=N` (1..52, default 8; else 400 `bad_request`) returns `[{week, hubSharePct, attentionMedianMs, watchdogFlags}]`, oldest first, the current week last. It runs the weekly read per week; closed weeks are cached in memory for the process lifetime, the current week is read anew.
 - All new fields are optional in the schemas, so older clients and cores interoperate (`npm run contract:check` is additive-only).
-
 
 ## 2026-12-15 — User decisions: FB-72…FB-74 design
 
@@ -1938,7 +1973,6 @@ Builder decisions; the contract addition is `ConversationOutline` / `Conversatio
 - **Funnel stays off for the whole tailnet (OQ-E06-4).** The user removed the `funnel` node attribute from the tailnet policy; doctor's `remote.funnel` check stays as the guard on this machine.
 - **Machine name (OQ-E06-1)** chosen by the user, neutral; the random tailnet name is kept. **Mac Tailscale variant (OQ-E06-2):** the Standalone app.
 
-
 ## 2026-12-06 — FB-19: one "Pair another device" button
 
 - **One remote button.** Settings shows "Pair a device" (local, unchanged) and, when the core has a `remoteOrigin`, "Pair another device" instead of "Pair a phone or another computer" with a Phone/Computer choice, which looked identical to the user. It creates a `remote` code without `formFactor`, so its link is `<remoteOrigin>/pair#code=…` (AD-72 otherwise unchanged).
@@ -2037,7 +2071,6 @@ Plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-1-ukrainian-interface.md`. W
 - **Seeding:** the reference provider's fake agent (`examples/provider-reference`) in a dev core, projects registered under `sandbox/e2e/memory-*`; no real `claude`.
 - **Limits** (`e2e/src/memory/limits.json`): worst of two runs plus about 15%: meadow on 650 MB, off 360 MB, meadow share 310 MB, for `typical` (4 sessions) and `busy` (30 sessions). The measured values (on 552-564, off 288-314) sit above the spike's Chrome `--app` figures (365 on, 163 off) because the page is paired (roster, conversation code) and a fresh profile keeps small renderers alive; the shape matches (the meadow adds 260-270 MB, mostly in the GPU process). `busy` does not exceed `typical` yet: the meadow bakes every colour regardless of the roster until the meadow diet story lands, after which the limits should be lowered.
 
-
 ## 2026-12-16 — FB-49 P6: Claude control on provider API v2
 
 - **Decision (orchestrator, technical):** `sessions.sendMessage`, `interrupt`, `stop`, `setModel`, `launch` and `continue` (with `takeOver`) reach the Claude plugin as v2 ops (`session.message|interrupt|stop|setModel|launch|continue`, `launch.describe`) through the `ProviderGateway`; the core's `ControlPort` (`packages/core/src/api/steer-control.ts`) is the only caller. Idempotency by `commandId`, the settings records (FB-72 `pluginModelSent`, `setting_change`) and the seen mark stay in the core; the answer ledger entries (hash, commit, abort, interrupt metric) are written by the plugin, which sees the text.
@@ -2061,7 +2094,6 @@ Two causes made a session continued from History fade in instead of arriving. (1
 - **Doctor:** the CLI reads the census and the admin status and passes them to `diagnose`; `push.delivery` is skipped when the census failed, as before. The order of the report follows the first setup's `reportLayout`. A worker plugin's wire `diagnose` over an admin route is not built here (deferred).
 - **Status:** `agent-hub status` prints a `providers` line from `GET /admin/v1/providers` (`providers claude 0.1.0 (api 2, on)`; an off one `off: <reason>`); a 404 or an error leaves the line out.
 - **Path entries:** a `providers` entry that is an absolute path has no setup looked up; a plugin outside the repo sets itself up.
-
 
 ## 2026-12-22: Windows unpacks the release zip itself (no tar.exe)
 

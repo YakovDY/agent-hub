@@ -57,6 +57,11 @@ export async function rollbackCommand(
   const copy = file.backups.find((entry) => entry.version === candidate);
   const live = readStoreSchema(join(paths.stateDir, "hub.db"));
   if (copy !== undefined && live !== copy.schema) {
+    if (live === null) {
+      io.out(
+        "Today's database cannot be read, so devices you removed or limited since then cannot be kept out: check the device list after going back.\n",
+      );
+    }
     io.out(
       `The database changed its schema since (${copy.schema} then, ${live ?? "unknown"} now): the copy made ${copy.at} comes back, and everything written since is lost. A copy of today's database is kept in backup/.\n`,
     );

@@ -24,9 +24,13 @@ interface Outcome {
   got: Array<{ method: string; url: string; headers: Record<string, unknown>; body: string }>;
 }
 
-function run(cmd: string, args: string[]): Promise<Pick<Outcome, "code" | "stdout" | "stderr">> {
+function run(
+  cmd: string,
+  args: string[],
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<Pick<Outcome, "code" | "stdout" | "stderr">> {
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(cmd, args, { env, stdio: ["pipe", "pipe", "pipe"] });
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (c) => {
@@ -114,6 +118,84 @@ describe("POSIX shim and Node shim parity", { timeout: 30_000 }, () => {
     }
     return outcomes as [Outcome, Outcome];
   }
+
+  it("goes to the hub itself whatever proxy the environment or .curlrc names", async () => {
+    const proxy = await core(200, '{"decision":"allow"}');
+    const address = `http://127.0.0.1:${proxy.port}`;
+    writeFileSync(join(home, ".curlrc"), `proxy = ${address}\n`);
+    const env = {
+      ...process.env,
+      HOME: home,
+      CURL_HOME: home,
+      http_proxy: address,
+      HTTP_PROXY: address,
+      all_proxy: address,
+      ALL_PROXY: address,
+      NODE_USE_ENV_PROXY: "1",
+      no_proxy: "",
+      NO_PROXY: "",
+    };
+    writeFileSync(join(home, "hook.token"), `Authorization: Bearer ${TOKEN}\n`);
+    for (const [cmd, file] of [
+      ["sh", POSIX],
+      [process.execPath, NODE],
+    ] as const) {
+      const hub = await core(204, "");
+      writeFileSync(join(home, "hook.url"), `http://127.0.0.1:${hub.port}/hook/v1\n`);
+      const result = await run(cmd, [file, "PermissionRequest", "3", home], env);
+      expect(result).toEqual({ code: 0, stdout: "", stderr: "" });
+      expect(hub.got).toHaveLength(1);
+    }
+    expect(proxy.got).toEqual([]);
+  });
+
+  it("both reach a hub on its socket, in a state dir with spaces", async () => {
+    const spaced = join(dir, "state dir");
+    mkdirSync(spaced);
+    writeFileSync(join(spaced, "hook.token"), `Authorization: Bearer ${TOKEN}\n`);
+    writeFileSync(join(spaced, "hook.url"), "unix:hook.sock\n");
+    const got: string[] = [];
+    const server = createServer((req, res) => {
+      got.push(`${req.url} ${req.headers.authorization}`);
+      req.resume();
+      req.on("end", () => res.end('{"ok":1}'));
+    });
+    await new Promise<void>((r) => server.listen(join(spaced, "hook.sock"), r));
+    servers.push(server);
+    for (const [cmd, file] of [
+      ["sh", POSIX],
+      [process.execPath, NODE],
+    ] as const) {
+      const result = await run(cmd, [file, "Stop", "3", spaced]);
+      expect(result).toEqual({ code: 0, stdout: '{"ok":1}', stderr: "" });
+    }
+    expect(got).toEqual(Array(2).fill(`/hook/v1/Stop Bearer ${TOKEN}`));
+  });
+
+  it("send nothing to a port when the hub is a socket one and is down, or unknown", async () => {
+    const foreign = await core(200, '{"decision":"allow"}');
+    writeFileSync(join(home, "hook.token"), `Authorization: Bearer ${TOKEN}\n`);
+    // A stopped core leaves its `hook.url`; a killed one its socket file too.
+    for (const line of [
+      "unix:hook.sock",
+      `http://localhost:${foreign.port}/hook/v1`,
+      "later:form",
+    ]) {
+      writeFileSync(join(home, "hook.url"), `${line}\n`);
+      for (const stale of [false, true]) {
+        if (stale) writeFileSync(join(home, "hook.sock"), "");
+        for (const [cmd, file] of [
+          ["sh", POSIX],
+          [process.execPath, NODE],
+        ] as const) {
+          const result = await run(cmd, [file, "PermissionRequest", "3", home]);
+          expect(result).toEqual({ code: 0, stdout: "", stderr: "" });
+        }
+        rmSync(join(home, "hook.sock"), { force: true });
+      }
+    }
+    expect(foreign.got).toEqual([]);
+  });
 
   const rows: Array<[string, Parameters<typeof both>[0]]> = [
     ["204 posted", { status: 204, body: "" }],

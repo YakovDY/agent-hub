@@ -1,10 +1,21 @@
 import { ProjectModels, SessionCommands } from "@agent-hub/contract";
 import { requestJson } from "./client.ts";
 
+/**
+ * FB-83 R7: for a project of another computer, which of its agents' list: the one named, or
+ * the one of this session.
+ */
+export interface ListingOf {
+  agent?: string | undefined;
+  sessionId?: string | undefined;
+}
+
 /** FB-49: `?provider=<id>` picks the agent; absent (legacy core, one agent) leaves the URL as it was. */
-function providerQuery(provider: string | undefined, refresh = false): string {
+function providerQuery(provider: string | undefined, refresh = false, of: ListingOf = {}): string {
   const parts = [
     ...(provider === undefined ? [] : [`provider=${encodeURIComponent(provider)}`]),
+    ...(of.agent === undefined ? [] : [`agent=${encodeURIComponent(of.agent)}`]),
+    ...(of.sessionId === undefined ? [] : [`sessionId=${encodeURIComponent(of.sessionId)}`]),
     // FB-84: a user's retry lists again at once, past the core's failure back-off.
     ...(refresh ? ["refresh=1"] : []),
   ];
@@ -24,9 +35,10 @@ export function getProjectCommands(
   signal?: AbortSignal,
   provider?: string,
   refresh = false,
+  of?: ListingOf,
 ): Promise<SessionCommands> {
   return requestJson(
-    `/api/v1/projects/${encodeURIComponent(projectId)}/commands${providerQuery(provider, refresh)}`,
+    `/api/v1/projects/${encodeURIComponent(projectId)}/commands${providerQuery(provider, refresh, of)}`,
     {
       token,
       schema: SessionCommands,
@@ -65,7 +77,8 @@ export function getComposerCommands(
   provider?: string,
 ): Promise<SessionCommands> {
   return !inRoster && projectId !== undefined
-    ? getProjectCommands(token, projectId, undefined, provider)
+    ? // The core heeds the session only for a project of another computer.
+      getProjectCommands(token, projectId, undefined, provider, false, { sessionId })
     : getSessionCommands(token, sessionId);
 }
 
@@ -79,9 +92,10 @@ export function getProjectModels(
   signal?: AbortSignal,
   provider?: string,
   refresh = false,
+  of?: ListingOf,
 ): Promise<ProjectModels> {
   return requestJson(
-    `/api/v1/projects/${encodeURIComponent(projectId)}/models${providerQuery(provider, refresh)}`,
+    `/api/v1/projects/${encodeURIComponent(projectId)}/models${providerQuery(provider, refresh, of)}`,
     {
       token,
       schema: ProjectModels,

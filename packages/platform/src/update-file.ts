@@ -33,6 +33,8 @@ export interface UpdateRun {
   acceptSettings: boolean;
   /** The database copy made for this run, and the schema version it holds. */
   backup: { path: string; schema: number } | null;
+  /** The devices of the older store this run put in place (a rollback); absent before that. */
+  restored?: string[];
 }
 
 /**

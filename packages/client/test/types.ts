@@ -23,6 +23,24 @@ export async function typed(hub: Hub) {
   await hub.command("devices.createPairingCode");
   await hub.command("sessions.sendMessage", { sessionId: "s", text: "t" }, { commandId: "cmd_1" });
 
+  const sent = await hub.attempt(
+    "sessions.sendMessage",
+    { sessionId: "s", text: "t" },
+    { commandId: "cmd_1" },
+  );
+  const messageId = sent.state === "done" ? sent.result?.messageId : undefined;
+  const why: Error | undefined = sent.state === "failed" ? sent.error : undefined;
+  const asked = await hub.outcome<"sessions.sendMessage">("cmd_1");
+  if (asked.state === "done") {
+    const code: string | null =
+      asked.response.status === "rejected"
+        ? asked.response.error.code
+        : asked.response.result.messageId;
+    void code;
+  }
+  // @ts-expect-error an attempt needs its id, made and kept before it
+  await hub.attempt("sessions.sendMessage", { sessionId: "s", text: "t" });
+
   // @ts-expect-error a route that does not exist
   await hub.request("GET /api/v1/nothing");
   // @ts-expect-error the path value is required
@@ -41,5 +59,5 @@ export async function typed(hub: Hub) {
   // @ts-expect-error the input is required
   await hub.command("sessions.sendMessage");
 
-  return { meta, attention, nothing, bytes, project };
+  return { meta, attention, nothing, bytes, project, messageId, why };
 }

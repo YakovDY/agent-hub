@@ -1297,7 +1297,12 @@ export function ConversationView({
     if (provider.machine !== undefined && !away && failed) void store.reload();
   }, [away, store]);
   const errorText = conversationErrorText(state.error, provider);
-  const names = useProjectSettingNames(projectId, undefined, requestProviderId(provider));
+  const names = useProjectSettingNames(
+    projectId,
+    undefined,
+    requestProviderId(provider),
+    provider.machine === undefined ? undefined : sessionId,
+  );
   // FB-72: setting-change items are ↑↓ stops and search hits; the core's outline lacks them.
   const held = useRef(state.items);
   held.current = state.items;

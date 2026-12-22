@@ -20,6 +20,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { request as httpRequest } from "node:http";
 import { connect } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -34,7 +35,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   adminRequest,
   BASE_API,
-  BASE_HOOK,
   type CoreProcess,
   freeOffset,
   startCore,
@@ -197,7 +197,7 @@ describe("launch through a spawned core (real host, fake CLI)", { timeout: 90_00
 
   it("launches detached and clean, guards its socket, stops within 10 s", async () => {
     // One core for the failure and the success path (fewer spawned cores racing for ports).
-    const { client, projectId, project, offset, snapshot } = await boot();
+    const { client, projectId, project, snapshot } = await boot();
 
     // Criterion 9: a CLI that exits before the first turn fails at init and leaves nothing.
     const failed = await client.command("sessions.launch", {
@@ -301,19 +301,33 @@ describe("launch through a spawned core (real host, fake CLI)", { timeout: 90_00
     expect(existsSync(socketPath)).toBe(true);
 
     // The ingress answers this session's PermissionRequest hook with no decision.
-    const hookPort = BASE_HOOK + offset;
-    const hook = await fetch(`http://127.0.0.1:${hookPort}/hook/v1/PermissionRequest`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${hookToken}`, "x-agent-hub-pid": String(record.pid) },
-      body: JSON.stringify({
-        hook_event_name: "PermissionRequest",
-        session_id: sessionId,
-        cwd: project,
-        tool_name: "Bash",
-      }),
+    const hook = await new Promise<{ status: number; body: string }>((resolve, reject) => {
+      const request = httpRequest(
+        {
+          socketPath: join(home, "hook.sock"),
+          method: "POST",
+          path: "/hook/v1/PermissionRequest",
+          headers: { authorization: `Bearer ${hookToken}`, "x-agent-hub-pid": String(record.pid) },
+        },
+        (response) => {
+          let body = "";
+          response.on("data", (chunk) => {
+            body += String(chunk);
+          });
+          response.on("end", () => resolve({ status: response.statusCode ?? 0, body }));
+        },
+      );
+      request.on("error", reject);
+      request.end(
+        JSON.stringify({
+          hook_event_name: "PermissionRequest",
+          session_id: sessionId,
+          cwd: project,
+          tool_name: "Bash",
+        }),
+      );
     });
-    expect(hook.status).toBe(204);
-    expect(await hook.text()).toBe("");
+    expect(hook).toEqual({ status: 204, body: "" });
 
     // Criterion 6: stop → host and CLI gone within 10 s, socket removed, asleep, continue.
     const started = Date.now();

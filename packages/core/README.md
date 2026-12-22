@@ -30,8 +30,7 @@ npx vitest run --project @agent-hub/core
 
 ## Do not break
 
-- A refused upload is closed with `api/linger.ts`: closing at once resets a client that is still writing, and it loses the reason.
-- **It listens on `127.0.0.1` only.**
+- **It listens on loopback only** (`127.0.0.1`, and the API also on `[::1]`).
 - **No content in the database or the log.** Prompts, answers and file names stay out. The one exception is the text of a request while it is open.
 - **Rights are denied by default.** A new route or command needs a line in `src/api/access.ts`; a test fails without it.
 - **No agent is named here.** `src/boundary.test.ts` holds the list of old exceptions. It may only get shorter.

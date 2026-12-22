@@ -43,6 +43,8 @@ export interface InterfaceGuards {
   stateDir: string;
   /** The checkout, or a bundle's install root. */
   installDir: string;
+  /** The install is a release's: an update replaces it, so a folder inside it is refused too. */
+  installReplaced?: boolean;
 }
 
 export type InterfaceCheck =
@@ -119,6 +121,9 @@ function placeProblem(root: string, guards: InterfaceGuards): string | null {
     return "it holds the hub's own state or lies inside it";
   }
   if (contains(root, guards.installDir)) return "it is the hub's install or contains it";
+  if (guards.installReplaced && contains(guards.installDir, root)) {
+    return "it lies inside the hub's install, which every update replaces";
+  }
   return null;
 }
 
@@ -187,7 +192,11 @@ export function checkInterfaceFolder(dir: string, guards: InterfaceGuards): Inte
   return { ok: true, root };
 }
 
-/** The install dir of a layout: what the guards call "its install". */
-export function installDirOf(layout: Layout): string {
-  return layout.kind === "bundle" ? layout.installRoot : layout.root;
+/** What the guards say about the install of a layout. */
+export function installGuardsOf(
+  layout: Layout,
+): Required<Pick<InterfaceGuards, "installDir" | "installReplaced">> {
+  return layout.kind === "bundle"
+    ? { installDir: layout.installRoot, installReplaced: true }
+    : { installDir: layout.root, installReplaced: false };
 }

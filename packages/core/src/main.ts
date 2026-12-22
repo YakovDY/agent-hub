@@ -23,7 +23,7 @@ import {
   toTime,
 } from "@agent-hub/contract";
 import { fileGuard } from "@agent-hub/platform/fs";
-import { installDirOf } from "@agent-hub/platform/interface-folder";
+import { installGuardsOf } from "@agent-hub/platform/interface-folder";
 import { ipc } from "@agent-hub/platform/ipc";
 import { detectLayout } from "@agent-hub/platform/layout";
 import { startTimeOf } from "@agent-hub/platform/lifecycle";
@@ -35,6 +35,8 @@ import { buildAdmin } from "./api/admin.ts";
 import { type AdminListener, listenAdmin } from "./api/admin-listen.ts";
 import { type AuthState, createAuthState } from "./api/auth/state.ts";
 import { foreignFrom } from "./api/depth.ts";
+import { type Loopback6, listenLoopback6 } from "./api/loopback6.ts";
+import { installLoseAnswers } from "./api/lose-answers.ts";
 import { endpointProblem } from "./api/push/endpoint.ts";
 import { PushSender, realTimers, webPushSend } from "./api/push/sender.ts";
 import { ensureVapid } from "./api/push/vapid.ts";
@@ -153,6 +155,7 @@ interface Running {
   db: Db;
   lock: LockInfo;
   api: FastifyInstance;
+  loopback6: Loopback6;
   admin: AdminListener;
   auth: AuthState;
   retentionTimer: NodeJS.Timeout;
@@ -203,9 +206,9 @@ function prepareHome(paths: HomePaths): void {
 }
 
 /** Step: `hook.url`, written atomically on every start (the shim reads it per hook). */
-function writeHookUrl(paths: HomePaths, hookPort: number): void {
+function writeHookUrl(paths: HomePaths, address: string): void {
   const tmp = `${paths.hookUrl}.${process.pid}.tmp`;
-  writeFileSync(tmp, `http://127.0.0.1:${hookPort}/hook/v1\n`, { mode: 0o600 });
+  writeFileSync(tmp, `${address}\n`, { mode: 0o600 });
   renameSync(tmp, paths.hookUrl);
 }
 
@@ -795,6 +798,7 @@ async function boot(): Promise<Running> {
     ownOrigin: () => remoteOrigin,
     deviceName: hostname().slice(0, 64) || "agent-hub",
     tailscale: () => {
+      if (settings.throwaway) return null;
       const bin = findTailscaleBin(process.env.PATH);
       return bin === null ? null : tailscaleExecFor(bin);
     },
@@ -884,7 +888,7 @@ async function boot(): Promise<Running> {
     ...(ownStartTime === null ? {} : { startTime: ownStartTime }),
   };
   writeLock(paths.lock, lock);
-  if (claudeWiring !== null) writeHookUrl(paths, hookPort);
+  if (claudeWiring !== null) writeHookUrl(paths, claude.hookAddress);
   // FB-49 P12: one watchdog API over Claude's and the other plugins' subagents.
   const watchdogApi = routedWatchdog({
     primary: claude.watchdog,
@@ -1022,7 +1026,8 @@ async function boot(): Promise<Running> {
   // the offer, and a detached `update-run` of the new version does the switch.
   const layout = detectLayout(import.meta.url);
   let launching = 0;
-  const bundle = layout.kind === "bundle" ? layout : null;
+  // A throwaway hub runs from the real install and must not update or roll it back.
+  const bundle = layout.kind === "bundle" && !settings.throwaway ? layout : null;
   const updatePorts = bundle ? bundlePorts({ layout: bundle, stateDir: paths.home }) : null;
   const updates = new UpdateService({
     version: info.coreVersion,
@@ -1187,6 +1192,7 @@ async function boot(): Promise<Running> {
     configPath: paths.config,
     taken: takenPortStore(db),
     log,
+    ...(settings.throwaway ? { cli: () => null } : {}),
   });
   // One control port for the API's steer commands and the watchdog's status ask (FB-49 P6b).
   const plainControl = gatewayControl({
@@ -1240,12 +1246,14 @@ async function boot(): Promise<Running> {
       : new InterfaceReader(config.interfaceDir, {
           homeDir: homedir(),
           stateDir: paths.home,
-          installDir: installDirOf(detectLayout(import.meta.url)),
+          ...installGuardsOf(detectLayout(import.meta.url)),
         });
   void ownInterface?.ask({ op: "check" }).then(({ problem }) => {
     if (problem !== undefined) log.warn("interface_folder_unusable", { reason: problem });
   });
   let apiPort = config.apiPort;
+  // The API on `[::1]`, taken once the port is known.
+  let loopback6: Loopback6 = { state: "unavailable", close: () => {} };
   let api: FastifyInstance;
   try {
     api = await buildApi({
@@ -1339,6 +1347,7 @@ async function boot(): Promise<Running> {
     removeLock(paths.lock, lock);
     throw new BootExit(ExitCode.fatal);
   }
+  const loseAnswers = settings.throwaway ? installLoseAnswers(api.server) : undefined;
   const admin = buildAdmin({
     meta: () => meta,
     log,
@@ -1346,6 +1355,7 @@ async function boot(): Promise<Running> {
     auth,
     apiPort: () => apiPort,
     hookPort: () => hookPort,
+    apiIpv6: () => loopback6.state,
     pid: process.pid,
     startedAt: lock.startedAt,
     dev: settings.dev,
@@ -1355,6 +1365,7 @@ async function boot(): Promise<Running> {
     providers: () => ({ providers: runtime.adminInfo() }),
     machines: () => machines.list().items,
     onClockJump: (ms) => wake.injectJump(ms),
+    ...(loseAnswers ? { loseAnswers } : {}),
     census: () => claude.census(),
     shutdown: {
       ready: () => requestStop !== null,
@@ -1393,7 +1404,16 @@ async function boot(): Promise<Running> {
     removeLock(paths.lock, lock);
     throw new BootExit(ExitCode.fatal);
   }
-  remoteMonitor.start();
+  loopback6 = await listenLoopback6(api.server, apiPort);
+  if (loopback6.state === "taken") {
+    // `localhost` may then lead to that program.
+    log.warn("api_ipv6_taken", { port: apiPort });
+  } else if (loopback6.state === "unavailable") {
+    log.info("api_ipv6_unavailable", { port: apiPort, code: loopback6.code });
+  }
+  if (!settings.throwaway) remoteMonitor.start();
+  // A throwaway hub does not outlive the command that started it, however that one ended.
+  else process.stdin.on("end", () => process.kill(process.pid, "SIGTERM")).resume();
   updates.start();
 
   // Step: schedulers (retention, roster sweep, metrics flush and load sampler, Swttch registry,
@@ -1405,6 +1425,7 @@ async function boot(): Promise<Running> {
     db,
     lock,
     api,
+    loopback6,
     admin: adminListener,
     auth,
     uploads,
@@ -1516,6 +1537,7 @@ async function shutdown(running: Running, signal: string): Promise<never> {
   let exitCode: ExitCode = ExitCode.ok;
   try {
     running.auth.sockets.closeAll(1001, "core stopping");
+    running.loopback6.close();
     await Promise.all([running.admin.close(), running.api.close(), running.claude.closeIngress()]);
     running.admin.removeFile();
     await running.runtime.stop();

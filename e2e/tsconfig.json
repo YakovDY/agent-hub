@@ -5,5 +5,5 @@
     "noEmit": true
   },
   "include": ["src"],
-  "references": [{ "path": "../packages/contract" }]
+  "references": [{ "path": "../packages/contract" }, { "path": "../packages/client" }]
 }

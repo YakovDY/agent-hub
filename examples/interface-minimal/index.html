@@ -3,18 +3,88 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>My agent-hub interface</title>
+    <meta name="color-scheme" content="light dark" />
+    <title>Duty board</title>
+    <!-- No icon: without this line the browser asks the hub for one and logs the miss. -->
+    <link rel="icon" href="data:," />
     <link rel="stylesheet" href="./style.css" />
     <script type="module" src="./app.js"></script>
   </head>
   <body>
-    <h1>Agents</h1>
-    <p><output id="status">loading</output></p>
-    <form id="pair" hidden>
-      <label>Code from <code>agent-hub pair</code> <input name="code" required /></label>
-      <button type="submit">Pair this browser</button>
-    </form>
-    <ul id="sessions"></ul>
-    <p><a href="/?ui=standard">The standard interface</a></p>
+    <!-- The page is written once. The scripts only fill the empty elements and hide what does not
+         apply, so a text being typed and the keyboard focus survive every live update. -->
+    <header>
+      <h1>Duty board</h1>
+      <output id="connection"></output>
+      <a href="/?ui=standard">Standard interface</a>
+    </header>
+    <p id="outdated" class="banner" hidden>
+      The hub is newer than this page. Get a newer library with <code>agent-hub interface create</code>.
+    </p>
+
+    <!-- Not paired yet. -->
+    <section id="pair" class="card" hidden>
+      <h2>Pair this browser</h2>
+      <p>Run <code>agent-hub pair</code> on the computer of the hub and type the code here.</p>
+      <form id="pair-form">
+        <input name="code" required autocomplete="off" autocapitalize="characters" spellcheck="false"
+               placeholder="XXXX-XXXX" aria-label="Pairing code" />
+        <button type="submit" class="primary">Pair</button>
+      </form>
+      <p id="pair-error" class="error" role="alert"></p>
+      <p><a href="/pair">Or pair on the standard page</a>, then come back: both share the key.</p>
+    </section>
+
+    <!-- Paired, but no data yet. -->
+    <section id="starting" class="card" hidden>
+      <p id="starting-text" role="status">Loading…</p>
+      <button id="retry" type="button" hidden>Try again</button>
+    </section>
+
+    <main id="main" hidden>
+      <div id="board">
+        <p id="empty" class="card" hidden></p>
+        <div id="lanes">
+          <section>
+            <h2>Waiting for you <span id="waiting-count" class="count"></span></h2>
+            <ul id="waiting" class="lane"></ul>
+            <p id="waiting-none" class="quiet">Nothing needs you.</p>
+          </section>
+          <section>
+            <h2>Working <span id="working-count" class="count"></span></h2>
+            <ul id="working" class="lane"></ul>
+            <p id="working-none" class="quiet">Nobody is working.</p>
+          </section>
+        </div>
+        <details id="resting-box">
+          <summary>Resting <span id="resting-count" class="count"></span></summary>
+          <ul id="resting" class="lane"></ul>
+        </details>
+      </div>
+
+      <!-- One agent: its conversation and a message field. -->
+      <section id="session" class="card" hidden aria-labelledby="session-title">
+        <div class="session-head">
+          <a id="back" href="#board">Close</a>
+          <div>
+            <h2 id="session-title">Agent</h2>
+            <p id="session-about" class="quiet"></p>
+          </div>
+        </div>
+        <ul id="session-requests" class="requests"></ul>
+        <div id="scroll">
+          <button id="earlier" type="button" hidden>Show earlier</button>
+          <ol id="items"></ol>
+          <p id="conversation-note" class="quiet" role="status"></p>
+          <button id="reload" type="button" hidden>Read again</button>
+        </div>
+        <form id="composer">
+          <textarea id="text" rows="2" aria-label="Message to the agent" placeholder="Message the agent"></textarea>
+          <button id="send" type="submit" class="primary">Send</button>
+        </form>
+        <p id="composer-note" class="quiet" role="status"></p>
+        <button id="check" type="button" hidden>Ask the hub again</button>
+      </section>
+    </main>
   </body>
 </html>

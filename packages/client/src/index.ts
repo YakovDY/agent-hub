@@ -6,7 +6,7 @@
 
 /** The types of the data itself: projects, sessions, events, items and the rest. */
 export type * from "@agent-hub/contract";
-export { ErrorCodes } from "@agent-hub/contract";
+export { ErrorCodes, visibleText } from "@agent-hub/contract";
 export { ApiError, NetworkError, newCommandId } from "./client.ts";
 export type { ConversationPhase, ConversationState } from "./conversation.ts";
 export {
@@ -25,8 +25,9 @@ export {
   type HubOptions,
   type HubRoster,
   type HubRosterState,
+  type HubView,
 } from "./hub.ts";
-export { isUnsettled } from "./outcomes.ts";
+export { type Attempt, type CommandOutcome, isUnsettled } from "./outcomes.ts";
 export { type CapabilityPath, can, providerOf, providerText } from "./providers.ts";
 export {
   type CallOptions,
