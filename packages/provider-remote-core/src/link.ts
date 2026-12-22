@@ -151,6 +151,7 @@ export class RemoteLink {
   private readonly stateListeners = new Set<(status: MachineLinkStatus) => void>();
   private readonly changeListeners = new Set<(change: MirrorChange) => void>();
   private readonly frameListeners = new Set<(frame: unknown) => void>();
+  private readonly socketListeners = new Set<() => void>();
   private readonly lifetime = new AbortController();
 
   private current: MachineLinkStatus;
@@ -228,6 +229,12 @@ export class RemoteLink {
   onFrame(listener: (frame: unknown) => void): () => void {
     this.frameListeners.add(listener);
     return () => this.frameListeners.delete(listener);
+  }
+
+  /** A new socket is ready, also after a silent sign-in: what was subscribed on the old one is gone. */
+  onSocket(listener: () => void): () => void {
+    this.socketListeners.add(listener);
+    return () => this.socketListeners.delete(listener);
   }
 
   // --- control ----------------------------------------------------------------------------
@@ -508,6 +515,7 @@ export class RemoteLink {
         // Another epoch: a `resync` follows, and the snapshot after it.
         if (frame.epoch === this.mirror.state?.epoch) this.online();
         else this.resyncDue = true;
+        for (const listener of this.socketListeners) listener();
       }
       return;
     }

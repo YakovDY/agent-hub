@@ -34,6 +34,11 @@ export interface PluginEventsOptions {
   /** Absent: `subagent.report` is dropped. */
   reported?: ReportedSubagents;
   turns: PluginTurns;
+  /**
+   * FB-83: the provider is another computer that cannot be reached now. Its sessions sleep here,
+   * but its open requests are held there and stay, until it returns and says what became of them.
+   */
+  away?: (provider: string) => boolean;
   now?: () => number;
 }
 
@@ -194,7 +199,9 @@ export class PluginEvents {
         continue;
       }
       this.guard(provider, "session_end", () => {
-        this.attention.get(provider)?.sessionGone(sessionId);
+        if (this.options.away?.(provider) !== true) {
+          this.attention.get(provider)?.sessionGone(sessionId);
+        }
         this.options.subagents.sessionGone(sessionId);
         this.options.reported?.sessionGone(sessionId);
         this.options.turns.sessionGone(sessionId);

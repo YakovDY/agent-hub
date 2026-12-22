@@ -11,6 +11,8 @@ import {
   ProviderError,
   type ProviderModule,
 } from "@agent-hub/contract/provider/v2";
+import { ANSWER_THERE, CODE_OFFLINE, createAttention, type MachineAttention } from "./attention.ts";
+import { offline } from "./call.ts";
 import {
   createForwarder,
   type Forwarder,
@@ -19,6 +21,19 @@ import {
   REASON_READ_ONLY,
 } from "./forward.ts";
 import { type LinkDeps, type LinkRecord, RemoteLink } from "./link.ts";
+import { createReads, type Reads } from "./reads.ts";
+import { createSubagents, type MachineSubagents } from "./subagents.ts";
+import { createWatcher, type Watcher } from "./watch.ts";
+
+const THERE_TEXTS: Record<(typeof ANSWER_THERE)[number], { en: string; uk: string }> = {
+  phpstorm: { en: "PhpStorm on that computer", uk: "PhpStorm на тому комп'ютері" },
+  terminal: { en: "the terminal on that computer", uk: "терміналі на тому комп'ютері" },
+  background: {
+    en: "the background agent on that computer",
+    uk: "фоновому агенті на тому комп'ютері",
+  },
+  host: { en: "the session on that computer", uk: "сесії на тому комп'ютері" },
+};
 
 /** The cursor is written at most this often. */
 const CURSOR_WRITE_MS = 10_000;
@@ -42,6 +57,16 @@ export function createRemotePlugin(instance: string, deps: PluginDeps = {}): Pro
   let link: RemoteLink | null = null;
   let forwarding: ForwardHandle | null = null;
   let cursorTimer: NodeJS.Timeout | null = null;
+  let reads: Reads | null = null;
+  let watcher: Watcher | null = null;
+  let attention: MachineAttention | null = null;
+  let subagents: MachineSubagents | null = null;
+
+  /** A part that exists once the machine record came. */
+  const part = <T>(value: T | null): T => {
+    if (value === null) throw offline();
+    return value;
+  };
 
   const manifest: Manifest = {
     id: instance,
@@ -49,13 +74,31 @@ export function createRemotePlugin(instance: string, deps: PluginDeps = {}): Pro
     version: "0.1.0",
     api: 2,
     agent: { name: "agent-hub" },
-    // Nothing is controlled or read through the link yet.
-    capabilities: { sessions: true },
+    // Read and answer; nothing is started, written to or stopped there yet (R5), no files (R6).
+    capabilities: {
+      sessions: true,
+      subagents: { reported: true },
+      conversation: { outline: true, subagentTraces: true, live: true },
+      history: true,
+      // Only to say why there is no launch.
+      launch: true,
+      attention: { permission: true, question: true },
+      commands: true,
+      models: { effort: true },
+      usage: true,
+      context: { categories: true },
+      activity: { toolErrors: true, background: true },
+    },
     texts: {
       [REASON_READ_ONLY]: {
         en: "Sessions of another computer can only be watched for now.",
         uk: "Сесії іншого комп'ютера поки можна лише переглядати.",
       },
+      [CODE_OFFLINE]: {
+        en: "That computer cannot be reached.",
+        uk: "Комп'ютер не в мережі.",
+      },
+      ...Object.fromEntries(ANSWER_THERE.map((where) => [`there.${where}`, THERE_TEXTS[where]])),
       [NOTICE_SKIPPED]: {
         en: "{count} sessions of this computer cannot be shown.",
         uk: "Не показано сесій цього комп'ютера: {count}.",
@@ -71,9 +114,22 @@ export function createRemotePlugin(instance: string, deps: PluginDeps = {}): Pro
       clockOffsetMs: offset,
     });
     let storedOffset = offset;
-    // The forwarder listens first: the facts go out before the link's new state.
-    forwarding = (deps.forward ?? createForwarder())(made, ctx);
-    made.onStatus((status) => ctx.emit("link.changed", status));
+    // A loss is told before its facts: the core must know the computer is away when its
+    // sessions fall asleep, or it would end their open requests.
+    made.onStatus((status) => {
+      if (status.link !== "online") ctx.emit("link.changed", status);
+    });
+    // The forwarder listens before the rest: the facts go out before the link is `online`, and
+    // a session before what belongs to it.
+    const forward = (deps.forward ?? createForwarder())(made, ctx);
+    forwarding = forward;
+    attention = createAttention(made, ctx, forward);
+    subagents = createSubagents(made, ctx, forward);
+    reads = createReads(made, ctx);
+    watcher = createWatcher(made, ctx, reads);
+    made.onStatus((status) => {
+      if (status.link === "online") ctx.emit("link.changed", status);
+    });
     made.onChange((change) => {
       if (change.kind === "snapshot" && made.clockOffsetMs !== storedOffset) {
         storedOffset = made.clockOffsetMs;
@@ -120,6 +176,9 @@ export function createRemotePlugin(instance: string, deps: PluginDeps = {}): Pro
       "session.seen": (args) => {
         forwarding?.seen(args.sessionId, args.turnEndAt);
       },
+      "conversation.watch": (args) => {
+        watcher?.set(args.sessionId, args.on);
+      },
     },
     ops: {
       start: () => {
@@ -131,9 +190,25 @@ export function createRemotePlugin(instance: string, deps: PluginDeps = {}): Pro
         link?.wake();
         return { poll: "skipped" as const };
       },
+      "conversation.page": (args) => part(reads).page(args),
+      "conversation.outline": (args) => part(reads).outline(args),
+      "history.list": (args) => part(reads).history(args),
+      "commands.list": (args) => part(reads).commands(args),
+      "models.list": (args) => part(reads).models(args),
+      "launch.describe": () => part(reads).launch(),
+      "usage.refresh": () => part(reads).usage(),
+      "session.contextDetail": (args) => part(reads).context(args),
+      "attention.detail": (args) => part(attention).detail(args),
+      "attention.answer": (args) => part(attention).answer(args),
+      "subagent.ask": (args) => part(subagents).ask(args),
+      "subagent.falseAlarm": (args) => part(subagents).falseAlarm(args),
       stop: () => {
         if (cursorTimer) clearTimeout(cursorTimer);
         cursorTimer = null;
+        watcher?.stop();
+        attention?.stop();
+        subagents?.stop();
+        reads?.stop();
         forwarding?.stop();
         link?.stop();
         return {};

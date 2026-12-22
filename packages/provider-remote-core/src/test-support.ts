@@ -130,6 +130,14 @@ export class FakeHub {
   /** Held answers of other routes, for the request limit. */
   readonly held: Array<() => void> = [];
   private issued = 0;
+  /**
+   * Answers the other routes: a status and a body, `"lost"` (the connection breaks after the
+   * request was taken) or undefined (the default answer).
+   */
+  answer: (url: URL, body: unknown) => { status: number; body?: unknown } | "lost" | undefined =
+    () => undefined;
+  /** Every request past sign-in with its query and body. */
+  readonly requests: Array<{ path: string; search: string; body: unknown }> = [];
 
   get socket(): FakeSocket {
     const socket = this.sockets.at(-1);
@@ -222,6 +230,12 @@ export class FakeHub {
     if (path.startsWith("/api/v1/slow/")) {
       await new Promise<void>((resolve) => this.held.push(resolve));
     }
+    const url = new URL(String(input));
+    const sent = typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : null;
+    this.requests.push({ path, search: url.search, body: sent });
+    const answer = this.answer(url, sent);
+    if (answer === "lost") throw new TypeError("fetch failed");
+    if (answer) return json(answer.body ?? null, answer.status);
     return json({ path });
   };
 

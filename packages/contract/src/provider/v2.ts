@@ -229,6 +229,11 @@ const PluginQuestion = z.object({
 
 const PluginAttentionDetail = z.object({
   inputText: z.string(),
+  /** FB-83: the agent's own title and description of the request, shown above the input. */
+  title: z.string().max(1000).nullable().optional(),
+  description: z.string().max(4000).nullable().optional(),
+  /** FB-83: `inputText` was already cut where it came from: the hub says so to the user. */
+  cut: z.boolean().optional(),
   suggestions: z
     .array(
       z.object({

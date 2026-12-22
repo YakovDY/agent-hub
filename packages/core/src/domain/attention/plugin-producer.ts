@@ -80,10 +80,10 @@ export function detailOf(detail: PluginAttentionDetail): AttentionDetail {
     subject: s.subject,
   }));
   return {
-    title: null,
-    description: null,
+    title: detail.title ?? null,
+    description: detail.description ?? null,
     inputText: input.text,
-    cut: input.cut,
+    cut: input.cut || detail.cut === true,
     questions: detail.questions,
     suggestions,
   };

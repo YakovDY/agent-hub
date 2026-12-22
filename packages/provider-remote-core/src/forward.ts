@@ -16,6 +16,7 @@ import {
   type ProviderContext,
   ReportedProject,
 } from "@agent-hub/contract/provider/v2";
+import { newCommandId } from "./call.ts";
 import type { RemoteLink } from "./link.ts";
 
 export const BATCH_INTERVAL_MS = 250;
@@ -36,6 +37,13 @@ export interface ForwardHandle {
   resend(sessionIds: readonly string[]): void;
   /** `session.seen`: the user saw a turn end here. */
   seen(sessionId: string, turnEndAt: string): void;
+  /** Whether the core was last told of this session as a live one. */
+  delivered(sessionId: string): boolean;
+  /**
+   * Sessions the core has just been given as live ones (first, again after a sleep, or again on
+   * request): only now does it take their requests and subagents.
+   */
+  onLive(listener: (sessionIds: string[]) => void): () => void;
   stop(): void;
 }
 
@@ -169,6 +177,9 @@ export function createForwarder(options: ForwardOptions = {}): Forwarder {
     const seeded = new Set<string>();
     /** Sessions the user removed on the other hub. */
     const removedThere = new Set<string>();
+    /** Sessions the core was last told of as live. */
+    const liveThere = new Set<string>();
+    const liveListeners = new Set<(sessionIds: string[]) => void>();
     let reported = new Set<string>();
     let lastReport = "";
     let skipped = 0;
@@ -216,6 +227,7 @@ export function createForwarder(options: ForwardOptions = {}): Forwarder {
         pending.delete(id);
       }
       sentAt.push(at);
+      const fresh: string[] = [];
       ctx.emit("session.batch", {
         origin: {
           source: "link",
@@ -224,6 +236,17 @@ export function createForwarder(options: ForwardOptions = {}): Forwarder {
         },
         items,
       });
+      for (const item of items) {
+        const upsert = "upsert" in item ? item.upsert : null;
+        const id = upsert
+          ? upsert.sessionId
+          : (item as Exclude<Item, { upsert: Upsert }>).ended.sessionId;
+        if (upsert?.live === true && upsert.removedByUser !== true) {
+          if (!liveThere.has(id)) fresh.push(id);
+          liveThere.add(id);
+        } else liveThere.delete(id);
+      }
+      if (fresh.length > 0) for (const listener of liveListeners) listener(fresh);
       drain();
     };
 
@@ -247,7 +270,10 @@ export function createForwarder(options: ForwardOptions = {}): Forwarder {
         // The sessions of a project the core did not know are sent again, after it.
         for (const [id, one] of held) {
           const project = one.upsert.projectRemoteId as string;
-          if (ids.has(project) && !reported.has(project)) held.delete(id);
+          if (ids.has(project) && !reported.has(project)) {
+            held.delete(id);
+            liveThere.delete(id);
+          }
         }
         reported = ids;
         lastReport = json;
@@ -345,7 +371,10 @@ export function createForwarder(options: ForwardOptions = {}): Forwarder {
         for (const id of sessionIds) if (!held.has(id)) seeded.add(id);
       },
       resend(sessionIds) {
-        for (const id of sessionIds) held.delete(id);
+        for (const id of sessionIds) {
+          held.delete(id);
+          liveThere.delete(id);
+        }
         soon();
       },
       seen(sessionId, turnEndAt) {
@@ -357,13 +386,18 @@ export function createForwarder(options: ForwardOptions = {}): Forwarder {
             method: "POST",
             interactive: false,
             body: {
-              commandId: commandId(),
+              commandId: newCommandId(),
               sessionId: remoteSessionId(sessionId),
               // Back into the other computer's clock.
               turnEndAt: new Date(Date.parse(turnEndAt) + link.clockOffsetMs).toISOString(),
             },
           })
           .catch(() => {});
+      },
+      delivered: (sessionId) => liveThere.has(sessionId),
+      onLive(listener) {
+        liveListeners.add(listener);
+        return () => liveListeners.delete(listener);
       },
       stop() {
         stopStatus();
@@ -374,15 +408,4 @@ export function createForwarder(options: ForwardOptions = {}): Forwarder {
       },
     };
   };
-}
-
-const ULID_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-
-/** A command id as API v1 wants it. */
-function commandId(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(26));
-  const chars = Array.from(bytes, (byte, index) =>
-    ULID_ALPHABET.charAt(byte % (index === 0 ? 8 : 32)),
-  );
-  return `cmd_${chars.join("")}`;
 }

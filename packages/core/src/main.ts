@@ -524,8 +524,8 @@ async function boot(): Promise<Running> {
       return gatewayRef;
     },
     drop: (provider, ev, code) => pluginEvents.drop(provider, ev, code),
-    // Nothing is passed on to another computer's subagents yet (FB-83 R4).
-    canAsk: (provider) => !machineIds.has(provider),
+    // FB-83: another computer is asked through its link, so only while it can be reached.
+    canAsk: (provider) => !machineAway(provider),
   });
   const pluginEvents: PluginEvents = new PluginEvents({
     log,
@@ -536,7 +536,13 @@ async function boot(): Promise<Running> {
     subagents: pluginSubagents,
     reported: reportedSubagents,
     turns: pluginTurns,
+    away: (provider) => machineAway(provider),
   });
+  /** FB-83: a machine whose link is not up now; false for a provider of this computer. */
+  const machineAway = (provider: string): boolean => {
+    const machine = runtime.info().find((item) => item.id === provider)?.machine;
+    return machine !== undefined && machine.link !== "online";
+  };
 
   // FB-49 runtime: the provider runtime (AD-99…AD-106), built after the store, the bus and the
   // core's own domains. Claude is a first-party inline plugin like any other connected package
@@ -903,7 +909,10 @@ async function boot(): Promise<Running> {
       return attentionRequests.openSummaries().map((summary) => ({
         id: summary.id,
         openedAt: Date.parse(summary.openedAt),
-        quiet: inactive.has(summary.projectId),
+        // FB-83: no push for a request whose computer cannot be reached now.
+        quiet:
+          inactive.has(summary.projectId) ||
+          (!summary.answerable && summary.answerAtCode === "machine_offline"),
       }));
     },
     accountAlerts: () => {
