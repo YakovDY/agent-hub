@@ -168,6 +168,7 @@ const SYSTEM_VARIABLES = [
   ...["ProgramData", "ALLUSERSPROFILE", "PUBLIC", "ProgramFiles", "ProgramFiles(x86)"],
   ...["ProgramW6432", "CommonProgramFiles", "CommonProgramFiles(x86)", "CommonProgramW6432"],
   ...["NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "COMPUTERNAME", "USERNAME", "USERDOMAIN"],
+  "PSModuleAnalysisCachePath",
 ];
 
 /** Nothing of the user's: an own home, and a `PATH` without `claude` or `tailscale`. */
