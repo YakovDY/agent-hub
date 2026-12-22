@@ -17,6 +17,7 @@ import {
   type CommandStart,
   findCommand,
   findCommandStart,
+  inDurableTransaction,
   insertCommand,
   insertCommandStart,
   inTransaction,
@@ -223,7 +224,8 @@ export function registerAsyncCommand<S extends z.ZodType<{ commandId: string }>>
       const running = inFlight.get(commandId);
       // One transaction, and no await before the command is in flight: an outcome query sees the
       // command either not at all (and may close its id first) or as started.
-      inTransaction(db, () => {
+      const transaction = spec.once ? inDurableTransaction : inTransaction;
+      transaction(db, () => {
         const now = auth.now();
         stored = findCommand(db, commandId, now);
         if (stored || running) return;
@@ -236,7 +238,7 @@ export function registerAsyncCommand<S extends z.ZodType<{ commandId: string }>>
           deviceId: request.deviceId,
           machine: ctx.machineCommands?.of(body as { sessionId?: unknown }) ?? null,
           state: "started",
-          createdAt: now,
+          createdAt: recordTime(commandId, now),
         });
       });
       // (Assigned inside the callback, which the compiler does not see.)
@@ -391,6 +393,15 @@ function commandTime(commandId: string): number | null {
 }
 
 /**
+ * The time a start or `closed` row is kept from: never before the id's own time. A clock that was
+ * days behind (WSL after the computer slept) and then jumps forward would otherwise expire a
+ * fresh row at once, and the command could run again or be reported as `never`.
+ */
+function recordTime(commandId: string, now: number): number {
+  return Math.max(now, commandTime(commandId) ?? now);
+}
+
+/**
  * `POST /api/v1/command-outcomes` (FB-83 R5): what became of a command. It answers from the
  * stored result, the running command and the start row; for a command of another computer it
  * asks there, and keeps nothing of the answer. `never` closes the id. A `core` device is told
@@ -433,7 +444,7 @@ export function registerCommandOutcomesRoute(app: FastifyInstance, ctx: ApiConte
           deviceId: request.deviceId,
           machine: null,
           state: "closed",
-          createdAt: now,
+          createdAt: recordTime(commandId, now),
         });
         return { state: "never" };
       });

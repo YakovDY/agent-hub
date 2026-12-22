@@ -6,6 +6,8 @@ import { CommandNames, CommandOutcomeResult, ErrorCodes, PairResponse } from "@a
 import { ulid } from "ulid";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ControlPort } from "../../src/api/steer-control.ts";
+import { createLogger } from "../../src/log.ts";
+import { runRetention } from "../../src/store/retention.ts";
 import { createTestApi, pairedDevice, type TestApi, type TestApiOptions } from "../support/api.ts";
 import { DeviceClient, type Http, injectHttp, newCommandId } from "../support/device-client.ts";
 
@@ -148,6 +150,50 @@ describe("exactly once", () => {
     expect((await send(client, id)).status).toBe(500);
     const repeat = await send(client, id);
     expect([repeat.status, codeOf(repeat.body)]).toEqual([502, ErrorCodes.unknownOutcome]);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("keeps the record when a clock that was days behind is set right", async () => {
+    const { client, sent } = await setup(undefined, { fakeClock: true });
+    const real = Date.now();
+    const id = `cmd_${ulid(real)}`;
+    const closed = `cmd_${ulid(real)}`;
+    api.clock.now = real - 48 * HOUR;
+    await client.signIn();
+    expect((await send(client, id)).status).toBe(200);
+    expect(await outcome(client, closed)).toEqual({ state: "never" });
+
+    api.clock.now = real + 1000;
+    await client.signIn();
+    await runRetention({
+      db: api.db,
+      backupDir: api.dir,
+      logsDir: api.dir,
+      historyDays: 90,
+      now: () => api.clock.now,
+      log: createLogger({ dir: null }),
+    });
+    expect(await outcome(client, id)).toEqual({ state: "unknown" });
+    expect(codeOf((await send(client, id)).body)).toBe(ErrorCodes.unknownOutcome);
+    expect(codeOf((await send(client, closed)).body)).toBe(ErrorCodes.commandClosed);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("has the start on the disk before it runs, so a power loss cannot undo it", async () => {
+    const levels: unknown[] = [];
+    const level = () => api.db.prepare("PRAGMA synchronous").get();
+    const { client, sent } = await setup();
+    api.db.function("note_level", () => {
+      levels.push(level());
+      return null;
+    });
+    api.db.exec(
+      "CREATE TEMP TRIGGER on_start AFTER INSERT ON command_starts BEGIN SELECT note_level(); END",
+    );
+    await send(client, newCommandId());
+    // 2 is FULL; the rest of the store goes back to NORMAL.
+    expect(levels).toEqual([{ synchronous: 2 }]);
+    expect(level()).toEqual({ synchronous: 1 });
     expect(sent).toHaveLength(1);
   });
 

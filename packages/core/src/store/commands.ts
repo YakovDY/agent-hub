@@ -122,3 +122,16 @@ export function inTransaction<T>(db: Db, fn: () => T): T {
     throw error;
   }
 }
+
+/**
+ * As `inTransaction`, and the commit is on the disk when it returns. The store's usual
+ * `synchronous = NORMAL` may lose the last commits when the computer loses power.
+ */
+export function inDurableTransaction<T>(db: Db, fn: () => T): T {
+  db.exec("PRAGMA synchronous = FULL");
+  try {
+    return inTransaction(db, fn);
+  } finally {
+    db.exec("PRAGMA synchronous = NORMAL");
+  }
+}
