@@ -60,7 +60,10 @@ const done = () => process.exit(0);
 let request;
 try {
   const target = new URL(`${url}/${ev}`);
-  request = (target.protocol === "https:" ? https : http).request(target, {
+  const transport = target.protocol === "https:" ? https : http;
+  request = transport.request(target, {
+    // An agent of its own: the default one may follow the proxy variables of the environment.
+    agent: new transport.Agent(),
     method: "POST",
     headers,
   });
