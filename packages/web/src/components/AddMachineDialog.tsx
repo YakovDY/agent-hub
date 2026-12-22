@@ -88,7 +88,12 @@ export type Search =
   | { kind: "found"; result: MachineDiscovery }
   | { kind: "failed"; text: string };
 
-/** The first step: hubs in the tailnet, computers without one, a link. */
+/** What the field holds: a pairing link carries its code, anything else is the hub's address. */
+export function pairTarget(text: string): { origin: string } | { link: string } {
+  return text.includes("#") ? { link: text } : { origin: text };
+}
+
+/** The first step: hubs in the tailnet, computers without one, a link or an address. */
 export function ChooseMachine({
   search,
   busy,
@@ -377,7 +382,7 @@ export function AddMachineDialog({
           error={error}
           onSearch={look}
           onPick={(origin) => start({ origin })}
-          onLink={(link) => start({ link })}
+          onLink={(text) => start(pairTarget(text))}
         />
       ) : (
         <PairingProgress step={step} onCancel={drop} onRetry={drop} onClose={close} />

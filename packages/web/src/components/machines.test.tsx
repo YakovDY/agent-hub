@@ -25,7 +25,13 @@ import { ProviderContext } from "../providers/context.ts";
 import { machineById } from "../providers/machines.ts";
 import { pairRequestsStore } from "../state/machines.ts";
 import { BARE_INFO, FULL_INFO } from "../testing/provider-fixtures.ts";
-import { addStep, ChooseMachine, machineErrorText, PairingProgress } from "./AddMachineDialog.tsx";
+import {
+  addStep,
+  ChooseMachine,
+  machineErrorText,
+  PairingProgress,
+  pairTarget,
+} from "./AddMachineDialog.tsx";
 import { AttentionCard } from "./AttentionCard.tsx";
 import { shownSummary, unreadText } from "./AttentionRequest.tsx";
 import { ConversationTitle } from "./ConversationTitle.tsx";
@@ -385,6 +391,13 @@ describe("add dialog", () => {
       );
     }
     expect(machineErrorText("something_new")).toBe(t("machines.error.generic"));
+  });
+
+  it("takes a pairing link or the hub's address in the same field", () => {
+    expect(pairTarget("https://a:47843/pair#code=K7QM-2XRT")).toEqual({
+      link: "https://a:47843/pair#code=K7QM-2XRT",
+    });
+    expect(pairTarget("https://a:47843")).toEqual({ origin: "https://a:47843" });
   });
 
   it("lists hubs, computers without one and a link field", () => {
