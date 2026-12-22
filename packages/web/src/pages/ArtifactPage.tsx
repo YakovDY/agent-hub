@@ -8,11 +8,15 @@ import {
   sessionFileUrl,
 } from "../api/artifacts.ts";
 import { ApiError, NetworkError } from "../api/client.ts";
-import { events } from "../app-state.ts";
+import { events, useRoster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
+import { farFileText } from "../components/file-failure.ts";
 import { Markdown } from "../components/Markdown.tsx";
 import { formatDateTime } from "../i18n/format.ts";
 import { type PlainKey, t } from "../i18n/uk.ts";
+import { providerOfSession } from "../providers/capabilities.ts";
+import { sessionMachine } from "../providers/machines.ts";
+import { useProviders } from "../providers/use-providers.ts";
 import { artifactPath, linkTo, sessionPath, type ViewerRoute } from "../router.ts";
 
 const STATE_TEXT: Record<string, PlainKey> = {
@@ -41,8 +45,13 @@ const FAILURE_TEXT: Record<string, PlainKey> = {
   session_not_found: "errors.artifact.session_not_found",
 };
 
-/** What a failed artifact or file read means to the user; the core's code is always shown. */
-export function artifactFailureText(error: unknown): string {
+/**
+ * What a failed artifact or file read means to the user; the core's code is always shown.
+ * `machine`: the name of the other computer the file is on.
+ */
+export function artifactFailureText(error: unknown, machine: string | null = null): string {
+  const far = machine === null ? null : farFileText(error, machine);
+  if (far !== null) return far;
   if (error instanceof ApiError) {
     const key = Object.hasOwn(FAILURE_TEXT, error.code) ? FAILURE_TEXT[error.code] : undefined;
     return t("errors.withCode", { text: t(key ?? "errors.coreRefused"), code: error.code });
@@ -89,9 +98,21 @@ export function ArtifactListView({
  * The session's shared files, in the conversation panel: loaded on open and again on every
  * `artifact.shared` / `artifact.updated` of this session.
  */
-export function ArtifactsPanel({ sessionId }: { sessionId: string }) {
+export function ArtifactsPanel({
+  sessionId,
+  far,
+}: {
+  sessionId: string;
+  /**
+   * FB-83 R6: another computer's session. No artifact event comes from there, so the list is
+   * read again when the session's count or the link changes.
+   */
+  far?: { name: string; link: string | undefined; count: number | undefined };
+}) {
   const [items, setItems] = useState<Artifact[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const name = far?.name ?? null;
+  const { link, count } = far ?? {};
   const load = useCallback(() => {
     session
       .authed((token) => listArtifacts(token, sessionId))
@@ -100,9 +121,10 @@ export function ArtifactsPanel({ sessionId }: { sessionId: string }) {
           setItems(list.items);
           setError(null);
         },
-        (failure: unknown) => setError(artifactFailureText(failure)),
+        (failure: unknown) => setError(artifactFailureText(failure, name)),
       );
-  }, [sessionId]);
+  }, [sessionId, name]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new count or link reads again
   useEffect(() => {
     load();
     return events.onEvent((event) => {
@@ -110,7 +132,7 @@ export function ArtifactsPanel({ sessionId }: { sessionId: string }) {
       const artifact = (event.data as { artifact?: { sessionId?: unknown } }).artifact;
       if (artifact?.sessionId === sessionId) load();
     });
-  }, [sessionId, load]);
+  }, [sessionId, load, link, count]);
   return (
     <section className="artifacts-panel" aria-label={t("artifacts.panelLabel")}>
       <h3>{t("artifacts.heading")}</h3>
@@ -237,13 +259,33 @@ export function ArtifactPage({ route }: { route: ViewerRoute }) {
   );
   const [display, setDisplay] = useState<Display | null>(null);
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<unknown>(null);
+  // FB-83 R6: the computer the file is on, for the words of a failure.
+  const { sessions, projects } = useRoster();
+  const providers = useProviders();
+  const rosterSession = sessions.find((s) => s.sessionId === sessionId);
+  const machine =
+    sessionId === null
+      ? null
+      : sessionMachine(
+          providers,
+          providerOfSession(providers, rosterSession, sessionId),
+          projects.find((p) => p.projectId === rosterSession?.projectId),
+        );
+  const error =
+    failure === null
+      ? null
+      : artifactFailureText(
+          failure,
+          machine === null ? null : machine.label || t("machines.unnamed"),
+        );
 
   useEffect(() => {
     let cancelled = false;
+    const abort = new AbortController();
     let objectUrl: string | null = null;
     let url: string;
-    if (artifactId !== null) url = artifactContentUrl(artifactId);
+    if (artifactId !== null) url = artifactContentUrl(artifactId, sessionId);
     else if (sessionId !== null && filePath !== null) url = sessionFileUrl(sessionId, filePath);
     else return;
     if (artifactId !== null && sessionId !== null) {
@@ -265,7 +307,7 @@ export function ArtifactPage({ route }: { route: ViewerRoute }) {
         .catch(() => {});
     }
     session
-      .authed((token) => fetchContent(token, url))
+      .authed((token) => fetchContent(token, url, abort.signal))
       .then(async (content) => {
         if (cancelled) return;
         objectUrl = URL.createObjectURL(content.blob);
@@ -276,13 +318,15 @@ export function ArtifactPage({ route }: { route: ViewerRoute }) {
       })
       .catch((failure: unknown) => {
         if (cancelled) return;
-        setError(artifactFailureText(failure));
+        setFailure(failure);
         if (failure instanceof ApiError && failure.code === "artifact_missing") {
           setMeta((current) => ({ ...current, state: "missing" }));
         }
       });
     return () => {
       cancelled = true;
+      // A page that is left stops its download (FB-83 R6: it may cross two computers).
+      abort.abort();
       if (objectUrl !== null) URL.revokeObjectURL(objectUrl);
     };
   }, [artifactId, filePath, sessionId]);

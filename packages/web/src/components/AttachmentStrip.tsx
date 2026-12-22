@@ -27,31 +27,45 @@ import {
   progressPercent,
 } from "./attachments-model.ts";
 
-const realDeps: UploadDeps = {
-  upload: (file, sessionId, onProgress, signal) =>
-    session.authed((token) => uploadFile(token, file, { sessionId, onProgress, signal })),
-  probeImage: (uploadId) => session.authed((token) => fetchUploadImage(token, uploadId)),
-  discard: (uploadId) => session.authed((token) => deleteUpload(token, uploadId)),
-  createPreview: (file) => URL.createObjectURL(file),
-  revokePreview: (url) => URL.revokeObjectURL(url),
-};
+export function uploadDeps(sessionId: string | null, projectId?: string): UploadDeps {
+  const owner = { sessionId, projectId };
+  return {
+    upload: (file, target, onProgress, signal) =>
+      session.authed((token) =>
+        uploadFile(token, file, { sessionId: target, projectId, onProgress, signal }),
+      ),
+    probeImage: (uploadId) => session.authed((token) => fetchUploadImage(token, uploadId, owner)),
+    discard: (uploadId) => session.authed((token) => deleteUpload(token, uploadId, owner)),
+    createPreview: (file) => URL.createObjectURL(file),
+    revokePreview: (url) => URL.revokeObjectURL(url),
+  };
+}
 
 /**
  * The controller of one composer: `sessionId` null stages uploads for a launch. A new session
  * or an unmount aborts running uploads and revokes the previews. The launch form (`null`)
  * deletes its finished files then; a chat keeps them for its draft (FB-79), and `restored`
- * (the draft's uploads) start as done chips that are checked against the core.
+ * (the draft's uploads) start as done chips that are checked against the core. `far`: the files
+ * go to another computer (`projectId` for its launch form, whose files then stay for its draft).
  */
 export function useAttachments(
   sessionId: string | null,
   restored?: readonly DraftUpload[],
+  far: { machine?: string | null; projectId?: string | undefined } = {},
 ): {
   controller: AttachmentController;
   items: readonly AttachmentItem[];
 } {
+  const { projectId } = far;
+  const name = useRef(far.machine ?? null);
+  name.current = far.machine ?? null;
   const controller = useMemo(
-    () => new AttachmentController(realDeps, sessionId, restored),
-    [sessionId, restored],
+    () =>
+      new AttachmentController(uploadDeps(sessionId, projectId), sessionId, restored, {
+        machine: () => name.current,
+        keep: projectId !== undefined,
+      }),
+    [sessionId, restored, projectId],
   );
   useEffect(() => {
     controller.verifyRestored();
@@ -83,11 +97,14 @@ export function AttachButton({
   onFiles,
   disabled = false,
   accept,
+  onRefused,
 }: {
   onFiles: (files: File[]) => void;
   disabled?: boolean;
   /** FB-49: narrows the picker (`image/*` for an agent that takes images only). */
   accept?: string;
+  /** FB-83 R6: no file can go; the button looks off and a press says why. */
+  onRefused?: (() => void) | undefined;
 }) {
   const input = useRef<HTMLInputElement>(null);
   function picked(event: ChangeEvent<HTMLInputElement>) {
@@ -104,7 +121,8 @@ export function AttachButton({
         aria-label={t("attach.button")}
         data-tip={t("attach.button")}
         disabled={disabled}
-        onClick={() => input.current?.click()}
+        aria-disabled={onRefused ? true : undefined}
+        onClick={() => (onRefused ? onRefused() : input.current?.click())}
       >
         {PAPERCLIP}
       </button>
@@ -160,9 +178,15 @@ export function useFileDrop(onFiles: (files: File[]) => void, enabled: boolean) 
 export function AttachmentStripView({
   items,
   onRemove,
+  machine = null,
+  locked = false,
 }: {
   items: readonly AttachmentItem[];
   onRemove: (localId: string) => void;
+  /** FB-83 R6: the other computer's name; a file fully sent from here is still being stored. */
+  machine?: string | null;
+  /** The files belong to a command on its way: none can be taken back now. */
+  locked?: boolean;
 }) {
   if (items.length === 0) return null;
   return (
@@ -185,6 +209,11 @@ export function AttachmentStripView({
               {item.name}
             </span>
             <span className="attach-meta muted small">{sizeText(item.bytes)}</span>
+            {item.status === "uploading" && machine !== null && item.loaded >= item.bytes && (
+              <span className="attach-meta muted small" role="status">
+                {t("attach.storing", { name: machine })}
+              </span>
+            )}
             {item.status === "uploading" && (
               <progress
                 className="attach-progress"
@@ -204,6 +233,7 @@ export function AttachmentStripView({
             className="attach-remove"
             aria-label={t("attach.remove", { name: item.name })}
             title={t("attach.remove", { name: item.name })}
+            disabled={locked}
             onClick={() => onRemove(item.localId)}
           >
             ×

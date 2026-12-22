@@ -34,6 +34,19 @@ export interface UploadDeps {
   revokePreview(url: string): void;
 }
 
+export interface ControllerOptions {
+  /** FB-83 R6: the name of the other computer the files go to; null or absent: this one. */
+  machine?: () => string | null;
+  /** The files stay on that computer for the draft when the composer goes away. */
+  keep?: boolean;
+}
+
+/**
+ * A cancelled upload of another computer holds its place for a moment, so the next one may be
+ * refused as one too many: these waits are tried before it is said.
+ */
+const BUSY_WAITS_MS = [500, 1000, 2000];
+
 /** Concurrent uploads from one composer. */
 const CONCURRENCY = 2;
 
@@ -60,7 +73,15 @@ export class AttachmentController {
   private disposed = false;
 
   /** `restored`: the uploads of a saved draft (FB-79), shown as done until checked. */
-  constructor(deps: UploadDeps, sessionId: string | null, restored: readonly DraftUpload[] = []) {
+  private readonly options: ControllerOptions;
+
+  constructor(
+    deps: UploadDeps,
+    sessionId: string | null,
+    restored: readonly DraftUpload[] = [],
+    options: ControllerOptions = {},
+  ) {
+    this.options = options;
     this.deps = deps;
     this.sessionId = sessionId;
     this.items = restored.map((u) => ({
@@ -199,12 +220,7 @@ export class AttachmentController {
 
   private async run(localId: string, entry: Entry): Promise<void> {
     try {
-      const upload = await this.deps.upload(
-        entry.file,
-        this.sessionId,
-        (loaded) => this.dispatch({ type: "progress", localId, loaded }),
-        entry.abort.signal,
-      );
+      const upload = await this.sendOne(localId, entry);
       if (entry.abort.signal.aborted) {
         // Removed while the last bytes were landing: the core holds a file nobody wants.
         void this.deps.discard(upload.uploadId).catch(() => {});
@@ -213,12 +229,33 @@ export class AttachmentController {
       }
     } catch (failure) {
       if (!entry.abort.signal.aborted) {
-        this.dispatch({ type: "fail", localId, error: uploadFailureText(failure) });
+        const error = uploadFailureText(failure, this.options.machine?.() ?? null);
+        this.dispatch({ type: "fail", localId, error });
       }
     } finally {
       this.active -= 1;
       entry.settle();
       this.pump();
+    }
+  }
+
+  private async sendOne(localId: string, entry: Entry): Promise<Upload> {
+    const waits = [...BUSY_WAITS_MS];
+    for (;;) {
+      try {
+        return await this.deps.upload(
+          entry.file,
+          this.sessionId,
+          (loaded) => this.dispatch({ type: "progress", localId, loaded }),
+          entry.abort.signal,
+        );
+      } catch (failure) {
+        const busy = failure instanceof ApiError && failure.code === "rate_limited";
+        const wait = busy && this.options.machine?.() != null ? waits.shift() : undefined;
+        if (wait === undefined || entry.abort.signal.aborted) throw failure;
+        await new Promise((resolve) => setTimeout(resolve, wait));
+        if (entry.abort.signal.aborted) throw failure;
+      }
     }
   }
 
@@ -263,12 +300,13 @@ export class AttachmentController {
 
   /**
    * The composer goes away unsent: abort what runs and let go of the previews. A chat's
-   * finished uploads stay on the core for its draft (FB-79; the core expires them); the
-   * launch form (no session) has no draft, so it deletes them (best effort).
+   * finished uploads stay for its draft (FB-79; they expire by themselves), and so do those of
+   * a launch form of another computer (FB-83 R6); a launch form of this one has no draft, so
+   * it deletes them (best effort).
    */
   dispose(): void {
     this.disposed = true;
-    const keep = this.sessionId !== null;
+    const keep = this.sessionId !== null || this.options.keep === true;
     for (const item of this.items) {
       if (keep && item.status === "done") {
         if (item.previewUrl !== undefined) this.deps.revokePreview(item.previewUrl);
