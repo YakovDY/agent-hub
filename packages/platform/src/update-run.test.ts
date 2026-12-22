@@ -104,6 +104,7 @@ function machine(options: { newSchema?: number; behaviour?: Record<string, unkno
       calls.push("restore");
       state.schema = 6;
       void copy;
+      return true;
     },
     walLeft: () => state.walLeft,
     removeFile: () => {},
@@ -252,6 +253,22 @@ describe("runUpdate", () => {
     expect(existsSync(join(dir, "update.lock"))).toBe(true);
     live.state.holder = "gone";
     expect((await runUpdate(live.deps, OPTS)).status).toBe("ok");
+  });
+
+  it("a restore that cannot keep removed devices out says so in the run's log", async () => {
+    const { deps } = machine();
+    deps.currentVersion = () => "1.1.0";
+    const lines: string[] = [];
+    deps.restoreStore = () => false;
+    deps.log = (line) => lines.push(line);
+    await runUpdate(deps, {
+      kind: "rollback",
+      from: "1.1.0",
+      to: "1.0.0",
+      acceptSettings: false,
+      restoreBackup: { path: join(dir, "old.db"), schema: 3 },
+    });
+    expect(lines.join("\n")).toContain("check the device list");
   });
 
   it("a rollback restores the older store when its schema differs", async () => {

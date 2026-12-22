@@ -1,4 +1,5 @@
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -122,4 +123,103 @@ it("a copy of a WAL store leaves no -wal or -shm beside it, and removing a copy 
   readStoreSchema(copy);
   removeStoreFiles(copy);
   expect(readdirSync(join(dir, "backup"))).toEqual([]);
+});
+
+/** The tables a restore looks at, as a core of the given age has them. */
+function store(path: string, age: "no-roles" | "roles" | "rights", devices: string[][]) {
+  const db = new DatabaseSync(path);
+  const extra = { "no-roles": "", roles: ", role TEXT", rights: ", role TEXT, rights TEXT" }[age];
+  db.exec(
+    `PRAGMA journal_mode = WAL; CREATE TABLE devices (id TEXT PRIMARY KEY${extra});
+     CREATE TABLE push_subscriptions (device_id TEXT PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE)`,
+  );
+  for (const [id, ...rest] of devices) {
+    db.prepare(`INSERT INTO devices VALUES (?${", ?".repeat(rest.length)})`).run(
+      id as string,
+      ...rest,
+    );
+    db.prepare("INSERT INTO push_subscriptions VALUES (?)").run(id as string);
+  }
+  return db;
+}
+
+function read(path: string) {
+  const db = new DatabaseSync(path, { readOnly: true });
+  const devices = db.prepare("SELECT * FROM devices ORDER BY id").all();
+  const push = db.prepare("SELECT device_id FROM push_subscriptions ORDER BY device_id").all();
+  db.close();
+  return { devices: devices.map((row) => ({ ...row })), push: push.map((row) => row.device_id) };
+}
+
+it("a restore never gives a removed device, a role or a right back", () => {
+  const copy = join(dir, "copy.db");
+  store(copy, "rights", [
+    ["gone", "person", ""],
+    ["kept", "person", ""],
+    ["limited", "core", "control projects"],
+    ["lowered", "person", ""],
+  ]).close();
+  const live = join(dir, "hub.db");
+  // Still open: the removal is only in the WAL, as after a killed core.
+  const db = store(live, "rights", [
+    ["gone", "person", ""],
+    ["kept", "person", ""],
+    ["limited", "core", "control"],
+    ["lowered", "core", ""],
+    ["new", "person", ""],
+  ]);
+  db.exec("DELETE FROM devices WHERE id = 'gone'");
+  expect(restoreStore(copy, live)).toBe(true);
+  db.close();
+  expect(read(live)).toEqual({
+    devices: [
+      { id: "kept", role: "person", rights: "" },
+      { id: "limited", role: "core", rights: "control" },
+      { id: "lowered", role: "core", rights: "" },
+    ],
+    push: ["kept", "limited", "lowered"],
+  });
+});
+
+it("removes a lesser device that an older schema could only hold as a person's", () => {
+  const copy = join(dir, "copy.db");
+  store(copy, "no-roles", [["gone"], ["kept"], ["lowered"]]).close();
+  const live = join(dir, "hub.db");
+  store(live, "roles", [
+    ["kept", "person"],
+    ["lowered", "core"],
+  ]).close();
+  expect(restoreStore(copy, live)).toBe(true);
+  expect(read(live)).toEqual({ devices: [{ id: "kept" }], push: ["kept"] });
+});
+
+it("finishes a restore cut between its renames with the removals still in the WAL", () => {
+  const copy = join(dir, "copy.db");
+  store(copy, "roles", [
+    ["gone", "person"],
+    ["kept", "person"],
+  ]).close();
+  const source = join(dir, "source.db");
+  const db = store(source, "roles", [
+    ["gone", "person"],
+    ["kept", "person"],
+  ]);
+  db.exec("PRAGMA wal_checkpoint(TRUNCATE); DELETE FROM devices WHERE id = 'gone'");
+  const live = join(dir, "hub.db");
+  // As the cut left it: the store, its WAL moved aside, the temp copy still there.
+  copyFileSync(source, live);
+  copyFileSync(`${source}-wal`, `${live}-wal.replaced`);
+  copyFileSync(copy, `${live}.restoring`);
+  db.close();
+  expect(restoreStore(copy, live)).toBe(true);
+  expect(read(live).devices).toEqual([{ id: "kept", role: "person" }]);
+});
+
+it("restores the copy as it is and says so when the live store cannot be read", () => {
+  const copy = join(dir, "copy.db");
+  store(copy, "roles", [["kept", "person"]]).close();
+  const live = join(dir, "hub.db");
+  writeFileSync(live, "not a database at all, only some text that is long enough".repeat(20));
+  expect(restoreStore(copy, live)).toBe(false);
+  expect(read(live).devices).toEqual([{ id: "kept", role: "person" }]);
 });

@@ -91,7 +91,8 @@ export interface RunDeps {
   startCore(): Promise<boolean>;
   copyStore(dest: string): Promise<number>;
   storeSchema(): number | null;
-  restoreStore(copy: string): void;
+  /** False: devices removed since the copy could not be read, so they are paired again. */
+  restoreStore(copy: string): boolean;
   /** True when a restore died between moving the WAL aside and the rename (`-wal.replaced`). */
   walLeft(): boolean;
   removeFile(path: string): void;
@@ -439,6 +440,13 @@ async function pruneSoft(deps: RunDeps, keep: readonly string[]): Promise<void> 
   }
 }
 
+function restoreStore(deps: RunDeps, copy: string): void {
+  if (deps.restoreStore(copy)) return;
+  deps.log(
+    "the database before the restore could not be read: devices removed since the copy are paired again; check the device list",
+  );
+}
+
 /**
  * The way back; its own failure is `failed` with the code `return`. It always reaches the start
  * of the old core and the watch, whatever the settings step says (a settings step that failed is
@@ -459,7 +467,7 @@ async function giveBack(deps: RunDeps, run: Run, reason: string): Promise<RunOut
     if (deps.currentVersion() !== opts.from) deps.switchTo(opts.from);
     const backup = run.backup();
     if (gone && backup !== null && (deps.storeSchema() !== backup.schema || deps.walLeft())) {
-      deps.restoreStore(backup.path);
+      restoreStore(deps, backup.path);
     }
     let started = false;
     if (opts.acceptSettings) {
@@ -565,7 +573,7 @@ export async function runUpdate(deps: RunDeps, opts: RunOptions): Promise<RunOut
       try {
         deps.switchTo(opts.to);
         if (opts.restoreBackup && deps.storeSchema() !== opts.restoreBackup.schema) {
-          deps.restoreStore(opts.restoreBackup.path);
+          restoreStore(deps, opts.restoreBackup.path);
         }
       } catch (error) {
         return await giveBack(deps, run, storeReason(error, "switch"));

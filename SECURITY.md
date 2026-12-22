@@ -19,7 +19,7 @@ This is a small project without a security team or a reward program. No answer t
 | Another user of this computer and the agent's hooks | the hook script reaches the hub over a socket that only you can open (on Windows the hub first proves itself), and never through a proxy |
 | A stranger with a pairing code | a code works once, for 5 minutes, and stops after 5 wrong tries |
 | A stolen token | tokens last 12 hours, live in memory, and are stored on the hub only as a hash; the device's key stays in its browser |
-| A lost device | revoke it in the settings |
+| A lost device | revoke it in the settings; going back to an older version keeps it revoked |
 | A changed update | updates are signed, and the hub checks the signature and the checksum |
 
 ## What it does not protect against

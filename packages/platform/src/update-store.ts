@@ -8,6 +8,7 @@ import { randomBytes } from "node:crypto";
 import {
   closeSync,
   copyFileSync,
+  existsSync,
   fsyncSync,
   mkdirSync,
   openSync,
@@ -113,6 +114,70 @@ function removePart(part: string): void {
   removeStoreFiles(part);
 }
 
+/** What a store says each paired device may do; `null` where its schema has no such column. */
+type DeviceRights = Map<string, { role: string | null; rights: string | null }>;
+
+function columnsOf(db: DatabaseSync, table: string): Set<string> {
+  const rows = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+  return new Set(rows.map((row) => row.name));
+}
+
+/** The devices of the store at `path`, or null when they cannot be read. */
+function readDeviceRights(path: string): DeviceRights | null {
+  let db: DatabaseSync | null = null;
+  try {
+    db = new DatabaseSync(path, { readOnly: true });
+    const columns = columnsOf(db, "devices");
+    if (!columns.has("id")) return null;
+    const role = columns.has("role") ? "role" : "NULL";
+    const rights = columns.has("rights") ? "rights" : "NULL";
+    const rows = db
+      .prepare(`SELECT id, ${role} AS role, ${rights} AS rights FROM devices`)
+      .all() as Array<{ id: string; role: string | null; rights: string | null }>;
+    return new Map(rows.map((row) => [row.id, row]));
+  } catch {
+    return null;
+  } finally {
+    db?.close();
+  }
+}
+
+/** Takes from the store at `path` every device, role and right that `live` no longer gives. */
+function keepRevocations(path: string, live: DeviceRights): void {
+  const db = new DatabaseSync(path);
+  try {
+    const columns = columnsOf(db, "devices");
+    if (columns.size === 0) return;
+    const hasPush = columnsOf(db, "push_subscriptions").size > 0;
+    const rows = db.prepare("SELECT * FROM devices").all() as Array<{
+      id: string;
+      role?: string;
+      rights?: string;
+    }>;
+    db.exec("BEGIN");
+    for (const row of rows) {
+      const now = live.get(row.id);
+      // Anything but `person` is the lesser role; an older schema without roles cannot say it,
+      // and its core would treat the device as a person's.
+      const lowered = now !== undefined && now.role !== null && now.role !== "person";
+      if (now === undefined || (lowered && !columns.has("role"))) {
+        if (hasPush) db.prepare("DELETE FROM push_subscriptions WHERE device_id = ?").run(row.id);
+        db.prepare("DELETE FROM devices WHERE id = ?").run(row.id);
+        continue;
+      }
+      if (lowered) db.prepare("UPDATE devices SET role = ? WHERE id = ?").run(now.role, row.id);
+      if (now.rights !== null && row.rights !== undefined) {
+        const still = new Set(now.rights.split(" "));
+        const kept = row.rights.split(" ").filter((right) => still.has(right));
+        db.prepare("UPDATE devices SET rights = ? WHERE id = ?").run(kept.join(" "), row.id);
+      }
+    }
+    db.exec("COMMIT");
+  } finally {
+    db.close();
+  }
+}
+
 function syncFile(path: string): void {
   const fd = openSync(path, "r+");
   try {
@@ -130,15 +195,28 @@ function syncFile(path: string): void {
  * only then the `-shm` and the moved WAL are removed. A power loss leaves either the newer
  * store with its WAL kept under `-wal.replaced` (nothing lost, the run restores again) or the
  * older store alone.
+ *
+ * What was taken from a device stays taken: a device that the live store no longer has is not in
+ * the restored one, and no device gets back a role or a right it lost (`keepRevocations`, done
+ * on the temp copy, so the store is never there without it). False when the live store cannot
+ * be read: the copy is restored as it is.
  */
-export function restoreStore(copy: string, dest: string): void {
+export function restoreStore(copy: string, dest: string): boolean {
   const temp = `${dest}.restoring`;
+  const aside = `${dest}-wal.replaced`;
+  let live: DeviceRights | null = null;
   try {
-    rmSync(temp, { force: true });
+    // A power loss between the two renames below: the live store gets its WAL back first.
+    if (existsSync(temp) && existsSync(aside) && !existsSync(`${dest}-wal`)) {
+      renameSync(aside, `${dest}-wal`);
+    }
+    removeStoreFiles(temp);
+    // The copy first: without it the live store is not even opened.
     copyFileSync(copy, temp);
+    live = readDeviceRights(dest);
+    if (live !== null) keepRevocations(temp, live);
     syncFile(temp);
     fileGuard.fsyncDir(dirname(dest));
-    const aside = `${dest}-wal.replaced`;
     let moved = false;
     try {
       renameSync(`${dest}-wal`, aside);
@@ -162,8 +240,9 @@ export function restoreStore(copy: string, dest: string): void {
     fileGuard.fsyncDir(dirname(dest));
     rmSync(`${dest}-shm`, { force: true });
     rmSync(aside, { force: true });
+    return live !== null;
   } catch (error) {
-    rmSync(temp, { force: true });
+    removeStoreFiles(temp);
     throw new UpdateStoreError("restore", error instanceof Error ? error.message : String(error));
   }
 }
