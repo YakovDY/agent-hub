@@ -233,13 +233,24 @@ In `config.json` (`~/.agent-hub/config.json`):
 ## 7. Lifecycle, restart and switch-off
 
 - **Load.** A first-party package of the hub (inside the hub's `packages/` with `agentHub.firstParty` in its `package.json`) runs inline in the core; every other plugin runs in a worker thread. Plugins start after the API is up and never delay the core.
-- **First-party package flags** (FB-83; ignored for every other package): `transport: "worker"` runs it in a worker all the same; `machine: true` lets it send `link.changed`, which fills `ProviderInfo.machine` (the label is the hub's own), and keeps this computer's projects from it; `ownsProjects: true` says its projects are paths of another computer (read from FB-83 R3 on).
+- **First-party package flags** (FB-83; ignored for every other package): `transport: "worker"` runs it in a worker all the same; `machine: true` lets it send `link.changed`, which fills `ProviderInfo.machine` (the label is the hub's own), and keeps this computer's projects from it; `ownsProjects: true` says its projects are paths of another computer and allows what [Projects of another computer](#projects-of-another-computer) lists.
 - **Instances** (FB-83). The core can run one package several times and add or remove a run while it works (`addInstance`, `removeInstance`): the worker reads its provider id from `workerData.instance`, must say hello with that id, and gets its own options in `welcome.options` instead of `providerOptions`. An instance switched off (a crash loop) is started again by "reconnect". The one instanced package is `@agent-hub/provider-remote-core`, one per file in `<state dir>/machines/`; it is never listed in `providers`.
 - **Start.** The worker sends `hello`; the hub validates the manifest and the version, answers with the `welcome` note, then `start` (10 s). After a core restart a plugin's sessions are asleep until it reports them again, so send the full picture after `welcome`: every open session, then its open requests, then its running subagents.
 - **Health.** The hub pings a worker every 30 s (5 s to answer); three misses count as a crash.
 - **Crash.** A v2 worker is restarted after 1 s, 5 s and 30 s, its sessions asleep meanwhile (state `restarting`). A fourth crash within 10 minutes switches it off with `crash_loop`.
 - **Switch-off for good** (one `provider_off {index, provider, reason}` log line, its sessions go asleep, restart the core to try again): `bad_hello` (invalid manifest), `id_taken` (id already used by an earlier entry, or `claude`), `api_unsupported`, `flood` (more than 1000 events within 10 s; the rest is dropped unparsed), `crash_loop`, `start_timeout`, `start_failed` (the plugin answered `start` with an error).
 - **Stop.** The hub sends `stop {graceMs}`, then ends the worker after 1 s.
+
+### Projects of another computer
+
+A first-party package with `ownsProjects: true` (only the link to another hub today) reports projects that the hub does not have on its disk. Their paths are strings: the hub never resolves, opens or compares them with a local path, and what you say about them is all it knows. Everything below is refused or ignored for every other package.
+
+- `projects.report {projects[], complete}`: at most 500, each `{remoteId, root, name, color, shape, ignoredFolders, active}`. `root` is an absolute path of either system (`/...` or `C:\...`; a UNC path is refused). `remoteId` is your id of the project. `complete: true` removes the projects (and their sessions) of yours that the list leaves out. Send it before the sessions of a new project, and only from a picture you trust: never an empty list because a connection is down.
+- A first report gives the project the colour, shape and name of a local project with the same folder or name, if there is one; afterwards those are the user's on this hub and your values are ignored (`root` and `ignoredFolders` follow yours).
+- `session.upsert` also takes `projectRemoteId` and `relativeCwd` (the hub places the session by them, never by `cwd`) and `removedByUser: true` when the user removed the session over there (send `removed: false` if it comes back). A session whose project is not reported yet waits until it is.
+- The note `session.seen {sessionId, turnEndAt}` tells you the user saw a turn end here.
+- While your `link.changed` status is not `online` (and for a minute after), the hub does not sweep your sleeping sessions. Send them `asleep`, `live: false` when the link is lost, and their true states when it returns.
+- Sessions of another computer are never started, continued, listed from history or read by Claude on this one. An operation reaches you only for a capability you declare; without it the hub refuses.
 
 ## 7a. Set up and check the agent from the CLI (optional setup module)
 

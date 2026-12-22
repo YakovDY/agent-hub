@@ -2,6 +2,17 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-22 — FB-83 R3 built: projects and sessions of another machine
+
+Plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-83-stage-1.md`.
+
+- **A project's root is a union** (`{local, path}` or `{foreign, owner, remoteId, path}`); only `localRoot()` gives a path to code that touches the disk, compares paths or launches. A foreign root is stored as `@<owner>:<path>`, absolute on no system, so the previous release reading the database finds no folder in it.
+- **The owner decides who is asked:** a machine's project and its sessions go to that machine alone, a local one never to a machine, and an unknown prefixed session id is nobody's (never Claude's). `packages/core/src/owner-boundary.test.ts` counts the uses of roots, the default provider and the disk per file, so a new one fails until somebody decides it.
+- **Stage 1 is read only** (capabilities `sessions`; steer refused with `machine_read_only`). History, commands, files, uploads and launch of a foreign project are refused or empty until R4 to R6.
+- **Contract additions:** `projects.report`, `session.upsert` `projectRemoteId`/`relativeCwd`/`removedByUser`, the note `session.seen`. `removedByUser` exists because `removed` is ignored for a live session.
+- **The sleep sweep waits 60 s after a machine returns**, so a weekend offline does not sweep its sessions before their true times arrive.
+- **The user's settings of a foreign project** (name, colour, shape, active) stay as set here; ignored folders belong to the machine and are not applied a second time. Removing such a project here is refused while its machine is configured.
+
 ## 2026-12-22 — FB-83 R2b built: the link to another hub
 
 Plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-83-stage-1.md`.
