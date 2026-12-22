@@ -1266,7 +1266,19 @@ export const messages = {
   "outcome.unknownLaunch":
     "Не вдалося дізнатися, чи дійшло. Подивіться в списку сесій, перш ніж запускати ще раз.",
   "outcome.bubble": "Невідомо, чи дійшло. Подивіться в розмові.",
-  "outcome.noFiles": (p: { name: string }) => `Файли на «${p.name}» поки не надсилаються.`,
+  "files.far.away": (p: { name: string }) => `«${p.name}» не в мережі.`,
+  "files.far.cut": (p: { name: string }) => `Зв’язок із «${p.name}» обірвався. Спробуйте ще раз.`,
+  "files.far.update": (p: { name: string }) => `Оновіть хаб на «${p.name}».`,
+  "files.far.quota": (p: { name: string }) => `На «${p.name}» немає місця для файлу.`,
+  "files.far.failed": (p: { name: string }) =>
+    `«${p.name}» відповів не так, як треба. Спробуйте ще раз.`,
+  "files.far.gone": (p: { name: string }) =>
+    `Файл на «${p.name}» уже не зберігається. Приберіть його й додайте ще раз.`,
+  "files.far.sent": (p: { name: string }) =>
+    `Файл на «${p.name}» уже надіслано. Подивіться в розмові.`,
+  "files.far.old": (p: { name: string }) => `Щоб надсилати файли, оновіть хаб на «${p.name}».`,
+  "files.far.noAgent": (p: { name: string }) => `Агент на «${p.name}» не приймає файлів.`,
+  "attach.storing": (p: { name: string }) => `Зберігається на «${p.name}»…`,
   "outcome.error.unknown_outcome":
     "Невідомо, чи дійшло. Подивіться в розмові, перш ніж повторювати.",
   "outcome.error.command_closed": "Не дійшло. Можна надіслати ще раз.",
@@ -1300,7 +1312,7 @@ export const messages = {
   "pairRequest.who": "Хоче під’єднатися до цього хаба:",
   "pairRequest.compare": "Порівняйте код із тим, що на його екрані.",
   "pairRequest.what":
-    "Після дозволу він бачитиме ваші проєкти й розмови, а також зможе відповідати на запити, запускати агентів і писати їм.",
+    "Після дозволу він бачитиме ваші проєкти й розмови, а також зможе відповідати на запити, запускати агентів, писати їм і відкривати файли проєктів.",
   "pairRequest.allow": "Дозволити",
   "pairRequest.decline": "Відхилити",
   "pairRequest.more": (p: { n: number }) => `Ще запитів: ${p.n}`,

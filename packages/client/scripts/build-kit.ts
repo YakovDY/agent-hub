@@ -50,6 +50,23 @@ function licences(dirs: string[]): string {
   return `${out.join("\n")}\n`;
 }
 
+/** Where the guide's links lead inside the kit; in the repo they lead to the files themselves. */
+const KIT_LINKS: ReadonlyArray<readonly [from: string, to: string]> = [
+  ["reference.md", "reference/reference.md"],
+  ["AI-BRIEF.md", "AGENTS.md"],
+  ["../../packages/contract/schema/openapi.json", "reference/openapi.json"],
+  ["../../examples/interface-minimal/", "site/"],
+];
+
+/** A page of `docs/interface/` with its links made those of the kit's root. */
+export function withKitLinks(text: string): string {
+  return text.replace(/\]\((?!#|https?:)([^)\s]+)\)/g, (_, link: string) => {
+    const known = KIT_LINKS.find(([from]) => link.startsWith(from));
+    if (!known) throw new Error(`the guide links to ${link}, which the kit does not have`);
+    return `](${known[1]}${link.slice(known[0].length)})`;
+  });
+}
+
 /** The library as one file, and the packages whose code went into it. */
 async function bundle(version: string): Promise<{ code: string; packages: Set<string> }> {
   const versionFile = join(CLIENT, "src", "version.ts");
@@ -147,10 +164,14 @@ export async function buildKit(version: string, out: string): Promise<void> {
   for (const [from, to] of [
     ["docs/interface/reference.md", "reference/reference.md"],
     ["packages/contract/schema/openapi.json", "reference/openapi.json"],
+  ] as const) {
+    copyFileSync(join(REPO, from), join(out, to));
+  }
+  for (const [from, to] of [
     ["docs/interface/README.md", "README.md"],
     ["docs/interface/AI-BRIEF.md", "AGENTS.md"],
   ] as const) {
-    copyFileSync(join(REPO, from), join(out, to));
+    writeFileSync(join(out, to), withKitLinks(readFileSync(join(REPO, from), "utf8")));
   }
   writeFileSync(join(out, "CLAUDE.md"), "@AGENTS.md\n");
   const text = licences([...new Set([...packages, zod])]);

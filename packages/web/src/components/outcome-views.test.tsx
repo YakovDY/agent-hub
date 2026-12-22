@@ -174,6 +174,7 @@ const launch = (over: Partial<TrackedLaunch>) =>
       choices={[choice()]}
       tracked={{
         draftKey: "launch:p",
+        projectId: "p",
         machine: status("online"),
         held: false,
         delivered: null,

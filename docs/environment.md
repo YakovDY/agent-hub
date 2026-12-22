@@ -35,6 +35,7 @@ Needs `npm run build` first (the dev core serves the built web client and the se
 
 | Changed path | Gate groups | Vitest e2e files |
 |---|---|---|
+| `examples/interface-minimal/`, `packages/client/src/` and `scripts/` (FB-106; also run `npm run interface:smoke` by hand and in the epic gate: the example page in headless Chrome) | none | interface (no real `claude`) |
 | `packages/web/`, `packages/cli/`, `docs/`, `spikes/`, `_bmad*`, `*.md`, unit-test files, fixtures | none | none |
 | hook shim, `packages/provider-claude/src/hook-ingress/`, `e2e/src/support/hook-settings.ts` | E01, E03 | hooks, held-hook, attention, question, restart-attention, recovery, metrics, subagents, tty-hold, signed-out |
 | `core/src/domain/folders*.ts`, `api/folders-route.ts` (FB-97 folder browser) | none | none |
@@ -129,7 +130,7 @@ Plan and design: `_bmad-output/initiative-agent-hub-mvp/plan-fb-64-98-install-an
 
 ## One's own interface (FB-106, 2026-12-22)
 
-`agent-hub interface set <built folder>`, then `agent-hub restart`: the hub opens that interface at `/own/`, and `/` leads there. `agent-hub interface show` gives the state and the addresses; `agent-hub interface reset` and a restart remove it; `/?ui=standard` brings one browser back to the standard interface, `/?ui=own` undoes that. Files are read on each request, so a rebuild needs only a page reload. Refused: the disk root, the home folder, the hub's state folder and what lies in it, its install, a folder that contains one of these, and a folder with `package.json`, `.git` or `node_modules`. `agent-hub doctor` checks the folder only when one is set. `agent-hub interface create <empty folder>` copies the start kit (guide, brief, reference, `site/`, the library as a typed package in `client/`; no network) from `interface-kit/` of a release, or `packages/client/dist/kit` of a checkout (`npm run build`, or `npm run kit:build`; the build fails when the kit would not run under the CSP).
+`agent-hub interface set <built folder>`, then `agent-hub restart`: the hub opens that interface at `/own/`, and `/` leads there. `agent-hub interface show` gives the state and the addresses; `agent-hub interface reset` and a restart remove it; `/?ui=standard` brings one browser back to the standard interface, `/?ui=own` undoes that. Files are read on each request, so a rebuild needs only a page reload. Refused: the disk root, the home folder, the hub's state folder and what lies in it, its install (of a release also what lies in it: an update replaces it), a folder that contains one of these, and a folder with `package.json`, `.git` or `node_modules`. `agent-hub doctor` checks the folder only when one is set. `agent-hub interface create <empty folder>` copies the start kit (guide, brief, reference, `site/`, the library as a typed package in `client/`; no network) from `interface-kit/` of a release, or `packages/client/dist/kit` of a checkout (`npm run build`, or `npm run kit:build`; the build fails when the kit would not run under the CSP, or when the guide links to something the kit does not have). The guide is `docs/interface/README.md`. A fresh kit without a hub: `node packages/client/scripts/build-kit.ts --out <folder>` (the folder is replaced).
 
 ## Another hub as a client, and the hub's own address (FB-83 R2a, FB-99, 2026-12-22)
 

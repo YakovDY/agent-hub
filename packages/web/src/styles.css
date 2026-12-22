@@ -3586,6 +3586,13 @@ a.row-action:hover {
   background: var(--control-bg-hover);
 }
 
+/* FB-83 R6: off while a command holds the files, or when the other computer takes none. */
+.attach-button:disabled,
+.attach-button[aria-disabled="true"],
+.attach-remove:disabled {
+  opacity: 0.45;
+}
+
 /* The attach icon sits at the left of the actions row, away from Send; the model chip, when
    there is one, takes that place and stays beside it (FB-72). */
 .composer-actions .attach-button {

@@ -190,7 +190,9 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
             <>
               {rosterSession && <RenameItem onRename={() => setRenaming(true)} />}
               <BackgroundTasks tasks={rosterSession?.backgroundTasks} />
-              {machine === null && <DesktopLink sessionId={sessionId} />}
+              {(machine === null || can(provider, "artifacts")) && (
+                <DesktopLink sessionId={sessionId} />
+              )}
             </>
           }
         />

@@ -7,7 +7,7 @@ import {
   checkInterfaceFolder,
   checkNewInterfaceFolder,
   type InterfaceGuards,
-  installDirOf,
+  installGuardsOf,
   interfaceFile,
   parseInterfaceDir,
 } from "./interface-folder.ts";
@@ -208,9 +208,22 @@ describe("the interface folder", () => {
   });
 
   it("calls a bundle's install root its install, and a checkout its root", () => {
-    expect(installDirOf({ kind: "checkout", root: "/r", packagesDir: "/r/p", version: null })).toBe(
-      "/r",
-    );
-    expect(installDirOf({ kind: "bundle", installRoot: "/i" } as never)).toBe("/i");
+    expect(
+      installGuardsOf({ kind: "checkout", root: "/r", packagesDir: "/r/p", version: null }),
+    ).toEqual({ installDir: "/r", installReplaced: false });
+    expect(installGuardsOf({ kind: "bundle", installRoot: "/i" } as never)).toEqual({
+      installDir: "/i",
+      installReplaced: true,
+    });
+  });
+
+  it("refuses a folder inside an install that updates replace", () => {
+    guards = { ...guards, installReplaced: true };
+    const inside = join(guards.installDir, "versions", "1.0.0", "interface-kit", "site");
+    expect(problem(withIndex(inside))).toContain("every update replaces");
+    expect(checkNewInterfaceFolder(join(guards.installDir, "mine"), guards)).toMatchObject({
+      ok: false,
+      problem: expect.stringContaining("every update replaces"),
+    });
   });
 });

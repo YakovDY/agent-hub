@@ -57,7 +57,7 @@ jobs:
         if: ${{ runner.os == 'Linux' }}
         env:
           AGENT_HUB_E2E: "1"
-        run: npx vitest run e2e/src/providers.e2e.test.ts
+        run: npx vitest run e2e/src/providers.e2e.test.ts e2e/src/interface.e2e.test.ts
       # X5: what one ProcessTable snapshot costs on Windows (wall ms, PowerShell helper CPU ms).
       # Informational: the numbers are in the log; a failure here does not fail the job.
       - name: Windows process probe cost (X5)

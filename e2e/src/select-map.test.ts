@@ -5,12 +5,17 @@ describe("planFor", () => {
   it("selects nothing for web, docs and unit tests", () => {
     const plan = planFor([
       "packages/web/src/meadow/art/atlas.ts",
-      "packages/client/src/events.ts",
       "e2e/src/memory/run.ts",
       "docs/backlog.md",
       "packages/provider-claude/src/roster.test.ts",
     ]);
     expect(plan).toMatchObject({ gate: [], files: [], all: false });
+  });
+
+  it("FB-106: the client library and the example select the interface e2e only", () => {
+    for (const path of ["packages/client/src/events.ts", "examples/interface-minimal/app.js"]) {
+      expect(planFor([path])).toMatchObject({ gate: [], files: ["interface"], all: false });
+    }
   });
 
   it("FB-49 P10: Claude's setup module (CLI code) selects no e2e", () => {

@@ -41,6 +41,7 @@ The [comparison](#similar-projects) names projects that do these things.
 - See usage limits and how full the context is.
 
 **Works around you**
+- Can show an interface of your own in place of ours, with a [guide](docs/interface/README.md), a library and an example.
 - Sessions started from the hub keep running when the hub restarts or updates itself.
 - Runs on macOS, Windows, Linux and WSL.
 - Can show the projects of your other computers that run a hub too: read their sessions and answer their requests.
@@ -48,7 +49,6 @@ The [comparison](#similar-projects) names projects that do these things.
 **Not built, or in work**
 - Launching, writing to sessions and adding projects on *another* computer: in work.
 - Files and shared artifacts of another computer: planned.
-- An interface of your own in place of ours, with a guide: in work, see [Extend it](#extend-it).
 - An English interface: not started.
 
 ## How it looks
@@ -245,15 +245,24 @@ One TypeScript file connects another agent, from "just show its sessions" to a f
 - [Reference](docs/providers.md) of every field, operation and event
 - [Example plugins](examples/README.md) with an invented agent, so trying costs nothing
 
-### 2. An interface of your own: possible, the tools are being built
+### 2. An interface of your own: works now
 
-You do not have to like the meadow or the sidebar. The core and the web client are separate: the core imports nothing from the client, and our client has no secret door. It uses only API v1 (HTTP and one WebSocket), pairs with its own key like any other interface, and gets no special rights. So a completely different interface can be built from zero, by hand or with AI.
+You do not have to like the meadow or the sidebar. The core and the web client are separate: the core imports nothing from the client, and our client has no secret door. It uses only API v1 (HTTP and one WebSocket), pairs with its own key like any other interface, and gets no special rights. So you can build a completely different interface from zero, by hand or with AI.
 
-What exists: the shapes of all data, as JSON Schema, in [`packages/contract/schema/v1.json`](packages/contract/schema/v1.json). Within v1 they change only by additions.
+```sh
+agent-hub interface create ~/my-interface      # a working example, the library, the guide
+agent-hub interface set ~/my-interface/site    # the hub shows this folder
+agent-hub restart
+```
 
-What is being built: a reference of all routes, a small client library, a setting that makes the hub serve your interface's folder, an example and a guide. Until then you would have to learn the routes and the sign-in from the code of [`packages/core/src/api`](packages/core/src/api) and [`packages/web/src/api`](packages/web/src/api).
+The hub then opens your page at its own address. No npm, no build and no network are needed. `/?ui=standard` always brings the standard interface back.
 
-<!-- PLACE FOR A LINK: docs/interface/ (the guide to an interface of one's own, FB-106). Add it here when it exists. -->
+- [Guide](docs/interface/README.md): from an empty folder to a page in ten minutes, then live data, conversations, messages, approvals, files, the phone, and programs without a browser
+- [Brief for an AI](docs/interface/AI-BRIEF.md): lies in the new folder as `AGENTS.md`, so an AI opened there knows the rules
+- [Reference](docs/interface/reference.md) of every route, command and event, also as [OpenAPI](packages/contract/schema/openapi.json). The core is tested against it. Within v1 it changes only by additions
+- [Example](examples/interface-minimal/app.js): a "duty board", who waits for you and who is working
+
+An interface has all your rights in the hub. Use only one that you or your AI wrote, or whose code you have read.
 
 Changing only a theme or the meadow means editing our web client: see [its README](packages/web/README.md).
 
