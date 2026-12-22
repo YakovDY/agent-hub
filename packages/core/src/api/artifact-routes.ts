@@ -91,7 +91,7 @@ export function serveFile(
 export function registerArtifactRoutes(app: FastifyInstance, ctx: ApiContext): void {
   app.get<{ Params: { sessionId: string } }>(
     "/api/v1/sessions/:sessionId/artifacts",
-    { onRequest: requireToken(ctx.auth.tokens) },
+    { onRequest: requireToken(ctx) },
     async (request): Promise<ArtifactList> => {
       try {
         return { items: await ctx.artifacts.list(request.params.sessionId) };
@@ -103,7 +103,7 @@ export function registerArtifactRoutes(app: FastifyInstance, ctx: ApiContext): v
 
   app.get<{ Params: { artifactId: string }; Querystring: Record<string, unknown> }>(
     "/api/v1/artifacts/:artifactId/content",
-    { onRequest: requireToken(ctx.auth.tokens) },
+    { onRequest: requireToken(ctx) },
     async (request, reply) => {
       const query = parseQuery(DownloadQuery, request.query);
       let file: ServedFile;
@@ -118,7 +118,7 @@ export function registerArtifactRoutes(app: FastifyInstance, ctx: ApiContext): v
 
   app.get<{ Params: { sessionId: string }; Querystring: Record<string, unknown> }>(
     "/api/v1/sessions/:sessionId/file",
-    { onRequest: requireToken(ctx.auth.tokens) },
+    { onRequest: requireToken(ctx) },
     async (request, reply) => {
       const query = parseQuery(FileQuery, request.query);
       let file: ServedFile;

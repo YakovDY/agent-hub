@@ -160,4 +160,15 @@ describe("planFor", () => {
     expect(plan.files).toEqual([...E2E_FILES]);
     expect(plan.gate).toEqual(["E01", "E02", "E03", "E04", "E06"]);
   });
+
+  it("maps the machines and the link to the providers suite", () => {
+    const plan = planFor([
+      "packages/provider-remote-core/src/link.ts",
+      "packages/core/src/domain/machines-store.ts",
+      "packages/core/src/api/machines-routes.ts",
+    ]);
+    expect(plan.all).toBe(false);
+    expect(plan.files).toEqual(["providers"]);
+    expect(plan.gate).toEqual([]);
+  });
 });

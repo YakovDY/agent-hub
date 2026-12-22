@@ -26,7 +26,7 @@ const LogQuery = z.object({
 export function registerWatchdogRoutes(app: FastifyInstance, ctx: ApiContext): void {
   app.get<{ Params: { sessionId: string }; Querystring: Record<string, unknown> }>(
     "/api/v1/sessions/:sessionId/watchdog",
-    { onRequest: requireToken(ctx.auth.tokens) },
+    { onRequest: requireToken(ctx) },
     async (request): Promise<WatchdogLogPage> => {
       const query = LogQuery.safeParse(request.query ?? {});
       if (!query.success) {

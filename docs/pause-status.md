@@ -40,7 +40,10 @@ Everything below is in `master` and runs on the user's hub; `main` equals `maste
 
 **Known limits:** a new version whose core exits at once is found after 150 s; `install.ps1` and the Windows switch have not run on Windows; publishing on GitHub needs `gh` signed in on this Mac (`brew install gh && gh auth login`).
 
-**Next, by the order confirmed 2026-12-21: FB-83 with FB-99, first stage only** (R1, R2 with the pairing from the hub's pages of FB-99, R3, R4, the label part of R7; the user answered to pause after it), then FB-94. Start only on the user's word; the prompt the user was given is in the conversation of 2026-12-22.
+**2026-12-22, running: FB-83 with FB-99, first stage only** (R1, R2, R3, R4 and the label part of R7; plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-83-stage-1.md`; stop after it, R5 to R8 and FB-94 only on the user's word). Guard: weekly cap 95%, until 18:00 at least 20% of the five-hour window stays free. Logs: `~/Library/Logs/agent-hub-overnight/fb83/`.
+- Done: Claude Code 2.1.355 supported, gate 54/54 (in two runs) and vitest e2e 188 of 189 with the last one 3 of 3 alone; local `main` = f65cf373 (not published).
+- Branches: `fb-83-int` is the joined code (R1, R2a, R2b with their reviews, the nonce commit of FB-99). `fb-83-r3` (foreign projects) and `fb-83-r7a` (web) are being built. Then: review of R3, R4 with its review, review of R7a, two temporary cores end to end, full gate, release.
+- Worktrees under `.claude/worktrees/` (`cc355`, `fb83-*`) go after the merge; the branches stay.
 
 **2026-12-21: FB-100 (command autocomplete anywhere in the message) and FB-101 (header of a chat from Історія) built, merged and accepted by the user** (`npm test` 4506, gate 54/54, vitest e2e 26 files / 125; in `master`, not in `main`).
 

@@ -49,7 +49,7 @@ export function registerUploadRoutes(app: FastifyInstance, ctx: ApiContext): voi
       if (request.method === "POST" && reply.statusCode >= 400) reply.header("connection", "close");
       return payload;
     });
-    const guards = [requireToken(ctx.auth.tokens), rateLimited(ctx.auth.limits.upload)];
+    const guards = [requireToken(ctx), rateLimited(ctx.auth.limits.upload)];
 
     scope.post<{ Querystring: Record<string, unknown> }>(
       UPLOAD_PATH,

@@ -15,6 +15,7 @@
 import { pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
 import type {
+  MachineLinkStatus,
   ProviderCapabilities,
   ProviderInfo,
   ProviderNotice,
@@ -69,6 +70,20 @@ const NO_VALUE_OPS: ReadonlySet<string> = new Set([
   "session.stop",
   "attention.answer",
 ]);
+
+/** FB-83: one instance of a plugin, added while the core runs (one machine, one instance). */
+export interface ProviderInstance {
+  specifier: string;
+  /** The provider id the instance must say hello with. */
+  instance: string;
+  /** The user's name for it (`ProviderInfo.machine.label`). */
+  label: string;
+  /** `welcome.options`, in place of `providerOptions`; may hold a key, never logged. */
+  options: Record<string, unknown>;
+}
+
+/** What an instance is called until its plugin says hello. */
+const INSTANCE_NAME = "Agent Hub";
 
 /** A plugin op that failed: the plugin's own code, or one of the runtime's. */
 export class ProviderCallError extends Error {
@@ -232,6 +247,13 @@ interface Entry {
   id: string | null;
   /** A valid hello whose id is not decided yet. */
   pendingId: string | null;
+  /** FB-83: set for an instance (`addInstance`); its options and its name. */
+  instance: ProviderInstance | null;
+  /** First-party package with `machine`: it reports `link.changed`. */
+  machine: boolean;
+  link: MachineLinkStatus | null;
+  /** Taken out by `removeInstance`: it only still answers its `stop`. */
+  removed: boolean;
   protocol: 1 | 2 | null;
   name: string | null;
   manifest: Manifest | null;
@@ -321,6 +343,8 @@ export class ProviderRuntime {
   private stopping = false;
   private muted = false;
   private initialized = false;
+  private workersStarted = false;
+  private nextIndex = 0;
 
   constructor(options: RuntimeOptions) {
     this.options = options;
@@ -339,6 +363,7 @@ export class ProviderRuntime {
     });
     let unprefixedGranted = false;
     options.specifiers.forEach((specifier, index) => {
+      this.nextIndex = index + 1;
       const builtin = options.builtins?.[specifier] ?? null;
       const entry = this.newEntry(index, specifier, builtin ? "builtin" : "worker");
       if (builtin) {
@@ -349,26 +374,156 @@ export class ProviderRuntime {
         entry.state = builtin.state;
         entry.capabilities = builtin.capabilities;
       } else {
-        try {
-          const resolved = resolveProvider(specifier, {
-            hubPackagesDir: options.hubPackagesDir,
-            resolveModule: options.resolveModule,
-          });
-          entry.resolved = resolved;
-          if (resolved.firstParty) {
-            entry.transport = "inline";
-            entry.required = resolved.meta.required === true;
-            if (resolved.meta.unprefixedIds === true && !unprefixedGranted) {
-              unprefixedGranted = true;
-              entry.unprefixed = true;
-            }
+        this.resolveEntry(entry);
+        const resolved = entry.resolved;
+        if (resolved?.firstParty && resolved.meta.transport !== "worker") {
+          entry.transport = "inline";
+          entry.required = resolved.meta.required === true;
+          if (resolved.meta.unprefixedIds === true && !unprefixedGranted) {
+            unprefixedGranted = true;
+            entry.unprefixed = true;
           }
-        } catch {
-          entry.resolveFailed = true;
         }
       }
       this.entries.push(entry);
     });
+  }
+
+  private resolveEntry(entry: Entry): void {
+    try {
+      entry.resolved = resolveProvider(entry.specifier, {
+        hubPackagesDir: this.options.hubPackagesDir,
+        resolveModule: this.options.resolveModule,
+      });
+      entry.machine = entry.resolved.meta.machine === true;
+    } catch {
+      entry.resolveFailed = true;
+    }
+  }
+
+  // --- instances (FB-83) -----------------------------------------------------------------
+
+  /** Adds one instance of a plugin, in a worker; false when its id is already in use. */
+  addInstance(spec: ProviderInstance): boolean {
+    const id = spec.instance;
+    const taken =
+      id === RESERVED_ID ||
+      this.entries.some((other) => (other.instance?.instance ?? other.id) === id);
+    if (taken) {
+      this.log.warn("provider_instance_refused", { provider: id, reason: "id_taken" });
+      return false;
+    }
+    const entry = this.newEntry(this.nextIndex, spec.specifier, "worker");
+    this.nextIndex += 1;
+    entry.instance = spec;
+    this.resolveEntry(entry);
+    this.entries.push(entry);
+    if (entry.resolveFailed) {
+      if (this.initialized) this.switchOff(entry, "resolve_failed");
+    } else if (this.workersStarted && !this.stopping) {
+      this.spawn(entry);
+    }
+    this.publish(entry);
+    return true;
+  }
+
+  private findInstance(id: string): Entry | undefined {
+    return this.entries.find((entry) => entry.instance?.instance === id);
+  }
+
+  /** Stops and forgets an instance: its sessions go asleep, its unwritten storage is dropped. */
+  async removeInstance(id: string): Promise<boolean> {
+    const entry = this.findInstance(id);
+    if (!entry) return false;
+    // Everything the core sees ends here, before the first await: the id is free at once.
+    this.entries.splice(this.entries.indexOf(entry), 1);
+    entry.removed = true;
+    const wasOn = !entry.off && entry.id !== null;
+    for (const timer of [entry.timer, entry.restartTimer, entry.storageTimer]) {
+      if (timer) clearTimeout(timer);
+    }
+    entry.timer = entry.restartTimer = entry.storageTimer = null;
+    entry.storageQueue = new Map();
+    this.stopHealth(entry);
+    this.failPending(entry, "gone");
+    entry.sessions.clear();
+    if (wasOn) this.options.onOff(id);
+    if (wasOn && entry.worker) {
+      await this.callEntry(entry, "stop", { graceMs: STOP_GRACE_MS }, STOP_GRACE_MS).catch(
+        () => undefined,
+      );
+    }
+    entry.off = true;
+    entry.gen += 1;
+    this.failPending(entry, "gone");
+    await entry.worker?.terminate();
+    return true;
+  }
+
+  /**
+   * Try again now. A live instance gets `reconcile {wake}`; one that was switched off (a crash
+   * loop, a bad hello) is started from new.
+   */
+  async reconnectInstance(id: string): Promise<boolean> {
+    const entry = this.findInstance(id);
+    if (!entry?.instance) return false;
+    if (entry.off) {
+      // Replaced in one step, so a removal meanwhile finds the new entry.
+      const spec = entry.instance;
+      const old = this.removeInstance(id);
+      const added = this.addInstance(spec);
+      await old;
+      return added;
+    }
+    if (entry.restartTimer) {
+      clearTimeout(entry.restartTimer);
+      entry.restartTimer = null;
+      this.spawn(entry);
+      return true;
+    }
+    if (entry.id !== null && !entry.awaitingHello) {
+      await this.callEntry(entry, "reconcile", { trigger: "wake", budgetMs: 1000 }, 2000).catch(
+        () => undefined,
+      );
+    }
+    return true;
+  }
+
+  setInstanceLabel(id: string, label: string): void {
+    const entry = this.findInstance(id);
+    if (!entry?.instance) return;
+    entry.instance = { ...entry.instance, label };
+    this.publish(entry);
+  }
+
+  /** Every id a new instance must not take. */
+  takenIds(): string[] {
+    const ids = this.entries.flatMap((entry) => {
+      const id = entry.instance?.instance ?? entry.id ?? entry.pendingId;
+      return id === null ? [] : [id];
+    });
+    return [RESERVED_ID, ...ids];
+  }
+
+  /** The link of a machine instance as `ProviderInfo` shows it; null for anything else. */
+  private machineOf(entry: Entry): ProviderInfo["machine"] | null {
+    if (!entry.instance || !entry.machine) return null;
+    const status: MachineLinkStatus = entry.link ?? {
+      link: "connecting",
+      since: new Date(entry.createdAt).toISOString(),
+      lastSeenAt: null,
+      version: null,
+      os: null,
+    };
+    // A plugin that is not running cannot report: its link is what the runtime knows.
+    const live = status.link === "online" || status.link === "connecting";
+    const link =
+      live && entry.state === "off"
+        ? "offline"
+        : live && entry.state === "restarting"
+          ? "connecting"
+          : status.link;
+    return { ...status, link, label: entry.instance.label };
   }
 
   private newEntry(index: number, specifier: string, transport: Transport): Entry {
@@ -383,6 +538,10 @@ export class ProviderRuntime {
       unprefixed: false,
       id: null,
       pendingId: null,
+      instance: null,
+      machine: false,
+      link: null,
+      removed: false,
       protocol: null,
       name: null,
       manifest: null,
@@ -582,6 +741,7 @@ export class ProviderRuntime {
   /** Starts every worker and returns at once (a plugin never delays the core). */
   startWorkers(): void {
     this.init();
+    this.workersStarted = true;
     for (const entry of this.entries) {
       if (entry.transport === "worker" && !entry.off) this.spawn(entry);
     }
@@ -661,7 +821,10 @@ export class ProviderRuntime {
       import.meta.url,
     );
     const worker = new Worker(url, {
-      workerData: { path: resolved.modulePath },
+      workerData: {
+        path: resolved.modulePath,
+        ...(entry.instance ? { instance: entry.instance.instance } : {}),
+      },
       stdout: true,
       stderr: true,
     });
@@ -698,6 +861,10 @@ export class ProviderRuntime {
 
   private onExit(entry: Entry, gen: number): void {
     if (entry.gen !== gen || this.stopping || entry.off) return;
+    if (entry.removed) {
+      this.failPending(entry, "gone");
+      return;
+    }
     if (entry.protocol === 2 && entry.id !== null) {
       this.crash(entry, entry.errored ? "error" : "exit");
     } else {
@@ -791,6 +958,7 @@ export class ProviderRuntime {
       this.onResult(entry, message);
       return;
     }
+    if (entry.removed) return;
     // A hook admitted before the ingress closed still stores its session's last state, and a
     // host that ends while the core shuts down still deletes its record (an inline plugin's
     // `storage.put`/`storage.delete` apply until `stop()` flushes them).
@@ -882,6 +1050,10 @@ export class ProviderRuntime {
       entry.protocol = 1;
       entry.name = hello.data.name;
     }
+    if (entry.instance && id !== entry.instance.instance) {
+      this.switchOff(entry, "bad_hello");
+      return;
+    }
     if (entry.id !== null) {
       // A restarted worker says hello again: it must be the same plugin.
       if (id !== entry.id || entry.protocol !== 2) {
@@ -890,6 +1062,15 @@ export class ProviderRuntime {
       }
       this.publish(entry);
       this.afterAccepted(entry);
+      return;
+    }
+    // An instance's id was fixed when it was added: it waits for nobody and nobody waits for it.
+    if (entry.instance) {
+      if (this.entries.some((other) => other !== entry && !other.off && other.id === id)) {
+        this.switchOff(entry, "id_taken", id);
+      } else {
+        this.accept(entry, id);
+      }
       return;
     }
     // The id is decided in the order of `providers`, so a duplicate is won by the earlier entry
@@ -912,12 +1093,14 @@ export class ProviderRuntime {
 
   private settlePass(considered: (entry: Entry) => boolean): void {
     for (const entry of this.entries) {
-      if (!considered(entry) || entry.off || entry.id !== null) continue;
+      if (!considered(entry) || entry.instance || entry.off || entry.id !== null) continue;
       const id = entry.pendingId;
       if (id === null) return; // no hello yet: every later entry waits for it
       const taken =
         (id === RESERVED_ID && !entry.unprefixed) ||
-        this.entries.some((other) => other !== entry && !other.off && other.id === id);
+        this.entries.some(
+          (other) => other !== entry && !other.off && (other.instance?.instance ?? other.id) === id,
+        );
       if (taken) {
         this.switchOff(entry, "id_taken", id);
         continue;
@@ -969,12 +1152,17 @@ export class ProviderRuntime {
       api: 2,
       coreVersion: this.options.coreVersion,
       locale: this.options.locale ?? "uk",
-      projects: this.options.projects().map((project) => ({ ...project })),
-      options: this.options.providerOptions[entry.id] ?? {},
+      projects: this.projectsFor(entry),
+      options: entry.instance?.options ?? this.options.providerOptions[entry.id] ?? {},
       storage,
     });
     this.sendSeed(entry);
     if (entry.transport === "worker") void this.runStart(entry, entry.gen);
+  }
+
+  /** A machine never hears of this computer's projects; its own are its business (R3). */
+  private projectsFor(entry: Entry): ProjectInfo[] {
+    return entry.machine ? [] : this.options.projects().map((project) => ({ ...project }));
   }
 
   /** P4b-1: the plugin's own stored sessions in chunks of at most `batchItems`; `done` on the last. */
@@ -1054,6 +1242,9 @@ export class ProviderRuntime {
     if (entry.id !== null) {
       entry.sessions.clear();
       this.options.onOff(entry.id);
+      this.publish(entry);
+    } else if (entry.instance) {
+      // It is listed before it says hello, so its end shows too.
       this.publish(entry);
     }
     this.settle();
@@ -1160,6 +1351,19 @@ export class ProviderRuntime {
       case "storage.delete":
         this.storageDelete(entry, data.key as string);
         return;
+      case "link.changed": {
+        if (!entry.machine) {
+          this.invalid(entry, ev);
+          return;
+        }
+        const status = data as unknown as MachineLinkStatus;
+        if (entry.link?.link !== status.link) {
+          this.log.info("machine_link", { provider: id, link: status.link });
+        }
+        entry.link = status;
+        this.publish(entry);
+        return;
+      }
       case "load.sample":
         entry.loadCpuMs += data.cpuMs as number;
         return;
@@ -1539,10 +1743,9 @@ export class ProviderRuntime {
   /** The projects changed: markers are matched again and every plugin hears `projects.set`. */
   projectsChanged(): void {
     this.matcher.invalidate();
-    const projects = this.options.projects().map((project) => ({ ...project }));
     for (const entry of this.entries) {
       if (entry.protocol === 2 && !entry.off && entry.id !== null) {
-        this.sendNote(entry, "projects.set", { projects });
+        this.sendNote(entry, "projects.set", { projects: this.projectsFor(entry) });
       }
     }
   }
@@ -1600,10 +1803,14 @@ export class ProviderRuntime {
 
   private infoOf(entry: Entry): ProviderInfo | null {
     if (entry.builtin) return { ...entry.builtin, state: entry.state };
-    if (entry.id === null || entry.name === null) return null;
+    const id = entry.id ?? entry.instance?.instance ?? null;
+    const name = entry.name ?? (entry.instance ? INSTANCE_NAME : null);
+    if (id === null || name === null) return null;
+    const machine = this.machineOf(entry);
     return {
-      id: entry.id,
-      name: entry.name,
+      id,
+      name,
+      ...(machine ? { machine } : {}),
       version: entry.manifest?.version ?? "1",
       state: entry.state,
       capabilities: entry.capabilities,
@@ -1613,7 +1820,7 @@ export class ProviderRuntime {
   }
 
   private publish(entry: Entry): void {
-    const info = this.infoOf(entry);
+    const info = entry.removed ? null : this.infoOf(entry);
     if (info) this.options.onProviderUpdated?.(info);
   }
 
@@ -1631,7 +1838,7 @@ export class ProviderRuntime {
   adminInfo(): AdminProviderRow[] {
     return this.entries.map((entry) => ({
       index: entry.index,
-      id: entry.id ?? entry.pendingId,
+      id: entry.id ?? entry.pendingId ?? entry.instance?.instance ?? null,
       name: entry.name,
       version: entry.builtin
         ? entry.builtin.version

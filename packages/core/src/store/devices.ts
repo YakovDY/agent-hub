@@ -1,6 +1,7 @@
 import {
   type Device,
   type DeviceOrigin,
+  type DeviceRole,
   deviceKindOf,
   type FormFactor,
   type PublicKeyJwk,
@@ -20,6 +21,8 @@ export interface DeviceRow {
   formFactor: FormFactor;
   /** True while a push subscription row exists for the device (AD-75). */
   push: boolean;
+  /** FB-83 (AD-121); absent on insert means `person`. */
+  role?: DeviceRole;
 }
 
 interface RawDeviceRow {
@@ -32,6 +35,7 @@ interface RawDeviceRow {
   origin: DeviceOrigin;
   form_factor: FormFactor;
   has_push: number;
+  role: string;
 }
 
 /** Every device query selects the row plus whether a push subscription exists. */
@@ -49,6 +53,8 @@ function fromRaw(raw: RawDeviceRow): DeviceRow {
     origin: raw.origin,
     formFactor: raw.form_factor,
     push: raw.has_push === 1,
+    // Anything but the two known roles gets the lesser one.
+    role: raw.role === "person" ? "person" : "core",
   };
 }
 
@@ -64,12 +70,13 @@ export function toWireDevice(row: DeviceRow, current: boolean): Device {
     formFactor: row.formFactor,
     kind: deviceKindOf(row.origin, row.formFactor),
     push: row.push ? "on" : "off",
+    ...(row.role === "core" ? { role: "core" as const } : {}),
   };
 }
 
 export function insertDevice(db: Db, row: DeviceRow): void {
   db.prepare(
-    "INSERT INTO devices (id, name, public_key_jwk, key_thumbprint, created_at, last_seen_at, origin, form_factor) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO devices (id, name, public_key_jwk, key_thumbprint, created_at, last_seen_at, origin, form_factor, role) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
   ).run(
     row.id,
     row.name,
@@ -79,6 +86,7 @@ export function insertDevice(db: Db, row: DeviceRow): void {
     row.lastSeenAt,
     row.origin,
     row.formFactor,
+    row.role ?? "person",
   );
 }
 
@@ -92,6 +100,20 @@ export function getDeviceByThumbprint(db: Db, thumbprint: string): DeviceRow | n
     | RawDeviceRow
     | undefined;
   return raw ? fromRaw(raw) : null;
+}
+
+/** The device's role, or null when it is not paired (FB-83; read on every request). */
+export function deviceRole(db: Db, id: string): DeviceRole | null {
+  const raw = db.prepare("SELECT role FROM devices WHERE id = ?").get(id) as
+    | { role: string }
+    | undefined;
+  if (!raw) return null;
+  return raw.role === "person" ? "person" : "core";
+}
+
+/** Whether a person ever has a device here who could confirm a pair request (FB-99). */
+export function hasPersonDevice(db: Db): boolean {
+  return db.prepare("SELECT 1 AS x FROM devices WHERE role = 'person' LIMIT 1").get() !== undefined;
 }
 
 /** All devices, oldest first. */

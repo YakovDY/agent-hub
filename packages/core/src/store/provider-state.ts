@@ -45,3 +45,8 @@ export function putProviderState(
 export function deleteProviderState(db: Db, provider: string, key: string): void {
   db.prepare("DELETE FROM provider_state WHERE provider = ? AND key = ?").run(provider, key);
 }
+
+/** Every key of `provider` (a removed machine). */
+export function deleteAllProviderState(db: Db, provider: string): void {
+  db.prepare("DELETE FROM provider_state WHERE provider = ?").run(provider);
+}

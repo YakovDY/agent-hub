@@ -45,6 +45,8 @@ export interface HomePaths {
   uploads: string;
   /** Token a core presents in its `hello` to a session host (0600, AD-44). */
   hostToken: string;
+  /** FB-83: one file per machine (another hub), each with a device key (dir 0700). */
+  machines: string;
 }
 
 export function expandHome(path: string): string {
@@ -87,5 +89,6 @@ export function homePaths(home: string): HomePaths {
     hosts: join(home, "hosts"),
     uploads: join(home, "uploads"),
     hostToken: join(home, "host.token"),
+    machines: join(home, "machines"),
   };
 }

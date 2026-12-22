@@ -28,3 +28,32 @@ export class TokenBucket {
     return true;
   }
 }
+
+/** One bucket per source (an address), so one computer cannot use up what others share. */
+export class SourceBuckets {
+  private readonly buckets = new Map<string, TokenBucket>();
+  private readonly options: { capacity: number; windowMs?: number; now: () => number };
+  private readonly maxSources: number;
+
+  constructor(options: {
+    capacity: number;
+    windowMs?: number;
+    now: () => number;
+    maxSources?: number;
+  }) {
+    this.options = options;
+    this.maxSources = options.maxSources ?? 256;
+  }
+
+  take(source: string): boolean {
+    const bucket = this.buckets.get(source) ?? new TokenBucket(this.options);
+    // Kept in the order of use; the longest unused one goes first.
+    this.buckets.delete(source);
+    this.buckets.set(source, bucket);
+    for (const oldest of this.buckets.keys()) {
+      if (this.buckets.size <= this.maxSources) break;
+      this.buckets.delete(oldest);
+    }
+    return bucket.take();
+  }
+}

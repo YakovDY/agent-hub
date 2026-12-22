@@ -232,6 +232,18 @@ export interface TestApiOptions {
   listModels?: RawProjectModels | null;
   /** FB-49 P8: the usage service behind the usage route and `providers.refreshUsage`. */
   usage?: NonNullable<ApiContext["usage"]>;
+  /** FB-83: what a `core` device must not see (default: nothing). */
+  foreign?: NonNullable<ApiContext["foreign"]>;
+  /** FB-83: called for every registered route. */
+  onRoute?: NonNullable<ApiContext["onRoute"]>;
+  /** FB-99: replaces the fixed test `Meta` (for a value that changes while it runs). */
+  meta?: () => Meta;
+  /** FB-99: the service behind `GET /remote` and `remote.*`. */
+  remote?: NonNullable<ApiContext["remote"]>;
+  /** FB-83: the service behind `/machines*` and `machines.*`. */
+  machines?: NonNullable<ApiContext["machines"]>;
+  /** FB-49 P6: the launch candidates route. */
+  launch?: NonNullable<ApiContext["launch"]>;
   /** FB-64: the update service behind `GET /updates` and `updates.*`. */
   updates?: NonNullable<ApiContext["updates"]>;
   /** FB-49 P11: the session context route's reader. */
@@ -609,7 +621,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
   modelsRef = models;
   let port = FAKE_API_PORT;
   const app = await buildApi({
-    meta: () => meta,
+    meta: options.meta ?? (() => meta),
     log: capture,
     webDist: options.webDist ?? join(dir, "no-web"),
     db,
@@ -650,6 +662,11 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     models,
     artifacts,
     uploads,
+    ...(options.foreign ? { foreign: options.foreign } : {}),
+    ...(options.onRoute ? { onRoute: options.onRoute } : {}),
+    ...(options.remote ? { remote: options.remote } : {}),
+    ...(options.machines ? { machines: options.machines } : {}),
+    ...(options.launch ? { launch: options.launch } : {}),
     ...(options.usage ? { usage: options.usage } : {}),
     ...(options.updates ? { updates: options.updates } : {}),
     ...(options.sessionContext ? { sessionContext: options.sessionContext } : {}),

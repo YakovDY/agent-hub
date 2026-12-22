@@ -32,7 +32,7 @@ function providerOf(query: { provider?: string }): string | undefined {
 export function registerProjectCommandsRoute(app: FastifyInstance, ctx: ApiContext): void {
   app.get<{ Params: { projectId: string }; Querystring: { refresh?: string; provider?: string } }>(
     "/api/v1/projects/:projectId/commands",
-    { onRequest: requireToken(ctx.auth.tokens) },
+    { onRequest: requireToken(ctx) },
     async (request): Promise<SessionCommands> => {
       const project = getProject(ctx.db, request.params.projectId);
       if (project === null) throw new ApiError(404, ErrorCodes.projectNotFound, "Unknown project.");
@@ -56,7 +56,7 @@ export function registerProjectCommandsRoute(app: FastifyInstance, ctx: ApiConte
 export function registerProjectModelsRoute(app: FastifyInstance, ctx: ApiContext): void {
   app.get<{ Params: { projectId: string }; Querystring: { refresh?: string; provider?: string } }>(
     "/api/v1/projects/:projectId/models",
-    { onRequest: requireToken(ctx.auth.tokens) },
+    { onRequest: requireToken(ctx) },
     async (request): Promise<ProjectModels> => {
       const project = getProject(ctx.db, request.params.projectId);
       if (project === null) throw new ApiError(404, ErrorCodes.projectNotFound, "Unknown project.");
@@ -80,12 +80,16 @@ export function registerProjectLaunchRoute(app: FastifyInstance, ctx: ApiContext
   if (!launch) return;
   app.get<{ Params: { projectId: string } }>(
     "/api/v1/projects/:projectId/launch",
-    { onRequest: requireToken(ctx.auth.tokens) },
+    { onRequest: requireToken(ctx) },
     async (request): Promise<ProjectLaunch> => {
       if (getProject(ctx.db, request.params.projectId) === null) {
         throw new ApiError(404, ErrorCodes.projectNotFound, "Unknown project.");
       }
-      return launch.candidates(request.params.projectId);
+      const found = await launch.candidates(request.params.projectId);
+      const foreign = request.deviceRole === "core" ? ctx.foreign : undefined;
+      return foreign
+        ? { providers: found.providers.filter((it) => !foreign.provider(it.provider)) }
+        : found;
     },
   );
 }

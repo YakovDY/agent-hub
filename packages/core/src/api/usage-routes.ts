@@ -22,7 +22,7 @@ export function registerUsageRoutes(app: FastifyInstance, ctx: ApiContext): void
   if (!usage) return;
   app.get<{ Params: { provider: string } }>(
     "/api/v1/providers/:provider/usage",
-    { onRequest: requireToken(ctx.auth.tokens) },
+    { onRequest: requireToken(ctx) },
     async (request): Promise<UsageSnapshot> => {
       const snapshot = usage.has(request.params.provider)
         ? usage.get(request.params.provider)

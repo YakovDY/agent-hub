@@ -12,7 +12,7 @@ import type { ApiContext } from "./server.ts";
 export function registerMetricsRoute(app: FastifyInstance, ctx: ApiContext): void {
   app.get<{ Querystring: Record<string, unknown> }>(
     "/api/v1/metrics/weekly",
-    { onRequest: requireToken(ctx.auth.tokens) },
+    { onRequest: requireToken(ctx) },
     async (request): Promise<WeeklyMetrics> => {
       const raw = request.query?.week;
       if (raw !== undefined && typeof raw !== "string") {
@@ -29,7 +29,7 @@ export function registerMetricsRoute(app: FastifyInstance, ctx: ApiContext): voi
   /** `GET /api/v1/metrics/trend?weeks=8` (FB-74): 1…52 weeks, default 8; else 400 `bad_request`. */
   app.get<{ Querystring: Record<string, unknown> }>(
     "/api/v1/metrics/trend",
-    { onRequest: requireToken(ctx.auth.tokens) },
+    { onRequest: requireToken(ctx) },
     async (request): Promise<TrendMetrics> => {
       const raw = request.query?.weeks;
       let weeks = 8;

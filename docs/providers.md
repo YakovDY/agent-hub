@@ -53,6 +53,7 @@ Three levels; a lower level can only narrow a higher one: plugin (`manifest.capa
 | `attention` (`permission`, `question`) | approval and question cards, the badge, push notifications; a request of a kind you do not declare is dropped |
 | `subagents` | the subagent line and tree; without `watchdog` a subagent is never called silent or stuck |
 | `subagents.watchdog.signs` | the silence watchdog; `signs` lists which signs of life the plugin reports (`event`, `output`, `cpu`), others are dropped. Without `cpu` a subagent is never flagged while a tool is open (the hub cannot tell a long tool from a stuck one) |
+| `subagents.reported` | the same tree with your own watchdog's verdicts (`subagent.report`); never together with `subagents.watchdog` |
 | `commands` | composer autocomplete |
 | `models` (`effort`, `switchRunning`) | the model and effort pickers (launch form, chat chip); `switchRunning` allows changing them in a running session. An empty or absent list hides the pickers |
 | `uploads` (`images`, `files`) | the attach, drop and paste controls and the accept list |
@@ -85,6 +86,9 @@ Every message is JSON only (no functions, `Date`, `Buffer`). Session ids inside 
 | `session.setModel` | `{sessionId, model?, effort?}` to the applied `{model?, effort?}` | `models.switchRunning` | 5 s |
 | `session.forget` (note) | `{sessionId}`: the user removed it in the hub | always | one-way |
 | `attention.answer` | `{key, behavior, message?, answers?, suggestionId?, rev?}` to `{}`, `{gone: {code, resolvedBy}}` or `{failed: {why}}` | `attention` | 10 s |
+| `attention.detail` | `{key, rev?}` to `{detail}` or `{gone: true}` | `attention` (only for `onDemand` requests) | 10 s |
+| `subagent.ask` | `{sessionId, agentId}` to `{delivery, messageId}` | `subagents.reported` | `hostCommandTimeoutMs` |
+| `subagent.falseAlarm` | `{sessionId, agentId, episodeId, value}` to `{}` | `subagents.reported` | 10 s |
 | `conversation.page` | `{sessionId, agentId?, before?, after?, limit}` to a `ConversationPage` | `conversation` | 10 s |
 | `conversation.outline` | `{sessionId, q?}` to a `ConversationOutline` | `conversation.outline` | 10 s |
 | `conversation.watch` (note) | `{sessionId, on}` | `conversation.live` | one-way |
@@ -109,7 +113,8 @@ When the Mac wakes, the hub sends `reconcile {trigger: "wake", budgetMs}` to eve
 | `turn.started` / `turn.ended` | `{sessionId, at, promptHash?}` | see [Turns](#turns) |
 | `subagent.upsert` | `{sessionId, agentId, agentType?, shape?, parentToolUseId?, state: running\|finished, endReason?, openTool?}` | see [Subagents](#subagents) |
 | `subagent.sign` | `{sessionId, agentId, kind: event\|output\|cpu, at, toolBusy?}` | same |
-| `attention.open` | `{key, sessionId, agentId?, kind: permission\|question, toolName, toolUseId?, answerable, answerAtCode?, rev?, detail{inputText, suggestions[], questions[]}}` | see [Attention](#attention); the open request is the one place content is kept while open |
+| `subagent.report` | `{sessionId, summaries[], complete}` | only with `subagents.reported`; see [Subagents](#subagents) |
+| `attention.open` | `{key, sessionId, agentId?, kind: permission\|question, toolName, toolUseId?, answerable, answerAtCode?, rev?, detail{inputText, suggestions[], questions[]} \| onDemand: true}` | see [Attention](#attention); exactly one of `detail` and `onDemand`. An open request with `detail` is the one place content is kept while open |
 | `attention.update` | `{key, answerable?, answerAtCode?}` | same |
 | `attention.resolved` | `{key, by: elsewhere\|gone}` | same |
 | `conversation.changed` | `{sessionId, agentId?, reset?}` | a nudge only; the hub then calls `conversation.page{after}` |
@@ -134,6 +139,8 @@ An event the hub understands but may not apply (an undeclared capability, an unk
 6. `rev` (optional, at most 64 characters, opaque) names the revision of the content under a key. The hub keeps it as long as the request is open and echoes it as `rev` in the `attention.answer` of that request (nothing is added when you sent none). It is part of what makes a request "the same content": another `rev` under the same key ends the old request and opens a new one. Refuse an answer whose `rev` is not the one you hold now with `ProviderError("bad_request", ...)`: the answer is not delivered and the request stays open.
 7. When the session ends or goes asleep, your plugin crashes or is switched off, or you withdraw the capability, the hub ends the open requests `gone`. After a plugin or core restart send the ones the agent still holds: the same key and content open again under the same id.
 
+**Content on demand.** `onDemand: true` instead of `detail` keeps the content on your side: the hub writes none of it to its database or log. `rev` is then required and is, under its `key`, the request's whole identity: change it whenever the content changes. When a client reads the request or answers it, the hub calls `attention.detail {key, rev}` (10 s). Answer `{detail}` (the shape of `attention.open`), or `{gone: true}` when you no longer hold that key with that `rev` (the request ends `gone`). Nothing is cached between calls. When the detail does not come (an error or a timeout) a read answers 503 and an answer is refused with 503; the request stays open. The answer is only sent if the same request is still open once the detail has come, and it carries the `rev`: refuse a stale one as in rule 6.
+
 Limits: 100 open requests per plugin; `key`, ids 200 characters; `toolName` 256; 20 suggestions; 10 questions with 20 options. `inputText` is shown up to 64 KiB and marked as cut beyond it.
 
 ### Files of a launch
@@ -149,6 +156,8 @@ With `subagents.watchdog` the hub runs the silence clock: no sign of life for `w
 The status ask arrives as `session.message` with `origin: "watchdog"` and a fixed text, only when you declare `message` and the session's `steer.message` is true.
 
 Limits: 200 running subagents per session, 1000 per plugin.
+
+**Your own watchdog (`subagents.reported`).** An agent that clocks its subagents itself (a hub on another computer, say) declares `subagents: {reported: true}`, never together with `watchdog`, and sends finished verdicts as `subagent.report {sessionId, summaries[], complete}`. A summary has the fields of the API's `SubagentSummary` without `sessionId` and `projectId`, which the hub adds. `complete: true` replaces what the hub holds for that session, `false` adds to it by `agentId`; at most 500 per event, 500 held per session and the running limits above. An `episodeId` has the hub's own form (`epi_` and a ULID), else the event is refused. The hub shows them and nothing else: no clock, no automatic ask, no watchdog log, no metrics, memory only, so send the list again after a restart. `subagent.upsert` and `subagent.sign` are dropped. A summary that a `complete` report leaves out, or whose session ends or goes asleep, is shown finished once and dropped; when the plugin goes off or withdraws the capability, all of them go. The user's status ask reaches you as `subagent.ask {sessionId, agentId}` (return `{delivery, messageId}`; refuse with a `refused` result, e.g. `ask_not_possible`) and a false-alarm mark as `subagent.falseAlarm {sessionId, agentId, episodeId, value}`; report the new verdict afterwards.
 
 ### Turns
 
@@ -198,7 +207,7 @@ Limits: one event at most 256 KiB, one result at most 8 MiB, strings in usage an
 
 - **Ids.** Your session ids match `^[A-Za-z0-9._-]{1,90}$`. The hub prefixes them with `<id>:`, and a plugin receives only its own sessions. An event that names a session another plugin owns is dropped.
 - **Projects.** `cwd` must be absolute: a POSIX path (`/Users/me/app`) or a Windows drive path (`C:\Users\me\app`, `C:/Users/me/app`), whichever OS the agent runs on; the same rule applies to every `cwd`, `root`, `projectRoot` and attachment `path` in the contract (`absolutePath` in `@agent-hub/contract`, pattern `^(?:/|[A-Za-z]:[\\/])`). UNC (`\\server\share`), device (`\\?\C:\x`) and drive-relative (`C:x`) paths are refused. Report the path as the agent knows it; do not convert separators or case, the core compares them per OS (case-insensitive with either separator on Windows only). The reference plugin only passes paths through. A session is admitted only when its `cwd` lies under exactly one registered project; anything else is dropped without a trace. You receive roots, ignored folders and active flags in `welcome` and `projects.set`.
-- **Privacy.** The hub's logs carry the provider id, the op or event name, a code and a duration, never arguments or values. Your plugin's stdout and stderr are discarded. Do not send prompts, replies or file contents anywhere; the only content the hub keeps from a plugin is an open attention request and what the user asked to see (conversation pages, which stay in memory).
+- **Privacy.** The hub's logs carry the provider id, the op or event name, a code and a duration, never arguments or values. Your plugin's stdout and stderr are discarded. Do not send prompts, replies or file contents anywhere; the only content the hub keeps from a plugin is an open attention request sent with its `detail` (never an `onDemand` one) and what the user asked to see (conversation pages, which stay in memory).
 - **Storage.** `storage.put {key, value}` and `storage.delete {key}` keep a small key-value store in the hub's database (write-behind, so your code stays synchronous), returned to you in `welcome.storage` after a restart. A value is JSON of at most 16 KiB; at most 1 MiB and 10 000 keys per plugin. **Metadata only** (counters, ids, timestamps): content found there is a defect. The reference plugin keeps a boot counter.
 - **Account data.** A usage panel shows the plan and the limits; never an e-mail address or an organisation.
 
@@ -224,6 +233,8 @@ In `config.json` (`~/.agent-hub/config.json`):
 ## 7. Lifecycle, restart and switch-off
 
 - **Load.** A first-party package of the hub (inside the hub's `packages/` with `agentHub.firstParty` in its `package.json`) runs inline in the core; every other plugin runs in a worker thread. Plugins start after the API is up and never delay the core.
+- **First-party package flags** (FB-83; ignored for every other package): `transport: "worker"` runs it in a worker all the same; `machine: true` lets it send `link.changed`, which fills `ProviderInfo.machine` (the label is the hub's own), and keeps this computer's projects from it; `ownsProjects: true` says its projects are paths of another computer (read from FB-83 R3 on).
+- **Instances** (FB-83). The core can run one package several times and add or remove a run while it works (`addInstance`, `removeInstance`): the worker reads its provider id from `workerData.instance`, must say hello with that id, and gets its own options in `welcome.options` instead of `providerOptions`. An instance switched off (a crash loop) is started again by "reconnect". The one instanced package is `@agent-hub/provider-remote-core`, one per file in `<state dir>/machines/`; it is never listed in `providers`.
 - **Start.** The worker sends `hello`; the hub validates the manifest and the version, answers with the `welcome` note, then `start` (10 s). After a core restart a plugin's sessions are asleep until it reports them again, so send the full picture after `welcome`: every open session, then its open requests, then its running subagents.
 - **Health.** The hub pings a worker every 30 s (5 s to answer); three misses count as a crash.
 - **Crash.** A v2 worker is restarted after 1 s, 5 s and 30 s, its sessions asleep meanwhile (state `restarting`). A fourth crash within 10 minutes switches it off with `crash_loop`.

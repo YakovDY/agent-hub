@@ -151,7 +151,7 @@ export type AskOutcome =
 /** What `markFalseAlarm` gives back. */
 export type MarkOutcome =
   | { ok: true; episodeId: string; falseAlarm: boolean }
-  | { ok: false; status: number; code: string };
+  | { ok: false; status: number; code: string; message?: string };
 
 /** One provider entry point: the time it runs at and the subagents and sessions it changed. */
 export interface WatchdogBatch {
@@ -244,7 +244,8 @@ export interface WatchdogApi {
     agentId: string,
     episodeId: string,
     value: boolean,
-  ): MarkOutcome;
+    /** A promise where another watchdog takes the mark (FB-83 reported subagents). */
+  ): MarkOutcome | Promise<MarkOutcome>;
 }
 
 export interface WatchdogCoreOptions {

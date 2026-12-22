@@ -90,6 +90,41 @@ describe("conversation routes", () => {
     return fixture;
   }
 
+  it("?after returns the items after that one, or the newest page as a reset (FB-83)", async () => {
+    liveFromFixture();
+    const whole = ConversationPage.parse((await conversation(LIVE)).body);
+    const anchor = whole.items.at(-3)?.itemId ?? "";
+    const next = ConversationPage.parse(
+      (await conversation(LIVE, `?after=${encodeURIComponent(anchor)}`)).body,
+    );
+    expect(next.items).toEqual(whole.items.slice(-2));
+    expect(next.headItemId).toBe(whole.headItemId);
+    expect(next.reset).not.toBe(true);
+    expect(next.session).toEqual(whole.session);
+
+    const gone = ConversationPage.parse((await conversation(LIVE, "?after=nowhere")).body);
+    expect(gone.reset).toBe(true);
+    // The newest page itself, so a reader that starts over has it at once.
+    expect(gone).toEqual({ ...whole, reset: true });
+    const gap = ConversationPage.parse(
+      (
+        await conversation(
+          LIVE,
+          `?limit=2&after=${encodeURIComponent(whole.items[0]?.itemId ?? "")}`,
+        )
+      ).body,
+    );
+    expect([gap.reset, gap.items]).toEqual([true, whole.items.slice(-2)]);
+    expect(gap.olderCursor).not.toBeNull();
+    expectError(
+      await get(`/api/v1/sessions/${LIVE}/subagents/x/conversation?after=${anchor}`),
+      400,
+      "bad_request",
+    );
+    expectError(await conversation(LIVE, `?after=${anchor}&before=x`), 400, "bad_request");
+    expectError(await conversation(HISTORY_ONLY, `?after=${anchor}`), 404, "session_not_found");
+  });
+
   it("reads a roster session's page: items in transcript order, contract-valid, head and live", async () => {
     const fixture = liveFromFixture();
     const response = await conversation(LIVE);

@@ -23,7 +23,7 @@ const FAILURE: Record<FolderFailure, { status: number; message: string }> = {
 export function registerFoldersRoute(app: FastifyInstance, ctx: ApiContext): void {
   app.get<{ Querystring: { path?: string; hidden?: string } }>(
     "/api/v1/folders",
-    { onRequest: requireToken(ctx.auth.tokens) },
+    { onRequest: requireToken(ctx) },
     async (request): Promise<FolderListing> => {
       const { path } = request.query as { path?: string | string[] };
       // `?path=/a&path=/b` arrives as an array.

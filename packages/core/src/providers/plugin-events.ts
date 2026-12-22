@@ -3,7 +3,8 @@
  * plugin that has no in-process producer of its own. The runtime hands over every event it does
  * not handle itself (`onEvent`, session ids already prefixed); this class checks the plugin's
  * capability (AD-100: an event whose capability the plugin does not declare is dropped) and gives
- * the event to the attention producer, the subagent signs half or the turn ledger.
+ * the event to the attention producer, the subagent signs half, the reported subagents (FB-83,
+ * `subagents.reported`, which excludes the signs half) or the turn ledger.
  *
  * - One bad event, flood or exception hurts only that plugin: every handler runs under a guard that
  *   logs the provider, the event and a code.
@@ -18,6 +19,7 @@ import type { AttentionRequests } from "../domain/attention/requests.ts";
 import type { PluginTurns } from "../domain/plugin-turns.ts";
 import type { Roster } from "../domain/roster.ts";
 import type { PluginSubagents } from "../domain/watchdog/plugin-subagents.ts";
+import type { ReportedSubagents } from "../domain/watchdog/reported-subagents.ts";
 import type { Logger } from "../log.ts";
 
 export interface PluginEventsOptions {
@@ -29,6 +31,8 @@ export interface PluginEventsOptions {
   roster: Pick<Roster, "entry" | "isInRoster">;
   requests: Pick<AttentionRequests, "connect">;
   subagents: PluginSubagents;
+  /** Absent: `subagent.report` is dropped. */
+  reported?: ReportedSubagents;
   turns: PluginTurns;
   now?: () => number;
 }
@@ -47,6 +51,7 @@ const HANDLED: ReadonlySet<string> = new Set([
   "attention.resolved",
   "subagent.upsert",
   "subagent.sign",
+  "subagent.report",
   "turn.started",
   "turn.ended",
 ]);
@@ -130,8 +135,17 @@ export class PluginEvents {
         else producer.resolved(data as EventData<"attention.resolved">);
         return;
       }
+      case "subagent.report": {
+        if (caps.subagents?.reported !== true) {
+          this.drop(provider, ev, "capability_absent");
+          return;
+        }
+        const report = data as EventData<"subagent.report">;
+        this.options.reported?.report(provider, report.sessionId, report);
+        return;
+      }
       case "subagent.upsert": {
-        if (caps.subagents === undefined) {
+        if (caps.subagents === undefined || caps.subagents.reported) {
           this.drop(provider, ev, "capability_absent");
           return;
         }
@@ -140,7 +154,7 @@ export class PluginEvents {
         return;
       }
       case "subagent.sign": {
-        if (caps.subagents === undefined) {
+        if (caps.subagents === undefined || caps.subagents.reported) {
           this.drop(provider, ev, "capability_absent");
           return;
         }
@@ -174,11 +188,15 @@ export class PluginEvents {
         this.guard(provider, "session_live", () =>
           this.options.subagents.sessionLive(sessionId, change.event === "added"),
         );
+        if (change.event === "added") {
+          this.guard(provider, "session_live", () => this.options.reported?.republish(sessionId));
+        }
         continue;
       }
       this.guard(provider, "session_end", () => {
         this.attention.get(provider)?.sessionGone(sessionId);
         this.options.subagents.sessionGone(sessionId);
+        this.options.reported?.sessionGone(sessionId);
         this.options.turns.sessionGone(sessionId);
       });
     }
@@ -187,10 +205,16 @@ export class PluginEvents {
   /** A plugin is off or restarting: everything it holds ends `gone` (its sessions went asleep). */
   providerOff(provider: string): void {
     if (this.options.hasOwnProducer(provider)) return;
-    this.guard(provider, "off", () => this.attention.get(provider)?.allGone("session_end"));
+    this.guard(provider, "off", () => {
+      this.attention.get(provider)?.allGone("session_end");
+      this.options.reported?.providerGone(provider);
+    });
   }
 
-  /** A plugin's capabilities changed: the requests of a withdrawn `attention` end `gone`. */
+  /**
+   * A plugin's capabilities changed: the requests of a withdrawn `attention` end `gone`, and the
+   * subagents of a source it no longer is end or leave.
+   */
   providerUpdated(provider: string, caps: ProviderCapabilities): void {
     if (this.options.hasOwnProducer(provider)) return;
     this.guard(provider, "capabilities", () => {
@@ -200,8 +224,11 @@ export class PluginEvents {
           if (caps.attention?.[kind] !== true) producer.kindGone(kind, "reconcile");
         }
       }
-      if (caps.subagents === undefined) this.options.subagents.providerGone(provider);
-      else if (caps.subagents.watchdog === undefined) this.options.subagents.watchdogGone(provider);
+      if (caps.subagents?.reported !== true) this.options.reported?.providerGone(provider);
+      if (caps.subagents === undefined || caps.subagents.reported) {
+        this.options.subagents.providerGone(provider);
+      } else if (caps.subagents.watchdog === undefined)
+        this.options.subagents.watchdogGone(provider);
     });
   }
 

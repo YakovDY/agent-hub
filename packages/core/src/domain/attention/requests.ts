@@ -21,6 +21,11 @@
  * Content rule (AD-18, AD-51): the display detail and the stored input live in memory and in
  * the store only while open; events and the snapshot carry summaries; logs carry ids, states,
  * codes and durations.
+ *
+ * Detail on demand (FB-83): a request may be opened without content. It is then asked of the
+ * producer for one read or one answer and never kept, stored or logged. That read is the only
+ * await before the claim, so `answer()` starts over after it: the checks and the claim stay one
+ * synchronous step on the same open request.
  */
 import {
   type Attention,
@@ -117,6 +122,20 @@ export type AttentionDelivery = (
   rev?: string | null,
 ) => Promise<DeliveryOutcome>;
 
+/** What a read of an on-demand detail came to (≈ the result of op `attention.detail`). */
+export type DetailOutcome =
+  | { kind: "ok"; detail: AttentionDetail }
+  /** The producer no longer holds this key with this `rev`. */
+  | { kind: "gone" }
+  | { kind: "failed"; why: string };
+
+/** Reads an on-demand detail through the provider's `attention.detail` op. */
+export type AttentionDetailRead = (
+  provider: string,
+  key: string,
+  rev: string | null,
+) => Promise<DetailOutcome>;
+
 /** The plugin side of the store: the rules only a provider knows. */
 export interface AttentionProducer {
   /** The provider id the store reaches `attention.answer` on. */
@@ -173,8 +192,9 @@ export interface AttentionOpenInput {
   channel: AttentionChannel;
   /** Producer columns stored and passed through opaquely. */
   match: { promptId: string | null; inputSha256: string | null; hostRequestId: string | null };
-  detail: AttentionDetail;
-  stored: StoredInput;
+  /** Null (with `stored`): the detail is asked of the producer when needed, never stored. */
+  detail: AttentionDetail | null;
+  stored: StoredInput | null;
   /** The producer's label for the request; the metrics channel when the row has none. */
   source: string;
   /** Appended to `attention_opened` after id, sessionId, kind, toolName and channel. */
@@ -193,6 +213,8 @@ export interface AttentionService {
   answer(input: AnswerInput): Promise<AnswerOutcome>;
   list(state: "open" | "recent", limit: number): AttentionSummary[];
   get(id: string): Attention | null;
+  /** `get`, with an on-demand detail asked of the producer; `unavailable` when it did not come. */
+  read(id: string): Promise<Attention | "unavailable" | null>;
   openSummaries(): AttentionSummary[];
   forgetProject(projectId: string): void;
   count(sessionId: string): number;
@@ -212,6 +234,8 @@ export interface AttentionRequestsOptions {
   newId?: () => string;
   /** How an answer reaches the producer's plugin (`attention.answer`); required to answer. */
   deliver?: AttentionDelivery;
+  /** How an on-demand detail is read (`attention.detail`); such a request needs it. */
+  readDetail?: AttentionDetailRead;
   /** The answer metrics' writer (AD-59); absent in tests that read none. */
   answers?: Pick<AnswerLedger, "attention"> & Partial<Pick<AnswerLedger, "attentionWait">>;
 }
@@ -248,7 +272,8 @@ interface Req {
   provider: string;
   key: string;
   row: AttentionRow;
-  detail: AttentionDetail;
+  /** Null for a request whose detail is on demand. */
+  detail: AttentionDetail | null;
   claim: Claim | null;
   source: string;
   /** Loaded from the store at boot and not yet settled by the reconcile. */
@@ -264,6 +289,39 @@ export function failure(
   return details
     ? { ok: false, status, code, message, details }
     : { ok: false, status, code, message };
+}
+
+/** The producer said it no longer holds a request whose detail was asked. */
+const DETAIL_GONE: Held = { state: "gone", resolvedBy: "interrupt" };
+
+/** A plugin's code as it is, or `other` for anything that could be text. */
+const codeOnly = (code: string): string => (/^[\w.-]{1,64}$/.test(code) ? code : "other");
+
+/**
+ * The delivery of an on-demand request without the plugin's own words: they may quote what the
+ * hub must not keep, and the outcome is logged and stored with its command.
+ */
+function withoutText(outcome: DeliveryOutcome): DeliveryOutcome {
+  if (outcome.kind === "failed") return { kind: "failed", why: codeOnly(outcome.why) };
+  if (outcome.kind === "gone") return { ...outcome, code: codeOnly(outcome.code) };
+  if (outcome.kind !== "refused") return outcome;
+  const { status, code, details } = outcome.outcome;
+  const kept = Object.fromEntries(
+    ["answerAt", "answerAtCode"].flatMap((name) => {
+      const value = details?.[name];
+      return typeof value === "string" ? [[name, codeOnly(value)]] : [];
+    }),
+  );
+  return {
+    kind: "refused",
+    outcome: {
+      ok: false,
+      status,
+      code,
+      message: "The provider refused the answer.",
+      ...(Object.keys(kept).length > 0 ? { details: kept } : {}),
+    },
+  };
 }
 
 function storeFailed(log: Logger, id: string, error: unknown): void {
@@ -328,7 +386,7 @@ export class AttentionRequests implements AttentionService {
         if (claim) claim.held = null;
       },
       row: (key) => this.reqOf(provider, key)?.row,
-      detail: (key) => this.reqOf(provider, key)?.detail,
+      detail: (key) => this.reqOf(provider, key)?.detail ?? undefined,
       claimed: (key) => (this.reqOf(provider, key)?.claim ?? null) !== null,
       keys: () => this.keysOf(provider),
       ofSession: (sessionId) => this.keysOf(provider, sessionId),
@@ -396,7 +454,7 @@ export class AttentionRequests implements AttentionService {
   }
 
   detail(key: string): AttentionDetail | undefined {
-    return this.req(key)?.detail;
+    return this.req(key)?.detail ?? undefined;
   }
 
   /** An answer is in flight for the request. */
@@ -449,6 +507,48 @@ export class AttentionRequests implements AttentionService {
     if (req) return { summary: this.summary(req.row), detail: req.detail };
     const row = getAttention(this.options.db, id);
     return row ? { summary: this.summary(row), detail: null } : null;
+  }
+
+  /**
+   * `GET /api/v1/attention/{id}` (FB-83): an open on-demand request asks its producer. What
+   * comes back is returned only if the same request is still open, and is not kept.
+   */
+  async read(id: string): Promise<Attention | "unavailable" | null> {
+    for (;;) {
+      const req = this.byId.get(id);
+      if (!req || req.detail !== null) return this.get(id);
+      const got = await this.fetchDetail(req);
+      if (this.byId.get(id) !== req) continue;
+      // Replaced under its key while an answer holds it: the content is another request's.
+      if (this.byKey.get(this.indexKey(req.provider, req.key)) !== id) return this.get(id);
+      if (got.kind === "gone") {
+        this.resolveOrHold(req, DETAIL_GONE);
+        return this.get(id);
+      }
+      if (got.kind === "failed") return "unavailable";
+      return { summary: this.summary(req.row), detail: got.detail };
+    }
+  }
+
+  private async fetchDetail(req: Req): Promise<DetailOutcome> {
+    const rev = this.producerOf(req.provider)?.revOf?.(req.row) ?? null;
+    const started = this.now();
+    let got: DetailOutcome;
+    try {
+      if (this.options.readDetail === undefined) throw new Error("no detail reader");
+      got = await this.options.readDetail(req.provider, req.key, rev);
+    } catch (error) {
+      got = { kind: "failed", why: error instanceof Error ? error.name : "error" };
+    }
+    if (got.kind === "failed") {
+      this.options.log.warn("attention_detail_failed", {
+        id: req.row.id,
+        sessionId: req.row.sessionId,
+        why: codeOnly(got.why),
+        ms: this.now() - started,
+      });
+    }
+    return got;
   }
 
   /**
@@ -524,6 +624,8 @@ export class AttentionRequests implements AttentionService {
 
   /** `attention.answer` (AD-50 compare-and-set, AD-54 routing). */
   async answer(input: AnswerInput): Promise<AnswerOutcome> {
+    /** An on-demand detail read for this answer: good for that one open request only. */
+    let read: { req: Req; detail: AttentionDetail } | null = null;
     for (;;) {
       const req = this.byId.get(input.attentionId);
       if (!req) return this.notOpen(input.attentionId);
@@ -542,12 +644,25 @@ export class AttentionRequests implements AttentionService {
       if (req.row.kind !== "question" && input.answers !== undefined) {
         return failure(400, ErrorCodes.badRequest, "answers are only for questions.");
       }
+      const detail = req.detail ?? (read?.req === req ? read.detail : null);
+      if (detail === null) {
+        const got = await this.fetchDetail(req);
+        if (got.kind === "ok") read = { req, detail: got.detail };
+        else if (this.byId.get(req.row.id) === req && req.claim === null) {
+          if (got.kind === "failed") {
+            return failure(503, ErrorCodes.channelFailed, "The request's detail did not come.");
+          }
+          this.resolveOrHold(req, DETAIL_GONE);
+        }
+        // Time passed: compare and check everything again before the claim.
+        continue;
+      }
       if (req.row.kind === "question") {
         if (input.behavior === "deny") {
           if (input.answers !== undefined) {
             return failure(400, ErrorCodes.badRequest, "A decline carries no answers.");
           }
-        } else if (checkAnswers(req.detail.questions, input.answers) !== "ok") {
+        } else if (checkAnswers(detail.questions, input.answers) !== "ok") {
           return failure(
             400,
             ErrorCodes.invalidAnswers,
@@ -558,7 +673,7 @@ export class AttentionRequests implements AttentionService {
       if (input.suggestionId !== undefined && input.behavior !== "allow") {
         return failure(400, ErrorCodes.badRequest, "A suggestion goes only with allow.");
       }
-      const vetoed = this.producerOf(req.provider)?.vet?.(req.row, req.detail, input) ?? null;
+      const vetoed = this.producerOf(req.provider)?.vet?.(req.row, detail, input) ?? null;
       if (vetoed !== null) return vetoed;
       return this.claimAndSend(req, input);
     }
@@ -586,6 +701,7 @@ export class AttentionRequests implements AttentionService {
     } catch (error) {
       outcome = { kind: "failed", why: error instanceof Error ? error.name : "error" };
     }
+    if (req.detail === null) outcome = withoutText(outcome);
     req.claim = null;
     try {
       const ms = this.now() - started;

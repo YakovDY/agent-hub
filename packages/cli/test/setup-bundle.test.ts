@@ -60,7 +60,7 @@ suite("agent-hub setup", { timeout: 180_000 }, () => {
 
   beforeEach(async () => {
     t = createTempHome();
-    offset = await freeInstallOffset();
+    offset = await freeInstallOffset([10]);
     writeConfig(t);
     installRoot = join(t.root, "ir");
     bundle = assembleBundle(installRoot, "9.9.9");

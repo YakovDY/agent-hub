@@ -33,13 +33,16 @@ import { registerAuthRoutes } from "./auth-routes.ts";
 import { BODY_LIMIT_BYTES, bodyLimitOf } from "./body-limits.ts";
 import { registerDeviceCommands } from "./commands.ts";
 import { registerConversationRoutes } from "./conversation-routes.ts";
+import type { Foreign } from "./depth.ts";
 import { registerDeviceRoutes } from "./devices-routes.ts";
 import { ApiError, installErrorHandling, isApiPath } from "./errors.ts";
 import { registerEventsSocket, WS_MAX_PAYLOAD_BYTES, type WsTimings } from "./events-socket.ts";
 import { registerFoldersRoute } from "./folders-route.ts";
 import { registerHistoryRoute } from "./history-route.ts";
 import { installHostGuard } from "./host-guard.ts";
+import { type MachinesPort, registerMachinesRoutes } from "./machines-routes.ts";
 import { registerMetricsRoute } from "./metrics-route.ts";
+import { registerPairRequestRoutes } from "./pair-requests-routes.ts";
 import { registerProjectCommands } from "./project-commands.ts";
 import {
   registerProjectCommandsRoute,
@@ -48,6 +51,7 @@ import {
 } from "./project-commands-route.ts";
 import type { PushSender } from "./push/sender.ts";
 import { registerPushRoutes } from "./push-routes.ts";
+import { type RemoteAccessPort, registerRemoteRoutes } from "./remote-routes.ts";
 import { registerSessionCommands } from "./session-commands.ts";
 import { registerSessionCommandsRoute } from "./session-commands-route.ts";
 import { registerSnapshotRoute } from "./snapshot-route.ts";
@@ -73,6 +77,13 @@ export interface ApiContext {
   bus: EventBus;
   /** Codes, nonces, tokens, rate buckets, sockets and revocation (one object, AD-30). */
   auth: AuthState;
+  /**
+   * FB-83 (AD-125): what belongs to another machine and is therefore kept from `core` devices.
+   * Absent: nothing does.
+   */
+  foreign?: Foreign;
+  /** Called for every route as it is registered (the role test walks them). */
+  onRoute?: (method: string, url: string) => void;
   /** The bound API port (a getter: tests listen on port 0). */
   apiPort: () => number;
   /** `config.allowedHosts`, added to `localhost:<apiPort>` and `127.0.0.1:<apiPort>`. */
@@ -128,8 +139,12 @@ export interface ApiContext {
    * gateway (`GET /sessions/:id/context`); null: the provider has none now. Absent: no route.
    */
   sessionContext?: (sessionId: string) => Promise<SessionContextDetail | null>;
+  /** FB-99: the hub's own address (`GET /remote`, `remote.*`); absent: no route. */
+  remote?: RemoteAccessPort;
   /** FB-64: the hub's own update (`GET /updates`, `updates.*`); absent: no route. */
   updates?: UpdatesPort;
+  /** FB-83: the machines (other hubs): `/machines*` and `machines.*`; absent: no route. */
+  machines?: MachinesPort;
 }
 
 export interface PushContext {
@@ -195,6 +210,13 @@ export async function buildApi(ctx: ApiContext): Promise<FastifyInstance> {
   const app = Fastify({ logger: false, bodyLimit: BODY_LIMIT_BYTES, return503OnClosing: false });
   installErrorHandling(app, ctx.log);
   app.decorateRequest("deviceId", null);
+  app.decorateRequest("deviceRole", null);
+  const { onRoute } = ctx;
+  if (onRoute) {
+    app.addHook("onRoute", (route) => {
+      for (const method of [route.method].flat()) onRoute(method, route.url);
+    });
+  }
 
   // The plugin's own `onRequest` only marks upgrade requests (so a refused upgrade's socket is
   // destroyed after the error answer); it must run before any check that can refuse one.
@@ -204,7 +226,10 @@ export async function buildApi(ctx: ApiContext): Promise<FastifyInstance> {
   installHostGuard(app, {
     apiPort: ctx.apiPort,
     allowedHosts: ctx.allowedHosts,
-    remoteOrigin: ctx.meta().remoteOrigin ?? null,
+    // Read per request: `remote.enable` changes it while the core runs (FB-99).
+    get remoteOrigin() {
+      return ctx.meta().remoteOrigin ?? null;
+    },
     trustForwardedHost: ctx.trustForwardedHost ?? true,
   });
 
@@ -238,6 +263,7 @@ export async function buildApi(ctx: ApiContext): Promise<FastifyInstance> {
   registerAuthRoutes(app, ctx);
   registerDeviceRoutes(app, ctx);
   registerDeviceCommands(app, ctx);
+  registerPairRequestRoutes(app, ctx);
   registerPushRoutes(app, ctx);
   registerSnapshotRoute(app, ctx);
   registerProjectCommands(app, ctx);
@@ -252,6 +278,8 @@ export async function buildApi(ctx: ApiContext): Promise<FastifyInstance> {
   registerProjectLaunchRoute(app, ctx);
   registerUsageRoutes(app, ctx);
   registerUpdatesRoutes(app, ctx);
+  registerRemoteRoutes(app, ctx);
+  registerMachinesRoutes(app, ctx);
   registerSessionContextRoute(app, ctx);
   registerHistoryRoute(app, ctx);
   registerConversationRoutes(app, ctx);

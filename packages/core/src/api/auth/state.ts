@@ -1,5 +1,6 @@
 import {
   CloseCodes,
+  type DeviceRole,
   ErrorCodes,
   EventTypes,
   type FormFactor,
@@ -11,15 +12,18 @@ import type { EventBus } from "../../events/bus.ts";
 import type { Logger } from "../../log.ts";
 import { inTransaction } from "../../store/commands.ts";
 import type { Db } from "../../store/db.ts";
-import { deleteDevice } from "../../store/devices.ts";
+import { deleteDevice, deviceRole } from "../../store/devices.ts";
 import { ApiError } from "../errors.ts";
 import { PairingCodes } from "./codes.ts";
-import { TokenBucket } from "./rate-limit.ts";
+import { PairRequests } from "./pair-requests.ts";
+import { SourceBuckets, TokenBucket } from "./rate-limit.ts";
 import { NonceStore, TokenStore } from "./tokens.ts";
 
 /** An authenticated event socket, as the registry sees it. */
 export interface RegisteredSocket {
   readonly deviceId: string;
+  /** The host the socket came in on (`request.effectiveHost`). */
+  readonly host?: string;
   close(code: number, reason: string): void;
 }
 
@@ -73,6 +77,17 @@ export class SocketRegistry {
     return set.size;
   }
 
+  /** Closes every socket that came in on this host (FB-99: an address that was turned off). */
+  closeHost(host: string, code: number, reason: string): void {
+    for (const set of [...this.byDevice.values()]) {
+      for (const socket of [...set]) {
+        if (socket.host !== host) continue;
+        this.remove(socket);
+        socket.close(code, reason);
+      }
+    }
+  }
+
   closeAll(code: number, reason: string): void {
     for (const deviceId of [...this.byDevice.keys()]) this.closeDevice(deviceId, code, reason);
   }
@@ -111,7 +126,21 @@ export class AuthState {
   readonly codes: PairingCodes;
   readonly nonces: NonceStore;
   readonly tokens: TokenStore;
-  readonly limits: { pair: TokenBucket; auth: TokenBucket; upload: TokenBucket };
+  /** FB-99: pair requests of other hubs, waiting for the user. */
+  readonly pairRequests: PairRequests;
+  readonly limits: {
+    pair: TokenBucket;
+    auth: TokenBucket;
+    upload: TokenBucket;
+    /**
+     * FB-99: new pair requests; reveal and the status poll share the other pair. Through the
+     * tunnel each computer also has its own, so one that floods cannot shut another one out.
+     */
+    pairRequest: TokenBucket;
+    pairRequestBySource: SourceBuckets;
+    pairStatus: TokenBucket;
+    pairStatusBySource: SourceBuckets;
+  };
   readonly sockets = new SocketRegistry();
   private readonly pairingCommands = new Map<string, PairingCommand>();
   private readonly db: Db;
@@ -136,12 +165,24 @@ export class AuthState {
       now,
       ...(options.tokenTtlMs === undefined ? {} : { ttlMs: options.tokenTtlMs }),
     });
+    this.pairRequests = new PairRequests({ now });
     this.limits = {
       pair: new TokenBucket({ capacity: 10, now }),
       auth: new TokenBucket({ capacity: 30, now }),
       // FB-62: uploads per minute (a message carries at most 10 files).
       upload: new TokenBucket({ capacity: 120, now }),
+      pairRequest: new TokenBucket({ capacity: 10, now }),
+      // Also the bound on how many codes a computer in the middle can try (a request may be
+      // dropped before its reveal once its code is known not to fit).
+      pairRequestBySource: new SourceBuckets({ capacity: 5, windowMs: 5 * 60_000, now }),
+      pairStatus: new TokenBucket({ capacity: 300, now }),
+      pairStatusBySource: new SourceBuckets({ capacity: 60, now }),
     };
+  }
+
+  /** FB-83: the role of a paired device, from the store (a change applies at once). */
+  roleOf(deviceId: string): DeviceRole | null {
+    return deviceRole(this.db, deviceId);
   }
 
   /**

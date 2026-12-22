@@ -351,6 +351,24 @@ export class ConversationService {
     return { ...page, sessionId };
   }
 
+  /**
+   * `GET …/conversation?after=` (FB-83): `pageAfter` of a located session, in the route's shape.
+   * `reset: true`: the items are the newest page, not the continuation. A plugin may answer a
+   * reset without items (Claude's does), so that page is read here.
+   */
+  async catchUp(sessionId: string, after: string, limit: number): Promise<ConversationPage> {
+    const located = await this.locate(sessionId);
+    const page = await this.pageAfter(sessionId, after, limit);
+    if (page.reset)
+      return { ...(await this.page(sessionId, { before: null, limit })), reset: true };
+    return {
+      ...page,
+      agentId: null,
+      olderCursor: page.olderCursor === null ? null : wrapCursor(page.olderCursor, null),
+      session: sessionInfo(located),
+    };
+  }
+
   /** The outline (or the matches of `query`) over the whole transcript; nothing is kept. */
   async outline(sessionId: string, query: string | null): Promise<ConversationOutline> {
     await this.locate(sessionId);

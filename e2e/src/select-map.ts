@@ -105,6 +105,15 @@ export const RULES: readonly Rule[] = [
     gate: NONE,
     files: [],
   },
+  // FB-83: another hub's link and the machines; the providers suite notices the runtime's side.
+  {
+    name: "machines and the link to another hub",
+    match: new RegExp(
+      `^(packages/provider-remote-core/|${CORE}(domain/machines[^/]*|api/machines-routes)\\.ts$)`,
+    ),
+    gate: NONE,
+    files: ["providers"],
+  },
   // FB-95: the sign-in state, the folder-trust answer and what reads them.
   {
     name: "sign-in state and folder trust",
@@ -251,7 +260,7 @@ export const RULES: readonly Rule[] = [
   {
     name: "remote access, auth and push",
     match: new RegExp(
-      `^(${CORE}api/(auth|devices-routes|request-auth|host-guard|push)|${CORE}store/devices|e2e/src/support/(tls-proxy|fake-push))`,
+      `^(${CORE}api/(access|auth|depth|devices-routes|pair-requests-routes|remote-routes|request-auth|host-guard|push)|${CORE}remote-access|${CORE}store/(devices|remote-port)|e2e/src/support/(tls-proxy|fake-push))`,
     ),
     gate: ["E06"],
     files: ["remote", "push", "signed-out"],
