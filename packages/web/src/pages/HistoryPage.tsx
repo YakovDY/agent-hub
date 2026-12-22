@@ -21,6 +21,7 @@ import {
   providerText,
   type WebProvider,
 } from "../providers/capabilities.ts";
+import { projectMachine, projectTitle, providersForProject } from "../providers/machines.ts";
 import { useProviders } from "../providers/use-providers.ts";
 import { launchPath, linkTo, navigate, sessionPath } from "../router.ts";
 import {
@@ -366,7 +367,8 @@ export function incompleteNotice(
   const names = (ids: readonly string[]) =>
     ids
       .map((id) => {
-        const name = providerOf(providers, { provider: id }).name;
+        const provider = providerOf(providers, { provider: id });
+        const name = provider.machine?.label ?? provider.name;
         return name === "" ? id : name;
       })
       .join(", ");
@@ -529,11 +531,15 @@ export function HistoryPage({
 }) {
   const { projects } = useRoster();
   const providers = useProviders();
-  const sources = historyProviders(providers);
+  const project = projects.find((p) => p.projectId === projectId);
+  // FB-83: a computer's project has that computer's history, and nothing to launch.
+  const machine = projectMachine(providers, project);
+  const served = providersForProject(providers, project);
+  const sources = historyProviders(served);
   // Words of a failure: the sole history provider's, else the generic ones.
   const failureProvider = useRef<WebProvider>(BARE_PROVIDER);
   failureProvider.current = sources.length === 1 ? (sources[0] as WebProvider) : BARE_PROVIDER;
-  const canLaunch = launchProviders(providers).length > 0;
+  const canLaunch = machine === null && launchProviders(served).length > 0;
   const now = useNow(15_000);
   const [state, setState] = useState<HistoryState>(EMPTY);
   const [filter, setFilter] = useState<HistoryFilter>("all");
@@ -603,7 +609,6 @@ export function HistoryPage({
     };
   }, [load]);
 
-  const project = projects.find((p) => p.projectId === projectId);
   const shown = useMemo(
     () => filterHistory(state.items, filter, query, project?.name),
     [state.items, filter, query, project?.name],
@@ -639,7 +644,11 @@ export function HistoryPage({
         </a>
         <h1>{t("history.heading")}</h1>
       </header>
-      <SettingsCard title={project?.name ?? t("history.heading")} note={note} flush>
+      <SettingsCard
+        title={project ? projectTitle(project, machine) : t("history.heading")}
+        note={note}
+        flush
+      >
         <div className="history-tools">
           <span className="seg" role="radiogroup" aria-label={t("history.filter.label")}>
             {FILTERS.map((value) => (
@@ -742,12 +751,15 @@ export function HistoryPage({
               () => navigate(sessionHref(sessionId)),
             )
           }
-          onContinue={(sessionId, text) =>
-            continueAndOpen(
-              () => session.authed((token) => continueSession(token, { sessionId, text })),
-              (id) => navigate(sessionHref(id)),
-            )
-          }
+          {...(machine === null
+            ? {
+                onContinue: (sessionId: string, text: string) =>
+                  continueAndOpen(
+                    () => session.authed((token) => continueSession(token, { sessionId, text })),
+                    (id) => navigate(sessionHref(id)),
+                  ),
+              }
+            : {})}
         />
       </SettingsCard>
     </section>

@@ -9,6 +9,8 @@ import { LEGACY_PROVIDER, providerText } from "./providers/capabilities.ts";
 
 const STEER_REASON_TEXT: Record<string, PlainKey> = {
   not_live: "errors.steerReason.not_live",
+  machine_read_only: "errors.steerReason.machine_read_only",
+  machine_offline: "errors.steerReason.machine_offline",
 };
 
 /**

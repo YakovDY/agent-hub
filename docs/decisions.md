@@ -13,6 +13,18 @@ Plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-83-stage-1.md`.
 - **The sleep sweep waits 60 s after a machine returns**, so a weekend offline does not sweep its sessions before their true times arrive.
 - **The user's settings of a foreign project** (name, colour, shape, active) stay as set here; ignored folders belong to the machine and are not applied a second time. Removing such a project here is refused while its machine is configured.
 
+## 2026-12-22 — FB-83 R7a review: what the web trusts
+
+- **The core, not this device's clock, ends a pair request on the screen** (replaces the `expiresAt` rule of the entry below): while a request shows, the page asks for the list every 5 s, and the core lists only what can still be answered. A device whose clock is 5 minutes ahead never showed a request.
+- **A link that is away blocks a request by itself**, whatever `answerable` says, so the order of the two events does not matter. `connecting` blocks nothing.
+- **The read-only rule of another computer's sessions holds in the web too**, not only through `steer`: no take-over, no message from the meadow, file names in the chat are plain text. R5 and R6 lift it.
+- **The confirmation names every right of the role `core`**: reading, answering, starting agents and writing to them.
+
+## 2026-12-22 — FB-99 confirmation dialog: an accidental key or click accepts nothing
+
+- On the hub that is asked to connect, neither button is focused, Enter never activates "Дозволити" (Space and a click do), both buttons are dead for the first second, and Esc does not dismiss the request. The dialog appears on every page, also over somebody typing in the composer.
+- A request is hidden at its `expiresAt` by the client, because no event tells of an expiry.
+
 ## 2026-12-22 — FB-83 R2b built: the link to another hub
 
 Plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-83-stage-1.md`.

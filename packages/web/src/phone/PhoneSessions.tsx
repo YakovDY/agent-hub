@@ -6,6 +6,7 @@ import { session as authSession } from "../auth/session.ts";
 import { AccountAlertLine } from "../components/AccountAlert.tsx";
 import { AsleepGroup } from "../components/AsleepGroup.tsx";
 import { DropButton } from "../components/DropButton.tsx";
+import { MachineLabel, MachineState } from "../components/MachineLabel.tsx";
 import { RenameForm, renameFromUi } from "../components/RenameForm.tsx";
 import {
   AlertDot,
@@ -27,6 +28,12 @@ import {
   providerOf,
   type WebProvider,
 } from "../providers/capabilities.ts";
+import {
+  type ProjectMachine,
+  projectMachine,
+  projectTitle,
+  providersForProject,
+} from "../providers/machines.ts";
 import { useProviders } from "../providers/use-providers.ts";
 import { linkTo } from "../router.ts";
 import { groupedAsleep } from "../state/idle-settings.ts";
@@ -81,9 +88,13 @@ function PhoneProjectRow({
 }) {
   const launch = phoneLaunchPath(project.projectId);
   const history = phoneHistoryPath(project.projectId);
-  const launchable = launchProviders(providers).length > 0;
+  const machine = projectMachine(providers, project);
+  const title = projectTitle(project, machine);
+  const served = providersForProject(providers, project);
+  const now = useNow(15_000);
+  const launchable = machine === null && launchProviders(served).length > 0;
   const items =
-    historyProviders(providers).length > 0
+    historyProviders(served).length > 0
       ? [{ label: t("home.history"), href: history, onClick: linkTo(history) }]
       : [];
   return (
@@ -94,13 +105,15 @@ function PhoneProjectRow({
     >
       <span className="color-bar" aria-hidden="true" />
       <span
-        className="phone-project-name"
+        className={machine ? "phone-project-name has-machine" : "phone-project-name"}
         title={t("home.groupTooltip", { name: project.name, path: project.rootPath })}
       >
         {project.name}
+        <MachineLabel machine={machine} />
         <span className="group-count" title={t("roster.sessionCount", { n: count })}>
           {count}
         </span>
+        <MachineState machine={machine} now={now} />
       </span>
       {(launchable || items.length > 0) && (
         <DropButton
@@ -112,12 +125,12 @@ function PhoneProjectRow({
                   title: t("home.launch"),
                   href: launch,
                   onClick: linkTo(launch),
-                  ariaLabel: t("launch.formLabel", { project: project.name }),
+                  ariaLabel: t("launch.formLabel", { project: title }),
                 },
               }
             : {})}
           items={items}
-          menuLabel={t("home.moreActions", { project: project.name })}
+          menuLabel={t("home.moreActions", { project: title })}
         />
       )}
     </li>
@@ -198,6 +211,10 @@ function SessionItems({
       project={projects.find((p) => p.projectId === session.projectId)}
       now={now}
       provider={providerOf(providers, session)}
+      machine={projectMachine(
+        providers,
+        projects.find((p) => p.projectId === session.projectId),
+      )}
     />
   );
   return (
@@ -207,7 +224,10 @@ function SessionItems({
         <AsleepGroup
           key={project.projectId}
           projectId={project.projectId}
-          label={t("asleep.groupOf", { project: project.name, n: asleep.length })}
+          label={t("asleep.groupOf", {
+            project: projectTitle(project, projectMachine(providers, project)),
+            n: asleep.length,
+          })}
         >
           <ul className="phone-list asleep-list">{orderSessions(asleep).map(renderRow)}</ul>
         </AsleepGroup>
@@ -231,7 +251,9 @@ function PhoneSessionRow({
   project,
   now,
   provider,
+  machine,
 }: {
+  machine: ProjectMachine | null;
   session: Session;
   project: Project | undefined;
   now: number;
@@ -262,6 +284,7 @@ function PhoneSessionRow({
     path: phoneSessionPath,
     onRename: () => setRenaming(true),
     onRemove: () => void remove(),
+    provider,
   });
   const href = phoneSessionPath(session.sessionId);
   return (
@@ -275,7 +298,11 @@ function PhoneSessionRow({
       <div className="phone-row-main">
         <span className="phone-crumb">
           <UnseenDot session={session} />
-          {project?.name ?? t("phone.projectFallback")}
+          {/* One flex item, so "· ПК" follows the name as text does. */}
+          <span>
+            {project?.name ?? t("phone.projectFallback")}
+            <MachineLabel machine={machine} />
+          </span>
         </span>
         {renaming ? (
           <RenameForm

@@ -7,6 +7,8 @@ import { type Toast, ToastStack } from "../components/ToastStack.tsx";
 import { reloadToast, useStaleClient } from "../components/update-reload.tsx";
 import { type PlainKey, t } from "../i18n/uk.ts";
 import { PairPage } from "../pages/PairPage.tsx";
+import { effectiveProviders } from "../providers/capabilities.ts";
+import { countedAttention } from "../providers/machines.ts";
 import { linkTo, navigate, usePath } from "../router.ts";
 import { splitByProject } from "../state/inactive.ts";
 import { updateInstalling, useUpdates } from "../state/updates.ts";
@@ -105,7 +107,7 @@ export function linkToast(text: string, unreachable: boolean, updating = false):
 /** The phone shell (`/m/…`): same session states as the desktop `App`, one column. */
 export function PhoneApp() {
   const state = useSession();
-  const { attention, projects, coreVersion, epoch } = useRoster();
+  const { attention, projects, coreVersion, epoch, providers } = useRoster();
   const updates = useUpdates();
   const staleClient = useStaleClient(coreVersion);
   const link = useLink();
@@ -136,7 +138,11 @@ export function PhoneApp() {
   }, [epoch, state.status]);
 
   const open = splitByProject(
-    attention.filter((a) => a.state === "open"),
+    countedAttention(
+      attention.filter((a) => a.state === "open"),
+      projects,
+      effectiveProviders(providers),
+    ),
     projects,
   ).active.length;
   let content: ReactNode;

@@ -699,6 +699,16 @@
   line-height: 1.3;
 }
 
+/* FB-83: the machine label and its state are never clipped away with the name's two lines. */
+.phone .phone-project-name.has-machine {
+  display: block;
+  overflow: visible;
+}
+
+.phone .phone-project-name .machine-state {
+  margin-inline: 0;
+}
+
 .phone .phone-project .dropbutton {
   flex: none;
 }

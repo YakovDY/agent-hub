@@ -6,6 +6,7 @@ import { events, useSession } from "../app-state.ts";
 import { session } from "../auth/session.ts";
 import { AlertsSwitch } from "../components/AlertsSwitch.tsx";
 import { AppearanceSettings } from "../components/AppearanceSettings.tsx";
+import { MachinesCard } from "../components/MachinesCard.tsx";
 import { SettingsCard } from "../components/SettingsCard.tsx";
 import { UpdatesCard } from "../components/UpdatesCard.tsx";
 import { t } from "../i18n/uk.ts";
@@ -102,6 +103,7 @@ export function PhoneSettings() {
         <AlertsSwitch />
       </SettingsCard>
       <ProjectsSettings shapes={false} />
+      <MachinesCard />
       <SettingsCard title={t("settings.devices")}>
         {error && <p className="error">{error}</p>}
         {devices === null && !error && <p className="muted">{t("common.loading")}</p>}

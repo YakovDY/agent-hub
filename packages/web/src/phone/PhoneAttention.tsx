@@ -6,6 +6,8 @@ import { kindLabel } from "../components/AttentionCard.tsx";
 import { AttentionRequest } from "../components/AttentionRequest.tsx";
 import { fallbackLabel, sessionLabel } from "../components/SessionRow.tsx";
 import { t } from "../i18n/uk.ts";
+import { countedAttention } from "../providers/machines.ts";
+import { useProviders } from "../providers/use-providers.ts";
 import { linkTo } from "../router.ts";
 import { splitByProject } from "../state/inactive.ts";
 import { useLink, waitForAppLink } from "./link-health.ts";
@@ -122,11 +124,12 @@ export function PhoneAttentionList({
 export function PhoneAttention() {
   const { attention, projects, sessions } = useRoster();
   const { live } = useLink();
+  const counted = countedAttention(newestFirst(attention), projects, useProviders());
   return (
     <section>
       <h2>
         {t("attention.heading", {
-          n: splitByProject(newestFirst(attention), projects).active.length,
+          n: splitByProject(counted, projects).active.length,
         })}
       </h2>
       <PhoneAttentionList

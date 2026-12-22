@@ -40,6 +40,23 @@ describe("prompt outcome table (AD-92)", () => {
     expect(decide(main, roster([session({ state: "working" })]))).toEqual({ kind: "bounce" });
   });
 
+  it("another computer's session takes no message and no continue, but its request opens", () => {
+    const providers = [{ id: "pc", machine: {} }, { id: "claude" }];
+    const at = (over: Partial<PromptSession>): PromptRoster => ({
+      ...roster([session({ provider: "pc", ...over })]),
+      providers,
+    });
+    const refused = { kind: "refuse", reason: { kind: "steer", code: "machine_read_only" } };
+    expect(decide(main, at({ state: "idle" }))).toEqual(refused);
+    const resting = { message: false, continue: true, reason: null };
+    expect(decide(main, at({ state: "asleep", steer: resting }))).toEqual(refused);
+    expect(decide(main, at({ state: "asleep", origin: "plugin", steer: resting }))).toEqual(
+      refused,
+    );
+    expect(decide(main, at({ state: "waiting" }))).toEqual({ kind: "open", attentionId: null });
+    expect(decide(main, at({ provider: "claude" }))).toMatchObject({ kind: "send" });
+  });
+
   it("waiting opens the newest open request, else the conversation", () => {
     const attention = [
       { id: "old", sessionId: "s1", openedAt: "2026-12-09T10:00:00Z" },

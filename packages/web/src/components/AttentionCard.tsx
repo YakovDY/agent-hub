@@ -9,7 +9,9 @@ import { type CSSProperties, type FormEvent, useEffect, useRef, useState } from 
 import { ApiError, NetworkError } from "../api/client.ts";
 import { type PlainKey, t } from "../i18n/uk.ts";
 import { LEGACY_PROVIDER, providerText, type WebProvider } from "../providers/capabilities.ts";
+import { blockedText, type ProjectMachine } from "../providers/machines.ts";
 import { DropButton } from "./DropButton.tsx";
+import { MachineLabel } from "./MachineLabel.tsx";
 import { Markdown } from "./Markdown.tsx";
 import {
   buildAnswers,
@@ -251,6 +253,12 @@ export interface AttentionCardProps {
   provider?: WebProvider;
   /** The agent's name, set only while several agents are on (`agentNameShown`): a quiet tag. */
   agentName?: string | undefined;
+  /** FB-83: the computer the project is on. */
+  machine?: ProjectMachine | null;
+  /** FB-83: that computer cannot be reached, so the request cannot be answered now. */
+  blocked?: boolean;
+  /** FB-83: a computer's request whose text could not be read; "try again" reads it anew. */
+  onRetry?: (() => void) | undefined;
 }
 
 const ANSWER_AT_TEXT: Record<string, PlainKey> = {
@@ -502,10 +510,13 @@ export function AttentionCard({
   variant = "full",
   provider = LEGACY_PROVIDER,
   agentName,
+  machine = null,
+  blocked = false,
+  onRetry,
 }: AttentionCardProps) {
   const pinned = variant === "pinned";
   const final = resolved ?? (summary.state === "open" ? null : summary);
-  const answerable = final === null && summary.answerable;
+  const answerable = final === null && summary.answerable && !blocked;
   const disabled = !answerable || busy;
 
   const agentTag =
@@ -530,6 +541,11 @@ export function AttentionCard({
                 : fallbackLabel(summary.sessionId, project?.name)}
             </strong>
             {project && session?.title && <span className="muted small"> · {project.name}</span>}
+            {machine !== null && (
+              <span className="muted small">
+                <MachineLabel machine={machine} />
+              </span>
+            )}
           </span>
           {agentTag}
           <span className="chip">{kindLabel(summary.kind)}</span>
@@ -548,12 +564,19 @@ export function AttentionCard({
         · {t("attention.waiting")}{" "}
         <time dateTime={summary.openedAt}>{relativeSince(summary.openedAt, now)}</time>
       </p>
+      {!final && blocked && machine !== null && (
+        <p className="attention-blocked small" role="status">
+          {blockedText(machine)}
+        </p>
+      )}
       {final ? (
         <p className="attention-resolved" role="status">
           {resolvedText(final)}
         </p>
       ) : detail === null ? (
-        <p className="muted">{t("common.loading")}</p>
+        blocked || onRetry ? null : (
+          <p className="muted">{t("common.loading")}</p>
+        )
       ) : (
         <>
           {detail.title !== null && !(pinned && summary.kind === "question") && (
@@ -568,7 +591,7 @@ export function AttentionCard({
           )}
           {summary.kind === "question" ? (
             <>
-              {!summary.answerable && summary.answerAt !== null && (
+              {!summary.answerable && !blocked && summary.answerAt !== null && (
                 <p className="muted small attention-answer-at">
                   {t("attention.question.cannotAnswer", {
                     where: answerAtText(summary.answerAt, provider, summary.answerAtCode),
@@ -597,7 +620,7 @@ export function AttentionCard({
             </>
           ) : (
             <>
-              {!summary.answerable && summary.answerAt !== null && (
+              {!summary.answerable && !blocked && summary.answerAt !== null && (
                 <p className="muted small attention-answer-at">
                   {t("attention.request.cannotAnswer", {
                     where: answerAtText(summary.answerAt, provider, summary.answerAtCode),
@@ -626,6 +649,14 @@ export function AttentionCard({
       {error && (
         <p className="error small" role="alert">
           {error}
+        </p>
+      )}
+      {/* Under the words it answers. */}
+      {!final && detail === null && !blocked && onRetry && (
+        <p>
+          <button type="button" className="btn-ghost" onClick={onRetry}>
+            {t("common.retry")}
+          </button>
         </p>
       )}
     </article>

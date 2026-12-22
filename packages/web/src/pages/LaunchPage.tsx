@@ -46,6 +46,7 @@ import {
   type WebProvider,
 } from "../providers/capabilities.ts";
 import { LEGACY_LAUNCH_OPTIONS, legacyLaunchBody } from "../providers/legacy-claude.ts";
+import { machineName, projectMachine } from "../providers/machines.ts";
 import { useProviders } from "../providers/use-providers.ts";
 import { linkTo, navigate, sessionPath } from "../router.ts";
 import {
@@ -103,7 +104,9 @@ export function deriveChoices(
   fetched: ProjectLaunch | "failed",
 ): LaunchChoice[] {
   if (fetched === "failed") {
-    return launchProviders(providers).map((provider) => ({
+    // FB-83: another computer never serves this hub's own project.
+    const own = providers.filter((provider) => provider.machine === undefined);
+    return launchProviders(own).map((provider) => ({
       provider,
       options: [],
       markersMatch: false,
@@ -766,6 +769,8 @@ export function LaunchPage({
   const { projects, phase } = useRoster();
   const providers = useProviders();
   const project = projects.find((p) => p.projectId === projectId);
+  // FB-83: nothing is started on another computer from here yet.
+  const machine = projectMachine(providers, project);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [trustDemand, setTrustDemand] = useState<{ agentId: string } | null>(null);
@@ -773,7 +778,7 @@ export function LaunchPage({
 
   // FB-49: a core with providers answers which of them can start an agent in this project.
   const [fetched, setFetched] = useState<ProjectLaunch | "failed" | null>(null);
-  const asks = !legacy && launchProviders(providers).length > 0;
+  const asks = !legacy && machine === null && launchProviders(providers).length > 0;
   useEffect(() => {
     if (!asks) return;
     let live = true;
@@ -855,7 +860,11 @@ export function LaunchPage({
         </a>
         <h2>{t("launch.heading")}</h2>
       </div>
-      {project ? (
+      {project && machine !== null ? (
+        <p className="muted launch-none">
+          {t("machines.readOnly", { name: machineName(machine) })}
+        </p>
+      ) : project ? (
         choices === null ? (
           <LaunchSkeleton />
         ) : choices.length === 0 ? (

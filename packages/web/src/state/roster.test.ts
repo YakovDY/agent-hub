@@ -504,6 +504,26 @@ describe("roster providers (FB-49 P7)", () => {
     expect(store.getState().providers).toHaveLength(2);
   });
 
+  it("drops the provider of a computer that machines.changed no longer lists", async () => {
+    const machine = {
+      label: "PC",
+      link: "online",
+      since: T,
+      lastSeenAt: T,
+      version: "0.3.0",
+      os: "windows",
+    };
+    const { store, ws } = await started(
+      snapshot(1, [project(1)], {
+        providers: [info("a"), info("pc", { machine }), info("wsl", { machine })] as never,
+      }),
+    );
+    active = store;
+    const kept = { id: "wsl", ...machine, origin: "https://wsl.example", addedAt: T };
+    ws.receive(event(2, "machines.changed", { items: [kept], pairings: [] }));
+    expect(store.getState().providers?.map((p) => p.id)).toEqual(["a", "wsl"]);
+  });
+
   it("starts a list from provider.updated when the snapshot had none", async () => {
     const { store, ws } = await started(snapshot(1, [project(1)]));
     active = store;

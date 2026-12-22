@@ -1,4 +1,5 @@
 import { STATUS_PROMPT } from "@agent-hub/contract";
+import { runsOnMachine } from "../../providers/machines.ts";
 import { slimeId, subId } from "./select.ts";
 
 /**
@@ -22,6 +23,7 @@ export interface PromptSession {
   origin: string;
   title: string | null;
   steer: { message: boolean; continue: boolean; reason: string | null };
+  provider?: string | undefined;
 }
 
 export interface PromptSubagent {
@@ -43,6 +45,8 @@ export interface PromptRoster {
   subagents: readonly PromptSubagent[];
   /** Open attention requests. */
   attention: readonly PromptAttention[];
+  /** FB-83: a provider with `machine` is another computer: its sessions take nothing from here. */
+  providers?: readonly { id: string; machine?: unknown }[] | null;
 }
 
 /** A slime: a session, or one of its subagents. */
@@ -89,6 +93,9 @@ export function decide(target: PromptTarget, roster: PromptRoster): Outcome {
     // before it is answered, and nobody would see the ask. So it opens (FB-87 decision 1: waiting
     // on background work is `idle`, which already takes the message branch below).
     return { kind: "open", attentionId: newest?.id ?? null };
+  }
+  if (runsOnMachine(roster.providers, session)) {
+    return { kind: "refuse", reason: { kind: "steer", code: "machine_read_only" } };
   }
   const { steer } = session;
   if ((session.state === "idle" || session.state === "asleep") && steer.message) {

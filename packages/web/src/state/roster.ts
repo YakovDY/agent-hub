@@ -7,6 +7,7 @@ import {
   EventTypes,
   type Health,
   HealthUpdatedData,
+  MachineList,
   type Project,
   ProjectRegisteredData,
   ProjectRemovedData,
@@ -381,6 +382,15 @@ export class RosterStore {
             ? list.map((p) => (p.id === next.id ? next : p))
             : [...list, next],
         };
+      }
+      case EventTypes.machinesChanged: {
+        // FB-83: a removed computer sends no `provider.updated`, so its provider is dropped here.
+        const parsed = MachineList.safeParse(event.data);
+        const list = this.state.providers;
+        if (!parsed.success || list === null) return {};
+        const ids = new Set(parsed.data.items.map((m) => m.id));
+        const kept = list.filter((p) => p.machine === undefined || ids.has(p.id));
+        return kept.length === list.length ? {} : { providers: kept };
       }
       case EventTypes.healthUpdated: {
         const parsed = HealthUpdatedData.safeParse(event.data);

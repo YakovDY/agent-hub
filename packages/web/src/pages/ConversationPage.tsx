@@ -102,6 +102,12 @@ import {
   type WebProvider,
 } from "../providers/capabilities.ts";
 import { ProviderContext, useConversationProvider } from "../providers/context.ts";
+import {
+  machineName,
+  machineStateText,
+  type ProjectMachine,
+  sessionMachine,
+} from "../providers/machines.ts";
 import { useProviders } from "../providers/use-providers.ts";
 import { linkTo, sessionFilePath, sessionPath, subagentPath } from "../router.ts";
 import { type ConversationState, ConversationStore } from "../state/conversation.ts";
@@ -343,13 +349,18 @@ export function ConversationItemView({
             <ul className="file-paths">
               {item.tool.filePaths.map((path) => (
                 <li key={path} className="path">
-                  {/* Opened through the confined /file route, in the artifact viewer. */}
-                  <a
-                    href={sessionFilePath(sessionId, path)}
-                    onClick={linkTo(sessionFilePath(sessionId, path))}
-                  >
-                    {path}
-                  </a>
+                  {/* Opened through the confined /file route, in the artifact viewer; FB-83: another
+                      computer's files are not on this disk, so there it is only the name. */}
+                  {provider.machine === undefined ? (
+                    <a
+                      href={sessionFilePath(sessionId, path)}
+                      onClick={linkTo(sessionFilePath(sessionId, path))}
+                    >
+                      {path}
+                    </a>
+                  ) : (
+                    path
+                  )}
                 </li>
               ))}
             </ul>
@@ -1256,6 +1267,18 @@ export function ConversationView({
   );
 }
 
+/** FB-83: what stands in the composer's place for another computer's session. */
+export function MachineReadOnly({ machine }: { machine: ProjectMachine }) {
+  const now = useNow(15_000);
+  const state = machineStateText(machine, now);
+  return (
+    <p className="muted small machine-read-only">
+      {t("machines.readOnly", { name: machineName(machine) })}
+      {state !== null && ` ${state[0]?.toUpperCase()}${state.slice(1)}.`}
+    </p>
+  );
+}
+
 /** FB-70: the Розмова / Сторож tabs, first in row 2 of the desktop header. */
 function ConversationTabs({
   tab,
@@ -1337,6 +1360,8 @@ export function ConversationPanel({
   const fullTitle = `${title}${
     agentId !== null ? t("conversation.subagentHeading", { id: agentId.slice(0, 8) }) : ""
   }`;
+  // FB-83: another computer's session is read and answered here, not steered.
+  const machine = sessionMachine(providers, provider, project);
   const controls = panelControls(agentId, rosterSession, state, can(provider, "continue"));
   const takeOverOpen = useTakeOverRequest(sessionPath(sessionId));
   // FB-26: showing the main conversation on a visible page marks its update seen.
@@ -1382,6 +1407,7 @@ export function ConversationPanel({
           title={fullTitle}
           projectName={projectName}
           projectColor={project?.color}
+          machineLabel={machine?.label}
           usage={
             agentId === null ? <UsageIndicator provider={provider} store={usageStore} /> : undefined
           }
@@ -1407,7 +1433,7 @@ export function ConversationPanel({
           ) : null}
         </ConversationTitle>
       </header>
-      {agentId === null && rosterSession && (
+      {agentId === null && rosterSession && machine === null && (
         <TakeOverControl
           session={rosterSession}
           initialOpen={takeOverOpen}
@@ -1459,14 +1485,16 @@ export function ConversationPanel({
                   <>
                     {rosterSession && <RenameItem onRename={() => setRenaming(true)} />}
                     <BackgroundTasks tasks={rosterSession?.backgroundTasks} />
-                    <details className="shared-files">
-                      <summary>
-                        {rosterSession
-                          ? t("conversation.sharedFilesCount", { n: rosterSession.artifactCount })
-                          : t("conversation.sharedFiles")}
-                      </summary>
-                      <ArtifactsPanel sessionId={sessionId} />
-                    </details>
+                    {machine === null && (
+                      <details className="shared-files">
+                        <summary>
+                          {rosterSession
+                            ? t("conversation.sharedFilesCount", { n: rosterSession.artifactCount })
+                            : t("conversation.sharedFiles")}
+                        </summary>
+                        <ArtifactsPanel sessionId={sessionId} />
+                      </details>
+                    )}
                   </>
                 ) : undefined
               }
@@ -1483,7 +1511,8 @@ export function ConversationPanel({
               <RestoreNotice sessionId={sessionId} onRestored={() => void store.refreshStatus()} />
             )}
             {agentId === null && <PinnedRequests sessionId={sessionId} attention={attention} />}
-            {controls.composer !== null && (
+            {agentId === null && machine !== null && <MachineReadOnly machine={machine} />}
+            {controls.composer !== null && machine === null && (
               <SteerControls
                 key={sessionId}
                 session={controls.composer}

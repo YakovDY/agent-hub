@@ -17,6 +17,7 @@ import { t } from "../i18n/uk.ts";
 import {
   ComposerIconButton,
   ConversationView,
+  MachineReadOnly,
   PinnedRequests,
   panelControls,
   RenameItem,
@@ -28,6 +29,7 @@ import {
 } from "../pages/ConversationPage.tsx";
 import { useCloseOnRemoval, useRefreshStatusOnLeave } from "../pages/closeOnRemoval.ts";
 import { can, providerOfSession, requestProviderId } from "../providers/capabilities.ts";
+import { sessionMachine } from "../providers/machines.ts";
 import { useProviders } from "../providers/use-providers.ts";
 import { linkTo, sessionPath } from "../router.ts";
 import { useMarkSeen } from "../state/seen.ts";
@@ -102,13 +104,15 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
   const { live } = useLink();
   const { store, state } = useConversation(sessionId, null);
   const rosterSession = sessions.find((s) => s.sessionId === sessionId);
-  const provider = providerOfSession(useProviders(), rosterSession, sessionId);
+  const providers = useProviders();
+  const provider = providerOfSession(providers, rosterSession, sessionId);
   const {
     project,
     projectId: headerProjectId,
     title,
   } = headerSource(sessionId, rosterSession, state.session, projects);
   const projectName = project?.name;
+  const machine = sessionMachine(providers, provider, project);
   const controls = panelControls(null, rosterSession, state, can(provider, "continue"));
   const takeOverOpen = useTakeOverRequest(phoneSessionPath(sessionId));
   const [renaming, setRenaming] = useState(false);
@@ -139,6 +143,7 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
           title={title}
           projectName={projectName}
           projectColor={project?.color}
+          machineLabel={machine?.label}
           usage={<UsageIndicator provider={provider} store={usageStore} />}
         >
           {rosterSession ? (
@@ -151,7 +156,7 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
             />
           ) : null}
         </ConversationTitle>
-        {rosterSession && (
+        {rosterSession && machine === null && (
           <TakeOverControl
             session={rosterSession}
             initialOpen={takeOverOpen}
@@ -180,7 +185,7 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
             <>
               {rosterSession && <RenameItem onRename={() => setRenaming(true)} />}
               <BackgroundTasks tasks={rosterSession?.backgroundTasks} />
-              <DesktopLink sessionId={sessionId} />
+              {machine === null && <DesktopLink sessionId={sessionId} />}
             </>
           }
         />
@@ -198,7 +203,8 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
           attention={attention}
           renderRequest={(id) => <LiveRequest attentionId={id} live={live} variant="pinned" />}
         />
-        {controls.composer !== null && (
+        {machine !== null && <MachineReadOnly machine={machine} />}
+        {controls.composer !== null && machine === null && (
           <SteerControls
             key={sessionId}
             session={controls.composer}
