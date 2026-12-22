@@ -99,7 +99,7 @@ function PhoneProjectRow({
     >
       <span className="color-bar" aria-hidden="true" />
       <span
-        className="phone-project-name"
+        className={machine ? "phone-project-name has-machine" : "phone-project-name"}
         title={t("home.groupTooltip", { name: project.name, path: project.rootPath })}
       >
         {project.name}
@@ -293,8 +293,11 @@ function PhoneSessionRow({
       <div className="phone-row-main">
         <span className="phone-crumb">
           <UnseenDot session={session} />
-          {project?.name ?? t("phone.projectFallback")}
-          <MachineLabel machine={machine} />
+          {/* One flex item, so "· ПК" follows the name as text does. */}
+          <span>
+            {project?.name ?? t("phone.projectFallback")}
+            <MachineLabel machine={machine} />
+          </span>
         </span>
         {renaming ? (
           <RenameForm

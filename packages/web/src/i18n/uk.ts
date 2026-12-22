@@ -1172,16 +1172,17 @@ export const messages = {
   "machines.pending": (p: { name: string }) => `${p.name}: очікує підтвердження`,
   "machines.pendingCode": (p: { code: string }) => `код ${p.code}`,
   "machines.state.offline": (p: { time: string }) => `не в мережі з ${p.time}`,
-  "machines.state.outdated": (p: { name: string }) => `оновіть хаб на ${p.name}`,
+  "machines.state.outdated": (p: { name: string }) => `оновіть хаб на «${p.name}»`,
   "machines.state.mainOutdated": "оновіть хаб тут",
   "machines.state.unpaired": "доступ відкликано",
-  "machines.blocked.offline": (p: { name: string }) => `${p.name} не в мережі`,
-  "machines.blocked.unpaired": (p: { name: string }) => `доступ до ${p.name} відкликано`,
+  "machines.blocked.offline": (p: { name: string }) => `«${p.name}» не в мережі`,
+  "machines.blocked.unpaired": (p: { name: string }) => `доступ до «${p.name}» відкликано`,
   "machines.readOnly": (p: { name: string }) =>
-    `Запускати й вести сесії на ${p.name} звідси можна буде пізніше.`,
+    `Запускати й вести сесії комп’ютера «${p.name}» звідси можна буде пізніше.`,
   "machines.project.keep": (p: { name: string }) =>
-    `Проєкт з комп’ютера ${p.name}: прибрати його тут не можна. Щоб не бачити його, вимкніть «Активний» або відключіть комп’ютер.`,
-  "machines.project.folders": (p: { name: string }) => `Підтеки задаються на комп’ютері ${p.name}.`,
+    `Проєкт з комп’ютера «${p.name}»: прибрати його тут не можна. Щоб не бачити його, вимкніть «Активний» або відключіть комп’ютер.`,
+  "machines.project.folders": (p: { name: string }) =>
+    `Підтеки задаються на комп’ютері «${p.name}».`,
   "machines.dialog.title": "Додати комп’ютер",
   "machines.dialog.close": "Закрити",
   "machines.dialog.searching": "Шукаю хаби на ваших комп’ютерах…",
@@ -1205,11 +1206,11 @@ export const messages = {
   "machines.dialog.starting": "Під’єднуюся…",
   "machines.dialog.code": "Код",
   "machines.dialog.confirmThere": (p: { name: string }) =>
-    `Підтвердьте цей самий код у хабі на ${p.name}.`,
+    `Підтвердьте цей самий код у хабі на «${p.name}».`,
   "machines.dialog.waiting": "Чекаю на підтвердження…",
-  "machines.dialog.declined": (p: { name: string }) => `На комп’ютері ${p.name} запит відхилили.`,
+  "machines.dialog.declined": (p: { name: string }) => `На комп’ютері «${p.name}» запит відхилили.`,
   "machines.dialog.expired": "Час вийшов: запит не підтвердили.",
-  "machines.dialog.done": (p: { name: string }) => `${p.name} під’єднано.`,
+  "machines.dialog.done": (p: { name: string }) => `«${p.name}» під’єднано.`,
   "machines.dialog.retry": "Спробувати ще раз",
   "machines.error.machine_not_found": "Цього комп’ютера вже немає у списку.",
   "machines.error.machine_unreachable":
@@ -1232,6 +1233,10 @@ export const messages = {
   "machines.error.rate_limited": "Забагато спроб. Зачекайте трохи.",
   "machines.error.role_forbidden": "Із цього пристрою так зробити не можна.",
   "machines.error.local_only": "Це можна зробити лише на самому комп’ютері.",
+  "machines.error.expired": "Запит застарів. Спробуйте ще раз.",
+  "machines.error.pair_request_mismatch":
+    "Коди не зійшлися, під’єднання скасовано. Спробуйте ще раз.",
+  "machines.error.pair_request_not_found": "Того запиту вже немає. Спробуйте ще раз.",
   "machines.error.generic": "Не вдалося під’єднати комп’ютер.",
   "remote.heading": "Доступ з інших комп’ютерів",
   "remote.hint": "Лише ваші пристрої в Tailscale. У відкритий інтернет хаб не виходить.",
@@ -1264,6 +1269,9 @@ export const messages = {
   "pairRequest.decline": "Відхилити",
   "pairRequest.more": (p: { n: number }) => `Ще запитів: ${p.n}`,
   "pairRequest.failed": "Не вдалося надіслати відповідь. Спробуйте ще раз.",
+  "attention.unread": "Не вдалося прочитати запит. Відповісти можна, коли він з’явиться.",
+  "attention.unreadFrom": (p: { name: string }) =>
+    `Не вдалося прочитати запит з «${p.name}». Відповісти можна, коли він з’явиться.`,
   "errors.steerReason.machine_read_only": "Керувати сесіями іншого комп’ютера поки не можна.",
   "errors.steerReason.machine_offline": "Комп’ютер не в мережі.",
 } as const;

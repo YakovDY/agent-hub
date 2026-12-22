@@ -1,12 +1,12 @@
 import type { Attention, AttentionSummary } from "@agent-hub/contract";
 import { useEffect, useState } from "react";
 import { answerAttention, fetchAttention } from "../api/attention.ts";
-import { newCommandId } from "../api/client.ts";
+import { ApiError, newCommandId } from "../api/client.ts";
 import { useRoster } from "../app-state.ts";
 import { session as authSession } from "../auth/session.ts";
 import { t } from "../i18n/uk.ts";
 import { agentNameShown, providerOfSession } from "../providers/capabilities.ts";
-import { projectMachine, requestBlockedBy } from "../providers/machines.ts";
+import { type ProjectMachine, projectMachine, requestBlockedBy } from "../providers/machines.ts";
 import { useProviders } from "../providers/use-providers.ts";
 import { AttentionCard, attentionFailureText } from "./AttentionCard.tsx";
 import { useNow } from "./SessionRow.tsx";
@@ -17,6 +17,17 @@ export function showsAlreadyAnswered(
   answeredBeforeOpen: boolean | null,
 ): boolean {
   return noteAlreadyAnswered && answeredBeforeOpen === true;
+}
+
+/**
+ * FB-83: why a card has no text although its request is open, in words; null when the plain
+ * loading line is right. A detail read on demand can fail (503 `channel_failed`), and any read
+ * of a computer's request can.
+ */
+export function unreadText(machine: ProjectMachine | null): string {
+  return machine === null
+    ? t("attention.unread")
+    : t("attention.unreadFrom", { name: machine.label });
 }
 
 /**
@@ -48,7 +59,7 @@ export function AttentionRequest({
   const providers = useProviders();
   const now = useNow(15_000);
   const [loaded, setLoaded] = useState<Attention | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<unknown>(null);
   const [answered, setAnswered] = useState<AttentionSummary | null>(null);
   const [answeredBeforeOpen, setAnsweredBeforeOpen] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
@@ -70,7 +81,7 @@ export function AttentionRequest({
       .then((read) => {
         if (cancelled) return;
         setLoaded(read);
-        setLoadError(null);
+        setFailure(null);
         // Decided once, when the request is first read: answered before this page opened.
         setAnsweredBeforeOpen(
           (known) =>
@@ -79,8 +90,8 @@ export function AttentionRequest({
               read.summary.state === "answered_elsewhere"),
         );
       })
-      .catch((failure: unknown) => {
-        if (!cancelled) setLoadError(attentionFailureText(failure));
+      .catch((cause: unknown) => {
+        if (!cancelled) setFailure(cause);
       });
     return () => {
       cancelled = true;
@@ -109,12 +120,24 @@ export function AttentionRequest({
     }
   }
 
+  const retry = () => {
+    setFailure(null);
+    setRetries((n) => n + 1);
+  };
+
   const summary = open ?? loaded?.summary ?? null;
   if (summary === null) {
-    return loadError ? (
-      <p className="error" role="alert">
-        {loadError}
-      </p>
+    return failure !== null ? (
+      <>
+        <p className="error" role="alert">
+          {failure instanceof ApiError && failure.code === "channel_failed"
+            ? unreadText(null)
+            : attentionFailureText(failure)}
+        </p>
+        <button type="button" className="btn-ghost" onClick={retry}>
+          {t("common.retry")}
+        </button>
+      </>
     ) : (
       <p className="muted">{t("common.loading")}</p>
     );
@@ -126,8 +149,8 @@ export function AttentionRequest({
   );
   const project = projects.find((p) => p.projectId === summary.projectId);
   const machine = projectMachine(providers, project);
-  // The text of a computer's request is asked for each time, so the read can fail on its own.
-  const unread = machine !== null && !loaded?.detail && loadError !== null;
+  // A detail read on demand can fail while the request stays open: say so and offer a retry.
+  const unread = !loaded?.detail && failure !== null ? unreadText(machine) : null;
   return (
     <>
       {showsAlreadyAnswered(noteAlreadyAnswered, answeredBeforeOpen) && (
@@ -141,14 +164,7 @@ export function AttentionRequest({
         project={project}
         machine={machine}
         blocked={blocked}
-        {...(unread
-          ? {
-              onRetry: () => {
-                setLoadError(null);
-                setRetries((n) => n + 1);
-              },
-            }
-          : {})}
+        {...(unread !== null ? { onRetry: retry } : {})}
         session={sessions.find((s) => s.sessionId === summary.sessionId)}
         provider={agent}
         agentName={agentNameShown(providers, agent)}
@@ -156,7 +172,7 @@ export function AttentionRequest({
         now={now}
         variant={variant}
         busy={busy || linkDown}
-        error={error ?? (unread && !blocked ? loadError : null)}
+        error={error ?? (blocked ? null : unread)}
         onAllow={(suggestionId) =>
           void send(
             suggestionId === undefined

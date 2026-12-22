@@ -18,5 +18,5 @@ export function MachineState({
   now: number;
 }) {
   const text = machineStateText(machine ?? null, now);
-  return text === null ? null : <p className="machine-state muted small">{text}</p>;
+  return text === null ? null : <span className="machine-state muted small">{text}</span>;
 }

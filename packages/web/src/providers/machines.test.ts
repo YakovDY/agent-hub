@@ -40,7 +40,7 @@ describe("link states (FB-83)", () => {
       t("machines.state.offline", { time: "14:59" }),
     );
     expect(machineStateText(status("offline"), NOW)).toBe("не в мережі з 14:58");
-    expect(machineStateText(status("outdated"), NOW)).toBe("оновіть хаб на ПК");
+    expect(machineStateText(status("outdated"), NOW)).toBe("оновіть хаб на «ПК»");
     expect(machineStateText(status("main_outdated"), NOW)).toBe("оновіть хаб тут");
     expect(machineStateText(status("unpaired"), NOW)).toBe("доступ відкликано");
   });

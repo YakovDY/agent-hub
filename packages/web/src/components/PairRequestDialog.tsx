@@ -24,6 +24,14 @@ export function CodeDigits({ code }: { code: string }) {
   );
 }
 
+/** No event tells of an expiry: a request is hidden from its `expiresAt` on. */
+export function liveRequests(
+  items: readonly PendingPairRequest[],
+  now: number,
+): readonly PendingPairRequest[] {
+  return items.filter((r) => Date.parse(r.expiresAt) > now);
+}
+
 /** Enter never allows: a person who was typing must not accept by it. */
 export function swallowEnter(event: Pick<KeyboardEvent, "key" | "preventDefault">): void {
   if (event.key === "Enter") event.preventDefault();
@@ -51,7 +59,7 @@ export function PairRequestView({
         {t("pairRequest.title")}
       </h2>
       <p>{t("pairRequest.who")}</p>
-      {/* The other hub's own words: text only, direction isolated. */}
+      {/* The other hub's own words: text only, direction isolated, framed apart from the code. */}
       <p className="pair-name">
         <bdi>{request.name}</bdi>
       </p>
@@ -134,7 +142,16 @@ export function PairRequestDialog() {
     if (!signedIn) stopPairRequests();
     else if (epoch !== null) loadPairRequests();
   }, [signedIn, epoch]);
-  const request = items[0];
+  const [, setExpired] = useState(0);
+  const live = liveRequests(items, Date.now());
+  const nextExpiry =
+    live.length === 0 ? null : Math.min(...live.map((r) => Date.parse(r.expiresAt)));
+  useEffect(() => {
+    if (nextExpiry === null) return;
+    const timer = setTimeout(() => setExpired((n) => n + 1), nextExpiry - Date.now() + 1);
+    return () => clearTimeout(timer);
+  }, [nextExpiry]);
+  const request = live[0];
   if (!signedIn || request === undefined) return null;
-  return <PairRequestModal key={request.requestId} request={request} waiting={items.length - 1} />;
+  return <PairRequestModal key={request.requestId} request={request} waiting={live.length - 1} />;
 }

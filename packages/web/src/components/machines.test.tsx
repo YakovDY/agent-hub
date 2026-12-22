@@ -22,9 +22,10 @@ import { machineById } from "../providers/machines.ts";
 import { BARE_INFO, FULL_INFO } from "../testing/provider-fixtures.ts";
 import { addStep, ChooseMachine, machineErrorText, PairingProgress } from "./AddMachineDialog.tsx";
 import { AttentionCard } from "./AttentionCard.tsx";
+import { unreadText } from "./AttentionRequest.tsx";
 import { ConversationTitle } from "./ConversationTitle.tsx";
 import { MachineRow } from "./MachinesCard.tsx";
-import { PairRequestView, swallowEnter } from "./PairRequestDialog.tsx";
+import { liveRequests, PairRequestView, swallowEnter } from "./PairRequestDialog.tsx";
 import { isLoopbackHost, RemoteAccessView, remoteProblemView } from "./RemoteAccessSection.tsx";
 
 const T = "2026-12-01T10:00:00.000Z";
@@ -182,7 +183,7 @@ describe("attention", () => {
         providers={providers("offline")}
       />,
     );
-    expect(html).toContain("Мій ПК не в мережі");
+    expect(html).toContain("«Мій ПК» не в мережі");
     expect(html).toContain("machine-label");
   });
 
@@ -204,8 +205,39 @@ describe("attention", () => {
         blocked
       />,
     );
-    expect(html).toContain("Мій ПК не в мережі");
+    expect(html).toContain("«Мій ПК» не в мережі");
     expect(html).toContain("machine-label");
+    expect(html).not.toContain(t("common.loading"));
+  });
+});
+
+describe("a detail that could not be read", () => {
+  it("is worded without codes, for a computer and for an on-demand request", () => {
+    const pc = machineById(providers(), "pc");
+    expect(unreadText(pc)).toContain("«Мій ПК»");
+    expect(unreadText(null)).toBe(t("attention.unread"));
+  });
+
+  it("offers a retry and no answer", () => {
+    const html = renderToStaticMarkup(
+      <AttentionCard
+        summary={summary(true)}
+        detail={null}
+        project={project(2, "pc")}
+        session={undefined}
+        resolved={null}
+        now={Date.parse(T)}
+        busy={false}
+        error={t("attention.unread")}
+        onAllow={() => {}}
+        onDeny={() => {}}
+        onAnswer={() => {}}
+        onRetry={() => {}}
+      />,
+    );
+    expect(html).toContain(t("attention.unread"));
+    expect(html).toContain(`>${t("common.retry")}<`);
+    expect(html).not.toContain(`>${t("attention.allow")}<`);
     expect(html).not.toContain(t("common.loading"));
   });
 });
@@ -275,6 +307,11 @@ describe("add dialog", () => {
     expect(machineErrorText("machine_pairing_refused", { code: "pairing_unavailable" })).toBe(
       t("machines.error.pairing_unavailable"),
     );
+    for (const inner of ["expired", "pair_request_mismatch"]) {
+      expect(machineErrorText("machine_pairing_refused", { code: inner })).not.toBe(
+        t("machines.error.machine_pairing_refused"),
+      );
+    }
     expect(machineErrorText("something_new")).toBe(t("machines.error.generic"));
   });
 
@@ -414,5 +451,25 @@ describe("the request on the other hub", () => {
     swallowEnter({ key: "Enter", preventDefault });
     swallowEnter({ key: " ", preventDefault });
     expect(preventDefault).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a pair request past its time", () => {
+  const request = (id: string, expiresAt: string) => ({
+    requestId: id,
+    name: "desk",
+    code: "482915",
+    createdAt: T,
+    expiresAt,
+  });
+
+  it("is hidden from its expiresAt on", () => {
+    const items = [
+      request("a", "2026-12-01T10:05:00.000Z"),
+      request("b", "2026-12-01T10:06:00.000Z"),
+    ];
+    const at = Date.parse("2026-12-01T10:05:00.000Z");
+    expect(liveRequests(items, at - 1)).toHaveLength(2);
+    expect(liveRequests(items, at).map((r) => r.requestId)).toEqual(["b"]);
   });
 });

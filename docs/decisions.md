@@ -2,6 +2,11 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-22 — FB-99 confirmation dialog: an accidental key or click accepts nothing
+
+- On the hub that is asked to connect, neither button is focused, Enter never activates "Дозволити" (Space and a click do), both buttons are dead for the first second, and Esc does not dismiss the request. The dialog appears on every page, also over somebody typing in the composer.
+- A request is hidden at its `expiresAt` by the client, because no event tells of an expiry.
+
 ## 2026-12-21 — FB-98 and FB-64 built: bundles, installer, updates, following Claude Code
 
 - **One folder per version with its own Node, no links inside** (a zip cannot carry them and a Windows user may not make them): our packages lie as real folders in `node_modules/@agent-hub/`, where they already find each other as siblings. `current` points to the running version; every recorded path names `current`, session hosts their real version folder.
