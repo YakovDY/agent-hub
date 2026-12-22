@@ -115,7 +115,7 @@ export async function runService(
       if (stopping || exit.code === 0) return 0;
       appendFileSync(
         options.err,
-        `service-runner: the core ended (${exit.code ?? "signal"}); next start in ${options.retryMs} ms\n`,
+        `${new Date().toISOString()} service-runner: the core ended (${exit.code ?? "signal"}); next start in ${options.retryMs} ms\n`,
       );
       if (options.whileFile !== null && !existsSync(options.whileFile)) return 0;
       await new Promise<void>((resume) => {

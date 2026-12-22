@@ -1006,6 +1006,8 @@ gated.describe("agent-hub install and uninstall", { timeout: 120_000 }, () => {
     expect(readCalls(t)).toEqual([
       `bootout gui/${uid}/local.agent-hub.core`,
       `bootstrap gui/${uid} ${t.plist}`,
+      // After the wait ran out: does the service report running?
+      `print gui/${uid}/local.agent-hub.core`,
     ]);
   });
 

@@ -26,7 +26,7 @@ import { linkPlanLine, makeLink } from "../install/link.ts";
 import { GENERIC_MANIFEST_KEYS, readBundleSettings, readManifest } from "../install/manifest.ts";
 import { preflight, type SetupRun, servicePathBin } from "../install/preflight.ts";
 import { connectedSetups, setupContext } from "../install/providers.ts";
-import { buildService, serviceSpec, waitForMeta } from "../install/service.ts";
+import { buildService, noAnswerText, serviceSpec, waitForMeta } from "../install/service.ts";
 import { Exit, type Io } from "../io.ts";
 
 export const INSTALL_USAGE = `Usage: agent-hub install [--dry-run] [--yes] [--rotate-token]
@@ -50,7 +50,7 @@ function parseFlags(args: readonly string[]): InstallFlags | string {
     else if (arg === "--yes" || arg === "-y") flags.yes = true;
     else if (arg === "--rotate-token") flags.rotateToken = true;
     // Not in the help: an update run starts the service itself and watches it for minutes, so
-    // the install must not give up after its own short wait for /api/meta.
+    // the install must not give up after its own shorter wait for /api/meta.
     else if (arg === "--no-wait") flags.noWait = true;
     else return arg;
   }
@@ -318,11 +318,8 @@ export async function installCommand(
   }
   const meta = await waitForMeta(config.apiPort, ctx.metaTimeoutMs);
   if (!meta) {
-    io.err(
-      `agent-hub install: the core did not answer http://127.0.0.1:${config.apiPort}/api/meta ` +
-        `within ${Math.round(ctx.metaTimeoutMs / 1000)} s. Read ${earlySpec.errLog}; ` +
-        "the installed files stay in place.\n",
-    );
+    const text = await noAnswerText(ctx, paths, service, config.apiPort);
+    io.err(`agent-hub install: ${text} The installed files stay in place.\n`);
     return Exit.error;
   }
   const notes = (await service.notes()).map((note) => `${note}\n`).join("");

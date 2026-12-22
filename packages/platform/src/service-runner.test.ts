@@ -101,8 +101,8 @@ process.exit(n === 0 ? 1 : 0);
     expect(code).toBe(0);
     expect(readFileSync(counter, "utf8")).toBe("2");
     expect(readFileSync(out, "utf8")).toBe(`out 1 ${dir}\nout 2 ${dir}\n`);
-    expect(readFileSync(err, "utf8")).toBe(
-      "err 1\nservice-runner: the core ended (1); next start in 50 ms\nerr 2\n",
+    expect(readFileSync(err, "utf8")).toMatch(
+      /^err 1\n\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z service-runner: the core ended \(1\); next start in 50 ms\nerr 2\n$/,
     );
   });
 

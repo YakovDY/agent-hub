@@ -109,7 +109,7 @@ export interface InstallContext {
   /** FB-82 X10: the file guard the installer sets access lists through (default: the real one). */
   fileGuard?: FileGuard;
   now: () => Date;
-  /** How long install waits for `GET /api/meta` after `bootstrap` (10 s). */
+  /** How long install and restart wait for the core's first `GET /api/meta` answer (60 s). */
   metaTimeoutMs: number;
   /** FB-82 X8: the endpoints (default: the process's own); tests inject a win32 one. */
   ipc?: Ipc;
@@ -151,7 +151,7 @@ export function defaultInstallContext(layout: Layout = LAYOUT): InstallContext {
     tailscaleAppPath: "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
     lsof: "/usr/sbin/lsof",
     now: () => new Date(),
-    metaTimeoutMs: 10_000,
+    metaTimeoutMs: 60_000,
   };
 }
 

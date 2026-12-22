@@ -2,6 +2,8 @@
  * The CLI's seam to the ServiceManager (FB-82 X9): builds the manager from the context, the
  * paths and the manifest, and waits for the core's `/api/meta` after a (re)start.
  */
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Meta } from "@agent-hub/contract";
 import {
   detectServiceKind,
@@ -95,6 +97,39 @@ export async function waitForMeta(apiPort: number, timeoutMs: number): Promise<M
     if (meta) return meta;
     await sleep(Math.min(200, Math.max(0, deadline - Date.now())));
   }
+}
+
+/** The newest `core-YYYY-MM-DD.jsonl` in `logsDir`, else the pattern of their names. */
+function newestCoreLog(logsDir: string): string {
+  let names: string[] = [];
+  try {
+    names = readdirSync(logsDir);
+  } catch {
+    // no logs folder yet
+  }
+  const newest = names
+    .filter((name) => /^core-\d{4}-\d{2}-\d{2}\.jsonl$/.test(name))
+    .sort()
+    .at(-1);
+  return join(logsDir, newest ?? "core-*.jsonl");
+}
+
+/** What install and restart print when `/api/meta` did not answer in time. */
+export async function noAnswerText(
+  ctx: InstallContext,
+  paths: InstallPaths,
+  service: ServiceManager,
+  apiPort: number,
+): Promise<string> {
+  const { errLog } = serviceLogs(paths, service.kind);
+  const failed =
+    `the core did not answer http://127.0.0.1:${apiPort}/api/meta ` +
+    `within ${Math.round(ctx.metaTimeoutMs / 1000)} s.`;
+  if ((await service.status()).running !== true) return `${failed} Read ${errLog}.`;
+  return (
+    `${failed} The service reports running: the core is still starting or not answering. ` +
+    `Read the service log ${errLog} and the core log ${newestCoreLog(paths.logsDir)}.`
+  );
 }
 
 /** The restart commands to print: `agent-hub restart`, then launchd's own (macOS only). */

@@ -16,7 +16,11 @@ import {
   stopCore,
   waitForMeta,
 } from "../../core/test/support/core-process.ts";
-import { type InstallContext, installPaths } from "../src/install/context.ts";
+import {
+  defaultInstallContext,
+  type InstallContext,
+  installPaths,
+} from "../src/install/context.ts";
 import {
   cmdContent,
   isOurLink,
@@ -301,6 +305,102 @@ gated.describe("install, restart and uninstall on an injected host", { timeout: 
     expect(existsSync(taskFile)).toBe(false);
     expect(existsSync(join(t.home, ".local", "bin", "agent-hub.cmd"))).toBe(false);
     expect(rec.calls.some((c) => c === `schtasks.exe /Delete /TN ${label} /F`)).toBe(true);
+  });
+
+  function win32Ctx(taskState: () => string, extra: Partial<InstallContext> = {}) {
+    const rec = recorder((file) => {
+      if (file === "whoami.exe") return { stdout: `"PC\\\\u","${SID}"\n` };
+      if (file !== "powershell.exe") return {};
+      const state = taskState();
+      return state === "" ? { ok: false, code: "1", stderr: "no PowerShell" } : { stdout: state };
+    });
+    let stopAsked = 0;
+    const ctx = testContext(t, offset, {
+      service: {
+        platform: "win32",
+        run: rec.run,
+        env: { SystemRoot: "C:\\Windows", USER: "u" },
+        runnerPath: "C:\\hub\\service-runner.js",
+        requestShutdown: async () => {
+          stopAsked += 1;
+          return "not_running";
+        },
+        sleep: async () => undefined,
+      },
+      ...extra,
+    });
+    return { ctx, rec, stopAsked: () => stopAsked };
+  }
+
+  it("win32: restart leaves the core alone when the task is not registered", async () => {
+    let state = "3\n";
+    const { ctx, rec, stopAsked } = win32Ctx(() => state);
+    expect((await withCore(ctx, ["install", "--yes"])).code).toBe(0);
+    rec.calls.length = 0;
+    const asked = stopAsked();
+    state = "none\n";
+    const refused = await cli(ctx, ["restart"]);
+    expect(refused.code, refused.text).toBe(1);
+    expect(refused.text).toContain(`task agent-hub-core-${SID}) is not registered`);
+    expect(refused.text).toContain("the core was not stopped");
+    expect(refused.text).toContain("Run agent-hub install");
+    expect(stopAsked()).toBe(asked);
+    expect(rec.calls.filter((c) => c.startsWith("schtasks"))).toEqual([]);
+    expect(core?.child.exitCode).toBeNull();
+  });
+
+  it("win32: restart goes on when the task state cannot be told", async () => {
+    let state = "3\n";
+    const { ctx, rec } = win32Ctx(() => state);
+    expect((await withCore(ctx, ["install", "--yes"])).code).toBe(0);
+    rec.calls.length = 0;
+    state = "";
+    await cli(ctx, ["restart"]);
+    expect(rec.calls.some((c) => c.startsWith("schtasks.exe /End"))).toBe(true);
+  });
+
+  it("no answer while the task runs: both logs are named; not running: the service log", async () => {
+    // What the task's state becomes after `/End` and `/Run`.
+    let state = "3\n";
+    let afterRun = "4\n";
+    const { ctx } = win32Ctx(() => state, { metaTimeoutMs: 300 });
+    const inner = ctx.service?.run as ToolRunner;
+    const run: ToolRunner = async (file, args) => {
+      if (args.includes("/End")) state = "3\n";
+      if (args.includes("/Run")) state = afterRun;
+      return inner(file, args);
+    };
+    const host = { ...ctx, service: { ...ctx.service, run } };
+    const logs = join(t.stateDir, "logs");
+    mkdirSync(logs, { recursive: true });
+    for (const day of ["2026-12-21", "2026-12-22"]) {
+      writeFileSync(join(logs, `core-${day}.jsonl`), "");
+    }
+    const serviceLog = join(logs, "service.err.log");
+    const coreLog = join(logs, "core-2026-12-22.jsonl");
+    const both = `Read the service log ${serviceLog} and the core log ${coreLog}.`;
+
+    // No core is started here, so nothing ever answers.
+    const installed = await cli(host, ["install", "--yes"]);
+    expect(installed.code, installed.text).toBe(1);
+    expect(installed.text).toContain("The service reports running");
+    expect(installed.text).toContain("still starting or not answering");
+    expect(installed.text).toContain(both);
+    expect(installed.text).toContain("The installed files stay in place.");
+
+    const restarted = await cli(host, ["restart"]);
+    expect(restarted.code, restarted.text).toBe(1);
+    expect(restarted.text).toContain(both);
+
+    afterRun = "3\n";
+    const idle = await cli(host, ["restart"]);
+    expect(idle.code, idle.text).toBe(1);
+    expect(idle.text).toContain(`s. Read ${serviceLog}.`);
+    expect(idle.text).not.toContain("still starting");
+  });
+
+  it("the default wait for the core's first answer is 60 s", () => {
+    expect(defaultInstallContext().metaTimeoutMs).toBe(60_000);
   });
 
   it("linux without systemctl --user: the preflight check service fails and nothing changes", async () => {
