@@ -1,7 +1,8 @@
 import { DevicesList, Meta } from "@agent-hub/contract";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, NetworkError, requestJson, sendCommand } from "./client.ts";
-import { fetchMeta } from "./meta.ts";
+import { ApiError, NetworkError, requestJson, sendCommand } from "../src/client.ts";
+
+const fetchMeta = () => requestJson("/api/meta", { schema: Meta });
 
 const META = {
   apiVersion: 1,

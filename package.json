@@ -6,6 +6,7 @@
   "workspaces": [
     "packages/platform",
     "packages/contract",
+    "packages/client",
     "packages/core",
     "packages/cli",
     "packages/provider-claude",
@@ -21,8 +22,8 @@
     "node": ">=26"
   },
   "scripts": {
-    "build": "tsc -b packages/platform packages/contract packages/core packages/provider-claude packages/provider-remote-core packages/cli packages/session-host packages/mcp-share && npm run build -w @agent-hub/web && npm run csp:scan",
-    "typecheck": "tsc -b packages/platform packages/contract packages/core packages/provider-claude packages/provider-remote-core packages/cli packages/session-host packages/mcp-share e2e examples/provider-reference examples/provider-tutorial && tsc -p packages/web",
+    "build": "tsc -b packages/platform packages/contract packages/client packages/core packages/provider-claude packages/provider-remote-core packages/cli packages/session-host packages/mcp-share && npm run build -w @agent-hub/web && npm run csp:scan",
+    "typecheck": "tsc -b packages/platform packages/contract packages/client packages/core packages/provider-claude packages/provider-remote-core packages/cli packages/session-host packages/mcp-share e2e examples/provider-reference examples/provider-tutorial && tsc -p packages/web && tsc -p packages/client/test",
     "lint": "biome check .",
     "format": "biome format --write .",
     "test": "vitest run",

@@ -14,7 +14,10 @@ import { dirname, join } from "node:path";
 import { collectLicenses, licensesText, listPackages } from "./licenses.mjs";
 import { walk } from "./util.mjs";
 
-/** The hub's packages in the bundle and the non-`dist` files each needs at run time. */
+/**
+ * The hub's packages in the bundle and the non-`dist` files each needs at run time. `client` is not
+ * one: nothing in the bundle runs it (the web client has it compiled in).
+ */
 export const BUNDLE_PACKAGES = [
   { name: "platform" },
   { name: "contract" },

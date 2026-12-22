@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { FakeSocket, tick } from "../testing/fake-socket.ts";
-import { EventSocket, type EventSocketOptions, type SocketSession } from "./events.ts";
+import { EventSocket, type EventSocketOptions, type SocketSession } from "../src/events.ts";
+import { FakeSocket, tick } from "./support/fake-socket.ts";
 
 function setup(options: Partial<EventSocketOptions> = {}) {
   FakeSocket.instances = [];
