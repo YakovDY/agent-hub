@@ -172,5 +172,5 @@ Nobody deletes anything now. For the user's word, after every computer runs a ve
 
 ## Questions for the user
 
-1. **Ask Anthropic before opening?** The pages tell developers who build products on the SDK to use an API key; they also say that plan limits assume "ordinary, individual usage of Claude Code and the Agent SDK". Neither describes a free tool that one runs for oneself. Recommendation: ask, and open after the answer.
+1. **Ask Anthropic before opening?** Closed 2026-12-22: not a condition for opening. The user's view: the hub is our own software that uses the Claude Code each user installed. The README names the terms.
 2. **The old releases:** remove them entirely, as listed above? Recommendation: yes, once the computers are updated.

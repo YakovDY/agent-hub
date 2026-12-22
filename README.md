@@ -160,7 +160,7 @@ Details and how to report a problem: [SECURITY.md](SECURITY.md).
 
 - **Your own Claude Code.** The hub starts the Claude Code that you installed and signed in to yourself. It does this through Anthropic's [Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview).
 - **Your sign-in stays with Claude Code.** The hub never asks for it, stores it or passes it on to anyone. Of your account it uses only this: whether you are signed in, which plan you have and how much of its limits is used. If the hub's own environment holds an API key (`ANTHROPIC_API_KEY`), the Claude Code it starts gets it, as from a terminal.
-- **The terms are yours to read.** Anthropic names an API key as the way to sign in for products built on the Agent SDK, and does not let other developers offer claude.ai login in their products. Its pages do not describe a tool that you install and run only for yourself. We cannot decide this for you: read [Legal and compliance](https://code.claude.com/docs/en/legal-and-compliance) and the [Agent SDK overview](https://code.claude.com/docs/en/agent-sdk/overview), then decide whether to use the hub with your account.
+- **The terms.** Your use of Claude Code stays under Anthropic's terms: [Legal and compliance](https://code.claude.com/docs/en/legal-and-compliance), [Agent SDK overview](https://code.claude.com/docs/en/agent-sdk/overview). For products built on the Agent SDK they name an API key as the way to sign in; they do not describe a tool that you run only for yourself.
 - **Independent.** agent-hub is not a product of Anthropic and is not endorsed by it.
 
 ## Similar projects
