@@ -115,6 +115,10 @@ describe("agent-hub interface", () => {
     const { status, err } = await cli("set", ui);
     expect(status).toBe(1);
     expect(err).toContain("not valid JSON");
+    // Not "no interfaceDir is set": nobody knows, and the core will not start with this file.
+    const reset = await cli("reset");
+    expect(reset.status).toBe(1);
+    expect(reset.err).toContain("not valid JSON");
     expect(readFileSync(config, "utf8")).toBe("not json");
   });
 

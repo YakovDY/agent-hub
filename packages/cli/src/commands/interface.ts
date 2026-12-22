@@ -154,7 +154,7 @@ async function set(
 }
 
 async function reset(io: Io, ctx: InstallContext, paths: InstallPaths): Promise<Exit> {
-  if (readInterfaceDir(paths) === undefined || !writeSetting(paths.config, null)) {
+  if (!writeSetting(paths.config, null)) {
     io.out(`No ${INTERFACE_DIR_KEY} is set; nothing was changed.\n`);
     return Exit.ok;
   }

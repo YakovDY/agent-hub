@@ -9,7 +9,6 @@ import {
   type SessionContextDetail,
   type Snapshot,
 } from "@agent-hub/contract";
-import type { InterfaceCheck } from "@agent-hub/platform/interface-folder";
 import fastifyStatic from "@fastify/static";
 import fastifyWebsocket from "@fastify/websocket";
 import Fastify, { type FastifyInstance } from "fastify";
@@ -19,6 +18,7 @@ import type { ConversationService } from "../domain/conversation.ts";
 import type { ConversationHub } from "../domain/conversation-hub.ts";
 import type { FolderRunner } from "../domain/folders-child.ts";
 import type { ProjectHistory } from "../domain/history.ts";
+import type { OwnInterface } from "../domain/interface-child.ts";
 import type { Metrics } from "../domain/metrics/index.ts";
 import type { Roster } from "../domain/roster.ts";
 import type { UploadService } from "../domain/uploads.ts";
@@ -79,8 +79,8 @@ export interface ApiContext {
   log: Logger;
   /** Built web client; when it has no `index.html`, non-`/api` paths answer 503. */
   webDist?: string;
-  /** FB-106: whether the folder of one's own interface is usable now; absent: none is set. */
-  ownInterface?: () => InterfaceCheck;
+  /** FB-106: the folder of one's own interface; absent: none is set. */
+  ownInterface?: OwnInterface;
   db: Db;
   bus: EventBus;
   /** Codes, nonces, tokens, rate buckets, sockets and revocation (one object, AD-30). */

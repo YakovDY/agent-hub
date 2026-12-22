@@ -21,11 +21,7 @@ import {
   toTime,
 } from "@agent-hub/contract";
 import { fileGuard } from "@agent-hub/platform/fs";
-import {
-  checkInterfaceFolder,
-  type InterfaceCheck,
-  installDirOf,
-} from "@agent-hub/platform/interface-folder";
+import { installDirOf } from "@agent-hub/platform/interface-folder";
 import { ipc } from "@agent-hub/platform/ipc";
 import { detectLayout } from "@agent-hub/platform/layout";
 import { startTimeOf } from "@agent-hub/platform/lifecycle";
@@ -59,6 +55,7 @@ import {
   forgetMachineProjects,
 } from "./domain/foreign-projects.ts";
 import { ProjectHistory } from "./domain/history.ts";
+import { InterfaceReader } from "./domain/interface-child.ts";
 import { Machines } from "./domain/machines.ts";
 import { FLUSH_INTERVAL_MS, type MeasuredSignal, Metrics } from "./domain/metrics/index.ts";
 import { historyProject, Owners } from "./domain/owners.ts";
@@ -178,6 +175,8 @@ interface Running {
   updates: UpdateService;
   /** FB-83: the machines (other hubs) and their open pairings. */
   machines: Machines;
+  /** FB-106: the reader of one's own interface folder; its child ends with the core. */
+  ownInterface: InterfaceReader | undefined;
 }
 
 /** The port a listening Fastify instance is bound to (0 when it listens on a socket). */
@@ -1221,21 +1220,19 @@ async function boot(): Promise<Running> {
       gateway.providerOf(sessionId) ?? gateway.providerByPrefix(sessionId),
     project: (projectId) => owners.isForeignProject(projectId),
   });
-  // FB-106: the folder of one's own interface, judged at start and again on each request.
-  const interfaceDir = config.interfaceDir;
-  const interfaceGuards = {
-    homeDir: homedir(),
-    stateDir: paths.home,
-    installDir: installDirOf(detectLayout(import.meta.url)),
-  };
+  // FB-106: the folder of one's own interface. Judged now for the log only, without waiting for
+  // it (its disk may hang), and again on each request.
   const ownInterface =
-    interfaceDir === null
+    config.interfaceDir === null
       ? undefined
-      : (): InterfaceCheck => checkInterfaceFolder(interfaceDir, interfaceGuards);
-  const ownState = ownInterface?.();
-  if (ownState?.ok === false) {
-    log.warn("interface_folder_unusable", { reason: ownState.problem });
-  }
+      : new InterfaceReader(config.interfaceDir, {
+          homeDir: homedir(),
+          stateDir: paths.home,
+          installDir: installDirOf(detectLayout(import.meta.url)),
+        });
+  void ownInterface?.ask({ op: "check" }).then(({ problem }) => {
+    if (problem !== undefined) log.warn("interface_folder_unusable", { reason: problem });
+  });
   let apiPort = config.apiPort;
   let api: FastifyInstance;
   try {
@@ -1417,6 +1414,7 @@ async function boot(): Promise<Running> {
     pluginWatchdog,
     updates,
     machines,
+    ownInterface,
   };
   running.retentionTimer.unref();
   running.sweepTimer.unref();
@@ -1481,6 +1479,7 @@ async function shutdown(running: Running, signal: string): Promise<never> {
   running.pushSender.stop();
   running.updates.stop();
   running.machines.stop();
+  running.ownInterface?.stop();
   // Stops the poller, probe, registry and watchdog, closes the host links (hosts keep running,
   // AD-39) and gives every held hook 204 before any listener closes (AD-52).
   running.claude.stop();
