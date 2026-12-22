@@ -109,6 +109,15 @@ describe("remote doctor checks (matrix)", () => {
     ]);
   });
 
+  it("another program on [::1] warns; no IPv6 passes and says so", async () => {
+    const taken = await checks({}, { apiIpv6: "taken" });
+    expect(taken.byId["remote.listen"]?.status).toBe("warn");
+    expect(taken.byId["remote.listen"]?.details.join()).toContain(`[::1]:${API}`);
+    const off = await checks({}, { apiIpv6: "unavailable" });
+    expect(off.byId["remote.listen"]?.status).toBe("pass");
+    expect(off.byId["remote.listen"]?.details.join()).toContain("none on [::1]");
+  });
+
   it("missing mapping: empty serve or another port fails", async () => {
     for (const name of ["serve-empty.json", "serve-other-port.json"]) {
       const { byId } = await checks({ serve: fx(name) });

@@ -32,6 +32,11 @@ export const AdminStatus = z.object({
     api: z.number().int(),
     hook: z.number().int(),
   }),
+  /**
+   * The API on `[::1]` beside `127.0.0.1` (`localhost` stands for both): `taken` when another
+   * program listens there, `unavailable` without IPv6. Absent from an older core.
+   */
+  apiIpv6: z.enum(["on", "taken", "unavailable"]).optional(),
   counts: z.object({
     devices: z.number().int(),
     projects: z.number().int(),

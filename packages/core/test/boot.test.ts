@@ -18,7 +18,7 @@ import { Database } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { AdminStatus, Meta } from "@agent-hub/contract";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { listeningAddresses } from "../../../test-support/listening.ts";
+import { ipv6Loopback, listeningAddresses } from "../../../test-support/listening.ts";
 import { adminRequest, freeOffset } from "./support/core-process.ts";
 
 const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
@@ -115,6 +115,21 @@ function hookStatus(socketPath: string, headers: Record<string, string>): Promis
     request.end(
       JSON.stringify({ hook_event_name: "SessionStart", session_id: "s", cwd: "/nowhere" }),
     );
+  });
+}
+
+/** The status of `GET /api/meta` asked on `::1` with this `Host`. */
+function metaStatusOn6(port: number, host: string): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const request = httpRequest(
+      { host: "::1", port, path: "/api/meta", headers: { host }, agent: false },
+      (response) => {
+        response.resume();
+        resolve(response.statusCode ?? 0);
+      },
+    );
+    request.on("error", reject);
+    request.end();
   });
 }
 
@@ -234,8 +249,13 @@ describe("agent-hub-core boot (real process)", { timeout: 30_000 }, () => {
     ).toBe("agent-hub-core");
 
     expect(listeningAddresses(core.child.pid ?? 0).sort()).toEqual(
-      [`127.0.0.1:${apiPort}`, `127.0.0.1:${hookPort}`].sort(),
+      [`127.0.0.1:${apiPort}`, `127.0.0.1:${hookPort}`, ...ipv6Loopback(apiPort)].sort(),
     );
+    // `localhost` may mean `::1`: the API answers there too, under the same Host rule.
+    if (ipv6Loopback(apiPort).length > 0) {
+      expect(await metaStatusOn6(apiPort, `localhost:${apiPort}`)).toBe(200);
+      expect(await metaStatusOn6(apiPort, `[::1]:${apiPort}`)).toBe(421);
+    }
     // The hook ingress is on the socket; it refuses a caller without the token. The token file
     // is one header line. The TCP hook port takes nothing.
     const sock = join(home, "hook.sock");

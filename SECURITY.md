@@ -14,7 +14,7 @@ This is a small project without a security team or a reward program. No answer t
 
 | Threat | Protection |
 |---|---|
-| Someone in your network | the hub listens only on `127.0.0.1` |
+| Someone in your network | the hub listens only on this computer: `127.0.0.1` and `[::1]` |
 | A web page open in your browser | requests with an unknown `Host` are refused; every request needs a device token; a strict content policy lets the client load code only from the hub |
 | Another user of this computer and the agent's hooks | the hook script reaches the hub over a socket that only you can open (on Windows the hub first proves itself), and never through a proxy |
 | A stranger with a pairing code | a code works once, for 5 minutes, and stops after 5 wrong tries |
@@ -24,6 +24,7 @@ This is a small project without a security team or a reward program. No answer t
 
 ## What it does not protect against
 
+- **Other users on this computer while the hub is stopped.** Its port is then free, and another account could serve a page at the hub's address, which your browser would take for the hub; `agent-hub doctor` also warns when another program holds that port on `[::1]` while the hub runs.
 - **Programs that run as your user.** They can read the hub's files, as they can read your agent's own files.
 - **A paired device in the wrong hands.** A device paired by a person may do everything you can do in the hub.
 - **Plugins.** They run with your rights and without a sandbox. Connect only code you have read.

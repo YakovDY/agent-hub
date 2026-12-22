@@ -35,6 +35,7 @@ import { buildAdmin } from "./api/admin.ts";
 import { type AdminListener, listenAdmin } from "./api/admin-listen.ts";
 import { type AuthState, createAuthState } from "./api/auth/state.ts";
 import { foreignFrom } from "./api/depth.ts";
+import { type Loopback6, listenLoopback6 } from "./api/loopback6.ts";
 import { endpointProblem } from "./api/push/endpoint.ts";
 import { PushSender, realTimers, webPushSend } from "./api/push/sender.ts";
 import { ensureVapid } from "./api/push/vapid.ts";
@@ -152,6 +153,7 @@ interface Running {
   db: Db;
   lock: LockInfo;
   api: FastifyInstance;
+  loopback6: Loopback6;
   admin: AdminListener;
   auth: AuthState;
   retentionTimer: NodeJS.Timeout;
@@ -1238,6 +1240,8 @@ async function boot(): Promise<Running> {
     if (problem !== undefined) log.warn("interface_folder_unusable", { reason: problem });
   });
   let apiPort = config.apiPort;
+  // The API on `[::1]`, taken once the port is known.
+  let loopback6: Loopback6 = { state: "unavailable", close: () => {} };
   let api: FastifyInstance;
   try {
     api = await buildApi({
@@ -1330,6 +1334,7 @@ async function boot(): Promise<Running> {
     auth,
     apiPort: () => apiPort,
     hookPort: () => hookPort,
+    apiIpv6: () => loopback6.state,
     pid: process.pid,
     startedAt: lock.startedAt,
     dev: settings.dev,
@@ -1376,6 +1381,13 @@ async function boot(): Promise<Running> {
     removeLock(paths.lock, lock);
     throw new BootExit(ExitCode.fatal);
   }
+  loopback6 = await listenLoopback6(api.server, apiPort);
+  if (loopback6.state === "taken") {
+    // `localhost` may then lead to that program.
+    log.warn("api_ipv6_taken", { port: apiPort });
+  } else if (loopback6.state === "unavailable") {
+    log.info("api_ipv6_unavailable", { port: apiPort, code: loopback6.code });
+  }
   remoteMonitor.start();
   updates.start();
 
@@ -1388,6 +1400,7 @@ async function boot(): Promise<Running> {
     db,
     lock,
     api,
+    loopback6,
     admin: adminListener,
     auth,
     uploads,
@@ -1499,6 +1512,7 @@ async function shutdown(running: Running, signal: string): Promise<never> {
   let exitCode: ExitCode = ExitCode.ok;
   try {
     running.auth.sockets.closeAll(1001, "core stopping");
+    running.loopback6.close();
     await Promise.all([running.admin.close(), running.api.close(), running.claude.closeIngress()]);
     running.admin.removeFile();
     await running.runtime.stop();

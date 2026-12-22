@@ -163,6 +163,7 @@ async function liveReport(ctx: InstallContext): Promise<DoctorReport> {
       apiPort: status?.ports.api ?? config.apiPort,
       hookPort: status?.ports.hook ?? config.hookPort,
       corePid: status?.pid ?? null,
+      ...(status?.apiIpv6 ? { apiIpv6: status.apiIpv6 } : {}),
       remoteOrigin: readRemoteOrigin(paths),
       projectNames: census.ok ? (census.census.projectNames ?? []) : [],
       platform: os,
