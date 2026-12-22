@@ -1984,3 +1984,7 @@ Two causes made a session continued from History fade in instead of arriving. (1
 - **Status:** `agent-hub status` prints a `providers` line from `GET /admin/v1/providers` (`providers claude 0.1.0 (api 2, on)`; an off one `off: <reason>`); a 404 or an error leaves the line out.
 - **Path entries:** a `providers` entry that is an absolute path has no setup looked up; a plugin outside the repo sets itself up.
 
+
+## 2026-12-22: Windows unpacks the release zip itself (no tar.exe)
+
+Windows' `tar.exe` (libarchive) failed on the one non-ASCII name in the win32 zip (`node_modules/@fastify/send/test/fixtures/snow ☃/index.html`) with "Archive entry has empty or unreadable filename". The hub no longer leans on a separate unpacking program there: `install.ps1` unpacks with .NET (`ZipFile.OpenRead` + `ExtractToFile`, refusing entries that leave the folder), and the updater unpacks `.zip` in process (`packages/platform/src/zip-extract.ts`, `node:zlib`, one entry in memory at a time); POSIX keeps `tar` for `.tar.gz`. The release build leaves out `test`, `tests` and `__tests__` folders inside dependencies and fails when any staged file name is not printable ASCII.

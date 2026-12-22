@@ -33,15 +33,23 @@ export const BUNDLE_PACKAGES = [
 
 const SKIP = /\.(map|d\.ts|d\.mts|d\.cts|tsbuildinfo)$|(^|\/)\.DS_Store$/;
 
-/** Copies `src` (a file or a folder) to `dst`; refuses links; leaves out maps, types and build info. */
-export function copyTree(src, dst) {
+/** Folders of a dependency that hold only its own tests and fixtures (some with non-ASCII names). */
+const TEST_DIRS = new Set(["test", "tests", "__tests__"]);
+
+/**
+ * Copies `src` (a file or a folder) to `dst`; refuses links; leaves out maps, types and build
+ * info. With `skipTests`, folders named `test`, `tests` or `__tests__` below `src` stay behind.
+ */
+export function copyTree(src, dst, { skipTests = false } = {}) {
   const stat = lstatSync(src);
   if (stat.isSymbolicLink()) throw new Error(`a link inside the bundle: ${src}`);
   if (stat.isDirectory()) {
     mkdirSync(dst, { recursive: true });
     for (const name of readdirSync(src)) {
       if (SKIP.test(name)) continue;
-      copyTree(join(src, name), join(dst, name));
+      const from = join(src, name);
+      if (skipTests && TEST_DIRS.has(name) && lstatSync(from).isDirectory()) continue;
+      copyTree(from, join(dst, name), { skipTests });
     }
   } else if (!SKIP.test(src)) {
     mkdirSync(dirname(dst), { recursive: true });
@@ -105,7 +113,7 @@ export function stageVersion({
   const sourceModules = join(depsDir, "node_modules");
   for (const name of readdirSync(sourceModules)) {
     if (name.startsWith(".") || name === "@agent-hub") continue;
-    copyTree(join(sourceModules, name), join(modules, name));
+    copyTree(join(sourceModules, name), join(modules, name), { skipTests: true });
   }
   for (const { name, dist = true, extra = [] } of packages) {
     const from = join(repo, "packages", name);
@@ -126,6 +134,15 @@ export function stageVersion({
     licensesText(allLicenses([modules, ...licenseDirs]), node.license, node.version),
   );
 
+  const odd = walk(out).filter((i) => !/^[\x20-\x7e]+$/.test(i.rel));
+  if (odd.length > 0) {
+    throw new Error(
+      `file names that are not plain ASCII (Windows tools cannot unpack them): ${odd
+        .slice(0, 10)
+        .map((i) => JSON.stringify(i.rel))
+        .join(", ")}${odd.length > 10 ? ` and ${odd.length - 10} more` : ""}`,
+    );
+  }
   for (const item of [{ abs: out }, ...walk(out)]) {
     utimesSync(item.abs, mtimeMs / 1000, mtimeMs / 1000);
   }

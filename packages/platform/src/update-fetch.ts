@@ -33,6 +33,7 @@ import {
   type ReleaseManifest,
 } from "./release-manifest.ts";
 import { runTool, type ToolRunner } from "./service.ts";
+import { extractZip, ZipError } from "./zip-extract.ts";
 
 /** Where releases come from when `updates.source` is not set (the latest GitHub release). */
 export const DEFAULT_UPDATE_SOURCE =
@@ -64,7 +65,7 @@ export interface UpdateFetchOptions {
   /** `<os>-<arch>` as the manifest names it (default: this machine). */
   platform?: string;
   fetch?: typeof fetch;
-  /** Runs `tar` (default: the real one). */
+  /** Runs `tar` for `.tar.gz` (default: the real one); zips are unpacked in process. */
   run?: ToolRunner;
   /** Free bytes on the volume of `dir`, or null when unknown (default: `statfs`). */
   freeBytes?: (dir: string) => number | null;
@@ -192,12 +193,6 @@ function defaultFreeBytes(dir: string): number | null {
   }
 }
 
-function tarCommand(options: UpdateFetchOptions): string {
-  if (process.platform !== "win32" && options.platform?.startsWith("win32") !== true) return "tar";
-  const root = options.env?.SystemRoot ?? process.env.SystemRoot ?? "C:\\Windows";
-  return join(root, "System32", "tar.exe");
-}
-
 export interface FetchedVersion {
   version: string;
   /** `<install root>/versions/<version>`. */
@@ -244,10 +239,20 @@ export async function fetchVersion(
       throw new UpdateFetchError(problem.startsWith("size") ? "size" : "hash", problem);
     }
     mkdirSync(unpack, { recursive: true });
-    const tar = await (options.run ?? runTool)(tarCommand(options), ["-xf", part, "-C", unpack], {
-      timeoutMs: options.limits?.unpackMs ?? 120_000,
-    });
-    if (!tar.ok) throw new UpdateFetchError("unpack", `tar failed (${tar.code})`);
+    if (entry.name.endsWith(".zip")) {
+      // Our own reader: Windows has no tool this can lean on (tar.exe fails on non-ASCII names).
+      try {
+        await extractZip(part, unpack);
+      } catch (error) {
+        const why = error instanceof ZipError ? error.message : "the file cannot be read";
+        throw new UpdateFetchError("unpack", `the archive cannot be unpacked: ${why}`);
+      }
+    } else {
+      const tar = await (options.run ?? runTool)("tar", ["-xf", part, "-C", unpack], {
+        timeoutMs: options.limits?.unpackMs ?? 120_000,
+      });
+      if (!tar.ok) throw new UpdateFetchError("unpack", `tar failed (${tar.code})`);
+    }
     if (readdirSync(unpack).join("|") !== version) {
       throw new UpdateFetchError(
         "unpack",

@@ -121,6 +121,27 @@ describe("what a bundle cannot carry", () => {
     expect(problems.some((p) => p.includes("addon.node"))).toBe(true);
     expect(productionProblems(fakeDeps().m)).toEqual([]);
   });
+  it("leaves out test folders of dependencies and refuses non-ASCII names", () => {
+    const { deps } = fakeDeps({
+      "pkg/package.json": JSON.stringify({ name: "pkg", version: "1.0.0" }),
+      "pkg/index.js": "1",
+      "pkg/test/fixtures/snow \u2603/index.html": "<p>",
+      "pkg/lib/__tests__/a.js": "1",
+      "pkg/lib/tests/b.js": "1",
+      "pkg/lib/real.js": "1",
+    });
+    track(deps);
+    const out = stage("linux-x64", deps);
+    const names = walk(out).map((i) => i.rel);
+    expect(names).toContain("node_modules/pkg/lib/real.js");
+    expect(names.filter((n) => /\/(test|tests|__tests__)(\/|$)/.test(n))).toEqual([]);
+    const { deps: odd } = fakeDeps({
+      "pkg2/package.json": JSON.stringify({ name: "pkg2", version: "1.0.0" }),
+      "pkg2/\u2603.js": "1",
+    });
+    track(odd);
+    expect(() => stage("linux-x64", odd)).toThrow(/not plain ASCII.*pkg2/);
+  });
   it("ignores a chmod of the source tree's own mode bits", () => {
     const dir = track(tmp());
     put(join(dir, "a"), "x", 0o600);

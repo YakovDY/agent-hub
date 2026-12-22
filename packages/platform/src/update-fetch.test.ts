@@ -5,6 +5,7 @@ import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { zipChunks } from "../../../scripts/release/lib/zip.mjs";
 import { fetchManifest, fetchVersion, UpdateFetchError } from "./update-fetch.ts";
 
 const PLATFORM = "linux-x64";
@@ -29,16 +30,29 @@ afterEach(async () => {
 });
 
 /** A release folder with one archive holding `top/bundle.json` (the folder name `top`). */
-function release(version: string, top = version, options: { corrupt?: boolean } = {}): void {
+function release(
+  version: string,
+  top = version,
+  options: { corrupt?: boolean; zip?: boolean } = {},
+): void {
   const build = join(dir, "build");
   rmSync(build, { recursive: true, force: true });
   mkdirSync(join(build, top), { recursive: true });
   writeFileSync(join(build, top, "bundle.json"), JSON.stringify({ schema: 1, version }));
-  const name = `agent-hub-${version}-${PLATFORM}.tar.gz`;
-  execFileSync("tar", ["-czf", join(source, name), "-C", build, top]);
+  const platform = options.zip ? "win32-x64" : PLATFORM;
+  const name = `agent-hub-${version}-${platform}.${options.zip ? "zip" : "tar.gz"}`;
+  if (options.zip) {
+    const data = Buffer.from(JSON.stringify({ schema: 1, version }));
+    const entries = [
+      { name: `${top}/bundle.json`, data, mode: 0o644 },
+      { name: `${top}/snow \u2603/index.html`, data: Buffer.from("<p>"), mode: 0o644 },
+      { name: `${top}/empty`, data: Buffer.alloc(0), mode: 0o644 },
+    ];
+    writeFileSync(join(source, name), Buffer.concat(zipChunks(entries, Date.UTC(2026, 11, 1))));
+  } else execFileSync("tar", ["-czf", join(source, name), "-C", build, top]);
   const bytes = execFileSync("cat", [join(source, name)]);
   const entry = {
-    platform: PLATFORM,
+    platform,
     name,
     size: bytes.length,
     sha256: createHash("sha256")
@@ -81,6 +95,22 @@ describe("fetchManifest and fetchVersion", () => {
     expect(existsSync(join(root(), "versions", "1.2.3", "bundle.json"))).toBe(true);
     expect(leftovers()).toEqual([]);
     expect((await fetchVersion(source, manifest, root(), options())).fresh).toBe(false);
+  });
+
+  it("unpacks a win32 zip in process, with a non-ASCII name and no tar", async () => {
+    release("1.2.3", "1.2.3", { zip: true });
+    const { manifest } = await fetchManifest(source, options());
+    const run = async () => ({ ok: false, code: 1, stdout: "", stderr: "" });
+    const got = await fetchVersion(source, manifest, root(), {
+      ...options(),
+      platform: "win32-x64",
+      run,
+    });
+    expect(got.fresh).toBe(true);
+    const folder = join(root(), "versions", "1.2.3");
+    expect(existsSync(join(folder, "snow \u2603", "index.html"))).toBe(true);
+    expect(existsSync(join(folder, "empty"))).toBe(true);
+    expect(leftovers()).toEqual([]);
   });
 
   it("reads the same files over HTTP, and says not_found for a 404", async () => {

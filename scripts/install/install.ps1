@@ -125,26 +125,34 @@ Supported: Windows x64 (macOS and Linux have install.sh).
 
       $unpack = Join-Path $work "unpack"
       New-Item -ItemType Directory -Path $unpack | Out-Null
-      # tar.exe (Windows 10 and later) unpacks thousands of files quickly and takes long paths;
-      # without it, the .NET zip reader does. It is taken by its full path in System32, never
-      # found through PATH (a folder in PATH or the current folder could hold another tar.exe).
-      # The tests, on another OS, may use the `tar` they have.
-      $tar = $null
-      if ($env:SystemRoot) {
-        $system = Join-Path $env:SystemRoot "System32\tar.exe"
-        if (Test-Path -LiteralPath $system -PathType Leaf) { $tar = $system }
+      # Unpacked with .NET only: one archive open, one ExtractToFile per entry. No tar.exe (it cannot
+      # read a non-ASCII name on some code pages) and no other program. An entry whose full path
+      # would leave the folder, or that has a backslash, a drive letter or an absolute name, is refused.
+      Add-Type -AssemblyName System.IO.Compression
+      Add-Type -AssemblyName System.IO.Compression.FileSystem
+      $base = [IO.Path]::GetFullPath($unpack).TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
+      $zip = [IO.Compression.ZipFile]::OpenRead($archive)
+      try {
+        $made = @{}
+        foreach ($item in $zip.Entries) {
+          $entryName = $item.FullName
+          if (-not $entryName -or $entryName.Contains("\") -or $entryName.Contains([string][char]0) -or $entryName.StartsWith("/") -or $entryName -match '^[A-Za-z]:') { throw "the archive has an unsafe entry name; nothing was installed" }
+          $path = [IO.Path]::GetFullPath([IO.Path]::Combine($base, $entryName))
+          if (-not $path.StartsWith($base, [StringComparison]::OrdinalIgnoreCase)) { throw "the archive has an entry outside its folder; nothing was installed" }
+          if ($entryName.EndsWith("/")) {
+            [void][IO.Directory]::CreateDirectory($path)
+            continue
+          }
+          $parent = [IO.Path]::GetDirectoryName($path)
+          if (-not $made.ContainsKey($parent)) { [void][IO.Directory]::CreateDirectory($parent); $made[$parent] = $true }
+          [IO.Compression.ZipFileExtensions]::ExtractToFile($item, $path, $true)
+        }
       }
-      if (-not $tar -and $env:AGENT_HUB_TEST_PLATFORM) {
-        $found = Get-Command tar -ErrorAction SilentlyContinue
-        if ($found) { $tar = $found.Source }
+      catch {
+        if ("$($_.Exception.Message)" -like "*nothing was installed*") { throw }
+        throw "the archive cannot be unpacked ($($_.Exception.Message)); nothing was installed"
       }
-      if ($tar) {
-        & $tar -xf $archive -C $unpack
-        if ($LASTEXITCODE -ne 0) { throw "the archive cannot be unpacked; nothing was installed" }
-      } else {
-        Add-Type -AssemblyName System.IO.Compression.FileSystem
-        [IO.Compression.ZipFile]::ExtractToDirectory($archive, $unpack)
-      }
+      finally { $zip.Dispose() }
       $inner = Join-Path $unpack $ver
       if (-not (Test-Path -LiteralPath (Join-Path $inner "bundle.json"))) { throw "the archive has no $ver\ folder; nothing was installed" }
       if (-not (Test-Node (Join-Path $inner "node\node.exe"))) { throw "the bundled Node does not start here; nothing was installed" }
