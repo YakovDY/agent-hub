@@ -395,6 +395,12 @@ gated.describe("recovery in a spawned core (fake claudeBin)", { timeout: 60_000 
     const resync = ResyncFrame.parse(await socket.next(isOp("resync"), 5000));
     expect(resync).toMatchObject({ epoch: ready.epoch, reason: "reconcile" });
 
+    // The resync goes out just before the reconcile's last log line.
+    await until("reconcile(wake) finished", 5000, async () =>
+      lastRunLogs(home).some((l) => l.event === "reconcile_finished" && l.trigger === "wake")
+        ? true
+        : null,
+    );
     const logs = lastRunLogs(home);
     const started = logs.find((l) => l.event === "reconcile_started" && l.trigger === "wake");
     expect(started).toBeDefined();

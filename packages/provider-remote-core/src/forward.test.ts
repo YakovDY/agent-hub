@@ -8,7 +8,7 @@ import {
   remoteSessionId,
 } from "./forward.ts";
 import { RemoteLink } from "./link.ts";
-import { EPOCH_2, FakeHub, session, testRecord } from "./test-support.ts";
+import { EPOCH_2, FakeHub, session, settle, testRecord } from "./test-support.ts";
 
 const PROJECT = "prj_01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const UUID = "0f9e2b1a-4c3d-4e5f-8a9b-1c2d3e4f5a6b";
@@ -66,14 +66,6 @@ afterEach(() => {
   link?.stop();
   vi.useRealTimers();
 });
-
-async function settle(done?: () => boolean): Promise<void> {
-  for (let i = 0; i < 500; i += 1) {
-    await new Promise((resolve) => setImmediate(resolve));
-    if (done ? done() : i > 30) return;
-  }
-  if (done) throw new Error("timed out");
-}
 
 async function pass(ms: number, step = 1000): Promise<void> {
   for (let left = ms; left > 0; left -= step) {

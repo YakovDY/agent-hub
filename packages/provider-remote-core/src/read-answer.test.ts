@@ -10,7 +10,7 @@ import { commandIdOf } from "./call.ts";
 import { createRemotePlugin } from "./plugin.ts";
 import { joinForeign } from "./reads.ts";
 import { chunksOf } from "./subagents.ts";
-import { EPOCH_2, FakeHub, session, testRecord } from "./test-support.ts";
+import { EPOCH_2, FakeHub, session, settle, testRecord } from "./test-support.ts";
 
 const PROJECT = "prj_01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const ROOT = "C:\\work\\shop";
@@ -114,14 +114,6 @@ afterEach(async () => {
   await op("stop", { graceMs: 100 });
   vi.useRealTimers();
 });
-
-async function settle(done?: () => boolean): Promise<void> {
-  for (let i = 0; i < 500; i += 1) {
-    await new Promise((resolve) => setImmediate(resolve));
-    if (done ? done() : i > 30) return;
-  }
-  if (done) throw new Error("timed out");
-}
 
 async function pass(ms: number, step = 1000): Promise<void> {
   for (let left = ms; left > 0; left -= step) {

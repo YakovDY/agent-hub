@@ -250,3 +250,37 @@ export class FakeHub {
     };
   }
 }
+
+/** Signing runs on a thread of its own: how many operations have not come back yet. */
+let signing = 0;
+for (const name of ["importKey", "sign"] as const) {
+  const real = crypto.subtle[name].bind(crypto.subtle) as (...args: unknown[]) => Promise<unknown>;
+  Object.defineProperty(crypto.subtle, name, {
+    configurable: true,
+    value: async (...args: unknown[]) => {
+      signing += 1;
+      try {
+        return await real(...args);
+      } finally {
+        signing -= 1;
+      }
+    },
+  });
+}
+
+/**
+ * Lets real promises (key signing, response bodies) run without moving the clock: until `done`, or
+ * without it until 30 turns passed with no signing under way. The limit is real time
+ * (`performance` is not faked): a number of turns passes in a few milliseconds, before a signature
+ * on a slower machine.
+ */
+export async function settle(done?: () => boolean): Promise<void> {
+  const until = performance.now() + 4000;
+  let quiet = 0;
+  while (performance.now() < until) {
+    await new Promise((resolve) => setImmediate(resolve));
+    quiet = signing === 0 ? quiet + 1 : 0;
+    if (done ? done() : quiet > 30) return;
+  }
+  throw new Error("timed out");
+}

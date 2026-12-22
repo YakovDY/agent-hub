@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type LinkOptions, newerVersion, RemoteLink } from "./link.ts";
 import type { MirrorChange } from "./mirror.ts";
 import { shiftTimes } from "./parse.ts";
-import { EPOCH_2, FakeHub, session, testRecord } from "./test-support.ts";
+import { EPOCH_2, FakeHub, session, settle, testRecord } from "./test-support.ts";
 
 let hub: FakeHub;
 let link: RemoteLink | null;
@@ -22,18 +22,6 @@ afterEach(() => {
   link?.stop();
   vi.useRealTimers();
 });
-
-/** Lets real promises (key signing, response bodies) run without moving the clock. */
-async function settle(done?: () => boolean): Promise<void> {
-  // Signing runs on a thread of its own, so a wait is bounded by real time (`performance` is not
-  // faked), never by a number of turns: 500 of them pass in a few milliseconds.
-  const until = performance.now() + 5000;
-  for (let i = 0; performance.now() < until; i += 1) {
-    await new Promise((resolve) => setImmediate(resolve));
-    if (done ? done() : i > 30) return;
-  }
-  if (done) throw new Error("timed out");
-}
 
 async function pass(ms: number): Promise<void> {
   for (let left = ms; left > 0; left -= 1000) {
