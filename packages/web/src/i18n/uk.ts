@@ -599,7 +599,8 @@ export const messages = {
   "updates.reasonPrefix": (p: { text: string }) => `: ${p.text}`,
   "updates.rolledBackReason": (p: { text: string }) => ` Причина: ${p.text}.`,
   "updates.reason.network": "немає зв’язку із сервером оновлень",
-  "updates.reason.not_found": "на сервері ще немає файлів цієї версії",
+  "updates.reason.not_found":
+    "сервер оновлень не віддав файли: випуску ще немає або репозиторій закритий, і GitHub не віддає їх без входу",
   "updates.reason.signature": "підпис оновлення не пройшов перевірку",
   "updates.reason.hash": "завантажений файл пошкоджений",
   "updates.reason.space": "не вистачає місця на диску",

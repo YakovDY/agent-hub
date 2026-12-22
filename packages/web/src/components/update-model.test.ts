@@ -150,7 +150,7 @@ describe("updateView: one line per state", () => {
 describe("reasons and errors", () => {
   it.each([
     ["network", "немає зв’язку"],
-    ["not_found", "немає файлів"],
+    ["not_found", "не віддав файли"],
     ["signature", "підпис"],
     ["hash", "пошкоджений"],
     ["space", "місця"],
