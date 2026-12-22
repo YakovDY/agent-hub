@@ -13,6 +13,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WeeklyMetrics } from "@agent-hub/contract";
@@ -75,16 +76,15 @@ process.stdout.write(${JSON.stringify(JSON.stringify(rows))} + (x < 0 ? " " : ""
 }
 
 interface HookTarget {
-  url: string;
+  socketPath: string;
   authorization: string;
 }
 
 function hookTarget(home: string): HookTarget {
-  const url = readFileSync(join(home, "hook.url"), "utf8").trim();
   const line = readFileSync(join(home, "hook.token"), "utf8").trim();
   const match = /^Authorization:\s*(.+)$/i.exec(line);
   if (!match?.[1]) throw new Error("hook.token holds no Authorization header line");
-  return { url, authorization: match[1] };
+  return { socketPath: join(home, "hook.sock"), authorization: match[1] };
 }
 
 /** Per session: one `UserPromptSubmit`, then `PreToolUse`/`PostToolUse` (Bash) in turn. */
@@ -125,22 +125,27 @@ class HookReplay {
     session.step += 1;
     body.hook_event_name = event;
     this.sent += 1;
-    fetch(`${this.target.url}/${event}`, {
-      method: "POST",
-      headers: {
-        authorization: this.target.authorization,
-        "content-type": "application/json",
-        "x-agent-hub-pid": String(process.pid),
+    const failed = (): void => {
+      this.failed += 1;
+    };
+    const request = httpRequest(
+      {
+        socketPath: this.target.socketPath,
+        method: "POST",
+        path: `/hook/v1/${event}`,
+        headers: {
+          authorization: this.target.authorization,
+          "content-type": "application/json",
+          "x-agent-hub-pid": String(process.pid),
+        },
       },
-      body: JSON.stringify(body),
-    })
-      .then(async (response) => {
-        await response.arrayBuffer();
-        if (response.status !== 204) this.failed += 1;
-      })
-      .catch(() => {
-        this.failed += 1;
-      });
+      (response) => {
+        response.resume();
+        if (response.statusCode !== 204) failed();
+      },
+    );
+    request.on("error", failed);
+    request.end(JSON.stringify(body));
   }
 }
 

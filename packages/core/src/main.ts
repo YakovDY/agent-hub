@@ -202,9 +202,9 @@ function prepareHome(paths: HomePaths): void {
 }
 
 /** Step: `hook.url`, written atomically on every start (the shim reads it per hook). */
-function writeHookUrl(paths: HomePaths, hookPort: number): void {
+function writeHookUrl(paths: HomePaths, address: string): void {
   const tmp = `${paths.hookUrl}.${process.pid}.tmp`;
-  writeFileSync(tmp, `http://127.0.0.1:${hookPort}/hook/v1\n`, { mode: 0o600 });
+  writeFileSync(tmp, `${address}\n`, { mode: 0o600 });
   renameSync(tmp, paths.hookUrl);
 }
 
@@ -878,7 +878,7 @@ async function boot(): Promise<Running> {
     ...(ownStartTime === null ? {} : { startTime: ownStartTime }),
   };
   writeLock(paths.lock, lock);
-  if (claudeWiring !== null) writeHookUrl(paths, hookPort);
+  if (claudeWiring !== null) writeHookUrl(paths, claude.hookAddress);
   // FB-49 P12: one watchdog API over Claude's and the other plugins' subagents.
   const watchdogApi = routedWatchdog({
     primary: claude.watchdog,

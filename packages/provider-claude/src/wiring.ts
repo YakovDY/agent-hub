@@ -13,7 +13,9 @@
  *
  * Nothing here is reachable from the core except through `ClaudeWiring` (the core's seam).
  */
+
 import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { EventTypes, toTime } from "@agent-hub/contract";
 import {
   type ContextFrame,
@@ -35,7 +37,6 @@ import { getMeta, setMeta } from "@agent-hub/core/internal/store/db";
 import { getProject, listProjects, localRoot } from "@agent-hub/core/internal/store/projects";
 import { stampOf, systemClock } from "@agent-hub/platform/clock";
 import { ipc } from "@agent-hub/platform/ipc";
-import type { FastifyInstance } from "fastify";
 import type { ClaudeAccount } from "./account.ts";
 import { AgentsPoller, runAgentsJson } from "./agents-poller/poller.ts";
 import { AttentionDomain } from "./attention/domain.ts";
@@ -52,8 +53,14 @@ import { ClaudeConversation } from "./conversation.ts";
 import { defaultTranscriptRoot } from "./conversation-watch.ts";
 import type { HookGapWatch } from "./hook-gap.ts";
 import { HookCensus } from "./hook-ingress/census.ts";
+import {
+  HOOK_SOCKET_NAME,
+  type HookChannel,
+  refreshInstalledShims,
+  retireExposedToken,
+  startHookChannel,
+} from "./hook-ingress/channel.ts";
 import { HeldHooks } from "./hook-ingress/held.ts";
-import { boundPort, startHookIngress } from "./hook-ingress/ingress.ts";
 import { createHookRecorder, type HookRecorder } from "./hook-ingress/record.ts";
 import { ensureHookToken } from "./hook-ingress/token.ts";
 import { HostLinks } from "./host-link/link.ts";
@@ -202,7 +209,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
   // Built in `prepare`, in the order `main.ts` used to build them.
   let built: Built | null = null;
   // Set when the hook ingress is bound; `stop` and a failed `prepare` close it.
-  let ingress: FastifyInstance | null = null;
+  let ingress: HookChannel | null = null;
   let held: HeldHooks | null = null;
   let sourcesStopped = false;
 
@@ -265,6 +272,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
 
     let hookToken: string;
     try {
+      if (retireExposedToken(paths)) log.info("hook_token_renewed", {});
       hookToken = ensureHookToken(paths.hookToken);
     } catch (error) {
       log.error("hook_token_failed", { code: errorCode(error) });
@@ -380,8 +388,9 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
 
     // Single instance, part 2: the exclusive hook port; the ingress applies hooks from here.
     try {
-      ingress = await startHookIngress({
+      ingress = await startHookChannel({
         port: config.hookPort,
+        socketPath: ipc.pipes ? null : join(paths.home, HOOK_SOCKET_NAME),
         token: hookToken,
         onHook: applyHook,
         ignoreSession: (sessionId) => listingSessions.has(sessionId),
@@ -411,7 +420,15 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
       log.error("hook_bind_failed", { port: config.hookPort, code: errorCode(error) });
       throw new ClaudePrepareError("prepare_failed");
     }
-    const hookPort = boundPort(ingress);
+    const hookPort = ingress.port;
+    const hookAddress = ingress.address;
+    // Before any hook can arrive: an installed script of an older version cannot reach this core.
+    try {
+      const replaced = refreshInstalledShims(paths.home);
+      if (replaced.length > 0) log.info("hook_shim_replaced", { files: replaced.join(" ") });
+    } catch (error) {
+      log.error("hook_shim_replace_failed", { code: errorCode(error) });
+    }
     // The boot-order pin (`packages/core/test/boot.test.ts`): hooks apply from this line on, so it
     // precedes `reconcile_started`.
     log.info("provider_prepared", { provider: "claude", hookPort });
@@ -754,6 +771,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
 
       const wiring: ClaudeWiring = {
         hookPort,
+        hookAddress,
         watchdog,
         steer: {
           launcher,

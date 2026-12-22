@@ -10,6 +10,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { request as httpRequest } from "node:http";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -100,6 +101,23 @@ function readLogLines(home: string): Array<Record<string, unknown>> {
     .map((line) => JSON.parse(line) as Record<string, unknown>);
 }
 
+/** The status of a `SessionStart` posted to the hook socket. */
+function hookStatus(socketPath: string, headers: Record<string, string>): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const request = httpRequest(
+      { socketPath, method: "POST", path: "/hook/v1/SessionStart", headers, agent: false },
+      (response) => {
+        response.resume();
+        resolve(response.statusCode ?? 0);
+      },
+    );
+    request.on("error", reject);
+    request.end(
+      JSON.stringify({ hook_event_name: "SessionStart", session_id: "s", cwd: "/nowhere" }),
+    );
+  });
+}
+
 function sha256(path: string): string {
   return createHash("sha256").update(readFileSync(path)).digest("hex");
 }
@@ -135,6 +153,27 @@ describe("agent-hub-core boot (real process)", { timeout: 30_000 }, () => {
       }
     }
     rmSync(root, { recursive: true, force: true });
+  });
+
+  it("replaces an older installed hook script and renews the token it exposed", async () => {
+    const old = `Authorization: Bearer ${"a".repeat(43)}\n`;
+    mkdirSync(join(home, "bin"), { recursive: true });
+    writeFileSync(join(home, "bin", "agent-hub-hook"), "#!/bin/sh\n# older\n", { mode: 0o755 });
+    writeFileSync(join(home, "hook.url"), "http://127.0.0.1:47801/hook/v1\n");
+    writeFileSync(join(home, "hook.token"), old, { mode: 0o600 });
+    const core = launch();
+    await waitForMeta(BASE_API + offset, core, 15_000);
+    expect(readFileSync(join(home, "bin", "agent-hub-hook"), "utf8")).toBe(
+      readFileSync(new URL("../../hook-shim/agent-hub-hook", import.meta.url), "utf8"),
+    );
+    const renewed = readFileSync(join(home, "hook.token"), "utf8");
+    expect(renewed).not.toBe(old);
+    expect(await stop(core)).toBe(0);
+    // The next start keeps the token.
+    const again = launch();
+    await waitForMeta(BASE_API + offset, again, 15_000);
+    expect(readFileSync(join(home, "hook.token"), "utf8")).toBe(renewed);
+    expect(await stop(again)).toBe(0);
   });
 
   it("serves one's own interface from config.json; an unusable folder never stops it (FB-106)", async () => {
@@ -175,9 +214,8 @@ describe("agent-hub-core boot (real process)", { timeout: 30_000 }, () => {
 
     const apiPort = BASE_API + offset;
     const hookPort = BASE_HOOK + offset;
-    expect(readFileSync(join(home, "hook.url"), "utf8")).toBe(
-      `http://127.0.0.1:${hookPort}/hook/v1\n`,
-    );
+    expect(readFileSync(join(home, "hook.url"), "utf8")).toBe("unix:hook.sock\n");
+    expect(statSync(join(home, "hook.sock")).mode & 0o777).toBe(0o600);
     expect(statSync(home).mode & 0o777).toBe(0o700);
     expect(existsSync(join(home, "logs"))).toBe(true);
     expect(existsSync(join(home, "backup", "hub-pre-0001.db"))).toBe(true);
@@ -198,22 +236,21 @@ describe("agent-hub-core boot (real process)", { timeout: 30_000 }, () => {
     expect(listeningAddresses(core.child.pid ?? 0).sort()).toEqual(
       [`127.0.0.1:${apiPort}`, `127.0.0.1:${hookPort}`].sort(),
     );
-    // The hook ingress refuses a caller without the token; the token file is one header line.
-    const hook = await fetch(`http://127.0.0.1:${hookPort}/hook/v1/SessionStart`, {
-      method: "POST",
-    });
-    expect(hook.status).toBe(401);
-    expect(await hook.text()).toBe("");
+    // The hook ingress is on the socket; it refuses a caller without the token. The token file
+    // is one header line. The TCP hook port takes nothing.
+    const sock = join(home, "hook.sock");
+    expect(await hookStatus(sock, {})).toBe(401);
     const tokenLine = readFileSync(join(home, "hook.token"), "utf8");
     expect(tokenLine).toMatch(/^Authorization: Bearer [A-Za-z0-9_-]{43}\n$/);
     expect(statSync(join(home, "hook.token")).mode & 0o777).toBe(0o600);
-    const accepted = await fetch(`http://127.0.0.1:${hookPort}/hook/v1/SessionStart`, {
+    const authorization = tokenLine.trim().slice("Authorization: ".length);
+    expect(await hookStatus(sock, { authorization })).toBe(204);
+    const tcp = await fetch(`http://127.0.0.1:${hookPort}/hook/v1/SessionStart`, {
       method: "POST",
-      headers: { authorization: tokenLine.trim().slice("Authorization: ".length) },
-      body: JSON.stringify({ hook_event_name: "SessionStart", session_id: "s", cwd: "/nowhere" }),
+      headers: { authorization },
+      body: "{}",
     });
-    expect(accepted.status).toBe(204);
-    expect(await accepted.text()).toBe("");
+    expect(tcp.status).toBe(404);
 
     const db = new Database(join(home, "hub.db"), { readOnly: true });
     try {

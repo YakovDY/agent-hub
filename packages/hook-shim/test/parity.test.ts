@@ -149,6 +149,54 @@ describe("POSIX shim and Node shim parity", { timeout: 30_000 }, () => {
     expect(proxy.got).toEqual([]);
   });
 
+  it("both reach a hub on its socket, in a state dir with spaces", async () => {
+    const spaced = join(dir, "state dir");
+    mkdirSync(spaced);
+    writeFileSync(join(spaced, "hook.token"), `Authorization: Bearer ${TOKEN}\n`);
+    writeFileSync(join(spaced, "hook.url"), "unix:hook.sock\n");
+    const got: string[] = [];
+    const server = createServer((req, res) => {
+      got.push(`${req.url} ${req.headers.authorization}`);
+      req.resume();
+      req.on("end", () => res.end('{"ok":1}'));
+    });
+    await new Promise<void>((r) => server.listen(join(spaced, "hook.sock"), r));
+    servers.push(server);
+    for (const [cmd, file] of [
+      ["sh", POSIX],
+      [process.execPath, NODE],
+    ] as const) {
+      const result = await run(cmd, [file, "Stop", "3", spaced]);
+      expect(result).toEqual({ code: 0, stdout: '{"ok":1}', stderr: "" });
+    }
+    expect(got).toEqual(Array(2).fill(`/hook/v1/Stop Bearer ${TOKEN}`));
+  });
+
+  it("send nothing to a port when the hub is a socket one and is down, or unknown", async () => {
+    const foreign = await core(200, '{"decision":"allow"}');
+    writeFileSync(join(home, "hook.token"), `Authorization: Bearer ${TOKEN}\n`);
+    // A stopped core leaves its `hook.url`; a killed one its socket file too.
+    for (const line of [
+      "unix:hook.sock",
+      `http://localhost:${foreign.port}/hook/v1`,
+      "later:form",
+    ]) {
+      writeFileSync(join(home, "hook.url"), `${line}\n`);
+      for (const stale of [false, true]) {
+        if (stale) writeFileSync(join(home, "hook.sock"), "");
+        for (const [cmd, file] of [
+          ["sh", POSIX],
+          [process.execPath, NODE],
+        ] as const) {
+          const result = await run(cmd, [file, "PermissionRequest", "3", home]);
+          expect(result).toEqual({ code: 0, stdout: "", stderr: "" });
+        }
+        rmSync(join(home, "hook.sock"), { force: true });
+      }
+    }
+    expect(foreign.got).toEqual([]);
+  });
+
   const rows: Array<[string, Parameters<typeof both>[0]]> = [
     ["204 posted", { status: 204, body: "" }],
     ["200 with a JSON body", { status: 200, body: '{"decision":"allow"}' }],

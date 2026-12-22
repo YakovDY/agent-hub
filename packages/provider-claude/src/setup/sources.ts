@@ -24,7 +24,7 @@ import {
   type VersionRange,
 } from "./checks.ts";
 import { hookForm } from "./hook-form.ts";
-import { type ClaudePaths, mcpEnv } from "./inputs.ts";
+import { type ClaudePaths, claudeInputs, mcpEnv } from "./inputs.ts";
 import { mcpGet, SHARE_ALLOW_RULE } from "./mcp.ts";
 import { type EventEntry, hasAllowRule } from "./settings-block.ts";
 
@@ -337,6 +337,15 @@ export function claudeManifestOf(raw: Record<string, unknown> | null): ClaudeMan
   };
 }
 
+/** True when both files can be read and their bytes differ. */
+function differs(installed: string, source: string): boolean {
+  try {
+    return !readFileSync(installed).equals(readFileSync(source));
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Claude's install facts, or null when its part of the manifest is missing or invalid: then
  * `settings.json` is never opened.
@@ -370,6 +379,12 @@ export async function readInstallFacts(
     holdProblems: hold,
     shimExecutable: form.kind === "node" ? isFile(paths.nodeShim) : isExecutable(paths.shim),
     ...(form.kind === "node" ? { shimIsNodeScript: true } : {}),
+    ...(differs(
+      form.kind === "node" ? paths.nodeShim : paths.shim,
+      form.kind === "node" ? claudeInputs(ctx).nodeShimSource : claudeInputs(ctx).shimSource,
+    )
+      ? { shimStale: true }
+      : {}),
     mcp: {
       serverExpected: manifest.mcpServerAdded,
       allowRuleExpected: manifest.allowRuleAdded,

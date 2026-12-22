@@ -92,7 +92,6 @@ describe.skipIf(!ENABLED)(
     const sessions: HarnessSession[] = [];
     const timings: Record<string, number> = {};
     const observations: Record<string, unknown> = {};
-    const hookPort = () => core.apiPort + 1;
 
     const settingsHashes = (): Record<string, string> => {
       const settings = (name: string) => /^settings.*\.json$/.test(name);
@@ -314,7 +313,7 @@ describe.skipIf(!ENABLED)(
       const prompt = await nextPrompt(session, 0);
       const summary = summaryOf(await opened(session, from, prompt));
       // The harness kills the held hook's curl: the core sees the connection close.
-      const curls = heldCurls(hookPort());
+      const curls = heldCurls(core.home);
       expect(curls.length).toBeGreaterThan(0);
       killAll(curls);
       const updated = await events.waitFor(

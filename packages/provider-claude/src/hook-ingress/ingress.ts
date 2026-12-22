@@ -1,6 +1,6 @@
 /**
- * The hook ingress (AD-6, AD-27) on `127.0.0.1:<hookPort>`: `POST /hook/v1/<Event>` from the
- * shim. It checks the token before the body is read, parses the payload, keeps only the
+ * The hook ingress (AD-6, AD-27): `POST /hook/v1/<Event>` from the shim, on the transport
+ * `channel.ts` gives it. It checks the token before the body is read, parses the payload, keeps only the
  * `HookMeta` whitelist, answers 204 with no body (for `PermissionRequest` that means "no
  * decision"), and only after the response went out applies the hook signal. Every response
  * has an empty body, except a hub decision on a held `PermissionRequest` (AD-52): with
@@ -12,7 +12,7 @@
  * object, a path event that differs from `hook_event_name`, or no `session_id`; 413 above
  * 8 MiB; 204 accepted.
  */
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { type Clock, stampOf, systemClock } from "@agent-hub/platform/clock";
 import type { Logger } from "@agent-hub/platform/log";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
@@ -33,6 +33,9 @@ import {
 import type { HookRecorder } from "./record.ts";
 
 export const HOOK_BODY_LIMIT = 8 * 1024 * 1024;
+
+const HELLO_PATH = "/hook/v1/hello";
+const NONCE = /^[A-Za-z0-9_-]{43}$/;
 
 /**
  * What a `PermissionRequest` carries beyond the whitelist (AD-51): memory only, handed to the
@@ -94,6 +97,13 @@ interface Pending {
   payload: Record<string, RecordedValue> | null;
 }
 
+/** The proof the Node script expects: it binds the port the script connected to and its nonce. */
+export function hookProof(token: string, port: number, nonce: string): string {
+  return createHmac("sha256", token)
+    .update(`agent-hub-hook/1\0server\0${port}\0${nonce}`)
+    .digest("base64url");
+}
+
 function digest(value: string): Buffer {
   return createHash("sha256").update(value, "utf8").digest();
 }
@@ -153,9 +163,23 @@ export function buildHookIngress(options: HookIngressOptions): FastifyInstance {
     done(null, body);
   });
 
-  // The token is checked before the body is read.
+  // The token is checked before the body is read. `hello` alone needs none: it is how the Node
+  // script learns that this is the hub before it sends the token (win32, `channel.ts`).
   app.addHook("onRequest", async (request, reply) => {
+    if (request.routeOptions.url === HELLO_PATH && request.method === "GET") return;
     if (!authorized(request.headers.authorization)) return refuse(reply, 401);
+  });
+
+  app.get(HELLO_PATH, async (request, reply) => {
+    const nonce = request.headers["x-agent-hub-nonce"];
+    const port = request.socket.localPort;
+    if (typeof nonce !== "string" || !NONCE.test(nonce) || port === undefined) {
+      return refuse(reply, 404);
+    }
+    return reply
+      .header("x-agent-hub-proof", hookProof(options.token, port, nonce))
+      .code(204)
+      .send();
   });
 
   app.post<{ Params: { event: string } }>("/hook/v1/:event", async (request, reply) => {

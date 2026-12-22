@@ -16,8 +16,8 @@ export function heldShims(home: string): number[] {
 }
 
 /** PIDs of the held hooks' `curl` for the dev core's hook port. */
-export function heldCurls(hookPort: number): number[] {
-  return pgrep(`curl .*:${hookPort}/hook/v1/PermissionRequest`);
+export function heldCurls(home: string): number[] {
+  return pgrep(`curl .*--unix-socket ${home}/hook\\.sock .*/hook/v1/PermissionRequest`);
 }
 
 /** Every `agent-hub-hook` process of this home (any event). */

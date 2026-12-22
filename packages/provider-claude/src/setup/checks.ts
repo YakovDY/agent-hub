@@ -699,6 +699,8 @@ export interface InstallFacts {
   /** `holdProblems`, or the reason settings.json could not be read. */
   holdProblems: string[];
   shimExecutable: boolean;
+  /** The installed script is not this version's (the core replaces it at its start). */
+  shimStale?: boolean;
   /** The shim is the node script (Windows): a file to run through node, so "present", not "executable". */
   shimIsNodeScript?: boolean;
   mcp: McpFacts;
@@ -763,6 +765,10 @@ export function installChecks(
     mcpFails.push("the share tool's allow rule is missing from settings.json");
   }
   const mcpNone = !facts.mcp.serverExpected && !facts.mcp.allowRuleExpected;
+  const stale =
+    facts.shimStale === true
+      ? ["the installed hook script is not this version's: run agent-hub restart"]
+      : [];
   return [
     checkFrom(block[0], block[1], {
       fails: facts.blockProblems,
@@ -770,11 +776,11 @@ export function installChecks(
     }),
     facts.shimIsNodeScript === true
       ? checkFrom(shim[0], "Hook shim is installed", {
-          fails: facts.shimExecutable ? [] : ["the hook shim script is missing"],
+          fails: facts.shimExecutable ? stale : ["the hook shim script is missing"],
           passes: ["the hook shim script is present"],
         })
       : checkFrom(shim[0], shim[1], {
-          fails: facts.shimExecutable ? [] : ["the hook shim is missing or not executable"],
+          fails: facts.shimExecutable ? stale : ["the hook shim is missing or not executable"],
           passes: ["the hook shim is executable"],
         }),
     checkFrom(mcp[0], mcp[1], {
