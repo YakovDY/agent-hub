@@ -15,6 +15,7 @@ import { MAX_HELD_PER_SESSION, ReportedSubagents } from "./reported-subagents.ts
 import type { WatchdogApi } from "./watchdog.ts";
 
 const AT = "2026-12-22T10:00:00.000Z";
+const E1 = "epi_01J00000000000000000000001";
 
 let events: EventEnvelope[];
 let drops: string[];
@@ -85,7 +86,7 @@ function item(agentId: string, extra: Partial<Reported> = {}): Reported {
 const flagged = item("a2", {
   state: "flagged_stuck",
   episode: {
-    episodeId: "e1",
+    episodeId: E1,
     silentSince: AT,
     askedAt: null,
     askSkipped: null,
@@ -214,12 +215,12 @@ describe("reported subagents", () => {
       delivery: "plugin",
       messageId: "m1",
     });
-    expect(await reported.markFalseAlarm("pc:s1", "a2", "e1", true)).toMatchObject({ ok: true });
+    expect(await reported.markFalseAlarm("pc:s1", "a2", E1, true)).toMatchObject({ ok: true });
     expect(reported.summaries(0)[0]?.episode?.falseAlarm).toBe(true);
     expect(calls.map(([op]) => op)).toEqual(["subagent.ask", "subagent.falseAlarm"]);
     expect(await reported.askStatus("pc:s1", "nobody")).toMatchObject({ status: 404 });
     fail = new ApiError(409, "episode_not_flagged", "Never flagged.");
-    expect(await reported.markFalseAlarm("pc:s1", "a2", "e1", false)).toMatchObject({
+    expect(await reported.markFalseAlarm("pc:s1", "a2", E1, false)).toMatchObject({
       ok: false,
       status: 409,
       code: "episode_not_flagged",

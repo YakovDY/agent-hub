@@ -267,6 +267,9 @@ const AttentionAnswerValue = z.object({
   failed: z.object({ why: z.string().max(64) }).optional(),
 });
 
+/** The form `subagents.markFalseAlarm` takes, so another one could never be marked. */
+const EpisodeId = z.string().regex(/^epi_[0-9A-HJKMNP-TV-Z]{26}$/);
+
 // --- operations (core -> plugin, expect one result) ---------------------------------------
 
 /** Args and value of every op (AD-99). Values are what `result.value` carries on success. */
@@ -362,7 +365,7 @@ export const OpSchemas = {
     args: z.object({
       sessionId: OwnSessionId,
       agentId: z.string().min(1).max(200),
-      episodeId: z.string().min(1).max(200),
+      episodeId: EpisodeId,
       value: z.boolean(),
     }),
     value: NoArgs,
@@ -655,7 +658,7 @@ const ReportedSubagent = SubagentSummary.omit({ sessionId: true, projectId: true
   inTool: z
     .object({ name: z.string().min(1).max(256), since: Time, cpuActive: z.boolean() })
     .nullable(),
-  episode: SubagentEpisode.extend({ episodeId: z.string().min(1).max(200) }).nullable(),
+  episode: SubagentEpisode.extend({ episodeId: EpisodeId }).nullable(),
 });
 export type ReportedSubagent = z.infer<typeof ReportedSubagent>;
 

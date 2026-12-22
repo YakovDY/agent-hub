@@ -978,7 +978,12 @@ describe.skipIf(!ENABLED)(
           id: "s1",
           complete: true,
           workers: [
-            { workerId: "w1", kind: "researcher", phase: "stuck", episodeId: "e1" },
+            {
+              workerId: "w1",
+              kind: "researcher",
+              phase: "stuck",
+              episodeId: "epi_01J00000000000000000000001",
+            },
             { workerId: "w2", phase: "running" },
           ],
         });
@@ -996,7 +1001,7 @@ describe.skipIf(!ENABLED)(
         const marked = await r.client.command("subagents.markFalseAlarm", {
           sessionId: "reference:s1",
           agentId: "w1",
-          episodeId: "e1",
+          episodeId: "epi_01J00000000000000000000001",
           falseAlarm: true,
         });
         expect(marked.status, JSON.stringify(marked.body)).toBe(200);

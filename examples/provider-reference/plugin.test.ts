@@ -376,7 +376,7 @@ describe("reference plugin", { timeout: 30_000 }, () => {
         ev: "report",
         id: "s9",
         complete: true,
-        workers: [{ workerId: "w1", phase: "stuck", episodeId: "e1" }],
+        workers: [{ workerId: "w1", phase: "stuck", episodeId: "epi_01J00000000000000000000001" }],
       },
     });
     await until("report", () => events("subagent.report").length > 0);
@@ -390,7 +390,7 @@ describe("reference plugin", { timeout: 30_000 }, () => {
     const marked = await call("subagent.falseAlarm", {
       sessionId: "s9",
       agentId: "w1",
-      episodeId: "e1",
+      episodeId: "epi_01J00000000000000000000001",
       value: true,
     });
     expect(marked.ok).toBe(true);
