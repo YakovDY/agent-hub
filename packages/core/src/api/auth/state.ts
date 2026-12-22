@@ -16,12 +16,14 @@ import { deleteDevice, deviceRole } from "../../store/devices.ts";
 import { ApiError } from "../errors.ts";
 import { PairingCodes } from "./codes.ts";
 import { PairRequests } from "./pair-requests.ts";
-import { TokenBucket } from "./rate-limit.ts";
+import { SourceBuckets, TokenBucket } from "./rate-limit.ts";
 import { NonceStore, TokenStore } from "./tokens.ts";
 
 /** An authenticated event socket, as the registry sees it. */
 export interface RegisteredSocket {
   readonly deviceId: string;
+  /** The host the socket came in on (`request.effectiveHost`). */
+  readonly host?: string;
   close(code: number, reason: string): void;
 }
 
@@ -75,6 +77,17 @@ export class SocketRegistry {
     return set.size;
   }
 
+  /** Closes every socket that came in on this host (FB-99: an address that was turned off). */
+  closeHost(host: string, code: number, reason: string): void {
+    for (const set of [...this.byDevice.values()]) {
+      for (const socket of [...set]) {
+        if (socket.host !== host) continue;
+        this.remove(socket);
+        socket.close(code, reason);
+      }
+    }
+  }
+
   closeAll(code: number, reason: string): void {
     for (const deviceId of [...this.byDevice.keys()]) this.closeDevice(deviceId, code, reason);
   }
@@ -119,9 +132,14 @@ export class AuthState {
     pair: TokenBucket;
     auth: TokenBucket;
     upload: TokenBucket;
-    /** FB-99: create and reveal; the status poll has its own, so a poll cannot use these up. */
+    /**
+     * FB-99: new pair requests; reveal and the status poll share the other pair. Through the
+     * tunnel each computer also has its own, so one that floods cannot shut another one out.
+     */
     pairRequest: TokenBucket;
+    pairRequestBySource: SourceBuckets;
     pairStatus: TokenBucket;
+    pairStatusBySource: SourceBuckets;
   };
   readonly sockets = new SocketRegistry();
   private readonly pairingCommands = new Map<string, PairingCommand>();
@@ -154,7 +172,11 @@ export class AuthState {
       // FB-62: uploads per minute (a message carries at most 10 files).
       upload: new TokenBucket({ capacity: 120, now }),
       pairRequest: new TokenBucket({ capacity: 10, now }),
-      pairStatus: new TokenBucket({ capacity: 120, now }),
+      // Also the bound on how many codes a computer in the middle can try (a request may be
+      // dropped before its reveal once its code is known not to fit).
+      pairRequestBySource: new SourceBuckets({ capacity: 5, windowMs: 5 * 60_000, now }),
+      pairStatus: new TokenBucket({ capacity: 300, now }),
+      pairStatusBySource: new SourceBuckets({ capacity: 60, now }),
     };
   }
 

@@ -632,12 +632,15 @@ async function boot(): Promise<Running> {
     reconciledAt:
       reconciler.reconciledAt === null ? lock.startedAt : toTime(reconciler.reconciledAt),
   });
+  /** Every machine of this run, also a removed one: its events may still be replayed. */
+  const machineIds = new Set<string>();
   const machines = new Machines({
     dir: paths.machines,
     log,
     runtime: {
-      add: (record) =>
-        runtime.addInstance({
+      add: (record) => {
+        machineIds.add(record.id);
+        return runtime.addInstance({
           specifier: REMOTE_PACKAGE,
           instance: record.id,
           label: record.label,
@@ -647,7 +650,8 @@ async function boot(): Promise<Running> {
             privateKeyJwk: record.privateKeyJwk,
             coreId: record.coreId,
           },
-        }),
+        });
+      },
       remove: async (id) => {
         await runtime.removeInstance(id);
       },
@@ -1072,10 +1076,10 @@ async function boot(): Promise<Running> {
     continue: (input) => counted(() => plainControl.continue(input)),
   };
   controlRef = control;
-  // FB-83 (AD-125): sessions and providers of another machine stay off a `core` device. No
-  // provider carries `machine` before FB-83 R2b.
+  // FB-83 (AD-125): sessions and providers of another machine stay off a `core` device.
   const foreign = foreignFrom({
     providers: () => runtime.info(),
+    machineIds,
     providerOfSession: (sessionId) =>
       gateway.providerOf(sessionId) ?? gateway.providerByPrefix(sessionId),
   });

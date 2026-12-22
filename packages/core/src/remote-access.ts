@@ -261,10 +261,10 @@ export class RemoteAccessService {
     return windows ? "tailscale.exe" : "tailscale";
   }
 
-  private async serveState(exec: ServeExec): Promise<ServeState> {
+  private async serveState(exec: ServeExec, windows: boolean): Promise<ServeState> {
     const result = await exec(serveArgs.serveStatus());
     const config = result.code === 0 ? parse(result.stdout) : null;
-    if (config === null) throw this.failure(result, false);
+    if (config === null) throw this.failure(result, windows);
     return readServeState(config);
   }
 
@@ -308,7 +308,7 @@ export class RemoteAccessService {
 
     const { exec, windows } = this.cli();
     const name = await this.tailnetName(exec, windows);
-    const before = await this.serveState(exec);
+    const before = await this.serveState(exec, windows);
     const apiPort = this.options.apiPort();
     const ports = Array.from(
       { length: REMOTE_PORT_LAST - REMOTE_PORT_FIRST + 1 },
@@ -329,7 +329,7 @@ export class RemoteAccessService {
       if (mapped === undefined) {
         const served = await exec(serveArgs.on(port, apiPort));
         if (served.code !== 0) throw this.failure(served, windows);
-        const after = await this.serveState(exec);
+        const after = await this.serveState(exec, windows);
         if (after.proxies.get(port) !== apiPort || after.funnel.has(port)) {
           throw new Problem("serve_failed");
         }
@@ -357,7 +357,7 @@ export class RemoteAccessService {
     apiPort: number,
     windows: boolean,
   ): Promise<void> {
-    const state = await this.serveState(exec);
+    const state = await this.serveState(exec, windows);
     if (state.proxies.get(port) !== apiPort) return;
     const result = await exec(serveArgs.off(port));
     if (result.code !== 0) throw this.failure(result, windows);
@@ -366,9 +366,12 @@ export class RemoteAccessService {
   private async turnOff(): Promise<void> {
     const { taken } = this.options;
     const origin = this.options.origin();
-    if (origin === null) return;
     const mine = taken.load();
-    if (mine === null || mine.origin !== origin) throw new Problem("not_managed");
+    // No origin but a port of ours: a crash before the origin was written left it behind.
+    if (origin === null && mine === null) return;
+    if (mine === null || (origin !== null && mine.origin !== origin)) {
+      throw new Problem("not_managed");
+    }
     const { exec, windows } = this.cli();
     await this.release(exec, mine.port, mine.apiPort, windows);
     try {

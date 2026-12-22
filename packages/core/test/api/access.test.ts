@@ -3,7 +3,14 @@
  * also walks every registered route and every command for one nobody decided on; and depth one
  * (AD-125): nothing of another machine leaves towards a `core` device.
  */
-import { CommandNames, Device, EventTypes, PairResponse, Snapshot } from "@agent-hub/contract";
+import {
+  CommandNames,
+  Device,
+  EventTypes,
+  type Meta,
+  PairResponse,
+  Snapshot,
+} from "@agent-hub/contract";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   COMMAND_ACCESS,
@@ -12,10 +19,10 @@ import {
   PUBLIC_ROUTES,
   ROUTE_ACCESS,
 } from "../../src/api/access.ts";
-import { eventForCore, type Foreign, foreignFrom } from "../../src/api/depth.ts";
+import { eventForCore, type Foreign, foreignFrom, snapshotForCore } from "../../src/api/depth.ts";
 import { createTestApi, META, pairedDevice, TEST_EPOCH, type TestApi } from "../support/api.ts";
 import { DeviceClient, fetchHttp, newCommandId } from "../support/device-client.ts";
-import { authed } from "../support/ws.ts";
+import { authed, signedIn } from "../support/ws.ts";
 
 const PORTS = {
   remote: {
@@ -127,6 +134,35 @@ describe("roles (AD-121)", () => {
     }
   });
 
+  it("asks every token route for a token, and refuses a person's HEAD to a core device", async () => {
+    api = await createTestApi(PORTS as object);
+    const core = await coreDevice(api);
+    const keys = [
+      ...Object.keys(ROUTE_ACCESS),
+      ...Object.keys(COMMAND_ACCESS).map((name) => `POST /api/v1/commands/${name}`),
+    ];
+    for (const key of keys) {
+      const [method = "", url = ""] = key.split(" ");
+      const call = (verb: string, headers: Record<string, string> = {}) =>
+        api.app.inject({
+          method: verb as "GET",
+          url: concrete(url),
+          headers: { host: api.host, ...headers },
+        });
+      expect([key, (await call(method)).statusCode]).toEqual([key, 401]);
+      if (ROUTE_ACCESS[key] !== "person") continue;
+      const authorization = `Bearer ${core.token}`;
+      const verbs = method === "GET" ? ["GET", "HEAD"] : [method];
+      for (const verb of verbs) {
+        expect([key, verb, (await call(verb, { authorization })).statusCode]).toEqual([
+          key,
+          verb,
+          403,
+        ]);
+      }
+    }
+  });
+
   it("lets a core device revoke itself only", async () => {
     api = await createTestApi();
     const person = await pairedDevice(api);
@@ -216,6 +252,36 @@ describe("depth one (AD-125)", () => {
     expect(foreign.provider("pc")).toBe(true);
   });
 
+  it("knows a machine that came and went while no core device was looking", () => {
+    // The set is filled when the machine is started, not when a filter happens to ask.
+    const foreign = foreignFrom({
+      providers: () => [{ id: "claude" }],
+      machineIds: new Set(["pc"]),
+      providerOfSession: () => null,
+    });
+    const left = event(EventTypes.sessionRemoved, { sessionId: "pc:a", projectId: "p" });
+    expect(eventForCore(foreign, left)).toBe(false);
+    expect(eventForCore(foreign, { ...left, data: { sessionId: "a", projectId: "p" } })).toBe(true);
+  });
+
+  it("leaves everything of another machine out of the snapshot", () => {
+    const pair = (own: object, far: object) => [own, far];
+    const shown = snapshotForCore(FOREIGN, {
+      projects: pair({ projectId: "p" }, { projectId: "prj_far" }),
+      sessions: pair({ sessionId: "a", provider: "claude" }, { sessionId: "pc:a" }),
+      attention: pair({ sessionId: "a", projectId: "p" }, { sessionId: "pc:a" }),
+      subagents: pair({ sessionId: "a" }, { sessionId: "pc:a" }),
+      providers: pair({ id: "claude" }, { id: "pc" }),
+    } as unknown as Snapshot);
+    expect(shown).toEqual({
+      projects: [{ projectId: "p" }],
+      sessions: [{ sessionId: "a", provider: "claude" }],
+      attention: [{ sessionId: "a", projectId: "p" }],
+      subagents: [{ sessionId: "a" }],
+      providers: [{ id: "claude" }],
+    });
+  });
+
   it("filters the live and the replayed events without renumbering, and refuses reads by id", async () => {
     api = await createTestApi({ listen: true, foreign: FOREIGN });
     const core = await coreDevice(api, true);
@@ -255,6 +321,39 @@ describe("depth one (AD-125)", () => {
       token: core.token ?? "",
     });
     expect(Snapshot.parse(snapshot.body).sessions).toEqual([]);
+  });
+});
+
+describe("the hub's own address (FB-99), sockets", () => {
+  it("closes the sockets of the old address when it is turned off, and only them", async () => {
+    const origin = "https://desk.tail-test.ts.net:47843";
+    const host = new URL(origin).host;
+    const meta: Meta = { ...META, remoteOrigin: origin };
+    const off = { origin: null, managed: false };
+    const api = await createTestApi({
+      listen: true,
+      meta: () => meta,
+      remote: {
+        current: () => ({ origin: meta.remoteOrigin ?? null, managed: true }),
+        enable: async () => ({ ok: true, remote: off }),
+        disable: async () => {
+          meta.remoteOrigin = null;
+          return { ok: true, remote: off };
+        },
+      },
+    });
+    try {
+      const client = await signedIn(api);
+      const near = await authed(api, client.token ?? "");
+      const far = await authed(api, client.token ?? "", undefined, { "x-forwarded-host": host });
+      const sent = await client.command(CommandNames.remoteDisable, { commandId: newCommandId() });
+      expect(sent.status).toBe(200);
+      expect((await far.socket.closed).code).toBe(1001);
+      expect(near.socket.ws.readyState).toBe(WebSocket.OPEN);
+      near.socket.ws.close();
+    } finally {
+      await api.close();
+    }
   });
 });
 

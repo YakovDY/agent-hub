@@ -132,6 +132,9 @@ export function registerConversationRoutes(app: FastifyInstance, ctx: ApiContext
     { onRequest: requireToken(ctx) },
     async (request): Promise<ConversationPage> => {
       const page = pageRequest(request.query);
+      if (page.after !== null) {
+        throw new ApiError(400, ErrorCodes.badRequest, "A subagent's trace has no after.");
+      }
       try {
         return await ctx.conversation.subagentPage(
           request.params.sessionId,

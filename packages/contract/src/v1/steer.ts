@@ -256,9 +256,9 @@ export const ConversationPage = z.object({
   /** Some item on this page was cut to the item limits. */
   truncated: z.boolean(),
   /**
-   * Provider v2 `conversation.page{after}` only: the `after` item is gone (compaction,
+   * Provider v2 `conversation.page{after}` and API v1 `?after=` (FB-83) only: the `after` item is gone (compaction,
    * rewrite) or more arrived than one page carries, so `items` is the newest page, not the
-   * continuation. Never set on API v1 responses.
+   * continuation. A plugin may leave them out; API v1 always sends them.
    */
   reset: z.boolean().optional(),
 });

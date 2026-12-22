@@ -26,6 +26,8 @@ export interface PairRequestEntry {
   key: ValidatedKey;
   /** Where the request came from (the device's `origin` when accepted). */
   origin: "local" | "remote";
+  /** The computer that asked, through the tunnel; null: not known. */
+  source: string | null;
   commit: string;
   nonce: string;
   createdAt: number;
@@ -34,7 +36,7 @@ export interface PairRequestEntry {
   code: string | null;
   answer: { state: "accepted"; deviceId: string } | { state: "declined" } | null;
   answeredAt: number | null;
-  /** Replaced by a newer request with the same key. */
+  /** Replaced by a newer request with the same key or of the same computer. */
   replaced: boolean;
 }
 
@@ -70,16 +72,24 @@ export class PairRequests {
     }
   }
 
-  /** Null when too many are open. A request of the same key replaces the older one. */
+  /**
+   * Null when too many are open. A request of the same key or the same computer replaces the
+   * older one, so one computer never holds more than one place.
+   */
   create(input: {
     name: string;
     key: ValidatedKey;
     origin: "local" | "remote";
+    source: string | null;
     commit: string;
   }): PairRequestEntry | null {
     this.prune();
     const open = [...this.entries.values()].filter((entry) => this.stateOf(entry) === "pending");
-    const same = open.filter((entry) => entry.key.thumbprint === input.key.thumbprint);
+    const same = open.filter(
+      (entry) =>
+        entry.key.thumbprint === input.key.thumbprint ||
+        (input.source !== null && entry.source === input.source),
+    );
     if (open.length - same.length >= PAIR_REQUESTS_OPEN_MAX) return null;
     for (const entry of same) entry.replaced = true;
     const createdAt = this.now();
