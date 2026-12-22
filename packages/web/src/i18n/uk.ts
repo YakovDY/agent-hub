@@ -1256,6 +1256,7 @@ export const messages = {
   "outcome.error.right_missing": "Той комп’ютер ще не дав на це дозволу.",
   "outcome.error.machine_offline": "Комп’ютер не в мережі, нічого не надіслано.",
   "outcome.error.machine_unreachable": "Комп’ютер не відповідає, нічого не надіслано.",
+  "outcome.error.machine_outdated": "Спершу оновіть хаб на тому комп’ютері. Нічого не надіслано.",
   "remote.heading": "Доступ з інших комп’ютерів",
   "remote.hint": "Лише ваші пристрої в Tailscale. У відкритий інтернет хаб не виходить.",
   "remote.off": "Вимкнено",
@@ -1290,7 +1291,6 @@ export const messages = {
   "attention.unread": "Не вдалося прочитати запит. Відповісти можна, коли він з’явиться.",
   "attention.unreadFrom": (p: { name: string }) =>
     `Не вдалося прочитати запит з «${p.name}». Відповісти можна, коли він з’явиться.`,
-  "errors.steerReason.machine_read_only": "Керувати сесіями іншого комп’ютера поки не можна.",
   "errors.steerReason.machine_offline": "Комп’ютер не в мережі.",
 } as const;
 

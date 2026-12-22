@@ -296,8 +296,11 @@ function HistoryRow({
   sessionHref,
   agentName,
   machine,
+  offered = true,
 }: {
   machine?: ProviderMachine | undefined;
+  /** The agent can continue now; a pending continue shows its text either way. */
+  offered?: boolean;
   /** FB-49 P14: the row's agent, shown only while several agents are connected. */
   agentName?: string | undefined;
   item: SessionHistoryItem;
@@ -321,7 +324,7 @@ function HistoryRow({
   const away = machine !== undefined && machineStateText(machine, now) !== null;
   const glyph = item.origin === null ? null : sessionGlyph({ holder: "none", origin: item.origin });
   const menu = historyMenu(item, href, {
-    onContinue: onContinue && !away ? () => onToggleContinue(true) : undefined,
+    onContinue: onContinue && offered && !away ? () => onToggleContinue(true) : undefined,
     onRestore: onRestore
       ? () => runRestoreAction(() => onRestore(item.sessionId), setRestoreError)
       : undefined,
@@ -375,12 +378,12 @@ function HistoryRow({
           {t("history.restoreFailed")}
         </p>
       )}
-      {(continuing || kept) && onContinue && (!away || outcomes.get(key) !== null) && (
+      {((continuing && offered) || kept) && onContinue && (!away || kept) && (
         <div className="history-continue-slot">
           <HistoryContinue
             item={item}
             machine={machine}
-            away={away}
+            away={away || !offered}
             projectName={projectName}
             onContinue={onContinue}
             onCancel={() => onToggleContinue(false)}
@@ -507,7 +510,8 @@ export function HistoryList({
                 projectName={projectName}
                 continuing={continuing === item.sessionId}
                 onToggleContinue={(open) => setContinuing(open ? item.sessionId : null)}
-                onContinue={rowAgent(providers, item).canContinue ? onContinue : undefined}
+                onContinue={onContinue}
+                offered={rowAgent(providers, item).canContinue}
                 onRestore={onRestore}
                 sessionHref={sessionHref}
                 agentName={rowAgent(providers, item).name}

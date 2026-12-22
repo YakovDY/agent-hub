@@ -115,10 +115,8 @@ export function machineStateText(
 }
 
 /** `steer.reason` or a launch `reasonCode` of a hub too old to be controlled from here. */
-const NOT_CONTROLLABLE: ReadonlySet<string> = new Set(["machine_read_only", "machine_outdated"]);
-
 export function isOutdatedReason(reason: string | null | undefined): boolean {
-  return reason != null && NOT_CONTROLLABLE.has(reason);
+  return reason === "machine_outdated";
 }
 
 /** Whether the computer is to be treated as away: no control of it is offered. */

@@ -183,7 +183,13 @@ export class OutcomeStore {
 
 /** The session a launch or a continue answered with, from a stored response. */
 export function sessionIdOf(response: unknown): string | null {
-  const id = (response as { result?: { sessionId?: unknown } } | null | undefined)?.result
-    ?.sessionId;
+  const result = (
+    response as
+      | { result?: { sessionId?: unknown; session?: { sessionId?: unknown } } }
+      | null
+      | undefined
+  )?.result;
+  // Another computer's stored answer may carry either, or neither.
+  const id = result?.sessionId ?? result?.session?.sessionId;
   return typeof id === "string" ? id : null;
 }

@@ -9,7 +9,7 @@ import { bubbleText } from "../meadow/Bubbles.tsx";
 import type { BubbleView } from "../meadow/model/prompt.ts";
 import { AWAY_STEER, composerFor, SteerControls } from "../pages/ConversationPage.tsx";
 import { continueFailureText } from "../pages/continueFailure.ts";
-import { HistoryList, historyKey } from "../pages/HistoryPage.tsx";
+import { HistoryList, historyKey, rowAgent } from "../pages/HistoryPage.tsx";
 import {
   type LaunchChoice,
   LaunchForm,
@@ -96,7 +96,7 @@ describe("state line and controls per link state", () => {
   });
 
   it("an older hub that only reports says to update it, once", () => {
-    const reason = "machine_read_only";
+    const reason = "machine_outdated";
     const line = renderToStaticMarkup(
       <MachineStateLine machine={machine("online")} reason={reason} />,
     );
@@ -273,6 +273,23 @@ describe("take-over and history", () => {
   });
 });
 
+describe("a hub too old to be controlled", () => {
+  it("offers no continue from history", () => {
+    const old = { ...pc(), capabilities: { sessions: true as const, history: true } };
+    const item = {
+      sessionId: "pc:8",
+      provider: "pc",
+      title: "T",
+      origin: null,
+      state: "asleep",
+      relativeCwd: "",
+      gitBranch: null,
+      lastActivityAt: new Date(NOW).toISOString(),
+    };
+    expect(rowAgent([old], item as never).canContinue).toBe(false);
+  });
+});
+
 describe("words", () => {
   it("names the new codes", () => {
     const error = (code: string, details?: Record<string, unknown>) =>
@@ -288,6 +305,9 @@ describe("words", () => {
     }
     expect(steerFailureText(error("channel_busy", { reason: "machine_offline" }))).toContain(
       t("outcome.error.machine_offline"),
+    );
+    expect(steerFailureText(error("unsupported", { reason: "machine_outdated" }))).toContain(
+      t("outcome.error.machine_outdated"),
     );
   });
 

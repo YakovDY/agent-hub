@@ -96,7 +96,12 @@ describe("a tracked send", () => {
   });
 
   it("done clears the text and hands the answer over", async () => {
-    const response = { commandId: "cmd_1", accepted: true, result: { sessionId: "pc:9" } };
+    const response = {
+      commandId: "cmd_1",
+      status: "accepted",
+      result: { session: { sessionId: "pc:9" } },
+    };
+    expect(sessionIdOf({ result: {} })).toBeNull();
     const { store } = setup({ state: "done", httpStatus: 202, response });
     await store.send("s1", "hello", lost);
     await store.check("s1");
@@ -112,8 +117,8 @@ describe("a tracked send", () => {
       httpStatus: 409,
       response: {
         commandId: "cmd_1",
-        accepted: false,
-        error: { code: "session_not_live", message: "" },
+        status: "rejected",
+        error: { code: "session_not_live", message: "The other computer refused the command." },
       },
     });
     await store.send("s1", "hello", lost);
