@@ -27,6 +27,8 @@ import {
   getProject,
   insertProject,
   listProjects,
+  localRoot,
+  ownerOfRow,
   type ProjectRow,
   paletteUsage,
   rosterSessionIds,
@@ -81,7 +83,8 @@ export function registerProjectCommands(app: FastifyInstance, ctx: ApiContext): 
       }
       const conflict = rootConflict(
         resolved.rootPath,
-        listProjects(db).map((row) => row.rootPath),
+        // FB-83: only folders of this computer can overlap this one.
+        listProjects(db).flatMap((row) => localRoot(row) ?? []),
       );
       if (conflict) {
         return rejected(body.commandId, PATH_STATUS[conflict], conflict, PATH_MESSAGE[conflict]);
@@ -99,7 +102,7 @@ export function registerProjectCommands(app: FastifyInstance, ctx: ApiContext): 
       const now = auth.now();
       const row: ProjectRow = {
         id: `prj_${ulid()}`,
-        rootPath: resolved.rootPath,
+        root: { kind: "local", path: resolved.rootPath },
         name: body.name ?? defaultProjectName(resolved.rootPath),
         color,
         paletteIndex,
@@ -150,6 +153,19 @@ export function registerProjectCommands(app: FastifyInstance, ctx: ApiContext): 
           400,
           ErrorCodes.sleepSweepInvalid,
           "The sweep time is between one minute and 365 days, or null for never.",
+        );
+      }
+      // FB-83: a machine's ignored folders are set on that machine.
+      if (
+        ownerOfRow(current) !== null &&
+        ignoredFolders.join("\n") !== (current.ignoredFolders ?? []).join("\n")
+      ) {
+        return rejected(
+          body.commandId,
+          422,
+          ErrorCodes.unsupported,
+          "Ignored folders are set on the computer that owns the project.",
+          { reason: "machine_project" },
         );
       }
       const row: ProjectRow = {
@@ -223,8 +239,24 @@ export function registerProjectCommands(app: FastifyInstance, ctx: ApiContext): 
     persist: true,
     run(body) {
       const projectId = body.projectId;
-      if (!getProject(db, projectId)) {
+      const current = getProject(db, projectId);
+      if (!current) {
         return rejected(body.commandId, 404, ErrorCodes.projectNotFound, "Unknown project.");
+      }
+      // FB-83: it would return with the machine's next report. One left over from a machine that
+      // is no longer configured can be removed.
+      const owner = ownerOfRow(current);
+      if (
+        owner !== null &&
+        ctx.providers?.().some((info) => info.id === owner && info.machine !== undefined) === true
+      ) {
+        return rejected(
+          body.commandId,
+          422,
+          ErrorCodes.unsupported,
+          "The project is removed on the computer that owns it.",
+          { reason: "machine_project" },
+        );
       }
       const sessionIds = rosterSessionIds(db, projectId, auth.now() - ctx.projects.rosterWindowMs);
       deleteProject(db, projectId);

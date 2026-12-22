@@ -32,7 +32,11 @@ import { buildCensus } from "@agent-hub/core/internal/api/census";
 import type { ClaudeCoreDeps, ClaudeWiring } from "@agent-hub/core/internal/providers/claude-seam";
 import { getAttentionByToolUse } from "@agent-hub/core/internal/store/attention";
 import { getMeta, setMeta } from "@agent-hub/core/internal/store/db";
-import { getProject, listProjects } from "@agent-hub/core/internal/store/projects";
+import {
+  getProject,
+  listProjects,
+  localRoot,
+} from "@agent-hub/core/internal/store/projects";
 import { stampOf, systemClock } from "@agent-hub/platform/clock";
 import { ipc } from "@agent-hub/platform/ipc";
 import type { FastifyInstance } from "fastify";
@@ -535,7 +539,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
         }),
         listing: listingSessions,
         log,
-        projectIdOf: (cwd) => listProjects(db).find((row) => row.rootPath === cwd)?.id ?? null,
+        projectIdOf: (cwd) => listProjects(db).find((row) => localRoot(row) === cwd)?.id ?? null,
         onChanged: (sessionId, fetchedAt) =>
           bus.publish(EventTypes.sessionCommandsChanged, {
             sessionId,
@@ -731,7 +735,9 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
         session: (sessionId) => roster.entry(sessionId)?.record,
         project: (projectId) => {
           const row = getProject(db, projectId);
-          return row ? { projectId: row.id, rootPath: row.rootPath } : null;
+          const rootPath = row ? localRoot(row) : null;
+          // FB-83: a machine's project is nothing Claude on this computer may read or launch in.
+          return row && rootPath !== null ? { projectId: row.id, rootPath } : null;
         },
         projects: () => [...roots()],
         history: () => deps.history(),
@@ -787,7 +793,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
             swttchHealth: () => claude.health.swttch,
             subagentMetaKeys: () => watchdog.metaKeys(),
             swttchCapabilities: () => getMeta(db, "swttch_capabilities"),
-            firstRoot: () => listProjects(db)[0]?.rootPath ?? null,
+            firstRoot: () => listProjects(db).flatMap((row) => localRoot(row) ?? [])[0] ?? null,
             projectNames: () => listProjects(db).map((row) => row.name),
             sessionKeys: (dir) => sessionKeys(dir),
             log,
@@ -818,7 +824,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
           models: projectModels,
           cwdOf: (sessionId) => roster.entry(sessionId)?.record.cwd ?? null,
           launcher,
-          projectIdOf: (root) => listProjects(db).find((row) => row.rootPath === root)?.id ?? null,
+          projectIdOf: (root) => listProjects(db).find((row) => localRoot(row) === root)?.id ?? null,
           rosterHas: (sessionId) => roster.entry(sessionId) !== undefined,
           claudeUsable: () => resolveClaudeExe(config.claudeBin) !== null,
         },

@@ -23,6 +23,8 @@ export interface LaunchServiceOptions {
   markersMatch: (projectId: string, provider: string) => boolean;
   /** A registered project's root, or null. */
   rootOf: (projectId: string) => string | null;
+  /** FB-83: the machine that owns the project (its root goes to it alone); null: this computer. */
+  ownerOf?: (projectId: string) => string | null;
   /** FB-95: the project needs no trust question (trusted through the hub, or has sessions). */
   trustKnown?: (projectId: string) => boolean;
 }
@@ -34,10 +36,17 @@ export class LaunchService {
     this.options = options;
   }
 
-  private launchers(): ProviderInfo[] {
+  /** FB-83: a machine's project is launched by that machine alone, a local one never by a machine. */
+  private launchers(projectId: string): ProviderInfo[] {
+    const owner = this.options.ownerOf?.(projectId) ?? null;
     return this.options
       .providers()
-      .filter((info) => info.state === "on" && info.capabilities.launch === true);
+      .filter(
+        (info) =>
+          (owner === null ? info.machine === undefined : info.id === owner) &&
+          info.state === "on" &&
+          info.capabilities.launch === true,
+      );
   }
 
   private root(projectId: string): string {
@@ -50,7 +59,7 @@ export class LaunchService {
   async candidates(projectId: string): Promise<ProjectLaunch> {
     const projectRoot = this.root(projectId);
     const providers: LaunchCandidate[] = [];
-    for (const info of this.launchers()) {
+    for (const info of this.launchers(projectId)) {
       const markersMatch = this.options.markersMatch(projectId, info.id);
       try {
         const described = await this.options.gateway.call(
@@ -81,7 +90,7 @@ export class LaunchService {
   /** The provider a launch goes to (`provider` as the client named it, or none). */
   async pick(projectId: string, named: string | undefined): Promise<string> {
     if (named !== undefined) {
-      const known = this.launchers().some((info) => info.id === named);
+      const known = this.launchers(projectId).some((info) => info.id === named);
       if (!known) {
         throw new ApiError(422, ErrorCodes.unsupported, "The provider cannot launch sessions.", {
           reason: "provider_unavailable",
@@ -90,7 +99,7 @@ export class LaunchService {
       return named;
     }
     // One launch-capable plugin: no choice to make; its own launch reports a missing binary.
-    const all = this.launchers();
+    const all = this.launchers(projectId);
     if (all.length === 1 && all[0] !== undefined) return all[0].id;
     const open = (await this.candidates(projectId)).providers.filter((c) => c.available);
     const [only, second] = open;

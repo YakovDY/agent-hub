@@ -82,6 +82,8 @@ export interface ApiContext {
    * Absent: nothing does.
    */
   foreign?: Foreign;
+  /** FB-83: the user saw a turn end; a machine's session passes it on. */
+  seen?: (sessionId: string, turnEndAt: number) => void;
   /** Called for every route as it is registered (the role test walks them). */
   onRoute?: (method: string, url: string) => void;
   /** The bound API port (a getter: tests listen on port 0). */

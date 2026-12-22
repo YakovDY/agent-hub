@@ -47,9 +47,15 @@ import { stampOf, systemClock } from "./domain/clock.ts";
 import { ConversationService, SessionNotFound } from "./domain/conversation.ts";
 import { ConversationHub } from "./domain/conversation-hub.ts";
 import { stopFolderRunner } from "./domain/folders-child.ts";
+import {
+  applyProjectsReport,
+  type ForeignProjectsDeps,
+  forgetMachineProjects,
+} from "./domain/foreign-projects.ts";
 import { ProjectHistory } from "./domain/history.ts";
 import { Machines } from "./domain/machines.ts";
 import { FLUSH_INTERVAL_MS, type MeasuredSignal, Metrics } from "./domain/metrics/index.ts";
+import { historyProject, Owners } from "./domain/owners.ts";
 import { PluginTurns } from "./domain/plugin-turns.ts";
 import { Roster } from "./domain/roster.ts";
 import { commitChanges } from "./domain/roster-sink.ts";
@@ -86,7 +92,15 @@ import { coreIdOf } from "./store/core-id.ts";
 import { type Db, openStore, readUserVersion, StoreTooNewError, setMeta } from "./store/db.ts";
 import { getDevice, toWireDevice } from "./store/devices.ts";
 import { MigrationError } from "./store/migrate.ts";
-import { folderTrustKnown, getProject, listProjects, markFolderTrusted } from "./store/projects.ts";
+import {
+  folderTrustKnown,
+  getForeignProject,
+  getProject,
+  listProjects,
+  localRoot,
+  markFolderTrusted,
+  ownerPath,
+} from "./store/projects.ts";
 import {
   deleteAllProviderState,
   deleteProviderState,
@@ -281,14 +295,40 @@ async function boot(): Promise<Running> {
   // store on every signal, so a project removed meanwhile admits nothing.
   const rosterWindowMs = config.rosterWindowHours * HOUR_MS;
   const historyMs = config.historyDays * 24 * HOUR_MS;
+  // FB-83 (AD-119): only this computer's folders admit a `cwd`; a machine's are strings.
   const roots = () =>
-    listProjects(db).map((row) => ({
-      projectId: row.id,
-      rootPath: row.rootPath,
-      ignoredFolders: row.ignoredFolders ?? [],
-      sleepSweepMs: row.sleepSweepMs ?? null,
-    }));
-  const roster = new Roster({ roots, rosterWindowMs, historyMs, log });
+    listProjects(db).flatMap((row) => {
+      const rootPath = localRoot(row);
+      return rootPath === null
+        ? []
+        : [
+            {
+              projectId: row.id,
+              rootPath,
+              ignoredFolders: row.ignoredFolders ?? [],
+              sleepSweepMs: row.sleepSweepMs ?? null,
+            },
+          ];
+    });
+  const owners = new Owners(db, CLAUDE_PROVIDER_ID);
+  const roster = new Roster({
+    roots,
+    // A machine applies its own ignored folders before it reports a session.
+    settings: () =>
+      listProjects(db).map((row) => ({
+        projectId: row.id,
+        ignoredFolders: localRoot(row) === null ? [] : (row.ignoredFolders ?? []),
+        sleepSweepMs: row.sleepSweepMs ?? null,
+      })),
+    foreignProject: (owner, remoteId) => {
+      const row = getForeignProject(db, owner, remoteId);
+      return row ? { projectId: row.id, root: ownerPath(row) } : null;
+    },
+    sweepPaused: (projectId) => owners.sweepPaused(projectId, Date.now()),
+    rosterWindowMs,
+    historyMs,
+    log,
+  });
   try {
     // FB-15: a plugin reports its sessions again after a restart; until then they sleep.
     sleepProviderSessions(db, Date.now());
@@ -330,7 +370,11 @@ async function boot(): Promise<Running> {
     bus,
     log,
     roster,
-    projectRoot: (projectId) => getProject(db, projectId)?.rootPath ?? null,
+    // FB-83: no file of a machine's project is ever on this disk.
+    projectRoot: (projectId) => {
+      const row = getProject(db, projectId);
+      return row ? localRoot(row) : null;
+    },
     locate: (sessionId) => {
       if (locateSession === null) return Promise.reject(new SessionNotFound());
       return locateSession(sessionId);
@@ -345,8 +389,10 @@ async function boot(): Promise<Running> {
     root: paths.uploads,
     ttlMs: config.uploads.ttlHours * 3_600_000,
     maxTotalBytes: config.uploads.maxTotalBytes,
+    // FB-83: uploads to a machine's session are not passed on yet (R6): nothing is kept here.
     sessionExists: (sessionId) =>
-      db.prepare("SELECT 1 AS x FROM sessions WHERE session_id = ?").get(sessionId) !== undefined,
+      db.prepare("SELECT 1 AS x FROM sessions WHERE session_id = ?").get(sessionId) !== undefined &&
+      owners.ofSession(sessionId) === null,
     // A hosted session counts as live even before its first poll (the host's own record is the
     // Claude plugin's storage, not read here).
     isLive: (sessionId) => {
@@ -475,16 +521,35 @@ async function boot(): Promise<Running> {
   // FB-49 runtime: the provider runtime (AD-99…AD-106), built after the store, the bus and the
   // core's own domains. Claude is a first-party inline plugin like any other connected package
   // (AD-117); the runtime hands it the in-process services it builds its parts from.
+  // FB-83: plugins of this computer hear of its projects only; a machine's plugin hears of none.
   const projectInfos = () =>
-    listProjects(db).map((row) => ({
-      projectId: row.id,
-      root: row.rootPath,
-      ignoredFolders: row.ignoredFolders ?? [],
-      active: row.active ?? true,
-    }));
+    listProjects(db).flatMap((row) => {
+      const root = localRoot(row);
+      return root === null
+        ? []
+        : [
+            {
+              projectId: row.id,
+              root,
+              ignoredFolders: row.ignoredFolders ?? [],
+              active: row.active ?? true,
+            },
+          ];
+    });
   let claudeWiring: ClaudeWiring | null = null;
   // FB-83: late-bound (needs the runtime).
   let machinesRef: Machines | null = null;
+  const foreignProjects: ForeignProjectsDeps = {
+    db,
+    bus,
+    log,
+    roster,
+    attention: attentionRequests,
+    metrics,
+    rosterWindowMs,
+    now: Date.now,
+    added: (projectId) => owners.remember(projectId),
+  };
   const claudeDeps: ClaudeCoreDeps = {
     config,
     paths,
@@ -556,6 +621,13 @@ async function boot(): Promise<Running> {
         pluginEvents.sessionsCommitted(change.provider, changes);
       }
       return failed;
+    },
+    // FB-83: a machine's projects, then the sessions that waited for them.
+    onProjects: (provider, report) => {
+      applyProjectsReport(foreignProjects, provider, report);
+      const at = stampOf(systemClock);
+      commitChanges(commitSink, { kind: "provider", at }, roster.placeWaiting(provider, at));
+      reresolveWatches();
     },
     onOff: (provider) => {
       const at = stampOf(systemClock);
@@ -659,7 +731,11 @@ async function boot(): Promise<Running> {
       status: (id) => runtime.info().find((item) => item.id === id)?.machine ?? null,
     },
     publish: (list) => bus.publish(EventTypes.machinesChanged, { ...list }),
-    forgetState: (id) => deleteAllProviderState(db, id),
+    // A removed machine takes its projects, with their sessions, along (design 3.2).
+    forgetState: (id) => {
+      deleteAllProviderState(db, id);
+      forgetMachineProjects(foreignProjects, id);
+    },
     clientVersion: info.coreVersion,
     epoch,
     ownCoreId: () => coreId,
@@ -674,6 +750,12 @@ async function boot(): Promise<Running> {
   // FB-49 P5: the one way the API reaches a plugin's read side (commands, models, conversation).
   const gateway = new ProviderGateway({ runtime, roster });
   gatewayRef = gateway;
+  owners.connect({
+    providers: () => runtime.info(),
+    providerOf: (sessionId) => gateway.providerOf(sessionId),
+    providerByPrefix: (sessionId) => gateway.providerByPrefix(sessionId),
+    projectOfSession: (sessionId) => roster.entry(sessionId)?.record.projectId ?? null,
+  });
   // FB-49 P8: usage limits of providers that declare `usage`: first socket, every 5 min, on command.
   const usageService = new UsageService({
     providers: () =>
@@ -692,7 +774,8 @@ async function boot(): Promise<Running> {
     gateway,
     providers: () => runtime.info(),
     markersMatch: (projectId, provider) => runtime.markersMatch(projectId, provider),
-    rootOf: (projectId) => getProject(db, projectId)?.rootPath ?? null,
+    rootOf: (projectId) => owners.rootOf(projectId),
+    ownerOf: (projectId) => owners.ofProject(projectId),
     trustKnown: (projectId) => folderTrustKnown(db, projectId),
   });
   const readsOptions = {
@@ -747,8 +830,7 @@ async function boot(): Promise<Running> {
   const watchdogApi = routedWatchdog({
     primary: claude.watchdog,
     plugins: pluginWatchdog,
-    isPrimary: (sessionId) =>
-      (gateway.providerOf(sessionId) ?? CLAUDE_PROVIDER_ID) === CLAUDE_PROVIDER_ID,
+    isPrimary: (sessionId) => owners.providerOfSession(sessionId) === CLAUDE_PROVIDER_ID,
   });
   roster.setSubagentCounter((sessionId) => watchdogApi.counts(sessionId));
   /** Releases the hook port on a boot failure after `prepare`. */
@@ -952,9 +1034,7 @@ async function boot(): Promise<Running> {
     defaultProvider: CLAUDE_PROVIDER_ID,
     project: (projectId) => {
       const row = getProject(db, projectId);
-      return row
-        ? { projectId: row.id, rootPath: row.rootPath, ignoredFolders: row.ignoredFolders ?? [] }
-        : null;
+      return row ? historyProject(row) : null;
     },
     knownCwds: (projectId) => projectSessionCwds(db, projectId),
     session: (sessionId) => roster.entry(sessionId)?.record,
@@ -963,12 +1043,17 @@ async function boot(): Promise<Running> {
     onHealth: (ok) => claude.historyHealth(ok),
     // FB-49 P14: the history of every other connected provider that declares it.
     plugins: {
-      providers: () =>
+      // FB-83: a local project is read from this computer's providers, a machine's from it alone.
+      providers: (owner) =>
         runtime
           .info()
           .filter(
             (info) =>
-              info.id !== CLAUDE_PROVIDER_ID && info.state === "on" && info.capabilities.history,
+              info.id !== CLAUDE_PROVIDER_ID &&
+              info.state === "on" &&
+              info.capabilities.history &&
+              (owner === undefined ||
+                (owner === null ? info.machine === undefined : info.id === owner)),
           )
           .map((info) => info.id),
       list: (provider, args) => gateway.call({ provider }, "history.list", args),
@@ -985,9 +1070,9 @@ async function boot(): Promise<Running> {
     session: (sessionId) => roster.entry(sessionId)?.record,
     project: (projectId) => {
       const row = getProject(db, projectId);
-      return row ? { projectId: row.id, rootPath: row.rootPath } : null;
+      return row ? historyProject(row) : null;
     },
-    projects: roots,
+    projects: () => listProjects(db).map(historyProject),
     history,
     settingItems: (sessionId) => sessionSettings.settingItems(sessionId),
     hasConversation: (provider) => runtime.capabilities(provider)?.conversation !== undefined,
@@ -998,8 +1083,7 @@ async function boot(): Promise<Running> {
   // list and a best-effort registry rescan, all available from here on.
   claude.setContinueLocate((sessionId) => conversation.locate(sessionId));
   /** Whose conversation a session is: the roster's provider, else the id's prefix, else the default. */
-  const watchProviderOf = (sessionId: string): string =>
-    gateway.providerOf(sessionId) ?? gateway.providerByPrefix(sessionId) ?? CLAUDE_PROVIDER_ID;
+  const watchProviderOf = (sessionId: string): string => owners.providerOfSession(sessionId);
   const noteWatch = (provider: string, sessionId: string, on: boolean): void => {
     const own = runtime.ownSessionId(provider, sessionId);
     if (own !== null) runtime.note(provider, "conversation.watch", { sessionId: own, on });
@@ -1047,7 +1131,11 @@ async function boot(): Promise<Running> {
     gateway,
     uploads,
     launch: launchService,
-    rootOf: (projectId) => getProject(db, projectId)?.rootPath ?? null,
+    rootOf: (projectId) => owners.rootOf(projectId),
+    machineOf: {
+      project: (projectId) => owners.ofProject(projectId),
+      session: (sessionId) => owners.ofSession(sessionId),
+    },
     // FB-49 P12: the in-process provider keeps its own ledger; any other plugin's is the core's.
     ledger: (provider) =>
       provider === CLAUDE_PROVIDER_ID ? null : pluginTurns.ledgerFor(provider),
@@ -1078,6 +1166,7 @@ async function boot(): Promise<Running> {
     providers: () => runtime.info(),
     providerOfSession: (sessionId) =>
       gateway.providerOf(sessionId) ?? gateway.providerByPrefix(sessionId),
+    project: (projectId) => owners.isForeignProject(projectId),
   });
   let apiPort = config.apiPort;
   let api: FastifyInstance;
@@ -1089,6 +1178,14 @@ async function boot(): Promise<Running> {
       bus,
       auth,
       foreign,
+      // FB-83: the seen mark of a machine's session is passed on to it.
+      seen: (sessionId, turnEndAt) => {
+        const owner = owners.ofSession(sessionId);
+        const own = owner === null ? null : runtime.ownSessionId(owner, sessionId);
+        if (owner !== null && own !== null) {
+          runtime.note(owner, "session.seen", { sessionId: own, turnEndAt: toTime(turnEndAt) });
+        }
+      },
       apiPort: () => apiPort,
       allowedHosts: config.allowedHosts,
       trustForwardedHost: config.trustForwardedHost,

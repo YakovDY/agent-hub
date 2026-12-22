@@ -213,7 +213,7 @@ export function parseHubTitle(value: string | null): string | null | "invalid" {
  * failed write puts memory back and throws.
  */
 export function markSessionSeen(
-  ctx: Pick<ApiContext, "bus" | "db" | "roster" | "auth">,
+  ctx: Pick<ApiContext, "bus" | "db" | "roster" | "auth" | "seen">,
   sessionId: string,
   turnEndAt: number | null,
 ): { found: boolean; announce: () => void } {
@@ -232,6 +232,10 @@ export function markSessionSeen(
     announce: () => {
       const session = roster.wireIfInRoster(sessionId, auth.now());
       if (session) bus.publish(EventTypes.sessionUpdated, { session });
+      // FB-83: a machine's session: its machine hears of it too.
+      if (result.record.seenTurnEndAt !== null) {
+        ctx.seen?.(sessionId, result.record.seenTurnEndAt);
+      }
     },
   };
 }

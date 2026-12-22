@@ -169,7 +169,7 @@ describe("FB-54 ingress fields", () => {
     const db = await openStore({ path: join(dir, "hub.db"), backupDir: dir });
     insertProject(db, {
       id: "prj_A",
-      rootPath: "/w/a",
+      root: { kind: "local", path: "/w/a" },
       name: "a",
       color: "#E5484D",
       paletteIndex: 0,

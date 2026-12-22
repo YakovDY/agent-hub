@@ -32,7 +32,7 @@ describe("roster sink: hook changes", () => {
     db = await openStore({ path: join(dir, "hub.db"), backupDir: dir });
     insertProject(db, {
       id: "prj_A",
-      rootPath: "/w/a",
+      root: { kind: "local", path: "/w/a" },
       name: "a",
       color: "#E5484D",
       paletteIndex: 0,
@@ -158,7 +158,7 @@ describe("roster sink: metrics (origins and waits)", () => {
     db = await openStore({ path: join(dir, "hub.db"), backupDir: dir });
     insertProject(db, {
       id: "prj_A",
-      rootPath: "/w/a",
+      root: { kind: "local", path: "/w/a" },
       name: "a",
       color: "#E5484D",
       paletteIndex: 0,

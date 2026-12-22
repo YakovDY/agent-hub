@@ -270,6 +270,8 @@ export class ConversationService {
   private target(sessionId: string): GatewayTarget {
     if (this.options.session(sessionId)) return { sessionId };
     const plugin = this.options.history.providerOfId?.(sessionId) ?? null;
+    // FB-83: a prefixed id that no history claims is another provider's, never Claude's.
+    if (plugin === null && sessionId.includes(":")) throw new SessionNotFound();
     return plugin === null ? { provider: CLAUDE_PROVIDER } : { provider: plugin, sessionId };
   }
 

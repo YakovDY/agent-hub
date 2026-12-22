@@ -17,7 +17,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildAdmin } from "../../src/api/admin.ts";
 import { buildCensus } from "../../src/api/census.ts";
 import { getMeta, setMeta } from "../../src/store/db.ts";
-import { insertProject, listProjects } from "../../src/store/projects.ts";
+import { insertProject, listProjects, localRoot } from "../../src/store/projects.ts";
 import { createTestApi, META, type TestApi } from "../support/api.ts";
 
 const TITLE = "Private session title AHTITLE";
@@ -56,7 +56,7 @@ describe("admin census route", () => {
           unknownStatuses: () => api.roster.unknownStatusCensus,
           swttchHealth: () => api.roster.health.swttch,
           swttchCapabilities: () => getMeta(api.db, "swttch_capabilities"),
-          firstRoot: () => listProjects(api.db)[0]?.rootPath ?? null,
+          firstRoot: () => listProjects(api.db).flatMap((row) => localRoot(row) ?? [])[0] ?? null,
           sessionKeys: (dir) =>
             sessionKeys(dir, async (options) => {
               listCalls.push(options);
@@ -116,7 +116,7 @@ describe("admin census route", () => {
   it("holds names only: row keys, an unknown status value, actions per backend, SDK keys", async () => {
     insertProject(api.db, {
       id: "prj_01J9Z3K5V7X8Y9Z0A1B2C3D4E5",
-      rootPath: root,
+      root: { kind: "local", path: root },
       name: "Private project",
       color: "#3366CC",
       paletteIndex: 0,

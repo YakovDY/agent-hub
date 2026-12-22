@@ -28,6 +28,7 @@ import type { Logger } from "../log.ts";
 import { type SessionRecord, toWireSession, unseenTurnEndAtOf } from "../store/sessions.ts";
 import { activityKindOf } from "./activity.ts";
 import type { Stamp } from "./clock.ts";
+import { foreignRelativeCwd } from "./foreign-paths.ts";
 import { isInIgnoredFolder, Membership, type Root } from "./membership.ts";
 
 /** States a session may be removed in (AD-26); R1 clears `removed` on leaving them for work. */
@@ -116,6 +117,8 @@ export interface Touched {
   before: string | null;
   wireBefore: string | null;
   wasInRoster: boolean;
+  /** FB-83: the user removed it on the machine it belongs to; the removal says so. */
+  byUser?: boolean;
 }
 
 export type TouchedSessions = Map<string, Touched>;
@@ -174,6 +177,37 @@ export interface ProviderUpsert {
   /** P4b-2b: placed at first sight even inside an ignored folder (FB-50). */
   hubOwned?: boolean;
   lastHookAt?: number | null;
+  /**
+   * FB-83: set by the runtime, and only by it, for every upsert of an `ownsProjects` package: the
+   * session is one of another computer. It is placed by `projectRemoteId`, never by its `cwd`, and
+   * no path rule of this computer reads that `cwd` (AD-119).
+   */
+  machine?: MachineFacts;
+}
+
+/** What only another computer's session says (FB-83). */
+export interface MachineFacts {
+  projectRemoteId?: string;
+  relativeCwd?: string;
+  /** The user removed it on that computer. */
+  removedByUser?: boolean;
+}
+
+/** A machine's session whose project the core does not know yet. */
+interface Waiting {
+  provider: string;
+  data: ProviderUpsert;
+  apply: (() => void) | undefined;
+}
+
+/** More waiting sessions than this are dropped at once. */
+const WAITING_MAX = 5000;
+
+/** What the sweeps read of a registered project (FB-50). */
+export interface ProjectSettings {
+  projectId: string;
+  ignoredFolders?: readonly string[];
+  sleepSweepMs?: number | null;
 }
 
 /** One item of `applyBatch`: the upsert or ended fact, with its memory-only part. */
@@ -197,8 +231,14 @@ export interface OwnSessions<E extends RosterEntry> {
 }
 
 export interface RosterOptions {
-  /** Registered roots, read when a signal is applied (never cached across signals). */
+  /** Registered roots of this computer, read when a signal is applied (never cached across signals). */
   roots: () => readonly Root[];
+  /** FB-83: every project's sweep and ignore settings, machines' included; default `roots`. */
+  settings?: () => readonly ProjectSettings[];
+  /** FB-83: the project a machine calls `remoteId`, or null; its root is that computer's. */
+  foreignProject?: (owner: string, remoteId: string) => { projectId: string; root: string } | null;
+  /** FB-83: the sleep sweep leaves this project alone now (its machine is not online). */
+  sweepPaused?: (projectId: string) => boolean;
   rosterWindowMs: number;
   /** `historyDays` as ms: the sweep drops not-live sessions older than this from memory. */
   historyMs?: number;
@@ -246,6 +286,8 @@ export class Roster {
    * counts as a change whatever the item says.
    */
   private readonly unsent = new Map<string, boolean>();
+  /** FB-83: machines' sessions that wait for their project's report. */
+  private readonly waiting = new Map<string, Waiting>();
   /**
    * Wall time of the previous sweep (or of `load`): a session in the roster then and outside
    * it at the next sweep has aged out.
@@ -420,10 +462,19 @@ export class Roster {
   private ignoredOf(projectId: string): readonly string[] {
     if (this.ignoredCache === null) {
       this.ignoredCache = new Map(
-        this.roots().map((root) => [root.projectId, root.ignoredFolders ?? []]),
+        this.settings().map((project) => [project.projectId, project.ignoredFolders ?? []]),
       );
     }
     return this.ignoredCache.get(projectId) ?? [];
+  }
+
+  private settings(): readonly ProjectSettings[] {
+    return this.options.settings?.() ?? this.roots();
+  }
+
+  /** FB-83: a machine's report changed a project's ignored folders: read them again. */
+  settingsStale(): void {
+    this.ignoredCache = null;
   }
 
   /**
@@ -461,8 +512,10 @@ export class Roster {
    */
   sweepAsleep(now: number, openRequests: (sessionId: string) => number): RemoveAsleepEntry[] {
     const limits = new Map<string, number>();
-    for (const root of this.roots()) {
-      if (typeof root.sleepSweepMs === "number") limits.set(root.projectId, root.sleepSweepMs);
+    for (const project of this.settings()) {
+      if (typeof project.sleepSweepMs === "number") {
+        limits.set(project.projectId, project.sleepSweepMs);
+      }
     }
     const flagged: RemoveAsleepEntry[] = [];
     for (const entry of this.entries.values()) {
@@ -470,6 +523,8 @@ export class Roster {
       const limit = limits.get(record.projectId);
       if (limit === undefined || record.live || record.state !== "asleep") continue;
       if (record.removedAt !== null || now - record.stateSince < limit) continue;
+      // FB-83: a sleeping computer's sessions are not swept: they come back as they were.
+      if (this.options.sweepPaused?.(record.projectId) === true) continue;
       if (unseenTurnEndAtOf(record) !== null || openRequests(record.sessionId) > 0) continue;
       const visible =
         this.inRoster(record, now) ||
@@ -505,6 +560,32 @@ export class Roster {
       if (entry.record.projectId !== projectId) continue;
       this.entries.delete(sessionId);
       this.unsent.delete(sessionId);
+    }
+  }
+
+  /**
+   * FB-83: places the sessions of `provider` that waited for a project report. One whose project is
+   * still unknown is dropped, with one log line for all of them.
+   */
+  placeWaiting(provider: string, at: Stamp): Change[] {
+    const touched: TouchedSessions = new Map();
+    let dropped = 0;
+    for (const [sessionId, one] of [...this.waiting]) {
+      if (one.provider !== provider) continue;
+      this.waiting.delete(sessionId);
+      this.upsertInto(touched, provider, sessionId, one.data, at, one.apply);
+      if (this.waiting.delete(sessionId)) dropped += 1;
+    }
+    if (dropped > 0) {
+      this.options.log?.warn("session_project_unknown", { provider, count: dropped });
+    }
+    return this.finish(touched, at.wall);
+  }
+
+  /** FB-83: a removed machine's waiting sessions are forgotten. */
+  forgetWaiting(provider: string): void {
+    for (const [sessionId, one] of this.waiting) {
+      if (one.provider === provider) this.waiting.delete(sessionId);
     }
   }
 
@@ -788,9 +869,29 @@ export class Roster {
     if (entry) {
       own.touch(entry, touched, wall);
     } else {
+      const early = this.waiting.get(coreSessionId);
+      if (early) {
+        // A later fact of a waiting session: the newest of each field counts.
+        const { apply: first } = early;
+        const second = apply;
+        data = { ...early.data, ...data };
+        apply = () => {
+          first?.();
+          second?.();
+        };
+      }
       if (data.cwd === undefined || data.state === undefined) return;
-      const place = this.membership.admit(data.cwd, this.roots(), data.hubOwned !== true);
-      if (!place) return;
+      // FB-83 (AD-119): a machine's `cwd` is never admitted, resolved or compared here.
+      const place = data.machine
+        ? this.placeForeign(provider, data.cwd, data.machine)
+        : this.membership.admit(data.cwd, this.roots(), data.hubOwned !== true);
+      if (!place) {
+        if (data.machine?.projectRemoteId !== undefined && this.waiting.size < WAITING_MAX) {
+          this.waiting.set(coreSessionId, { provider, data, apply });
+        }
+        return;
+      }
+      this.waiting.delete(coreSessionId);
       entry = this.createFromProvider(coreSessionId, provider, place, now);
       own.add(entry);
       touched.set(coreSessionId, { entry, before: null, wireBefore: null, wasInRoster: false });
@@ -858,6 +959,17 @@ export class Roster {
     if (data.removed === true && !record.live && entry.restoredAt === undefined) {
       record.removedAt ??= now;
     } else if (data.removed === false) record.removedAt = null;
+    // FB-83: a removal made on the machine itself; only a resting session can be removed there.
+    if (
+      data.machine?.removedByUser === true &&
+      record.removedAt === null &&
+      RESTING_STATES.has(record.state)
+    ) {
+      record.removedAt = now;
+      entry.restoredAt = undefined;
+      const one = touched.get(coreSessionId);
+      if (one) one.byUser = true;
+    }
     if (
       data.workedAt !== undefined &&
       record.removedAt !== null &&
@@ -896,7 +1008,12 @@ export class Roster {
   ): void {
     const own = this.scoped<RosterEntry>(provider);
     const entry = own.get(coreSessionId);
-    if (!entry) return;
+    if (!entry) {
+      if (this.waiting.get(coreSessionId)?.provider === provider) {
+        this.waiting.delete(coreSessionId);
+      }
+      return;
+    }
     own.touch(entry, touched, at.wall);
     apply?.();
     if (entry.record.live) {
@@ -916,6 +1033,21 @@ export class Roster {
       this.providerGone(entry, "asleep", now);
     }
     return own.finish(touched, now);
+  }
+
+  private placeForeign(
+    owner: string,
+    cwd: string,
+    facts: MachineFacts,
+  ): { projectId: string; cwd: string; relativeCwd: string } | null {
+    if (facts.projectRemoteId === undefined) return null;
+    const project = this.options.foreignProject?.(owner, facts.projectRemoteId) ?? null;
+    if (project === null) return null;
+    return {
+      projectId: project.projectId,
+      cwd,
+      relativeCwd: facts.relativeCwd ?? foreignRelativeCwd(project.root, cwd),
+    };
   }
 
   private providerGone(entry: RosterEntry, state: "asleep" | "ended", now: number): void {
@@ -1012,7 +1144,7 @@ export class Roster {
   }
 
   private finishOne(touched: Touched, now: number, changes: Change[]): void {
-    const { entry, before, wireBefore, wasInRoster } = touched;
+    const { entry, before, wireBefore, wasInRoster, byUser } = touched;
     const { record } = entry;
     record.warning = this.views.get(record.provider)?.warning(record) ?? null;
     const session = this.wire(record);
@@ -1044,7 +1176,7 @@ export class Roster {
         kind: "removed",
         sessionId: record.sessionId,
         projectId: record.projectId,
-        reason: "aged_out",
+        reason: byUser && record.removedAt !== null ? "user" : "aged_out",
       });
     }
   }

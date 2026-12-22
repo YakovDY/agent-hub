@@ -34,6 +34,7 @@ import type { OpArgs, OpValue } from "@agent-hub/contract/provider/v2";
 import { ApiError } from "../api/errors.ts";
 import type { Logger } from "../log.ts";
 import type { SessionRecord } from "../store/sessions.ts";
+import { foreignIsUnder, foreignRelativeCwd } from "./foreign-paths.ts";
 import { isInIgnoredFolder, isUnder, relativeCwdOf } from "./membership.ts";
 import type { HistoryEntry, TranscriptReader } from "./transcript.ts";
 
@@ -55,8 +56,11 @@ export const PLUGIN_WAIT_MS = 1500;
 
 /** The other providers' history source (the core's wiring over the provider gateway). */
 export interface HistoryPlugins {
-  /** Connected providers other than the default one that declare `history`. */
-  providers(): string[];
+  /**
+   * Connected providers other than the default one that declare `history`. FB-83: with `owner`
+   * null those of this computer, with a machine's id that machine alone; absent: all.
+   */
+  providers(owner?: string | null): string[];
   list(provider: string, args: OpArgs<"history.list">): Promise<OpValue<"history.list">>;
   /** The core's id of the provider's own session id. */
   coreId(provider: string, ownId: string): string;
@@ -109,7 +113,10 @@ export function decodeCursor(cursor: string): CursorKey {
 
 export interface HistoryProject {
   projectId: string;
+  /** The root as its owner knows it; a string of another computer when `owner` is set. */
   rootPath: string;
+  /** FB-83: the machine that owns the project; null or absent for this computer. */
+  owner?: string | null;
   /** FB-50: sessions started in these subfolders are not listed (their dirs are not read). */
   ignoredFolders?: readonly string[];
 }
@@ -251,9 +258,19 @@ export class ProjectHistory {
     projects: readonly HistoryProject[],
   ): Promise<{ projectId: string; dir: string; title: string | null } | null> {
     const plugin = this.providerOfId(sessionId);
-    if (plugin !== null) return this.locatePlugin(sessionId, plugin, projects);
+    if (plugin !== null) {
+      // FB-83: a machine's session lies only in its own projects, a local one only in local ones.
+      const local = this.options.plugins?.providers(null).includes(plugin) === true;
+      return this.locatePlugin(
+        sessionId,
+        plugin,
+        projects.filter((project) => (project.owner ?? null) === (local ? null : plugin)),
+      );
+    }
     let failed = false;
     for (const project of projects) {
+      // FB-83 (AD-119): the default provider's reader never sees a machine's root.
+      if (project.owner != null) continue;
       let merged: Merged[];
       try {
         merged = await this.merged(project);
@@ -345,10 +362,16 @@ export class ProjectHistory {
   private async allMerged(
     project: HistoryProject,
   ): Promise<{ merged: Merged[]; incomplete: string[]; loading: string[] }> {
-    const providers = this.options.plugins?.providers() ?? [];
+    const owner = project.owner ?? null;
+    const providers = this.options.plugins?.providers(owner) ?? [];
     if (providers.length === 0)
-      return { merged: await this.merged(project), incomplete: [], loading: [] };
-    const base = this.merged(project).then(
+      return {
+        merged: owner === null ? await this.merged(project) : [],
+        incomplete: [],
+        loading: [],
+      };
+    // FB-83 (AD-119): the default provider is never asked about a machine's project.
+    const base = (owner === null ? this.merged(project) : Promise.resolve<Merged[]>([])).then(
       (merged) => ({ merged }),
       (error: unknown) => ({ error }),
     );
@@ -535,13 +558,18 @@ export class ProjectHistory {
     if (!id.startsWith(`${provider}:`) || plugins.ownId(provider, id) !== item.sessionId) {
       return null;
     }
-    // A path with `..` or `.` parts is no place the hub can compare: it is dropped.
-    if (!isNormalized(item.cwd)) return null;
-    if (!isUnder(item.cwd, project.rootPath)) return null;
-    if (
-      isInIgnoredFolder(relativeCwdOf(project.rootPath, item.cwd), project.ignoredFolders ?? [])
-    ) {
-      return null;
+    if (project.owner != null) {
+      // FB-83: compared as strings of that computer; its own ignored folders are applied there.
+      if (!foreignIsUnder(item.cwd, project.rootPath)) return null;
+    } else {
+      // A path with `..` or `.` parts is no place the hub can compare: it is dropped.
+      if (!isNormalized(item.cwd)) return null;
+      if (!isUnder(item.cwd, project.rootPath)) return null;
+      if (
+        isInIgnoredFolder(relativeCwdOf(project.rootPath, item.cwd), project.ignoredFolders ?? [])
+      ) {
+        return null;
+      }
     }
     const t = Date.parse(item.lastActivityAt);
     if (!Number.isFinite(t)) return null;
@@ -659,6 +687,8 @@ export class ProjectHistory {
     // With another history provider connected every item names its provider (an absent one is
     // read by the web as the first provider of the list); with the default provider alone the wire is unchanged.
     const named = (this.options.plugins?.providers().length ?? 0) > 0;
+    const foreign = project.owner != null;
+    const under = foreign ? foreignIsUnder : isUnder;
     for (const { entry, dir, provider, state } of merged) {
       const record = this.options.session(entry.sessionId);
       // Known to the hub under another project: it belongs to that project's history.
@@ -667,7 +697,7 @@ export class ProjectHistory {
       if (record?.live && record.removedAt === null) continue;
       // A git worktree outside the root (`includeWorktrees`) is another place on disk: it is
       // neither listed nor opened here (AD-20), so the list matches what "Open" can read.
-      if (entry.cwd !== null && !isUnder(entry.cwd, project.rootPath)) continue;
+      if (entry.cwd !== null && !under(entry.cwd, project.rootPath)) continue;
       const t = Math.max(entry.lastModified, record?.lastActivityAt ?? Number.NEGATIVE_INFINITY);
       if (t < cutoff) continue;
       items.push({
@@ -676,7 +706,11 @@ export class ProjectHistory {
           sessionId: entry.sessionId,
           projectId: project.projectId,
           title: this.titleOf(entry, record),
-          relativeCwd: record ? record.relativeCwd : relativeOf(project.rootPath, entry, dir),
+          relativeCwd: record
+            ? record.relativeCwd
+            : foreign
+              ? foreignRelativeCwd(project.rootPath, entry.cwd ?? dir)
+              : relativeOf(project.rootPath, entry, dir),
           state: (record ? record.state : state) === "ended" ? "ended" : "asleep",
           removed: record ? record.removedAt !== null : false,
           ...(record?.live ? { live: true } : {}),

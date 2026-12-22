@@ -60,7 +60,7 @@ import { EventBus } from "../../src/events/bus.ts";
 import { createLogger, type Logger } from "../../src/log.ts";
 import { type Db, openStore } from "../../src/store/db.ts";
 import { getDevice, toWireDevice } from "../../src/store/devices.ts";
-import { getProject, listProjects } from "../../src/store/projects.ts";
+import { getProject, listProjects, localRoot, ownerPath } from "../../src/store/projects.ts";
 import {
   deletePush,
   getPush,
@@ -295,7 +295,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     roots: () =>
       listProjects(db).map((row) => ({
         projectId: row.id,
-        rootPath: row.rootPath,
+        rootPath: ownerPath(row),
         ignoredFolders: row.ignoredFolders ?? [],
         sleepSweepMs: row.sleepSweepMs ?? null,
       })),
@@ -358,7 +358,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     reader,
     project: (projectId) => {
       const row = getProject(db, projectId);
-      return row ? { projectId: row.id, rootPath: row.rootPath } : null;
+      return row ? { projectId: row.id, rootPath: ownerPath(row) } : null;
     },
     knownCwds: (projectId) => projectSessionCwds(db, projectId),
     session: (sessionId) => roster.store.entry(sessionId)?.record,
@@ -376,10 +376,10 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     }),
   });
   const registered = () =>
-    listProjects(db).map((row) => ({ projectId: row.id, rootPath: row.rootPath }));
+    listProjects(db).map((row) => ({ projectId: row.id, rootPath: ownerPath(row) }));
   const project = (projectId: string) => {
     const row = getProject(db, projectId);
-    return row ? { projectId: row.id, rootPath: row.rootPath } : null;
+    return row ? { projectId: row.id, rootPath: ownerPath(row) } : null;
   };
   const session = (sessionId: string) => roster.store.entry(sessionId)?.record;
   // FB-49 P5: the core's service reads through the (in-process) Claude plugin's ops.
@@ -458,7 +458,10 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     bus,
     log: capture,
     roster,
-    projectRoot: (projectId) => getProject(db, projectId)?.rootPath ?? null,
+    projectRoot: (projectId) => {
+      const row = getProject(db, projectId);
+      return row ? localRoot(row) : null;
+    },
     locate: (sessionId) => conversation.locate(sessionId),
     maxBytes: options.artifactMaxBytes ?? 20 * 1024 * 1024,
     now,

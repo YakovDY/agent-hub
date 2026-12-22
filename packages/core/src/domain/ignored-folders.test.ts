@@ -64,7 +64,7 @@ describe("project settings in the store (migration 0020)", () => {
       const db = await openStore({ path: join(dir, "hub.db"), backupDir: join(dir, "backups") });
       const base = {
         id: "prj_a",
-        rootPath: "/a",
+        root: { kind: "local" as const, path: "/a" },
         name: "a",
         color: "#E5484D",
         paletteIndex: 0,

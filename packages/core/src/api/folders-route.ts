@@ -7,7 +7,7 @@ import { ErrorCodes, type FolderListing } from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
 import type { FolderFailure } from "../domain/folders.ts";
 import { folderRunner } from "../domain/folders-child.ts";
-import { listProjects } from "../store/projects.ts";
+import { listProjects, localRoot } from "../store/projects.ts";
 import { ApiError } from "./errors.ts";
 import { PATH_STATUS } from "./project-commands.ts";
 import { requireToken } from "./request-auth.ts";
@@ -35,7 +35,11 @@ export function registerFoldersRoute(app: FastifyInstance, ctx: ApiContext): voi
         hidden: request.query.hidden === "1",
         homeDir: ctx.projects.homeDir,
         platform: process.platform,
-        projects: listProjects(ctx.db).map((row) => ({ rootPath: row.rootPath, name: row.name })),
+        // FB-83: a machine's project is no folder of this computer.
+        projects: listProjects(ctx.db).flatMap((row) => {
+          const rootPath = localRoot(row);
+          return rootPath === null ? [] : [{ rootPath, name: row.name }];
+        }),
       });
       if (!result.ok) {
         ctx.log.info("folders_listed", { result: result.code, count: 0 });

@@ -1,0 +1,161 @@
+/**
+ * FB-83 (AD-119, AD-122): the projects of another computer. A machine reports them; the core mints
+ * its own `prj_` id and keeps the owner. The root and the ignored folders are the machine's facts,
+ * name, colour, shape, active, sweep and grouping are copied once and are the user's own here.
+ * Nothing here touches the disk: a root of a machine is a string.
+ */
+import {
+  baseNameAnyOs,
+  EventTypes,
+  SLIME_SHAPES,
+  type SlimeShape,
+} from "@agent-hub/contract";
+import type { EventData } from "@agent-hub/contract/provider/v2";
+import { ulid } from "ulid";
+import type { EventBus } from "../events/bus.ts";
+import type { Logger } from "../log.ts";
+import type { Db } from "../store/db.ts";
+import {
+  deleteProject,
+  getForeignProject,
+  insertProject,
+  listProjects,
+  listProjectsOf,
+  localRoot,
+  type ProjectRow,
+  rosterSessionIds,
+  toWireProject,
+  updateForeignFacts,
+} from "../store/projects.ts";
+import { foreignBaseName } from "./foreign-paths.ts";
+import { paletteIndexOf } from "./projects.ts";
+import type { Roster } from "./roster.ts";
+
+export interface ForeignProjectsDeps {
+  db: Db;
+  bus: EventBus;
+  log: Logger;
+  roster: Roster;
+  attention: { forgetProject(projectId: string): void };
+  metrics: { censorProjectWaits(projectId: string, at: number): void };
+  rosterWindowMs: number;
+  now: () => number;
+  /** A project of a machine was added (the depth-one filter keeps what it saw). */
+  added?: (projectId: string) => void;
+}
+
+/** Removes a machine's project with its sessions, as `projects.remove` does for a local one. */
+function drop(deps: ForeignProjectsDeps, projectId: string): void {
+  const now = deps.now();
+  const sessionIds = rosterSessionIds(deps.db, projectId, now - deps.rosterWindowMs);
+  deleteProject(deps.db, projectId);
+  deps.roster.forgetProject(projectId);
+  deps.attention.forgetProject(projectId);
+  deps.metrics.censorProjectWaits(projectId, now);
+  for (const sessionId of sessionIds) {
+    deps.bus.publish(EventTypes.sessionRemoved, {
+      sessionId,
+      projectId,
+      reason: "project_removed",
+    });
+  }
+  deps.bus.publish(EventTypes.projectRemoved, { projectId });
+}
+
+/** Everything of a machine that was removed here. */
+export function forgetMachineProjects(deps: ForeignProjectsDeps, owner: string): void {
+  deps.roster.forgetWaiting(owner);
+  for (const row of listProjectsOf(deps.db, owner)) drop(deps, row.id);
+}
+
+/** At first sight: the colour and shape of a local project of the same folder or project name. */
+function lookOf(
+  db: Db,
+  path: string,
+  name: string,
+): { color: string; paletteIndex: number | null; shape: SlimeShape } | null {
+  const folder = foreignBaseName(path).toLowerCase();
+  const locals = listProjects(db).flatMap((row) => {
+    const root = localRoot(row);
+    return root === null ? [] : [{ row, folder: baseNameAnyOs(root).toLowerCase() }];
+  });
+  const found =
+    locals.find((local) => local.folder === folder) ??
+    locals.find((local) => local.row.name.toLowerCase() === name.toLowerCase());
+  return found
+    ? {
+        color: found.row.color,
+        paletteIndex: found.row.paletteIndex,
+        shape: found.row.shape ?? "dome",
+      }
+    : null;
+}
+
+export function applyProjectsReport(
+  deps: ForeignProjectsDeps,
+  owner: string,
+  report: EventData<"projects.report">,
+): void {
+  const { db, bus, log } = deps;
+  // Deletions first: the same folder may have come back under a new id.
+  if (report.complete) {
+    const reported = new Set(report.projects.map((item) => item.remoteId));
+    for (const row of listProjectsOf(db, owner)) {
+      if (row.root.kind === "foreign" && !reported.has(row.root.remoteId)) drop(deps, row.id);
+    }
+  }
+  for (const item of report.projects) {
+    try {
+      const now = deps.now();
+      const root = {
+        kind: "foreign" as const,
+        owner,
+        remoteId: item.remoteId,
+        path: item.root,
+      };
+      const known = getForeignProject(db, owner, item.remoteId);
+      if (known) {
+        const same =
+          known.root.path === item.root &&
+          JSON.stringify(known.ignoredFolders ?? []) === JSON.stringify(item.ignoredFolders);
+        if (same) continue;
+        const row: ProjectRow = {
+          ...known,
+          root,
+          ignoredFolders: item.ignoredFolders,
+          updatedAt: now,
+        };
+        updateForeignFacts(db, row);
+        deps.roster.settingsStale();
+        bus.publish(EventTypes.projectUpdated, { project: toWireProject(row) });
+        continue;
+      }
+      const look = lookOf(db, item.root, item.name) ?? {
+        color: item.color,
+        paletteIndex: paletteIndexOf(item.color),
+        shape: (SLIME_SHAPES as readonly string[]).includes(item.shape)
+          ? (item.shape as SlimeShape)
+          : "dome",
+      };
+      const row: ProjectRow = {
+        id: `prj_${ulid()}`,
+        root,
+        name: item.name,
+        ...look,
+        active: item.active,
+        ignoredFolders: item.ignoredFolders,
+        createdAt: now,
+        updatedAt: now,
+      };
+      insertProject(db, row);
+      deps.added?.(row.id);
+      deps.roster.settingsStale();
+      bus.publish(EventTypes.projectRegistered, { project: toWireProject(row) });
+    } catch (error) {
+      log.error("project_report_failed", {
+        provider: owner,
+        code: String((error as { code?: unknown }).code ?? "unknown"),
+      });
+    }
+  }
+}

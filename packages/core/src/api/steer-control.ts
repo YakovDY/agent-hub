@@ -115,8 +115,10 @@ export function gatewayControl(options: {
   gateway: ControlGateway;
   uploads: UploadService;
   launch: Pick<LaunchService, "pick">;
-  /** A registered project's root, or null. */
+  /** A registered project's root as its owner knows it, or null. */
   rootOf: (projectId: string) => string | null;
+  /** FB-83: the machine that owns the project or the session's project; null: this computer. */
+  machineOf?: { project(projectId: string): string | null; session(sessionId: string): string | null };
   /**
    * FB-49 P12: the hub-message ledger around a provider's message, continue, launch and interrupt
    * ops; null for a provider that keeps its own (the in-process one). Absent: none is kept.
@@ -136,6 +138,13 @@ export function gatewayControl(options: {
     return provider === null ? null : (options.ledger?.(provider) ?? null);
   };
   const delivery = new AttachmentDelivery(uploads);
+  /** FB-83: no file of this computer is staged for, or moved into, a machine's session (R6). */
+  const noFilesForMachines = (): SendRefused =>
+    refusedOf(
+      new ApiError(422, ErrorCodes.unsupported, "Files cannot be sent to another computer yet.", {
+        reason: "machine_project",
+      }),
+    );
   /**
    * FB-95: the first launch in a folder the agent asks about is refused until the user said yes
    * (`trustFolder`). Own records first; else the plugin's answer. A plugin that cannot answer
@@ -259,6 +268,12 @@ export function gatewayControl(options: {
         if (root === null) {
           return refusedOf(new ApiError(404, ErrorCodes.projectNotFound, "Unknown project."));
         }
+        if (
+          (input.attachments?.length ?? 0) > 0 &&
+          (options.machineOf?.project(input.projectId) ?? null) !== null
+        ) {
+          return noFilesForMachines();
+        }
         let files = await deliverable("", input.attachments);
         if (isRefusal(files)) return files;
         const provider = await options.launch.pick(input.projectId, input.provider);
@@ -356,6 +371,16 @@ export function gatewayControl(options: {
             : byPrefix !== null
               ? { provider: byPrefix, sessionId: input.sessionId }
               : { provider: CLAUDE_PROVIDER };
+        // FB-83: a prefixed id of no connected provider is never Claude's.
+        if (known === null && byPrefix === null && input.sessionId.includes(":")) {
+          return refusedOf(new ApiError(404, ErrorCodes.sessionNotFound, "Unknown session."));
+        }
+        if (
+          (input.attachments?.length ?? 0) > 0 &&
+          (options.machineOf?.session(input.sessionId) ?? null) !== null
+        ) {
+          return noFilesForMachines();
+        }
         const send = (files: OpArgs<"session.message">["attachments"]) =>
           gateway.call(target, "session.continue", {
             sessionId: input.sessionId,
@@ -393,6 +418,12 @@ export function gatewayControl(options: {
     },
     async message(input) {
       return guard(async () => {
+        if (
+          (input.attachments?.length ?? 0) > 0 &&
+          (options.machineOf?.session(input.sessionId) ?? null) !== null
+        ) {
+          return noFilesForMachines();
+        }
         const hubMessageId = `msg_${ulid()}`;
         const send = (files: OpArgs<"session.message">["attachments"]) =>
           gateway.call({ sessionId: input.sessionId }, "session.message", {

@@ -515,6 +515,11 @@ describe("hub agents outlive the core (spawned core, real host, fake CLI)", {
       store.exec("DELETE FROM provider_state WHERE provider = 'claude' AND key LIKE 'host/%'");
       // 0027 (FB-95) adds a column the restart adds again.
       store.exec("ALTER TABLE projects DROP COLUMN folder_trusted_at");
+      // 0028 and 0029 (FB-83) add columns the restart adds again.
+      store.exec("ALTER TABLE devices DROP COLUMN role");
+      store.exec("DROP INDEX projects_owner_remote");
+      store.exec("ALTER TABLE projects DROP COLUMN owner");
+      store.exec("ALTER TABLE projects DROP COLUMN remote_id");
       store.exec("PRAGMA user_version = 24");
     } finally {
       store.close();
@@ -575,7 +580,7 @@ describe("hub agents outlive the core (spawned core, real host, fake CLI)", {
     });
     const db = new DatabaseSync(join(home, "hub.db"), { readOnly: true });
     try {
-      expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 28 });
+      expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 29 });
       const removed = db
         .prepare("SELECT removed_at FROM sessions WHERE session_id = ?")
         .get(idling) as { removed_at: number | null };

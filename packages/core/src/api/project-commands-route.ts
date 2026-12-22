@@ -14,7 +14,13 @@ import {
 } from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { folderTrustKnown, getProject } from "../store/projects.ts";
+import {
+  folderTrustKnown,
+  getProject,
+  ownerOfRow,
+  ownerPath,
+  type ProjectRow,
+} from "../store/projects.ts";
 import { ApiError } from "./errors.ts";
 import { requireToken } from "./request-auth.ts";
 import type { ApiContext } from "./server.ts";
@@ -29,6 +35,32 @@ function providerOf(query: { provider?: string }): string | undefined {
   return parsed.data;
 }
 
+/**
+ * FB-83: whose lists are read. A machine's project goes to its machine alone, a local one never to
+ * a machine; a `?provider=` that says otherwise is 422 `unsupported`. A machine's root is sent
+ * only to its machine, and this computer's trust records say nothing about it.
+ */
+function listingFor(
+  ctx: ApiContext,
+  project: ProjectRow,
+  named: string | undefined,
+): { root: string; provider: string | undefined; trusted: boolean } {
+  const owner = ownerOfRow(project);
+  const machine = (id: string) =>
+    ctx.providers?.().some((info) => info.id === id && info.machine !== undefined) === true;
+  if (named !== undefined && (owner !== null ? named !== owner : machine(named))) {
+    throw new ApiError(422, ErrorCodes.unsupported, "The provider cannot read this project.", {
+      reason: "provider_unavailable",
+    });
+  }
+  return {
+    root: ownerPath(project),
+    provider: owner ?? named,
+    // FB-95: the core's own records only, no call to the plugin.
+    trusted: owner === null && folderTrustKnown(ctx.db, project.id),
+  };
+}
+
 export function registerProjectCommandsRoute(app: FastifyInstance, ctx: ApiContext): void {
   app.get<{ Params: { projectId: string }; Querystring: { refresh?: string; provider?: string } }>(
     "/api/v1/projects/:projectId/commands",
@@ -36,11 +68,10 @@ export function registerProjectCommandsRoute(app: FastifyInstance, ctx: ApiConte
     async (request): Promise<SessionCommands> => {
       const project = getProject(ctx.db, request.params.projectId);
       if (project === null) throw new ApiError(404, ErrorCodes.projectNotFound, "Unknown project.");
-      const provider = providerOf(request.query);
-      return ctx.commands.getByCwd(project.rootPath, {
+      const { root, provider, trusted } = listingFor(ctx, project, providerOf(request.query));
+      return ctx.commands.getByCwd(root, {
         refresh: request.query.refresh === "1",
-        // FB-95: the core's own records only, no call to the plugin.
-        trusted: folderTrustKnown(ctx.db, project.id),
+        trusted,
         ...(provider === undefined ? {} : { provider }),
       });
     },
@@ -60,10 +91,10 @@ export function registerProjectModelsRoute(app: FastifyInstance, ctx: ApiContext
     async (request): Promise<ProjectModels> => {
       const project = getProject(ctx.db, request.params.projectId);
       if (project === null) throw new ApiError(404, ErrorCodes.projectNotFound, "Unknown project.");
-      const provider = providerOf(request.query);
-      return ctx.models.get(project.rootPath, {
+      const { root, provider, trusted } = listingFor(ctx, project, providerOf(request.query));
+      return ctx.models.get(root, {
         refresh: request.query.refresh === "1",
-        trusted: folderTrustKnown(ctx.db, project.id),
+        trusted,
         ...(provider === undefined ? {} : { provider }),
       });
     },

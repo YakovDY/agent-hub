@@ -42,7 +42,7 @@ import { isUnder } from "@agent-hub/core/internal/domain/membership";
 import type { AnswerLedger, PendingAnswer } from "@agent-hub/core/internal/domain/metrics/answers";
 import { UploadError, type UploadService } from "@agent-hub/core/internal/domain/uploads";
 import type { Db } from "@agent-hub/core/internal/store/db";
-import { getProject } from "@agent-hub/core/internal/store/projects";
+import { getProject, localRoot } from "@agent-hub/core/internal/store/projects";
 import { stampOf, systemClock } from "@agent-hub/platform/clock";
 import { ipc as defaultIpc, type Ipc } from "@agent-hub/platform/ipc";
 import { realPathOf } from "@agent-hub/platform/layout";
@@ -380,7 +380,9 @@ export class Launcher {
   async launch(input: LaunchInput): Promise<LaunchOutcome> {
     const { db } = this.options;
     const project = getProject(db, input.projectId);
-    if (!project) {
+    // FB-83 (AD-119): a machine's project has no folder here, so Claude is never started for it.
+    const root = project ? localRoot(project) : null;
+    if (!project || root === null) {
       return {
         ok: false,
         status: 404,
@@ -403,8 +405,8 @@ export class Launcher {
     this.inFlight.add(sessionId);
     return this.start(sessionId, project.id, {
       mode: "launch",
-      projectRoot: project.rootPath,
-      cwd: project.rootPath,
+      projectRoot: root,
+      cwd: root,
       firstMessage: input.prompt,
       attachments: input.attachments,
       permissionMode: input.permissionMode,
@@ -487,7 +489,8 @@ export class Launcher {
     }
     const project = getProject(db, located.projectId);
     // The recorded cwd must still lie under its registered root (AD-42).
-    if (!project || !isUnder(located.dir, project.rootPath)) return notFound;
+    const root = project ? localRoot(project) : null;
+    if (!project || root === null || !isUnder(located.dir, root)) return notFound;
     try {
       const listed = await sources.listSessions(located.dir);
       if (!listed.some((entry) => entry.sessionId === sessionId)) return unavailable;
@@ -519,7 +522,7 @@ export class Launcher {
     }
     return this.start(sessionId, project.id, {
       mode: "continue",
-      projectRoot: project.rootPath,
+      projectRoot: root,
       cwd: located.dir,
       firstMessage: input.text,
       attachments: input.attachments,

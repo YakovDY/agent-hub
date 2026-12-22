@@ -26,6 +26,7 @@ import type {
 import { ProviderReport } from "@agent-hub/contract/provider";
 import {
   EventMessage,
+  type EventData,
   type EventName,
   EventSchemas,
   HelloMessage,
@@ -183,6 +184,8 @@ export interface RuntimeOptions {
   onOff: (provider: string) => void;
   onProviderUpdated?: (info: ProviderInfo) => void;
   onUsage?: (provider: string, usage: UsageSnapshot | null) => void;
+  /** FB-83: `projects.report` of an `ownsProjects` package. */
+  onProjects?: (provider: string, report: EventData<"projects.report">) => void;
   /** Every event the runtime does not handle itself (turns, subagents, attention…). Absent: dropped. */
   onEvent?: (provider: string, ev: EventName, data: Record<string, unknown>) => void;
   /**
@@ -251,6 +254,8 @@ interface Entry {
   instance: ProviderInstance | null;
   /** First-party package with `machine`: it reports `link.changed`. */
   machine: boolean;
+  /** FB-83: first-party package with `ownsProjects`: its sessions are another computer's. */
+  ownsProjects: boolean;
   link: MachineLinkStatus | null;
   protocol: 1 | 2 | null;
   name: string | null;
@@ -394,6 +399,7 @@ export class ProviderRuntime {
         resolveModule: this.options.resolveModule,
       });
       entry.machine = entry.resolved.meta.machine === true;
+      entry.ownsProjects = entry.resolved.firstParty && entry.resolved.meta.ownsProjects === true;
     } catch {
       entry.resolveFailed = true;
     }
@@ -526,6 +532,7 @@ export class ProviderRuntime {
       pendingId: null,
       instance: null,
       machine: false,
+      ownsProjects: false,
       link: null,
       protocol: null,
       name: null,
@@ -1344,6 +1351,13 @@ export class ProviderRuntime {
         this.publish(entry);
         return;
       }
+      case "projects.report":
+        if (!entry.ownsProjects) {
+          this.invalid(entry, ev);
+          return;
+        }
+        this.options.onProjects?.(id, data as EventData<"projects.report">);
+        return;
       case "load.sample":
         entry.loadCpuMs += data.cpuMs as number;
         return;
@@ -1389,7 +1403,17 @@ export class ProviderRuntime {
       }
     }
     placed?.add(coreId);
-    return upsertItemOf(entry.sessions, coreId, data, () => this.now());
+    const item = upsertItemOf(entry.sessions, coreId, data, () => this.now());
+    // FB-83: only such a package may say where a session belongs, and all of its sessions are
+    // another computer's, whatever an event leaves out.
+    if (entry.ownsProjects) {
+      item.data.machine = {
+        ...(data.projectRemoteId !== undefined ? { projectRemoteId: data.projectRemoteId } : {}),
+        ...(data.relativeCwd !== undefined ? { relativeCwd: data.relativeCwd } : {}),
+        ...(data.removedByUser !== undefined ? { removedByUser: data.removedByUser } : {}),
+      };
+    }
+    return item;
   }
 
   private applyEnded(entry: Entry, data: z.infer<(typeof EventSchemas)["session.ended"]>): void {

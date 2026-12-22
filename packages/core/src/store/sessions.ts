@@ -12,8 +12,10 @@ import {
   type SessionState,
   toTime,
 } from "@agent-hub/contract";
+import { foreignRelativeCwd } from "../domain/foreign-paths.ts";
 import { relativeCwdOf } from "../domain/membership.ts";
 import type { Db } from "./db.ts";
+import { rootOfStored } from "./projects.ts";
 
 /** Moved to `@agent-hub/contract` (the Claude plugin imports it there); kept as a re-export. */
 export type { SessionRecord };
@@ -52,6 +54,7 @@ interface RawSessionRow {
   warning: string | null;
   updated_at: number;
   root_path: string;
+  owner: string | null;
 }
 
 function fromRaw(raw: RawSessionRow): SessionRecord {
@@ -60,7 +63,11 @@ function fromRaw(raw: RawSessionRow): SessionRecord {
     provider: raw.provider,
     projectId: raw.project_id,
     cwd: raw.cwd,
-    relativeCwd: relativeCwdOf(raw.root_path, raw.cwd),
+    // FB-83: a machine's paths are strings of another computer; no path rule of this one reads them.
+    relativeCwd:
+      raw.owner === null
+        ? relativeCwdOf(raw.root_path, raw.cwd)
+        : foreignRelativeCwd(rootOfStored(raw.root_path, raw.owner), raw.cwd),
     title: raw.title,
     hubTitle: raw.hub_title,
     origin: raw.origin as Origin,
@@ -147,7 +154,7 @@ export function toWireSession(record: SessionRecord): StoredWireSession {
 export function loadSessions(db: Db): SessionRecord[] {
   const rows = db
     .prepare(
-      "SELECT s.*, p.root_path AS root_path FROM sessions s JOIN projects p ON p.id = s.project_id ORDER BY s.first_seen_at, s.session_id",
+      "SELECT s.*, p.root_path AS root_path, p.owner AS owner FROM sessions s JOIN projects p ON p.id = s.project_id ORDER BY s.first_seen_at, s.session_id",
     )
     .all() as unknown as RawSessionRow[];
   return rows.map(fromRaw);

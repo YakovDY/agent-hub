@@ -33,7 +33,7 @@ describe("wait episodes", () => {
     for (const id of ["prj_A", "prj_B"]) {
       insertProject(db, {
         id,
-        rootPath: `/w/${id}`,
+        root: { kind: "local", path: `/w/${id}` },
         name: id,
         color: "#E5484D",
         paletteIndex: 0,
@@ -184,7 +184,7 @@ describe("Metrics: wait sources and reconcile records", () => {
     db = await openStore({ path: join(dir, "hub.db"), backupDir: dir });
     insertProject(db, {
       id: "prj_A",
-      rootPath: "/w/a",
+      root: { kind: "local", path: "/w/a" },
       name: "a",
       color: "#E5484D",
       paletteIndex: 0,
