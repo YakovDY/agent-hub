@@ -18,6 +18,7 @@ import type { ConversationService } from "../domain/conversation.ts";
 import type { ConversationHub } from "../domain/conversation-hub.ts";
 import type { FolderRunner } from "../domain/folders-child.ts";
 import type { ProjectHistory } from "../domain/history.ts";
+import type { OwnInterface } from "../domain/interface-child.ts";
 import type { Metrics } from "../domain/metrics/index.ts";
 import type { Roster } from "../domain/roster.ts";
 import type { UploadService } from "../domain/uploads.ts";
@@ -46,6 +47,7 @@ import { registerHistoryRoute } from "./history-route.ts";
 import { installHostGuard } from "./host-guard.ts";
 import { type MachinesPort, registerMachinesRoutes } from "./machines-routes.ts";
 import { registerMetricsRoute } from "./metrics-route.ts";
+import { registerOwnInterface } from "./own-interface.ts";
 import { registerPairRequestRoutes } from "./pair-requests-routes.ts";
 import { registerProjectCommands } from "./project-commands.ts";
 import {
@@ -77,6 +79,8 @@ export interface ApiContext {
   log: Logger;
   /** Built web client; when it has no `index.html`, non-`/api` paths answer 503. */
   webDist?: string;
+  /** FB-106: the folder of one's own interface; absent: none is set. */
+  ownInterface?: OwnInterface;
   db: Db;
   bus: EventBus;
   /** Codes, nonces, tokens, rate buckets, sockets and revocation (one object, AD-30). */
@@ -317,6 +321,8 @@ export async function buildApi(ctx: ApiContext): Promise<FastifyInstance> {
   } else {
     ctx.log.warn("web_not_built", {});
   }
+
+  await registerOwnInterface(app, ctx.ownInterface);
 
   app.setNotFoundHandler(async (request, reply) => {
     // Unrouted requests skip body parsing, so a streamed body (no declared length) is

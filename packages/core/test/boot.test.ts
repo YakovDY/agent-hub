@@ -137,6 +137,25 @@ describe("agent-hub-core boot (real process)", { timeout: 30_000 }, () => {
     rmSync(root, { recursive: true, force: true });
   });
 
+  it("serves one's own interface from config.json; an unusable folder never stops it (FB-106)", async () => {
+    const ui = join(root, "ui");
+    mkdirSync(home, { recursive: true });
+    writeFileSync(join(home, "config.json"), JSON.stringify({ interfaceDir: ui }));
+    const core = launch();
+    await waitForMeta(BASE_API + offset, core, 15_000);
+    const own = () => fetch(`http://localhost:${BASE_API + offset}/own/`);
+    expect((await own()).status).toBe(503);
+    await expect
+      .poll(() => readLogLines(home).map((line) => line.event), { timeout: 10_000 })
+      .toContain("interface_folder_unusable");
+    mkdirSync(ui);
+    writeFileSync(join(ui, "index.html"), "own page");
+    const page = await own();
+    expect(page.status).toBe(200);
+    expect(await page.text()).toBe("own page");
+    expect(await stop(core)).toBe(0);
+  });
+
   it("boots alone within 5 s on loopback with a migrated WAL store", async () => {
     const started = Date.now();
     const core = launch();

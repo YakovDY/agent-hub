@@ -304,6 +304,19 @@ gated.describe("agent-hub doctor (live)", { timeout: 60_000 }, () => {
     expect(text).not.toContain(t.root);
   });
 
+  it("FB-106: interface.folder appears only when interfaceDir is set; a bad one only warns", async () => {
+    writeConfig(t, { claudeBin: writeClaude(t, "2.1.333", [ROW]) });
+    await startAdmin();
+    expect(statusOf((await doctorJson(ctx)).report, "interface.folder")).toBeUndefined();
+    writeConfig(t, {
+      claudeBin: writeClaude(t, "2.1.333", [ROW]),
+      interfaceDir: join(t.home, "gone"),
+    });
+    const { code, report } = await doctorJson(ctx);
+    expect(code).toBe(0);
+    expect(statusOf(report, "interface.folder")).toBe("warn");
+  });
+
   it("text and --json give the same checks", async () => {
     writeConfig(t, { claudeBin: writeClaude(t, "2.1.400", [{ ...ROW, foo: 1 }]) });
     await startAdmin();

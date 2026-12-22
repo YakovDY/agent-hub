@@ -191,6 +191,8 @@ export interface TestApiOptions {
   /** Replaces the watchdog's send path (default: the real router-backed sender). */
   watchdogSend?: (sessionId: string, text: string) => Promise<AskOutcome>;
   webDist?: string;
+  /** FB-106: the state of the folder of one's own interface. */
+  ownInterface?: NonNullable<ApiContext["ownInterface"]>;
   allowedHosts?: string[];
   /** The tunnel origin (AD-71); shows in `meta` and joins the guard's remote set. */
   remoteOrigin?: string;
@@ -637,6 +639,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     meta: options.meta ?? (() => meta),
     log: capture,
     webDist: options.webDist ?? join(dir, "no-web"),
+    ...(options.ownInterface ? { ownInterface: options.ownInterface } : {}),
     db,
     bus,
     auth,
