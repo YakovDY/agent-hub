@@ -230,6 +230,15 @@ describe("tapping an alert", () => {
   });
 });
 
+describe("a window of the user's own interface (FB-106)", () => {
+  it("is not asked to open a request: the standard page opens beside it", async () => {
+    const sw = worker({ alerts: "desktop", windows: ["http://localhost:47800/own/"] });
+    await sw.tap({ data: { id: ID, t: "attention" } });
+    expect(sw.posted).toEqual([]);
+    expect(sw.openedWindows).toEqual([`/attention/${ID}`]);
+  });
+});
+
 describe("sw.js", () => {
   it("imports the push module and no longer carries the handlers itself", () => {
     expect(swSource).toContain('importScripts("/sw-push.js")');

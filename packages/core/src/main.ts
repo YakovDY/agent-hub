@@ -21,6 +21,11 @@ import {
   toTime,
 } from "@agent-hub/contract";
 import { fileGuard } from "@agent-hub/platform/fs";
+import {
+  checkInterfaceFolder,
+  type InterfaceCheck,
+  installDirOf,
+} from "@agent-hub/platform/interface-folder";
 import { ipc } from "@agent-hub/platform/ipc";
 import { detectLayout } from "@agent-hub/platform/layout";
 import { startTimeOf } from "@agent-hub/platform/lifecycle";
@@ -249,6 +254,9 @@ async function boot(): Promise<Running> {
     const loaded = loadConfig(paths.config, settings.portOffset);
     config = loaded.config;
     unknownKeys = loaded.unknownKeys;
+    if (loaded.interfaceDirProblem !== undefined) {
+      log.warn("interface_dir_invalid", { reason: loaded.interfaceDirProblem });
+    }
   } catch (error) {
     if (error instanceof ConfigError) {
       log.error("config_invalid", { key: error.keyPath });
@@ -1213,6 +1221,21 @@ async function boot(): Promise<Running> {
       gateway.providerOf(sessionId) ?? gateway.providerByPrefix(sessionId),
     project: (projectId) => owners.isForeignProject(projectId),
   });
+  // FB-106: the folder of one's own interface, judged at start and again on each request.
+  const interfaceDir = config.interfaceDir;
+  const interfaceGuards = {
+    homeDir: homedir(),
+    stateDir: paths.home,
+    installDir: installDirOf(detectLayout(import.meta.url)),
+  };
+  const ownInterface =
+    interfaceDir === null
+      ? undefined
+      : (): InterfaceCheck => checkInterfaceFolder(interfaceDir, interfaceGuards);
+  const ownState = ownInterface?.();
+  if (ownState?.ok === false) {
+    log.warn("interface_folder_unusable", { reason: ownState.problem });
+  }
   let apiPort = config.apiPort;
   let api: FastifyInstance;
   try {
@@ -1245,6 +1268,7 @@ async function boot(): Promise<Running> {
       apiPort: () => apiPort,
       allowedHosts: config.allowedHosts,
       trustForwardedHost: config.trustForwardedHost,
+      ...(ownInterface ? { ownInterface } : {}),
       projects: { homeDir: homedir(), rosterWindowMs },
       // Set by `reconcile(start)` above, before this API binds; later wake reconciles move it.
       snapshotCore,

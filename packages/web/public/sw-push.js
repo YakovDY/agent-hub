@@ -74,6 +74,12 @@ self.addEventListener("push", (event) => {
   );
 });
 
+// FB-106: a window of the user's own interface does not know how to open a request.
+function isOwnWindow(client) {
+  const path = new URL(client.url).pathname;
+  return path === "/own" || path.startsWith("/own/");
+}
+
 function isPhoneWindow(client) {
   const path = new URL(client.url).pathname;
   return path === "/m" || path.startsWith("/m/");
@@ -98,7 +104,10 @@ self.addEventListener("notificationclick", (event) => {
       const phone = path === "/m/" || path.startsWith("/m/a/");
       const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
       const client = windows.find(
-        (w) => new URL(w.url).origin === self.location.origin && isPhoneWindow(w) === phone,
+        (w) =>
+          new URL(w.url).origin === self.location.origin &&
+          !isOwnWindow(w) &&
+          isPhoneWindow(w) === phone,
       );
       if (!client) return self.clients.openWindow(path);
       try {
