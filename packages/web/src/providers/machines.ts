@@ -114,6 +114,32 @@ export function machineStateText(
   }
 }
 
+/** `steer.reason` or a launch `reasonCode` of a hub too old to be controlled from here. */
+const NOT_CONTROLLABLE: ReadonlySet<string> = new Set(["machine_read_only", "machine_outdated"]);
+
+export function isOutdatedReason(reason: string | null | undefined): boolean {
+  return reason != null && NOT_CONTROLLABLE.has(reason);
+}
+
+/** Whether the computer is to be treated as away: no control of it is offered. */
+export function machineAway(machine: ProjectMachine | null, now: number): boolean {
+  return machineStateText(machine, now) !== null;
+}
+
+/** The state line of another computer's session or project; null while it takes commands. */
+export function machineSessionText(
+  machine: ProjectMachine,
+  now: number,
+  reason: string | null = null,
+): string | null {
+  const state =
+    machineStateText(machine, now) ??
+    (isOutdatedReason(reason)
+      ? t("machines.state.outdated", { name: machineName(machine) })
+      : null);
+  return state === null ? null : `${state[0]?.toUpperCase()}${state.slice(1)}.`;
+}
+
 /** Links over which no answer travels. `connecting` is not one: a short loss shows nothing. */
 const AWAY: ReadonlySet<string> = new Set(["offline", "unpaired", "outdated", "main_outdated"]);
 

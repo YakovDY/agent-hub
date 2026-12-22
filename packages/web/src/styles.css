@@ -5567,7 +5567,17 @@ a.row-action:hover {
   margin: var(--space-2) 0 0 var(--space-4);
 }
 
-.machine-read-only {
+.outcome-notice {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.launch-note {
+  padding: 0 1rem;
+}
+.launch-note:empty {
+  display: none;
+}
+.machine-state-line {
   margin: var(--space-2) 0;
 }
 

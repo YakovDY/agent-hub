@@ -84,10 +84,17 @@ export interface LaunchRequest {
   trustFolder?: boolean;
 }
 
+/**
+ * FB-83 R5: a launch or continue on another computer may take 55 s there; a tracked command
+ * (`commandId` given) waits this long.
+ */
+export const MACHINE_LAUNCH_TIMEOUT_MS = 70_000;
+
 /** `sessions.launch`: an agent at the project's root with `prompt` as its first message. */
 export async function launchSession(
   token: string,
   request: LaunchRequest,
+  commandId?: string,
 ): Promise<{ sessionId: string; session: Session }> {
   const { result } = await sendCommand(
     CommandNames.sessionsLaunch,
@@ -95,7 +102,9 @@ export async function launchSession(
     {
       token,
       schema: SessionsLaunchAccepted,
-      timeoutMs: LAUNCH_TIMEOUT_MS,
+      ...(commandId === undefined
+        ? { timeoutMs: LAUNCH_TIMEOUT_MS }
+        : { timeoutMs: MACHINE_LAUNCH_TIMEOUT_MS, commandId }),
     },
   );
   return result;
@@ -126,6 +135,7 @@ export const TAKE_OVER_TIMEOUT_MS = 90_000;
 export async function continueSession(
   token: string,
   request: ContinueRequest,
+  commandId?: string,
 ): Promise<{ sessionId: string; session: Session }> {
   const { result } = await sendCommand(
     CommandNames.sessionsContinue,
@@ -133,7 +143,13 @@ export async function continueSession(
     {
       token,
       schema: SessionsContinueAccepted,
-      timeoutMs: request.takeOver === true ? TAKE_OVER_TIMEOUT_MS : LAUNCH_TIMEOUT_MS,
+      timeoutMs:
+        request.takeOver === true
+          ? TAKE_OVER_TIMEOUT_MS
+          : commandId === undefined
+            ? LAUNCH_TIMEOUT_MS
+            : MACHINE_LAUNCH_TIMEOUT_MS,
+      ...(commandId === undefined ? {} : { commandId }),
     },
   );
   return result;
@@ -145,13 +161,15 @@ export async function sendMessage(
   sessionId: string,
   text: string,
   attachments?: readonly string[],
+  /** FB-83 R5: the id a tracked command was kept under. */
+  commandId?: string,
 ): Promise<SendResult> {
   const { result } = await sendCommand(
     CommandNames.sessionsSendMessage,
     attachments && attachments.length > 0
       ? { sessionId, text, attachments: [...attachments] }
       : { sessionId, text },
-    { token, schema: SessionsSendMessageAccepted },
+    { token, schema: SessionsSendMessageAccepted, ...(commandId ? { commandId } : {}) },
   );
   return result;
 }

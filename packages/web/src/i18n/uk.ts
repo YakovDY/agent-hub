@@ -1179,8 +1179,6 @@ export const messages = {
   "machines.unpairedHint": "Щоб під’єднати знову, відключіть його тут і додайте ще раз.",
   "machines.blocked.offline": (p: { name: string }) => `«${p.name}» не в мережі`,
   "machines.blocked.unpaired": (p: { name: string }) => `доступ до «${p.name}» відкликано`,
-  "machines.readOnly": (p: { name: string }) =>
-    `Запускати й вести сесії комп’ютера «${p.name}» звідси можна буде пізніше.`,
   "machines.project.keep": (p: { name: string }) =>
     `Проєкт з комп’ютера «${p.name}»: прибрати його тут не можна. Щоб не бачити його, вимкніть «Активний» або відключіть комп’ютер.`,
   "machines.project.folders": (p: { name: string }) =>
@@ -1240,6 +1238,22 @@ export const messages = {
     "Коди не зійшлися, під’єднання скасовано. Спробуйте ще раз.",
   "machines.error.pair_request_not_found": "Того запиту вже немає. Спробуйте ще раз.",
   "machines.error.generic": "Не вдалося під’єднати комп’ютер.",
+  // FB-83 R5: control of another computer's sessions.
+  "outcome.unsettled": (p: { name: string }) =>
+    `Невідомо, чи дійшло. Перевірю, щойно «${p.name}» відповість.`,
+  "outcome.never": "Не дійшло. Можна надіслати ще раз.",
+  "outcome.unknown":
+    "Не вдалося дізнатися, чи дійшло. Подивіться в розмові, перш ніж надсилати ще раз.",
+  "outcome.unknownLaunch":
+    "Не вдалося дізнатися, чи дійшло. Подивіться в списку сесій, перш ніж запускати ще раз.",
+  "outcome.bubble": "Невідомо, чи дійшло. Подивіться в розмові.",
+  "outcome.noFiles": (p: { name: string }) => `Файли на «${p.name}» поки не надсилаються.`,
+  "outcome.error.unknown_outcome":
+    "Невідомо, чи дійшло. Подивіться в розмові, перш ніж повторювати.",
+  "outcome.error.command_closed": "Не дійшло. Можна надіслати ще раз.",
+  "outcome.error.right_missing": "Той комп’ютер ще не дав на це дозволу.",
+  "outcome.error.machine_offline": "Комп’ютер не в мережі, нічого не надіслано.",
+  "outcome.error.machine_unreachable": "Комп’ютер не відповідає, нічого не надіслано.",
   "remote.heading": "Доступ з інших комп’ютерів",
   "remote.hint": "Лише ваші пристрої в Tailscale. У відкритий інтернет хаб не виходить.",
   "remote.off": "Вимкнено",

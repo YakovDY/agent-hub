@@ -68,8 +68,11 @@ import {
   settingOutlineEntries,
 } from "../components/composer-chip-model.ts";
 import { headerSource } from "../components/header-source.ts";
+import { MachineStateLine } from "../components/MachineStateLine.tsx";
 import { Markdown } from "../components/Markdown.tsx";
 import { EFFORT_SCALE, glyphBarHeight } from "../components/model-effort-picker-model.ts";
+import { useNoFiles } from "../components/no-files.ts";
+import { OutcomeNotice } from "../components/OutcomeNotice.tsx";
 import {
   SettingNamesContext,
   useProjectSettingNames,
@@ -102,12 +105,7 @@ import {
   type WebProvider,
 } from "../providers/capabilities.ts";
 import { ProviderContext, useConversationProvider } from "../providers/context.ts";
-import {
-  machineName,
-  machineStateText,
-  type ProjectMachine,
-  sessionMachine,
-} from "../providers/machines.ts";
+import { machineAway, type ProjectMachine, sessionMachine } from "../providers/machines.ts";
 import { useProviders } from "../providers/use-providers.ts";
 import { linkTo, sessionFilePath, sessionPath, subagentPath } from "../router.ts";
 import { type ConversationState, ConversationStore } from "../state/conversation.ts";
@@ -120,6 +118,7 @@ import {
 import { loadDraft, removeDraft } from "../state/drafts.ts";
 import { useMarkSeen } from "../state/seen.ts";
 import { useDraftSaver } from "../state/use-draft-saver.ts";
+import { outcomes, useOutcome } from "../state/use-outcome.ts";
 import { ArtifactsPanel } from "./ArtifactPage.tsx";
 import { useCloseOnRemoval, useRefreshStatusOnLeave } from "./closeOnRemoval.ts";
 import { continueFailureText, runRestoreAction } from "./continueFailure.ts";
@@ -697,6 +696,25 @@ export function panelControls(
   return { warning: null, composer: null };
 }
 
+/** `steer` while the session's computer cannot be reached: no control is offered. */
+export const AWAY_STEER: Session["steer"] = Object.freeze({
+  message: false,
+  interrupt: false,
+  continue: false,
+  stop: false,
+  reason: "machine_offline",
+});
+
+/** FB-83 R5: the composer's session: `composer` itself unless its computer is away. */
+export function composerFor<T extends Pick<Session, "steer">>(
+  composer: T | null,
+  machine: ProjectMachine | null,
+  now: number,
+): T | null {
+  if (composer === null || !machineAway(machine, now)) return composer;
+  return { ...composer, steer: AWAY_STEER };
+}
+
 /** What the composer does: message a live session, continue a resting one, or nothing. */
 export type ComposerMode = "message" | "continue" | "none";
 
@@ -714,16 +732,24 @@ export function composerAction(
   mode: ComposerMode,
   text: string,
   handlers: {
-    onSend: (text: string, attachments?: string[]) => Promise<unknown>;
-    onContinue?: ((text: string, attachments?: string[]) => Promise<unknown>) | undefined;
+    onSend: (text: string, attachments?: string[], commandId?: string) => Promise<unknown>;
+    onContinue?:
+      | ((text: string, attachments?: string[], commandId?: string) => Promise<unknown>)
+      | undefined;
   },
   hasAttachments = false,
-): ((attachments?: string[]) => Promise<unknown>) | null {
+): ((attachments?: string[], commandId?: string) => Promise<unknown>) | null {
   if (text.trim().length === 0 && !hasAttachments) return null;
   const { onSend, onContinue } = handlers;
   // FB-62: the upload ids go as a second argument only when there are some.
-  const withIds = (send: (text: string, attachments?: string[]) => Promise<unknown>) => {
-    return (ids?: string[]) => (ids && ids.length > 0 ? send(text, ids) : send(text));
+  const withIds = (
+    send: (text: string, attachments?: string[], commandId?: string) => Promise<unknown>,
+  ) => {
+    return (ids?: string[], commandId?: string) => {
+      const files = ids && ids.length > 0 ? ids : undefined;
+      if (commandId !== undefined) return send(text, files, commandId);
+      return files ? send(text, files) : send(text);
+    };
   };
   if (mode === "message") return withIds(onSend);
   if (mode === "continue" && onContinue) return withIds(onContinue);
@@ -767,13 +793,14 @@ export function SteerControls({
   onSettingsApplied?: () => void;
   /** The phone: the chip opens as a sheet and ⌥M is off. */
   phone?: boolean;
-  onSend: (text: string, attachments?: string[]) => Promise<unknown>;
+  onSend: (text: string, attachments?: string[], commandId?: string) => Promise<unknown>;
   onInterrupt: () => Promise<unknown>;
   onStop: () => Promise<unknown>;
   onContinue?: (
     text: string,
     attachments?: string[],
     settings?: { model?: string; effort?: EffortLevel },
+    commandId?: string,
   ) => Promise<unknown>;
   /** FB-62: the session the files upload to; without it the composer has no attach control. */
   sessionId?: string;
@@ -797,16 +824,29 @@ export function SteerControls({
   const [settingError, setSettingError] = useState<string | null>(null);
   const [openRequest, setOpenRequest] = useState(0);
   const continueWith = onContinue
-    ? (text: string, ids?: string[]) => onContinue(text, ids, choice ?? undefined)
+    ? (text: string, ids?: string[], commandId?: string) =>
+        commandId === undefined
+          ? onContinue(text, ids, choice ?? undefined)
+          : onContinue(text, ids, choice ?? undefined, commandId)
     : undefined;
   const continuing = mode === "continue";
-  const writable = mode !== "none";
   const attach = useAttachments(sessionId ?? null, draft?.uploads);
-  const canAttach = writable && sessionId !== undefined && can(provider, "uploads");
+  const canAttach = mode !== "none" && sessionId !== undefined && can(provider, "uploads");
   const imagesOnly = uploadsImagesOnly(provider);
   const addFiles = (files: File[]) => attach.controller.add(imagesOnly ? onlyImages(files) : files);
   const drop = useFileDrop(addFiles, canAttach);
   const attached = canAttach ? attach.items : [];
+  // FB-83 R5: a command of another computer is tracked until its end is known.
+  const machine = (provider as WebProvider).machine;
+  const noFiles = useNoFiles(canAttach ? undefined : machine);
+  const outcome = useOutcome(sessionId ?? null, machine, {
+    onDelivered: () => setText(""),
+    onRejected: (failure) =>
+      setError((continuing ? continueFailureText : steerFailureText)(failure)),
+  });
+  const { held } = outcome;
+  // The box with an unsettled text stays, whatever the session can do by now.
+  const writable = mode !== "none" || held;
   useDraftSaver(sessionId, text, canAttach ? attach.controller.draftUploads() : []);
 
   async function run(
@@ -828,18 +868,26 @@ export function SteerControls({
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    const action = busy
-      ? null
-      : composerAction(mode, text, { onSend, onContinue: continueWith }, attached.length > 0);
+    const action =
+      busy || held
+        ? null
+        : composerAction(mode, text, { onSend, onContinue: continueWith }, attached.length > 0);
     if (action === null) return;
+    let delivered = true;
     const send = async () => {
       // Send waits for the uploads still running (FB-62) and then sends their ids.
-      await action(attached.length > 0 ? await attach.controller.ready() : undefined);
+      const files = attached.length > 0 ? await attach.controller.ready() : undefined;
+      if (machine === undefined || sessionId === undefined) {
+        await action(files);
+        return;
+      }
+      delivered = (await outcomes.send(sessionId, text, (id) => action(files, id))).delivered;
     };
     const describe = continuing ? continueFailureText : steerFailureText;
     void run(
       send,
       () => {
+        if (!delivered) return;
         setText("");
         attach.controller.clear();
         if (sessionId !== undefined) removeDraft(sessionId);
@@ -871,6 +919,7 @@ export function SteerControls({
         }
       }}
       {...drop.handlers}
+      {...noFiles.handlers}
       data-dropping={drop.dragging ? "true" : undefined}
     >
       {canAttach && (
@@ -884,6 +933,7 @@ export function SteerControls({
             continuing ? t("composer.continuePlaceholder") : t("composer.messagePlaceholder")
           }
           onChange={setText}
+          readOnly={held}
           source={can(provider, "commands") ? commands : undefined}
           hideTerminalOnly={hideTerminalOnly}
         />
@@ -936,11 +986,20 @@ export function SteerControls({
           <ComposerIconButton
             kind="send"
             label={continuing ? t("composer.continue") : t("composer.send")}
-            disabled={busy || (text.trim().length === 0 && attached.length === 0)}
+            disabled={busy || held || (text.trim().length === 0 && attached.length === 0)}
           />
         )}
       </div>
-      {reason && !steer.message && <p className="muted small steer-reason">{reason}</p>}
+      {/* Another computer's state has its own line above the composer. */}
+      {reason && !steer.message && !(machine && steer.reason?.startsWith("machine_")) && (
+        <p className="muted small steer-reason">{reason}</p>
+      )}
+      <OutcomeNotice state={outcome.state} machine={machine} />
+      {noFiles.notice && (
+        <p className="muted small" role="status">
+          {noFiles.notice}
+        </p>
+      )}
       {error && (
         <p className="error small" role="alert">
           {error}
@@ -1267,18 +1326,6 @@ export function ConversationView({
   );
 }
 
-/** FB-83: what stands in the composer's place for another computer's session. */
-export function MachineReadOnly({ machine }: { machine: ProjectMachine }) {
-  const now = useNow(15_000);
-  const state = machineStateText(machine, now);
-  return (
-    <p className="muted small machine-read-only">
-      {t("machines.readOnly", { name: machineName(machine) })}
-      {state !== null && ` ${state[0]?.toUpperCase()}${state.slice(1)}.`}
-    </p>
-  );
-}
-
 /** FB-70: the Розмова / Сторож tabs, first in row 2 of the desktop header. */
 function ConversationTabs({
   tab,
@@ -1360,9 +1407,11 @@ export function ConversationPanel({
   const fullTitle = `${title}${
     agentId !== null ? t("conversation.subagentHeading", { id: agentId.slice(0, 8) }) : ""
   }`;
-  // FB-83: another computer's session is read and answered here, not steered.
+  // FB-83: another computer's session; its controls follow `steer` like any other.
   const machine = sessionMachine(providers, provider, project);
+  const now = useNow(15_000);
   const controls = panelControls(agentId, rosterSession, state, can(provider, "continue"));
+  const composer = composerFor(controls.composer, machine, now);
   const takeOverOpen = useTakeOverRequest(sessionPath(sessionId));
   // FB-26: showing the main conversation on a visible page marks its update seen.
   useMarkSeen(
@@ -1433,13 +1482,16 @@ export function ConversationPanel({
           ) : null}
         </ConversationTitle>
       </header>
-      {agentId === null && rosterSession && machine === null && (
+      {agentId === null && rosterSession && (
         <TakeOverControl
-          session={rosterSession}
+          key={sessionId}
+          session={composerFor(rosterSession, machine, now) ?? rosterSession}
           initialOpen={takeOverOpen}
           provider={provider}
-          onTakeOver={(text) =>
-            session.authed((token) => continueSession(token, { sessionId, text, takeOver: true }))
+          onTakeOver={(text, commandId) =>
+            session.authed((token) =>
+              continueSession(token, { sessionId, text, takeOver: true }, commandId),
+            )
           }
         />
       )}
@@ -1511,14 +1563,18 @@ export function ConversationPanel({
               <RestoreNotice sessionId={sessionId} onRestored={() => void store.refreshStatus()} />
             )}
             {agentId === null && <PinnedRequests sessionId={sessionId} attention={attention} />}
-            {agentId === null && machine !== null && <MachineReadOnly machine={machine} />}
-            {controls.composer !== null && machine === null && (
+            {agentId === null && machine !== null && (
+              <MachineStateLine machine={machine} reason={controls.composer?.steer.reason} />
+            )}
+            {composer !== null && (
               <SteerControls
                 key={sessionId}
-                session={controls.composer}
+                session={composer}
                 sessionId={sessionId}
-                onSend={(text, attachments) =>
-                  session.authed((token) => sendMessage(token, sessionId, text, attachments))
+                onSend={(text, attachments, commandId) =>
+                  session.authed((token) =>
+                    sendMessage(token, sessionId, text, attachments, commandId),
+                  )
                 }
                 commands={{
                   sessionId,
@@ -1536,14 +1592,18 @@ export function ConversationPanel({
                 }}
                 onInterrupt={() => session.authed((token) => interruptSession(token, sessionId))}
                 onStop={() => session.authed((token) => stopSession(token, sessionId))}
-                onContinue={(text, attachments, settings) =>
+                onContinue={(text, attachments, settings, commandId) =>
                   session.authed((token) =>
-                    continueSession(token, {
-                      sessionId,
-                      text,
-                      ...(attachments ? { attachments } : {}),
-                      ...settings,
-                    }),
+                    continueSession(
+                      token,
+                      {
+                        sessionId,
+                        text,
+                        ...(attachments ? { attachments } : {}),
+                        ...settings,
+                      },
+                      commandId,
+                    ),
                   )
                 }
                 chipSession={rosterSession}

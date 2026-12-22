@@ -8,6 +8,7 @@ import { titleLabel } from "../components/SessionRow.tsx";
 import { t } from "../i18n/uk.ts";
 import { continueFailureText } from "../pages/continueFailure.ts";
 import { LEGACY_PROVIDER, providerText, type WebProvider } from "../providers/capabilities.ts";
+import { isUnsettled } from "../state/outcomes.ts";
 import type { BubbleView } from "./model/prompt.ts";
 
 /** A bubble and where it goes over the canvas (CSS px of the field, the point above the head). */
@@ -41,6 +42,8 @@ export function bubbleText(view: BubbleView, provider: WebProvider = LEGACY_PROV
       return steerReasonText(reason?.code ?? null, provider) ?? t("errors.steer.cannot");
     }
     case "failed":
+      // FB-83 R5: another computer's answer may only be lost; nothing is sent again.
+      if (provider.machine !== undefined && isUnsettled(view.error)) return t("outcome.bubble");
       return view.command === "continue"
         ? continueFailureText(view.error)
         : view.command === "ask"

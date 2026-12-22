@@ -9,7 +9,9 @@ import { AccountAlertBanner } from "../components/AccountAlert.tsx";
 import { BackgroundTasks } from "../components/BackgroundTasks.tsx";
 import { ConversationTitle } from "../components/ConversationTitle.tsx";
 import { headerSource } from "../components/header-source.ts";
+import { MachineStateLine } from "../components/MachineStateLine.tsx";
 import { RenameableHeading } from "../components/RenameForm.tsx";
+import { useNow } from "../components/SessionRow.tsx";
 import { SessionWarning } from "../components/SessionWarning.tsx";
 import { TakeOverControl, useTakeOverRequest } from "../components/TakeOverControl.tsx";
 import { UsageIndicator } from "../components/UsageIndicator.tsx";
@@ -17,7 +19,7 @@ import { t } from "../i18n/uk.ts";
 import {
   ComposerIconButton,
   ConversationView,
-  MachineReadOnly,
+  composerFor,
   PinnedRequests,
   panelControls,
   RenameItem,
@@ -113,7 +115,9 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
   } = headerSource(sessionId, rosterSession, state.session, projects);
   const projectName = project?.name;
   const machine = sessionMachine(providers, provider, project);
+  const now = useNow(15_000);
   const controls = panelControls(null, rosterSession, state, can(provider, "continue"));
+  const composer = composerFor(controls.composer, machine, now);
   const takeOverOpen = useTakeOverRequest(phoneSessionPath(sessionId));
   const [renaming, setRenaming] = useState(false);
   // FB-26: showing the conversation on a visible page marks its update seen.
@@ -156,14 +160,15 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
             />
           ) : null}
         </ConversationTitle>
-        {rosterSession && machine === null && (
+        {rosterSession && (
           <TakeOverControl
-            session={rosterSession}
+            key={sessionId}
+            session={composerFor(rosterSession, machine, now) ?? rosterSession}
             initialOpen={takeOverOpen}
             provider={provider}
-            onTakeOver={(text) =>
+            onTakeOver={(text, commandId) =>
               authSession.authed((token) =>
-                continueSession(token, { sessionId, text, takeOver: true }),
+                continueSession(token, { sessionId, text, takeOver: true }, commandId),
               )
             }
           />
@@ -203,11 +208,13 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
           attention={attention}
           renderRequest={(id) => <LiveRequest attentionId={id} live={live} variant="pinned" />}
         />
-        {machine !== null && <MachineReadOnly machine={machine} />}
-        {controls.composer !== null && machine === null && (
+        {machine !== null && (
+          <MachineStateLine machine={machine} reason={controls.composer?.steer.reason} />
+        )}
+        {composer !== null && (
           <SteerControls
             key={sessionId}
-            session={controls.composer}
+            session={composer}
             sessionId={sessionId}
             showInterrupt={false}
             hideTerminalOnly={true}
@@ -225,19 +232,25 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
                 ),
               socket: events,
             }}
-            onSend={(text, attachments) =>
-              authSession.authed((token) => sendMessage(token, sessionId, text, attachments))
+            onSend={(text, attachments, commandId) =>
+              authSession.authed((token) =>
+                sendMessage(token, sessionId, text, attachments, commandId),
+              )
             }
             onInterrupt={interrupt}
             onStop={() => authSession.authed((token) => stopSession(token, sessionId))}
-            onContinue={(text, attachments, settings) =>
+            onContinue={(text, attachments, settings, commandId) =>
               authSession.authed((token) =>
-                continueSession(token, {
-                  sessionId,
-                  text,
-                  ...(attachments ? { attachments } : {}),
-                  ...settings,
-                }),
+                continueSession(
+                  token,
+                  {
+                    sessionId,
+                    text,
+                    ...(attachments ? { attachments } : {}),
+                    ...settings,
+                  },
+                  commandId,
+                ),
               )
             }
             chipSession={rosterSession}

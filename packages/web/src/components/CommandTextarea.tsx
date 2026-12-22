@@ -184,7 +184,10 @@ export function CommandTextarea({
   initialActive = 0,
   rows = 3,
   id,
+  readOnly = false,
 }: {
+  /** FB-83 R5: the text of an unsettled command: shown, not changed. */
+  readOnly?: boolean;
   /** The textarea's id, for an outer `<label htmlFor>`. */
   id?: string;
   rows?: number;
@@ -204,7 +207,7 @@ export function CommandTextarea({
   const area = useRef<HTMLTextAreaElement>(null);
   const pendingCaret = useRef<number | null>(null);
 
-  const token = source && focused ? commandToken(value, sel.start, sel.end) : null;
+  const token = source && focused && !readOnly ? commandToken(value, sel.start, sel.end) : null;
   const tokenKey = token ? `${token.start}:${value.slice(token.start, token.end)}` : null;
   const wanted = token !== null && dismissedKey !== tokenKey;
   const { commands, loading } = useSessionCommands(source, token !== null);
@@ -280,6 +283,7 @@ export function CommandTextarea({
     ...(id === undefined ? {} : { id }),
     value,
     placeholder,
+    ...(readOnly ? { readOnly: true } : {}),
     onChange: (event: { target: { value: string } }) => onChange(event.target.value),
   };
   if (!source) return <textarea {...common} />;
