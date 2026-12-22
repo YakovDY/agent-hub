@@ -25,6 +25,8 @@ export interface ForeignSources {
   /** A session's provider: the roster's, else the one its id's prefix names; null unknown. */
   providerOfSession: (sessionId: string) => string | null;
   project?: (projectId: string) => boolean;
+  /** Whether what is stored gives the session to a machine, whatever its link does. */
+  ownedSession?: (sessionId: string) => boolean;
   /**
    * Ids of every machine started since the core began, filled as each one starts: a machine
    * that came and went while no `core` device was connected still has events to replay.
@@ -43,6 +45,7 @@ export function foreignFrom(sources: ForeignSources): Foreign {
   return {
     provider,
     session(sessionId) {
+      if (sources.ownedSession?.(sessionId)) return true;
       const own = sources.providerOfSession(sessionId);
       if (own !== null) return provider(own);
       const prefix = sessionId.indexOf(":");
@@ -60,7 +63,8 @@ interface Owned {
   id?: unknown;
 }
 
-function foreignRecord(foreign: Foreign, record: unknown): boolean {
+/** Whether a record names a session, project or provider of another machine. */
+export function foreignRecord(foreign: Foreign, record: unknown): boolean {
   if (typeof record !== "object" || record === null) return false;
   const { sessionId, projectId, provider } = record as Owned;
   return (

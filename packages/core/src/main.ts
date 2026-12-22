@@ -1222,6 +1222,8 @@ async function boot(): Promise<Running> {
     machineIds,
     providerOfSession: (sessionId) =>
       gateway.providerOf(sessionId) ?? gateway.providerByPrefix(sessionId),
+    // A stored session of a machine's project stays that machine's also while its link is not up.
+    ownedSession: (sessionId) => owners.ofSession(sessionId) !== null,
     project: (projectId) => owners.isForeignProject(projectId),
   });
   // FB-106: the folder of one's own interface. Judged now for the log only, without waiting for

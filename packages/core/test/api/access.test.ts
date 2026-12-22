@@ -354,6 +354,15 @@ describe("depth one (AD-125)", () => {
     expect(foreign.provider("pc")).toBe(true);
   });
 
+  it("keeps a session stored under a machine's project foreign without its link", () => {
+    const foreign = foreignFrom({
+      providers: () => [{ id: "claude" }],
+      providerOfSession: () => null,
+      ownedSession: (id) => id === "pc:a",
+    });
+    expect([foreign.session("pc:a"), foreign.session("b")]).toEqual([true, false]);
+  });
+
   it("knows a machine that came and went while no core device was looking", () => {
     // The set is filled when the machine is started, not when a filter happens to ask.
     const foreign = foreignFrom({

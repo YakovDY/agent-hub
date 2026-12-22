@@ -7,6 +7,7 @@ import {
 } from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
+import { foreignRecord } from "./depth.ts";
 import { ApiError } from "./errors.ts";
 import { requireToken } from "./request-auth.ts";
 import type { ApiContext } from "./server.ts";
@@ -42,7 +43,8 @@ export function registerAttentionRoutes(app: FastifyInstance, ctx: ApiContext): 
         parsed.data.limit ?? ATTENTION_LIST_LIMIT.default,
       );
       const foreign = request.deviceRole === "core" ? ctx.foreign : undefined;
-      return { items: foreign ? items.filter((item) => !foreign.session(item.sessionId)) : items };
+      // A summary names its project too, which is another machine's with or without its link.
+      return { items: foreign ? items.filter((item) => !foreignRecord(foreign, item)) : items };
     },
   );
 
@@ -59,7 +61,8 @@ export function registerAttentionRoutes(app: FastifyInstance, ctx: ApiContext): 
       const hidden =
         request.deviceRole === "core" &&
         known !== null &&
-        (ctx.foreign?.session(known.summary.sessionId) ?? false);
+        ctx.foreign !== undefined &&
+        foreignRecord(ctx.foreign, known.summary);
       const found = known === null || hidden ? null : await ctx.attention.read(attentionId);
       if (found === null) {
         throw new ApiError(404, ErrorCodes.attentionNotFound, "Unknown attention request.");
