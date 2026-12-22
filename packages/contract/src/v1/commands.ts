@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { CommandId, Time } from "./common.ts";
-import { PairingCode } from "./devices.ts";
+import { Device, DeviceRights, PairingCode } from "./devices.ts";
 import { ErrorBody } from "./errors.ts";
 import { Machine, MachineId, MachineLabel, MachinePairing, MachinePairingId } from "./machines.ts";
 import { PairRequestAnswerResult, PairRequestId } from "./pair-requests.ts";
@@ -56,6 +56,8 @@ export const CommandNames = {
   devicesCreatePairingCode: "devices.createPairingCode",
   devicesRevoke: "devices.revoke",
   devicesAnswerPairRequest: "devices.answerPairRequest",
+  devicesRequestRights: "devices.requestRights",
+  devicesSetRights: "devices.setRights",
   remoteEnable: "remote.enable",
   remoteDisable: "remote.disable",
   machinesPair: "machines.pair",
@@ -63,6 +65,7 @@ export const CommandNames = {
   machinesRename: "machines.rename",
   machinesReconnect: "machines.reconnect",
   machinesRemove: "machines.remove",
+  machinesRegisterProject: "machines.registerProject",
   pushSubscribe: "push.subscribe",
   pushUnsubscribe: "push.unsubscribe",
   pushTest: "push.test",
@@ -109,6 +112,27 @@ export const DevicesRevoke = CommandBase.extend({
 export type DevicesRevoke = z.infer<typeof DevicesRevoke>;
 export const DevicesRevokeAccepted = CommandAccepted(z.object({}));
 export type DevicesRevokeAccepted = z.infer<typeof DevicesRevokeAccepted>;
+
+/**
+ * `devices.requestRights` (FB-104, a `core` device, for itself): asks this computer's user for
+ * rights; the question appears in `pairRequests.changed`. Nothing is granted by the call.
+ */
+export const DevicesRequestRights = CommandBase.extend({ rights: DeviceRights.min(1) });
+export type DevicesRequestRights = z.infer<typeof DevicesRequestRights>;
+export const DevicesRequestRightsAccepted = CommandAccepted(z.object({}));
+export type DevicesRequestRightsAccepted = z.infer<typeof DevicesRequestRightsAccepted>;
+
+/**
+ * `devices.setRights` (FB-104, a person's device): replaces the rights of a `core` device and
+ * ends its pending rights request. `device_not_found` 404.
+ */
+export const DevicesSetRights = CommandBase.extend({
+  deviceId: z.string(),
+  rights: DeviceRights,
+});
+export type DevicesSetRights = z.infer<typeof DevicesSetRights>;
+export const DevicesSetRightsAccepted = CommandAccepted(z.object({ device: Device }));
+export type DevicesSetRightsAccepted = z.infer<typeof DevicesSetRightsAccepted>;
 
 /**
  * `devices.answerPairRequest` (FB-99, a person's device): the user compared the codes. Accepting
@@ -218,6 +242,26 @@ export const ProjectsRegister = CommandBase.extend({
 export type ProjectsRegister = z.infer<typeof ProjectsRegister>;
 export const ProjectsRegisterAccepted = CommandAccepted(z.object({ project: Project }));
 export type ProjectsRegisterAccepted = z.infer<typeof ProjectsRegisterAccepted>;
+
+/**
+ * `machines.registerProject` (FB-104, a person's device): registers a folder of the computer of
+ * machine `id` as a project there. `path` is that computer's and is only a string here; that hub
+ * decides. Rejections: `machine_not_found` 404, `right_missing` 403, `unknown_outcome` 502, and
+ * the ones of `projects.register`.
+ */
+export const MachinesRegisterProject = CommandBase.extend({
+  id: MachineId,
+  path: z
+    .string()
+    .max(4096)
+    .regex(/^(?:\/|[A-Za-z]:[\\/]|~$|~[\\/])/),
+  name: ProjectName.optional(),
+  color: z.string().optional(),
+  shape: SlimeShape.optional(),
+});
+export type MachinesRegisterProject = z.infer<typeof MachinesRegisterProject>;
+export const MachinesRegisterProjectAccepted = CommandAccepted(z.object({ project: Project }));
+export type MachinesRegisterProjectAccepted = z.infer<typeof MachinesRegisterProjectAccepted>;
 
 /**
  * `projects.update`: rename, recolour (any upper-case `#RRGGBB`) and/or reshape (E05, AD-93);

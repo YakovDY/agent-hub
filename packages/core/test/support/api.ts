@@ -47,6 +47,7 @@ import { endpointProblem } from "../../src/api/push/endpoint.ts";
 import { PushSender } from "../../src/api/push/sender.ts";
 import { type ApiContext, buildApi } from "../../src/api/server.ts";
 import type { PluginChannel } from "../../src/api/steer-commands.ts";
+import type { ControlPort } from "../../src/api/steer-control.ts";
 import { ArtifactService } from "../../src/domain/artifacts.ts";
 import type { Clock } from "../../src/domain/clock.ts";
 import { ConversationService } from "../../src/domain/conversation.ts";
@@ -165,6 +166,11 @@ export interface TestApi {
    * admitted) and resolves once a share was recorded or refused.
    */
   hook(signal: HookSignal): Promise<Change[]>;
+  /**
+   * A second API over the same store, as after a restart of the core: nothing is in flight.
+   * Closed with the first one.
+   */
+  restart(): Promise<FastifyInstance>;
   close(): Promise<void>;
 }
 
@@ -236,6 +242,10 @@ export interface TestApiOptions {
   foreign?: NonNullable<ApiContext["foreign"]>;
   /** FB-83: called for every registered route. */
   onRoute?: NonNullable<ApiContext["onRoute"]>;
+  /** Replaces the sender-backed control port of the steer commands. */
+  control?: ControlPort;
+  /** FB-83 R5: the commands of another computer. */
+  machineCommands?: NonNullable<ApiContext["machineCommands"]>;
   /** FB-99: replaces the fixed test `Meta` (for a value that changes while it runs). */
   meta?: () => Meta;
   /** FB-99: the service behind `GET /remote` and `remote.*`. */
@@ -623,7 +633,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
   });
   modelsRef = models;
   let port = FAKE_API_PORT;
-  const app = await buildApi({
+  const context: ApiContext = {
     meta: options.meta ?? (() => meta),
     log: capture,
     webDist: options.webDist ?? join(dir, "no-web"),
@@ -658,7 +668,9 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
       sender,
       expectInterrupt: (sessionId) => roster.expectInterrupt(sessionId),
       settings,
+      ...(options.control ? { control: options.control } : {}),
     },
+    ...(options.machineCommands ? { machineCommands: options.machineCommands } : {}),
     attention,
     watchdog,
     commands,
@@ -679,7 +691,9 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
       endpointHosts: pushHosts,
       sender: pushSender,
     },
-  });
+  };
+  const app = await buildApi(context);
+  const restarted: FastifyInstance[] = [];
   if (options.listen) {
     await app.listen({ port: 0, host: "127.0.0.1" });
     const address = app.server.address();
@@ -727,6 +741,11 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     uploads,
     push: { sender: pushSender, send: pushSend, timers: pushTimers },
     registry,
+    async restart() {
+      const next = await buildApi(context);
+      restarted.push(next);
+      return next;
+    },
     async close() {
       pushSender.stop();
       attention.stop();
@@ -737,6 +756,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
       conversationHub.stop();
       auth.sockets.closeAll(1001, "test end");
       await app.close();
+      for (const next of restarted) await next.close();
       db.close();
       rmSync(dir, { recursive: true, force: true });
     },

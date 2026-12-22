@@ -92,6 +92,11 @@ export async function runRetention(options: RetentionOptions): Promise<Retention
   await step("delete_rows", () => {
     const deletes: Array<[string, string, number]> = [
       ["commands", "DELETE FROM commands WHERE created_at < ?", now - RETENTION.commandsMs],
+      [
+        "command_starts",
+        "DELETE FROM command_starts WHERE created_at < ?",
+        now - RETENTION.commandsMs,
+      ],
       ["load_samples", "DELETE FROM load_samples WHERE at < ?", now - RETENTION.loadSamplesMs],
       [
         "freshness_hourly",
@@ -206,6 +211,7 @@ export async function runRetention(options: RetentionOptions): Promise<Retention
 
   log.info("retention_done", {
     commands: result.deleted.commands,
+    commandStarts: result.deleted.command_starts,
     loadSamples: result.deleted.load_samples,
     freshnessHourly: result.deleted.freshness_hourly,
     metricEvents: result.deleted.metric_events,

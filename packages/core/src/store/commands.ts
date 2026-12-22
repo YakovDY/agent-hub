@@ -55,6 +55,61 @@ export function insertCommand(db: Db, command: StoredCommand): void {
   );
 }
 
+/** What is known of a command before (or instead of) its result. */
+export interface CommandStart {
+  commandId: string;
+  /** Null on a `closed` row. */
+  name: string | null;
+  bodyHash: string | null;
+  deviceId: string | null;
+  /** FB-83: the other computer the command was for; null: this one. */
+  machine: string | null;
+  state: "started" | "closed";
+  createdAt: number;
+}
+
+interface RawStartRow {
+  command_id: string;
+  name: string | null;
+  body_hash: string | null;
+  device_id: string | null;
+  machine: string | null;
+  state: "started" | "closed";
+  created_at: number;
+}
+
+/** The start or `closed` record of `commandId`, if written within the last 24 h. */
+export function findCommandStart(db: Db, commandId: string, now: number): CommandStart | null {
+  const raw = db
+    .prepare("SELECT * FROM command_starts WHERE command_id = ? AND created_at > ?")
+    .get(commandId, now - COMMAND_KEEP_MS) as RawStartRow | undefined;
+  if (!raw) return null;
+  return {
+    commandId: raw.command_id,
+    name: raw.name,
+    bodyHash: raw.body_hash,
+    deviceId: raw.device_id,
+    machine: raw.machine,
+    state: raw.state,
+    createdAt: raw.created_at,
+  };
+}
+
+/** Records a start or a closed id; replaces an expired row retention has not removed yet. */
+export function insertCommandStart(db: Db, start: CommandStart): void {
+  db.prepare(
+    "INSERT OR REPLACE INTO command_starts (command_id, name, body_hash, device_id, machine, state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+  ).run(
+    start.commandId,
+    start.name,
+    start.bodyHash,
+    start.deviceId,
+    start.machine,
+    start.state,
+    start.createdAt,
+  );
+}
+
 /** Runs `fn` inside `BEGIN IMMEDIATE … COMMIT`, rolling back on any throw. */
 export function inTransaction<T>(db: Db, fn: () => T): T {
   db.exec("BEGIN IMMEDIATE");
@@ -65,5 +120,18 @@ export function inTransaction<T>(db: Db, fn: () => T): T {
   } catch (error) {
     db.exec("ROLLBACK");
     throw error;
+  }
+}
+
+/**
+ * As `inTransaction`, and the commit is on the disk when it returns. The store's usual
+ * `synchronous = NORMAL` may lose the last commits when the computer loses power.
+ */
+export function inDurableTransaction<T>(db: Db, fn: () => T): T {
+  db.exec("PRAGMA synchronous = FULL");
+  try {
+    return inTransaction(db, fn);
+  } finally {
+    db.exec("PRAGMA synchronous = NORMAL");
   }
 }

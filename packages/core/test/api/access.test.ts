@@ -4,6 +4,7 @@
  * (AD-125): nothing of another machine leaves towards a `core` device.
  */
 import {
+  type CommandName,
   CommandNames,
   Device,
   EventTypes,
@@ -18,6 +19,7 @@ import {
   EVENT_ACCESS,
   PUBLIC_ROUTES,
   ROUTE_ACCESS,
+  UNSERVED_COMMANDS,
 } from "../../src/api/access.ts";
 import { eventForCore, type Foreign, foreignFrom, snapshotForCore } from "../../src/api/depth.ts";
 import { createTestApi, META, pairedDevice, TEST_EPOCH, type TestApi } from "../support/api.ts";
@@ -49,6 +51,11 @@ const PORTS = {
     rollback: async () => ({}),
   },
 } as never;
+
+/** The commands that have a route. */
+const served = Object.entries(COMMAND_ACCESS).filter(
+  ([name]) => !UNSERVED_COMMANDS.has(name as CommandName),
+);
 
 /** A route pattern with its parameters filled in. */
 function concrete(route: string): string {
@@ -99,7 +106,11 @@ describe("roles (AD-121)", () => {
       }
     }
     expect(undecided).toEqual([]);
-    expect([...commands].sort()).toEqual(Object.values(CommandNames).sort());
+    expect([...commands].sort()).toEqual(
+      Object.values(CommandNames)
+        .filter((name) => !UNSERVED_COMMANDS.has(name))
+        .sort(),
+    );
     const stale = [...Object.keys(ROUTE_ACCESS), ...PUBLIC_ROUTES].filter(
       (key) => !routes.has(key),
     );
@@ -127,7 +138,7 @@ describe("roles (AD-121)", () => {
       if (access === "person") expect([key, status]).toEqual([key, 403]);
       else expect([key, status, body]).not.toEqual([key, 403, body]);
     }
-    for (const [name, access] of Object.entries(COMMAND_ACCESS)) {
+    for (const [name, access] of served) {
       const { status } = await core.command(name, { commandId: newCommandId() });
       // A listed command gets as far as its body schema.
       expect([name, status]).toEqual([name, access === "person" ? 403 : 400]);
@@ -139,7 +150,7 @@ describe("roles (AD-121)", () => {
     const core = await coreDevice(api);
     const keys = [
       ...Object.keys(ROUTE_ACCESS),
-      ...Object.keys(COMMAND_ACCESS).map((name) => `POST /api/v1/commands/${name}`),
+      ...served.map(([name]) => `POST /api/v1/commands/${name}`),
     ];
     for (const key of keys) {
       const [method = "", url = ""] = key.split(" ");

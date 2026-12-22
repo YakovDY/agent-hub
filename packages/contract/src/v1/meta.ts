@@ -4,6 +4,15 @@ import { CoreOs } from "./folders.ts";
 /** FB-83: in `Meta.features` of a core another hub can connect to (role, `after`, filter). */
 export const CORE_LINK_FEATURE = "core-link-1";
 
+/**
+ * FB-83 R5: the core records a start before a steer command runs and answers
+ * `POST /api/v1/command-outcomes`; another hub steers only a core that has it.
+ */
+export const CORE_CONTROL_FEATURE = "core-control-1";
+
+/** FB-104: the core knows the `projects` right of a device (folders, registering a project). */
+export const CORE_PROJECTS_FEATURE = "core-projects-1";
+
 /** Boot epoch: `ep_` + ULID, new on every core start (AD-11). */
 export const Epoch = z.string().regex(/^ep_[0-9A-HJKMNP-TV-Z]{26}$/);
 

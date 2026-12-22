@@ -57,6 +57,31 @@ describe("gatewayControl", () => {
   });
 });
 
+describe("gatewayControl: command ids (FB-83 R5)", () => {
+  it("hands the API command id to the control ops, and none when there is none", async () => {
+    const calls: Array<[string, { commandId?: string }]> = [];
+    const port = control((async (_target: unknown, op: string, args: { commandId?: string }) => {
+      calls.push([op, args]);
+      return { delivery: "host", messageId: "m", sessionId: "s" };
+    }) as never);
+    const commandId = "cmd_01J9Z3K5V7X8Y9Z0A1B2C3D4E5";
+    await port.message({ sessionId: "s", text: "hi", commandId });
+    await port.interrupt({ sessionId: "s", commandId });
+    await port.stop({ sessionId: "s", interrupt: true, commandId });
+    await port.setModel({ sessionId: "s", model: "m", commandId });
+    await port.continue({ sessionId: "s", text: "go", commandId });
+    await port.message({ sessionId: "s", text: "from the watchdog" });
+    expect(calls.map(([op, args]) => [op, args.commandId])).toEqual([
+      ["session.message", commandId],
+      ["session.interrupt", commandId],
+      ["session.stop", commandId],
+      ["session.setModel", commandId],
+      ["session.continue", commandId],
+      ["session.message", undefined],
+    ]);
+  });
+});
+
 describe("mapProviderError: refused", () => {
   const refused = (details: Record<string, unknown>) =>
     new ProviderCallError("refused", "x", { details });
@@ -104,6 +129,7 @@ describe("gatewayControl: launch and continue", () => {
         options: { x: "1" },
         model: "opus",
         deviceId: "d",
+        commandId: "cmd_01J9Z3K5V7X8Y9Z0A1B2C3D4E5",
       }),
     ).resolves.toEqual({ ok: true, sessionId: "claude:abc", firstUuid: null });
     expect(call).toHaveBeenCalledWith(
@@ -114,6 +140,7 @@ describe("gatewayControl: launch and continue", () => {
         options: { x: "1", permissions: "plan" },
         model: "opus",
         deviceId: "d",
+        commandId: "cmd_01J9Z3K5V7X8Y9Z0A1B2C3D4E5",
         attachments: [],
       }),
     );
