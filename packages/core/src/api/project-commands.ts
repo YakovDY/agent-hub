@@ -37,6 +37,7 @@ import {
   updateProject,
 } from "../store/projects.ts";
 import { accepted, registerCommand, rejected } from "./commands.ts";
+import { rightMissing } from "./request-auth.ts";
 import type { ApiContext } from "./server.ts";
 
 export const PATH_STATUS: Record<PathRejection, number> = {
@@ -68,7 +69,13 @@ export function registerProjectCommands(app: FastifyInstance, ctx: ApiContext): 
     name: CommandNames.projectsRegister,
     schema: ProjectsRegister,
     persist: true,
-    run(body) {
+    run(body, call) {
+      // FB-104: the right may have been taken back while the body was read.
+      const caller = call.deviceId ?? "";
+      if (auth.roleOf(caller) !== "person" && !auth.hasRight(caller, "projects")) {
+        const { statusCode, code, message } = rightMissing(false);
+        return rejected(body.commandId, statusCode, code, message);
+      }
       if (body.color !== undefined && !isColor(body.color)) {
         return rejected(body.commandId, 400, ErrorCodes.colorInvalid, COLOR_MESSAGE);
       }

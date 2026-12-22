@@ -15,6 +15,11 @@
       "types": "./dist/fs.d.ts",
       "default": "./dist/fs.js"
     },
+    "./interface-folder": {
+      "development": "./src/interface-folder.ts",
+      "types": "./dist/interface-folder.d.ts",
+      "default": "./dist/interface-folder.js"
+    },
     "./os": {
       "development": "./src/os.ts",
       "types": "./dist/os.d.ts",

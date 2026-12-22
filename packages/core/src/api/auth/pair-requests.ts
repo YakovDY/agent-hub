@@ -4,6 +4,7 @@
  */
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import {
+  type DeviceRight,
   type PairRequestState,
   type PendingPairRequest,
   pairRequestCode,
@@ -29,6 +30,8 @@ export interface PairRequestEntry {
   /** The computer that asked, through the tunnel; null: not known. */
   source: string | null;
   commit: string;
+  /** FB-104: asked together with the pairing; the dialog names them. */
+  rights: readonly DeviceRight[];
   nonce: string;
   createdAt: number;
   expiresAt: number;
@@ -82,6 +85,7 @@ export class PairRequests {
     origin: "local" | "remote";
     source: string | null;
     commit: string;
+    rights?: readonly DeviceRight[];
   }): PairRequestEntry | null {
     this.prune();
     const open = [...this.entries.values()].filter((entry) => this.stateOf(entry) === "pending");
@@ -95,6 +99,7 @@ export class PairRequests {
     const createdAt = this.now();
     const entry: PairRequestEntry = {
       ...input,
+      rights: [...new Set(input.rights ?? [])],
       requestId: `pr_${ulid()}`,
       nonce: randomBytes(32).toString("base64url"),
       createdAt,
@@ -150,6 +155,7 @@ export class PairRequests {
               requestId: entry.requestId,
               name: entry.name,
               code: entry.code,
+              ...(entry.rights.length > 0 ? { rights: [...entry.rights] } : {}),
               createdAt: toTime(entry.createdAt),
               expiresAt: toTime(entry.expiresAt),
             },

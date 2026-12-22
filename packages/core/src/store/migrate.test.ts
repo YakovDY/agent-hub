@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { coreIdOf } from "./core-id.ts";
 import { getMeta, openStore, readUserVersion, StoreTooNewError, setMeta } from "./db.ts";
-import { deviceRole } from "./devices.ts";
+import { deviceRole, hasDeviceRight } from "./devices.ts";
 import { DEFAULT_MIGRATIONS_DIR, listMigrations, MigrationError } from "./migrate.ts";
 import { removePromptlessGhosts } from "./sessions.ts";
 
@@ -99,7 +99,7 @@ describe("store and migration runner", () => {
 
     const db = await openStore({ path: dbPath, backupDir });
     try {
-      expect(readUserVersion(db)).toBe(30);
+      expect(readUserVersion(db)).toBe(31);
       expect(db.prepare("SELECT root_path, owner, remote_id FROM projects").all()).toEqual([
         { root_path: "/work/shop", owner: null, remote_id: null },
       ]);
@@ -122,13 +122,17 @@ describe("store and migration runner", () => {
   });
 
   it("adds the command starts (0030) without changing what the previous release reads", async () => {
-    const before = join(dir, "migrations-29");
-    mkdirSync(before);
-    for (const migration of listMigrations()) {
-      if (migration.version <= 29) {
-        writeFileSync(join(before, migration.name), migration.sql);
+    const releaseAt = (version: number): string => {
+      const folder = join(dir, `migrations-${version}`);
+      mkdirSync(folder);
+      for (const migration of listMigrations()) {
+        if (migration.version <= version) {
+          writeFileSync(join(folder, migration.name), migration.sql);
+        }
       }
-    }
+      return folder;
+    };
+    const before = releaseAt(29);
     const columns = (db: Database) =>
       tablesOf(db).map(({ name }) => [
         name,
@@ -142,7 +146,7 @@ describe("store and migration runner", () => {
     const was = columns(old);
     old.close();
 
-    const db = await openStore({ path: dbPath, backupDir });
+    const db = await openStore({ path: dbPath, backupDir, migrationsDir: releaseAt(30) });
     try {
       expect(readUserVersion(db)).toBe(30);
       expect(columns(db).filter(([name]) => name !== "command_starts")).toEqual(was);
@@ -174,7 +178,7 @@ describe("store and migration runner", () => {
   it("creates a fresh store at the latest user_version with every table STRICT, in WAL", async () => {
     const db = await openStore({ path: dbPath, backupDir });
     try {
-      expect(readUserVersion(db)).toBe(30);
+      expect(readUserVersion(db)).toBe(31);
       expect(tablesOf(db)).toEqual(E01_TABLES.map((name) => ({ name, strict: 1 })));
       expect(db.prepare("PRAGMA journal_mode").get()).toEqual({ journal_mode: "wal" });
       expect(db.prepare("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
@@ -225,7 +229,7 @@ describe("store and migration runner", () => {
     old.close();
     const db = await openStore({ path: dbPath, backupDir });
     try {
-      expect(readUserVersion(db)).toBe(30);
+      expect(readUserVersion(db)).toBe(31);
       expect(db.prepare("SELECT shape FROM projects").all()).toEqual([{ shape: "dome" }]);
     } finally {
       db.close();
@@ -247,7 +251,7 @@ describe("store and migration runner", () => {
     old.close();
     const db = await openStore({ path: dbPath, backupDir });
     try {
-      expect(readUserVersion(db)).toBe(30);
+      expect(readUserVersion(db)).toBe(31);
       expect(
         db.prepare("SELECT ignored_folders, sleep_sweep_ms, group_asleep FROM projects").all(),
       ).toEqual([{ ignored_folders: "[]", sleep_sweep_ms: 86_400_000, group_asleep: 1 }]);
@@ -278,7 +282,7 @@ describe("store and migration runner", () => {
     old.close();
     const db = await openStore({ path: dbPath, backupDir });
     try {
-      expect(readUserVersion(db)).toBe(30);
+      expect(readUserVersion(db)).toBe(31);
       expect(db.prepare("SELECT title, hub_title FROM sessions").all()).toEqual([
         { title: "T", hub_title: null },
       ]);
@@ -345,7 +349,7 @@ describe("store and migration runner", () => {
 
     const error = await openStore({ path: dbPath, backupDir }).catch((e) => e);
     expect(error).toBeInstanceOf(StoreTooNewError);
-    expect(error).toMatchObject({ code: "store_too_new", userVersion: 99, highestMigration: 30 });
+    expect(error).toMatchObject({ code: "store_too_new", userVersion: 99, highestMigration: 31 });
     expect(sha256(dbPath)).toBe(before);
     expect(existsSync(`${dbPath}-wal`)).toBe(false);
     expect(existsSync(join(backupDir, "hub-pre-0001.db"))).toBe(false);
@@ -544,7 +548,7 @@ describe("store and migration runner", () => {
       await seeded(24);
       const db = await openStore({ path: dbPath, backupDir });
       try {
-        expect(readUserVersion(db)).toBe(30);
+        expect(readUserVersion(db)).toBe(31);
         expect(hasHosts(db)).toBe(false);
         expect(getMeta(db, "hook_field_census")).toBeNull();
         expect(stateOf(db).map((row) => (row as { key: string }).key)).toEqual([
@@ -593,7 +597,7 @@ describe("store and migration runner", () => {
       plugin.close();
       const db = await openStore({ path: dbPath, backupDir });
       try {
-        expect(readUserVersion(db)).toBe(30);
+        expect(readUserVersion(db)).toBe(31);
         expect(hasHosts(db)).toBe(false);
         expect(getMeta(db, "hook_field_census")).toBeNull();
         expect(stateOf(db)).toEqual(before);
@@ -606,7 +610,7 @@ describe("store and migration runner", () => {
       (await openStore({ path: dbPath, backupDir, migrationsDir: upTo(25) })).close();
       const db = await openStore({ path: dbPath, backupDir });
       try {
-        expect(readUserVersion(db)).toBe(30);
+        expect(readUserVersion(db)).toBe(31);
         expect(hasHosts(db)).toBe(false);
         expect(stateOf(db)).toEqual([]);
       } finally {
@@ -616,7 +620,7 @@ describe("store and migration runner", () => {
       for (const file of [`${dbPath}-wal`, `${dbPath}-shm`]) rmSync(file, { force: true });
       const fresh = await openStore({ path: dbPath, backupDir });
       try {
-        expect(readUserVersion(fresh)).toBe(30);
+        expect(readUserVersion(fresh)).toBe(31);
         expect(hasHosts(fresh)).toBe(false);
         expect(getMeta(fresh, "hook_field_census")).toBeNull();
       } finally {
@@ -634,7 +638,7 @@ describe("store and migration runner", () => {
       const backups = readFileSync(join(backupDir, "hub-pre-0026.db")).length;
       const second = await openStore({ path: dbPath, backupDir });
       try {
-        expect(readUserVersion(second)).toBe(30);
+        expect(readUserVersion(second)).toBe(31);
         expect(stateOf(second)).toEqual(state);
         expect(second.prepare("SELECT * FROM sessions ORDER BY session_id").all()).toEqual(
           sessions,
@@ -667,7 +671,7 @@ describe("store and migration runner", () => {
       }
       const db = await openStore({ path: dbPath, backupDir });
       try {
-        expect(readUserVersion(db)).toBe(30);
+        expect(readUserVersion(db)).toBe(31);
         expect(hasHosts(db)).toBe(false);
         expect(stateOf(db)).toHaveLength(3);
       } finally {
@@ -736,14 +740,44 @@ describe("store and migration runner", () => {
     old.close();
     const db = await openStore({ path: dbPath, backupDir });
     try {
-      expect(readUserVersion(db)).toBe(30);
+      expect(readUserVersion(db)).toBe(31);
       expect(db.prepare("SELECT * FROM devices ORDER BY id").all()).toEqual(
-        before.map((row) => ({ ...row, role: "person" })),
+        before.map((row) => ({ ...row, role: "person", rights: "" })),
       );
       expect([deviceRole(db, "dev_a"), deviceRole(db, "dev_c")]).toEqual(["person", null]);
       // Anything but the two known roles gets the lesser one.
       db.exec("UPDATE devices SET role = 'admin' WHERE id = 'dev_a'");
       expect(deviceRole(db, "dev_a")).toBe("core");
+    } finally {
+      db.close();
+    }
+  });
+
+  it("0031 gives no hub that is already paired a right (FB-104)", async () => {
+    const upTo30 = join(dir, "migrations-30");
+    mkdirSync(upTo30);
+    for (const m of listMigrations()) {
+      if (m.version <= 30) writeFileSync(join(upTo30, m.name), m.sql);
+    }
+    const old = await openStore({ path: dbPath, backupDir, migrationsDir: upTo30 });
+    old.exec(
+      `INSERT INTO devices (id, name, public_key_jwk, key_thumbprint, created_at, last_seen_at, origin, form_factor, role)
+       VALUES ('dev_a', 'Mac', '{"kty":"EC"}', 'th_a', 1, 2, 'remote', 'desktop', 'core')`,
+    );
+    const before = old.prepare("SELECT * FROM devices").get();
+    old.close();
+    const db = await openStore({ path: dbPath, backupDir });
+    try {
+      expect(db.prepare("SELECT * FROM devices").get()).toEqual({ ...before, rights: "" });
+      expect(hasDeviceRight(db, "dev_a", "projects")).toBe(false);
+      // Only a right this version knows, as a whole word.
+      for (const [rights, has] of [
+        ["projects-all", false],
+        ["other projects", true],
+      ] as const) {
+        db.prepare("UPDATE devices SET rights = ?").run(rights);
+        expect(hasDeviceRight(db, "dev_a", "projects")).toBe(has);
+      }
     } finally {
       db.close();
     }
@@ -763,7 +797,7 @@ describe("store and migration runner", () => {
   it("lists migrations in order and refuses gaps", () => {
     expect(listMigrations().map((m) => m.version)).toEqual([
       1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
-      27, 28, 29, 30,
+      27, 28, 29, 30, 31,
     ]);
     const gap = migrationsDir({ "0003-gap.sql": "SELECT 1;" });
     expect(() => listMigrations(gap)).toThrow(/numbering/);

@@ -44,6 +44,11 @@ const PORTS = {
     reconnect: () => ({}),
     remove: async () => ({}),
   },
+  machineProjects: {
+    folders: async () => ({}),
+    register: async () => ({}),
+    requestRights: async () => {},
+  },
   updates: {
     status: () => ({}),
     check: async () => ({}),
@@ -135,13 +140,13 @@ describe("roles (AD-121)", () => {
       // Uploads check their own headers and DELETE is not in the test transport.
       if (method === "DELETE") continue;
       const { status, body } = await call(method, url);
-      if (access === "person") expect([key, status]).toEqual([key, 403]);
+      if (access !== "core") expect([key, status]).toEqual([key, 403]);
       else expect([key, status, body]).not.toEqual([key, 403, body]);
     }
     for (const [name, access] of served) {
       const { status } = await core.command(name, { commandId: newCommandId() });
       // A listed command gets as far as its body schema.
-      expect([name, status]).toEqual([name, access === "person" ? 403 : 400]);
+      expect([name, status]).toEqual([name, access === "core" ? 400 : 403]);
     }
   });
 
@@ -161,7 +166,7 @@ describe("roles (AD-121)", () => {
           headers: { host: api.host, ...headers },
         });
       expect([key, (await call(method)).statusCode]).toEqual([key, 401]);
-      if (ROUTE_ACCESS[key] !== "person") continue;
+      if ((ROUTE_ACCESS[key] ?? "core") === "core") continue;
       const authorization = `Bearer ${core.token}`;
       const verbs = method === "GET" ? ["GET", "HEAD"] : [method];
       for (const verb of verbs) {
@@ -206,6 +211,29 @@ describe("roles (AD-121)", () => {
     expect((await client.listDevicesRaw()).status).toBe(200);
     api.db.prepare("UPDATE devices SET role = 'core' WHERE id = ?").run(client.deviceId);
     expect((await client.listDevicesRaw()).status).toBe(403);
+  });
+});
+
+describe("the projects right (FB-104)", () => {
+  it("opens folders and registration to a core device only with the right", () => {
+    for (const [method, route] of [
+      ["GET", "/api/v1/folders"],
+      ["HEAD", "/api/v1/folders"],
+      ["POST", "/api/v1/commands/projects.register"],
+    ] as const) {
+      expect([route, coreMayCall(method, route)]).toEqual([route, false]);
+      expect([route, coreMayCall(method, route, ["projects"])]).toEqual([route, true]);
+    }
+    // No right opens what is a person's: depth one (AD-125).
+    for (const [method, route] of [
+      ["GET", "/api/v1/machines/:id/folders"],
+      ["POST", "/api/v1/commands/machines.registerProject"],
+      ["POST", "/api/v1/commands/machines.requestRights"],
+      ["POST", "/api/v1/commands/devices.setRights"],
+      ["POST", "/api/v1/commands/projects.remove"],
+    ] as const) {
+      expect([route, coreMayCall(method, route, ["projects"])]).toEqual([route, false]);
+    }
   });
 });
 

@@ -1,7 +1,5 @@
-import type { CoreOs } from "@agent-hub/contract";
+import type { CoreOs, FolderListing } from "@agent-hub/contract";
 import { type KeyboardEvent, useEffect, useReducer, useRef } from "react";
-import { listFolders } from "../api/projects.ts";
-import { session } from "../auth/session.ts";
 import { t } from "../i18n/uk.ts";
 import { browserStartPath } from "../project-path.ts";
 import {
@@ -36,23 +34,30 @@ function FolderIcon() {
 }
 
 /**
- * FB-97: chooses a project's folder on the core's computer. Every control is `type="button"` and
+ * FB-97: chooses a project's folder on the computer `load` asks (the core's, or another one,
+ * FB-104). Every control is `type="button"` and
  * Enter outside a button does nothing, so it never submits the register form it sits in.
  */
 export function FolderBrowser({
   os,
+  load: list,
   startText,
   onChoose,
   onClose,
   onUnsupported,
+  onRightMissing,
 }: {
   os: CoreOs | null;
+  /** The folders in `path`; no path: the home folder, an empty one: the Windows drives. */
+  load: (path: string | undefined, hidden: boolean) => Promise<FolderListing>;
   /** What the path field holds: the browser opens there when it is a readable folder. */
   startText: string;
   onChoose: (path: string) => void;
   onClose: () => void;
   /** The core has no folders route (an older core). */
   onUnsupported: () => void;
+  /** That computer has not allowed it (FB-104). */
+  onRightMissing?: () => void;
 }) {
   const [state, dispatch] = useReducer(browserReducer, BROWSER_START);
   const nextId = useRef(0);
@@ -67,7 +72,7 @@ export function FolderBrowser({
     const id = nextId.current;
     dispatch({ type: "request", id });
     try {
-      const listing = await session.authed((token) => listFolders(token, path, hiddenRef.current));
+      const listing = await list(path, hiddenRef.current);
       dispatch({ type: "loaded", id, listing });
     } catch (error) {
       const failure = classifyFailure(error);
@@ -75,6 +80,7 @@ export function FolderBrowser({
       if (fallbackHome && canFallBackToHome(failure)) return load(undefined, false);
       dispatch({ type: "failed", id, failure });
       if (failure === "oldCore") onUnsupported();
+      if (failure === "noRight") onRightMissing?.();
     }
   }
 

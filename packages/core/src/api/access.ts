@@ -1,12 +1,14 @@
 /**
  * What a device of each role may reach (FB-83, AD-121). A `person` device may do everything; a
- * `core` device (another hub) only what is listed `core` here. The tables deny by default: a
+ * `core` device (another hub) only what is listed `core` here, and `core:projects` once this
+ * computer's user granted it that right (FB-104). The tables deny by default: a
  * route, command or event that is not listed is a person's only. `access.test.ts` fails for a
  * registered route or a command nobody decided on.
  */
 import { type CommandName, CommandNames, type EventType, EventTypes } from "@agent-hub/contract";
 
-export type Access = "core" | "person";
+/** `core:projects`: a `core` device that was also granted the right `projects` (FB-104). */
+export type Access = "core" | "core:projects" | "person";
 
 /** The reads and writes of the token routes, by `METHOD pattern`; commands are listed below. */
 export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
@@ -28,8 +30,9 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "POST /api/v1/command-outcomes": "core",
 
   // The user's administration, and what later stories may open (files, uploads).
+  "GET /api/v1/folders": "core:projects",
+
   "GET /api/v1/devices": "person",
-  "GET /api/v1/folders": "person",
   "GET /api/v1/metrics/weekly": "person",
   "GET /api/v1/metrics/trend": "person",
   "GET /api/v1/push/key": "person",
@@ -38,6 +41,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "GET /api/v1/pair/requests": "person",
   "GET /api/v1/machines": "person",
   "GET /api/v1/machines/discover": "person",
+  "GET /api/v1/machines/:id/folders": "person",
   "GET /api/v1/sessions/:sessionId/watchdog": "person",
   "GET /api/v1/sessions/:sessionId/artifacts": "person",
   "GET /api/v1/artifacts/:artifactId/content": "person",
@@ -77,6 +81,7 @@ export const COMMAND_ACCESS: Readonly<Record<CommandName, Access>> = {
   [CommandNames.devicesRequestRights]: "core",
   [CommandNames.devicesSetRights]: "person",
   [CommandNames.machinesRegisterProject]: "person",
+  [CommandNames.machinesRequestRights]: "person",
   [CommandNames.devicesCreatePairingCode]: "person",
   [CommandNames.devicesAnswerPairRequest]: "person",
   [CommandNames.remoteEnable]: "person",
@@ -89,7 +94,7 @@ export const COMMAND_ACCESS: Readonly<Record<CommandName, Access>> = {
   [CommandNames.pushSubscribe]: "person",
   [CommandNames.pushUnsubscribe]: "person",
   [CommandNames.pushTest]: "person",
-  [CommandNames.projectsRegister]: "person",
+  [CommandNames.projectsRegister]: "core:projects",
   [CommandNames.projectsUpdate]: "person",
   [CommandNames.projectsSetActive]: "person",
   [CommandNames.projectsRemove]: "person",
@@ -102,15 +107,8 @@ export const COMMAND_ACCESS: Readonly<Record<CommandName, Access>> = {
   [CommandNames.updatesRollback]: "person",
 };
 
-/**
- * In the contract, access decided, no route yet (FB-104 builds them). Remove a name in the change
- * that registers its command.
- */
-export const UNSERVED_COMMANDS: ReadonlySet<CommandName> = new Set([
-  CommandNames.devicesRequestRights,
-  CommandNames.devicesSetRights,
-  CommandNames.machinesRegisterProject,
-]);
+/** In the contract, access decided, no route yet. A name goes when its command is registered. */
+export const UNSERVED_COMMANDS: ReadonlySet<CommandName> = new Set([]);
 
 /** Which event types a `core` device's socket carries. */
 export const EVENT_ACCESS: Readonly<Record<EventType, Access>> = {
@@ -139,14 +137,24 @@ export const EVENT_ACCESS: Readonly<Record<EventType, Access>> = {
   [EventTypes.updatesChanged]: "person",
 };
 
-/** Whether a `core` device may call this route (`HEAD` is its `GET`). */
-export function coreMayCall(method: string, route: string): boolean {
+/** What a `core` device needs for this route (`HEAD` is its `GET`); not listed: a person's. */
+export function coreAccess(method: string, route: string): Access {
   const command = /^\/api\/v1\/commands\/(.+)$/.exec(route)?.[1];
   if (command !== undefined) {
-    return (
-      Object.hasOwn(COMMAND_ACCESS, command) && COMMAND_ACCESS[command as CommandName] === "core"
-    );
+    return Object.hasOwn(COMMAND_ACCESS, command)
+      ? COMMAND_ACCESS[command as CommandName]
+      : "person";
   }
   const key = `${method === "HEAD" ? "GET" : method} ${route}`;
-  return Object.hasOwn(ROUTE_ACCESS, key) && ROUTE_ACCESS[key] === "core";
+  return Object.hasOwn(ROUTE_ACCESS, key) ? (ROUTE_ACCESS[key] as Access) : "person";
+}
+
+/** Whether a `core` device with these rights may call this route. */
+export function coreMayCall(
+  method: string,
+  route: string,
+  rights: readonly string[] = [],
+): boolean {
+  const needed = coreAccess(method, route);
+  return needed === "core" || (needed === "core:projects" && rights.includes("projects"));
 }

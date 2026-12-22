@@ -409,3 +409,22 @@ describe("updates config (FB-64)", () => {
     expect(() => parseConfig({ updates: { auto: "yes" } }, 0)).toThrow(/boolean/);
   });
 });
+
+describe("interfaceDir (FB-106)", () => {
+  it("is none by default and takes an absolute path", () => {
+    expect(parseConfig({}, 0).config.interfaceDir).toBeNull();
+    const dir = process.platform === "win32" ? "C:\\ui" : "/srv/ui";
+    const loaded = parseConfig({ interfaceDir: dir }, 0);
+    expect(loaded.config.interfaceDir).toBe(dir);
+    expect(loaded.unknownKeys).toEqual([]);
+    expect(loaded.interfaceDirProblem).toBeUndefined();
+  });
+
+  it("never stops the core on a wrong value: it means none, with a reason", () => {
+    for (const value of [5, false, {}, [], "relative/dir"]) {
+      const loaded = parseConfig({ interfaceDir: value }, 0);
+      expect(loaded.config.interfaceDir).toBeNull();
+      expect(loaded.interfaceDirProblem).toBeDefined();
+    }
+  });
+});

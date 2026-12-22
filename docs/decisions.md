@@ -2,6 +2,16 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-22 — FB-106 S2 and S3: one's own interface at `/own/`
+
+Plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-106-own-interface.md`. The user: a client must be able to build a completely different interface through the core's API, with no tie to the meadow or the sidebar.
+
+- **AD-21 amended:** the core serves one optional interface from a local folder at `/own/`, without sign-in, as it serves the standard shell. The standard one keeps all its addresses and is always reachable at `/?ui=standard`; `/` opened as a page leads to `/own/` only while the folder is usable. `/m/` is not redirected.
+- **AD-12 amended:** interfaces of one origin share the browser's device key, so an own interface has all the user's rights.
+- **`interfaceDir` is set only on the computer** (`agent-hub interface set|reset`), never through or shown by the API: a script could otherwise name a folder an agent writes to. A bad value or folder never stops the core.
+- **The core never touches the folder itself.** A child process does every file call and is killed after 3 s of silence: a dead network disk would otherwise freeze the hub (found in review).
+- **Only the top level is checked for source files** (`package.json`, `.git`, `node_modules`); dot files are refused at every depth.
+
 ## 2026-12-22 — FB-83 R4 review: one id, one content
 
 - **A request id stands for one content, now for every producer.** The R4 entry below assumed it, but Claude's own producer reopened any resolved row of the same tool call, whatever it asked now. Only a session host's replay of the same request (`hostRequestId`) reopens an id; another request of that tool call gets a new one and takes over the tool-use id. For plugins the title, the description and `cut` count as content too.
@@ -2062,3 +2072,11 @@ Windows' `tar.exe` (libarchive) failed on the one non-ASCII name in the win32 zi
 - A plugin may open a request without its content (`onDemand` with `rev`). The core asks `attention.detail` for each read and each answer and keeps, stores and logs none of it, so another machine's content never reaches this disk (AD-123). The read is the only await before an answer's claim, and every check runs again after it. A detail that does not come refuses the answer with 503, a deny too.
 - A plugin whose agent has its own watchdog declares `subagents.reported` and sends verdicts (`subagent.report`). The core holds them in memory beside the two clocked watchdogs and never clocks, auto-asks, logs or counts them: a second clock would ask every silent subagent twice.
 - Both are additive to provider API v2 and API v1; no migration.
+
+## 2026-12-22: FB-104, projects of another computer (FB-83 R5, story S3)
+
+- **A right beyond the role.** `devices.rights` (migration 0031) holds `projects`: folders and `projects.register` for a `core` device (`core:projects` in `api/access.ts`), read from the store on every request. Only a person on that hub grants it: with a new pairing by code, or by answering `devices.requestRights`. A pairing by link never carries it.
+- **Added to the contract beyond the plan.** `machines.requestRights` (the plan had no command for A's page to ask); `MachineLinkStatus.features` (so the picker can disable an older hub); `devices.answerPairRequest.rights`, which echoes what the dialog named: only that is granted, so a page that does not show the right grants none.
+- **A refused request**, also one refused from a second page, and a right just taken back: the hub cannot put the question on the screen for 60 s (`rate_limited`). `right_missing` carries `pending`, so the other computer's page offers to ask again as soon as the question was refused or ran out.
+- **Registration uses S2's sender** (`provider-remote-core/src/send.ts`): after a lost answer, a 401/403/429 at the door or a tunnel's page is not the outcome; it stays `unknown_outcome`.
+- **Paths of another computer** go from the request to the link plugin as strings (`domain/machine-projects.ts`); they are never logged or given to a file call.

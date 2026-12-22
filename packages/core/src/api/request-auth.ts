@@ -1,6 +1,6 @@
 import { type DeviceRole, ErrorCodes } from "@agent-hub/contract";
 import type { FastifyRequest } from "fastify";
-import { coreMayCall } from "./access.ts";
+import { coreAccess } from "./access.ts";
 import type { TokenBucket } from "./auth/rate-limit.ts";
 import type { AuthState } from "./auth/state.ts";
 import { type Foreign, NOTHING_FOREIGN } from "./depth.ts";
@@ -18,13 +18,23 @@ declare module "fastify" {
 const BEARER = /^Bearer\s+(\S+)\s*$/i;
 
 export interface TokenGate {
-  auth: Pick<AuthState, "tokens" | "roleOf">;
+  auth: Pick<AuthState, "tokens" | "roleOf" | "hasRight" | "rightsRequests">;
   /** FB-83 (AD-125): what came from another machine; absent: nothing did. */
   foreign?: Foreign;
 }
 
 function forbidden(): ApiError {
   return new ApiError(403, ErrorCodes.roleForbidden, "This device may not do that.");
+}
+
+/** `pending`: the question waits on this computer's screen; false: never asked, refused or over. */
+export function rightMissing(pending: boolean): ApiError {
+  return new ApiError(
+    403,
+    ErrorCodes.rightMissing,
+    "The user of this computer has not allowed that yet.",
+    { pending },
+  );
 }
 
 /** 404 for what a request names when it belongs to another machine (as if it were unknown). */
@@ -48,7 +58,8 @@ export function foreignNamed(
 /**
  * Route-level `onRequest` for token routes: runs before body parsing. No header or an
  * unknown token is 401 `unauthenticated`; a known expired one is 401 `token_expired`. A `core`
- * device is refused 403 `role_forbidden` on anything `access.ts` does not list for it, and gets
+ * device is refused 403 `role_forbidden` on anything `access.ts` does not list for it, 403
+ * `right_missing` for what needs a right it does not have, and gets
  * 404 for a path or query that names something of another machine (FB-83).
  */
 export function requireToken(gate: TokenGate) {
@@ -73,7 +84,12 @@ export function requireToken(gate: TokenGate) {
     request.deviceId = check.deviceId;
     request.deviceRole = role;
     if (role !== "core") return;
-    if (!coreMayCall(request.method, request.routeOptions.url ?? "")) throw forbidden();
+    const needed = coreAccess(request.method, request.routeOptions.url ?? "");
+    if (needed === "person") throw forbidden();
+    // FB-104: read from the store each time, so taking it back works at once.
+    if (needed === "core:projects" && !auth.hasRight(check.deviceId, "projects")) {
+      throw rightMissing(auth.rightsRequests.waiting(check.deviceId));
+    }
     const refused = foreignNamed(gate.foreign ?? NOTHING_FOREIGN, {
       ...(request.query as Record<string, unknown>),
       ...(request.params as Record<string, unknown>),

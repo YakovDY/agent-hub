@@ -44,6 +44,11 @@ export interface ForwardHandle {
   /** `session.seen`: the user saw a turn end here. */
   seen(sessionId: string, turnEndAt: string): void;
   /**
+   * Reports one project at once, so the core has it before the op that made it answers
+   * (FB-104). False when the protocol cannot carry it.
+   */
+  adoptProject(project: Project): boolean;
+  /**
    * Hands over at once the session the other hub just answered a command with (FB-83 R5), so
    * the core holds it before the op answers. Returns the id it was sent under; null when it
    * cannot be.
@@ -486,6 +491,14 @@ export function createForwarder(options: ForwardOptions = {}): Forwarder {
             },
           })
           .catch(() => {});
+      },
+      adoptProject(project) {
+        link.adoptProject(project);
+        // Not complete: it says nothing about the others.
+        const report = reportOf([project], false);
+        if (report.projects.length === 0) return false;
+        ctx.emit("projects.report", report);
+        return true;
       },
       adopt(raw) {
         const session = link.adoptSession(raw);

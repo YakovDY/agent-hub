@@ -18,6 +18,7 @@ import type { ConversationService } from "../domain/conversation.ts";
 import type { ConversationHub } from "../domain/conversation-hub.ts";
 import type { FolderRunner } from "../domain/folders-child.ts";
 import type { ProjectHistory } from "../domain/history.ts";
+import type { OwnInterface } from "../domain/interface-child.ts";
 import type { Metrics } from "../domain/metrics/index.ts";
 import type { Roster } from "../domain/roster.ts";
 import type { UploadService } from "../domain/uploads.ts";
@@ -44,8 +45,14 @@ import { registerEventsSocket, WS_MAX_PAYLOAD_BYTES, type WsTimings } from "./ev
 import { registerFoldersRoute } from "./folders-route.ts";
 import { registerHistoryRoute } from "./history-route.ts";
 import { installHostGuard } from "./host-guard.ts";
-import { type MachinesPort, registerMachinesRoutes } from "./machines-routes.ts";
+import {
+  type MachineProjectsPort,
+  type MachinesPort,
+  registerMachineProjectRoutes,
+  registerMachinesRoutes,
+} from "./machines-routes.ts";
 import { registerMetricsRoute } from "./metrics-route.ts";
+import { registerOwnInterface } from "./own-interface.ts";
 import { registerPairRequestRoutes } from "./pair-requests-routes.ts";
 import { registerProjectCommands } from "./project-commands.ts";
 import {
@@ -56,6 +63,7 @@ import {
 import type { PushSender } from "./push/sender.ts";
 import { registerPushRoutes } from "./push-routes.ts";
 import { type RemoteAccessPort, registerRemoteRoutes } from "./remote-routes.ts";
+import { registerRightsCommands } from "./rights-commands.ts";
 import { registerSessionCommands } from "./session-commands.ts";
 import { registerSessionCommandsRoute } from "./session-commands-route.ts";
 import { registerSnapshotRoute } from "./snapshot-route.ts";
@@ -77,6 +85,8 @@ export interface ApiContext {
   log: Logger;
   /** Built web client; when it has no `index.html`, non-`/api` paths answer 503. */
   webDist?: string;
+  /** FB-106: the folder of one's own interface; absent: none is set. */
+  ownInterface?: OwnInterface;
   db: Db;
   bus: EventBus;
   /** Codes, nonces, tokens, rate buckets, sockets and revocation (one object, AD-30). */
@@ -153,6 +163,8 @@ export interface ApiContext {
   updates?: UpdatesPort;
   /** FB-83: the machines (other hubs): `/machines*` and `machines.*`; absent: no route. */
   machines?: MachinesPort;
+  /** FB-104: folders and projects of another computer; absent: no route. */
+  machineProjects?: MachineProjectsPort;
 }
 
 export interface PushContext {
@@ -272,6 +284,7 @@ export async function buildApi(ctx: ApiContext): Promise<FastifyInstance> {
   registerDeviceRoutes(app, ctx);
   registerDeviceCommands(app, ctx);
   registerCommandOutcomesRoute(app, ctx);
+  registerRightsCommands(app, ctx);
   registerPairRequestRoutes(app, ctx);
   registerPushRoutes(app, ctx);
   registerSnapshotRoute(app, ctx);
@@ -289,6 +302,7 @@ export async function buildApi(ctx: ApiContext): Promise<FastifyInstance> {
   registerUpdatesRoutes(app, ctx);
   registerRemoteRoutes(app, ctx);
   registerMachinesRoutes(app, ctx);
+  registerMachineProjectRoutes(app, ctx);
   registerSessionContextRoute(app, ctx);
   registerHistoryRoute(app, ctx);
   registerConversationRoutes(app, ctx);
@@ -317,6 +331,8 @@ export async function buildApi(ctx: ApiContext): Promise<FastifyInstance> {
   } else {
     ctx.log.warn("web_not_built", {});
   }
+
+  await registerOwnInterface(app, ctx.ownInterface);
 
   app.setNotFoundHandler(async (request, reply) => {
     // Unrouted requests skip body parsing, so a streamed body (no declared length) is

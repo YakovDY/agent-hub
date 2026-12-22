@@ -137,6 +137,25 @@ describe("agent-hub-core boot (real process)", { timeout: 30_000 }, () => {
     rmSync(root, { recursive: true, force: true });
   });
 
+  it("serves one's own interface from config.json; an unusable folder never stops it (FB-106)", async () => {
+    const ui = join(root, "ui");
+    mkdirSync(home, { recursive: true });
+    writeFileSync(join(home, "config.json"), JSON.stringify({ interfaceDir: ui }));
+    const core = launch();
+    await waitForMeta(BASE_API + offset, core, 15_000);
+    const own = () => fetch(`http://localhost:${BASE_API + offset}/own/`);
+    expect((await own()).status).toBe(503);
+    await expect
+      .poll(() => readLogLines(home).map((line) => line.event), { timeout: 10_000 })
+      .toContain("interface_folder_unusable");
+    mkdirSync(ui);
+    writeFileSync(join(ui, "index.html"), "own page");
+    const page = await own();
+    expect(page.status).toBe(200);
+    expect(await page.text()).toBe("own page");
+    expect(await stop(core)).toBe(0);
+  });
+
   it("boots alone within 5 s on loopback with a migrated WAL store", async () => {
     const started = Date.now();
     const core = launch();
@@ -150,7 +169,7 @@ describe("agent-hub-core boot (real process)", { timeout: 30_000 }, () => {
       apiVersion: 1,
       minClientVersion: "0.1.0",
       coreVersion: corePackage.version,
-      features: ["core-link-1", "core-control-1"],
+      features: ["core-link-1", "core-control-1", "core-projects-1"],
     });
     expect(meta.epoch).toMatch(/^ep_[0-9A-HJKMNP-TV-Z]{26}$/);
 
@@ -198,7 +217,7 @@ describe("agent-hub-core boot (real process)", { timeout: 30_000 }, () => {
 
     const db = new Database(join(home, "hub.db"), { readOnly: true });
     try {
-      expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 30 });
+      expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 31 });
       expect(db.prepare("PRAGMA journal_mode").get()).toEqual({ journal_mode: "wal" });
       const tables = db
         .prepare(

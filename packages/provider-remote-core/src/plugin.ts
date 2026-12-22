@@ -13,7 +13,7 @@ import {
 } from "@agent-hub/contract/provider/v2";
 import { ANSWER_THERE, CODE_OFFLINE, createAttention, type MachineAttention } from "./attention.ts";
 import { offline } from "./call.ts";
-import { type Control, createControl, notSent } from "./control.ts";
+import { type Control, createControl } from "./control.ts";
 import {
   createForwarder,
   type Forwarder,
@@ -23,7 +23,9 @@ import {
 } from "./forward.ts";
 import { type LinkDeps, type LinkRecord, RemoteLink } from "./link.ts";
 import { mirrorDescription } from "./mirrored.ts";
+import { createProjects, type MachineProjectOps } from "./projects.ts";
 import { createReads, type Reads } from "./reads.ts";
+import { notSent } from "./send.ts";
 import { createSubagents, type MachineSubagents } from "./subagents.ts";
 import { createWatcher, type Watcher } from "./watch.ts";
 
@@ -63,6 +65,7 @@ export function createRemotePlugin(instance: string, deps: PluginDeps = {}): Pro
   let watcher: Watcher | null = null;
   let attention: MachineAttention | null = null;
   let subagents: MachineSubagents | null = null;
+  let projects: MachineProjectOps | null = null;
   let control: Control | null = null;
 
   /** A part that exists once the machine record came. */
@@ -141,6 +144,7 @@ export function createRemotePlugin(instance: string, deps: PluginDeps = {}): Pro
     subagents = createSubagents(made, ctx, forward);
     reads = createReads(made, ctx);
     watcher = createWatcher(made, ctx, reads);
+    projects = createProjects(made, forward);
     control = createControl(made, instance, forward);
     // Before the link is told `online` to the core, so it is offered nothing it would refuse.
     mirrorDescription(made, ctx, {
@@ -227,6 +231,9 @@ export function createRemotePlugin(instance: string, deps: PluginDeps = {}): Pro
       "session.contextDetail": (args) => part(reads).context(args),
       "attention.detail": (args) => part(attention).detail(args),
       "attention.answer": (args) => part(attention).answer(args),
+      "folders.list": (args) => part(projects).list(args),
+      "project.register": (args) => part(projects).register(args),
+      "rights.request": (args) => part(projects).requestRights(args),
       "subagent.ask": (args) => part(subagents).ask(args),
       "subagent.falseAlarm": (args) => part(subagents).falseAlarm(args),
       stop: () => {

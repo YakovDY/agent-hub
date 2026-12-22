@@ -8,6 +8,7 @@ import {
   baseNameAnyOs,
   EventTypes,
   PALETTE,
+  type Project,
   SLIME_SHAPES,
   type SlimeShape,
 } from "@agent-hub/contract";
@@ -28,6 +29,7 @@ import {
   rosterSessionIds,
   toWireProject,
   updateForeignFacts,
+  updateProject,
 } from "../store/projects.ts";
 import { foreignBaseName } from "./foreign-paths.ts";
 import { paletteIndexOf, pickPaletteIndex } from "./projects.ts";
@@ -112,6 +114,42 @@ function freeColor(db: Db, color: string): { color: string; paletteIndex: number
   const usage = paletteUsage(db);
   const free = usage[index] ? pickPaletteIndex(usage) : index;
   return { color: PALETTE[free] ?? color, paletteIndex: free };
+}
+
+/** What the user chose in the form for this hub's copy of a new project (FB-104). */
+export interface ChosenLook {
+  name?: string;
+  color?: string;
+  shape?: SlimeShape;
+}
+
+/**
+ * The project a machine just registered, with the user's choices on this hub's copy; what was not
+ * chosen keeps what the report gave it. Null: the report did not bring it.
+ */
+export function chooseForeignLook(
+  deps: ForeignProjectsDeps,
+  owner: string,
+  remoteId: string,
+  chosen: ChosenLook,
+): Project | null {
+  const known = getForeignProject(deps.db, owner, remoteId);
+  if (!known) return null;
+  if (Object.values(chosen).every((value) => value === undefined)) return toWireProject(known);
+  const row: ProjectRow = {
+    ...known,
+    name: chosen.name ?? known.name,
+    shape: chosen.shape ?? known.shape,
+    ...(chosen.color === undefined
+      ? {}
+      : { color: chosen.color, paletteIndex: paletteIndexOf(chosen.color) }),
+    updatedAt: deps.now(),
+  };
+  updateProject(deps.db, row);
+  deps.roster.settingsStale();
+  const project = toWireProject(row);
+  deps.bus.publish(EventTypes.projectUpdated, { project });
+  return project;
 }
 
 export function applyProjectsReport(

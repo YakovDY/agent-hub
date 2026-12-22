@@ -1,5 +1,6 @@
 import {
   CloseCodes,
+  type DeviceRight,
   type DeviceRole,
   ErrorCodes,
   EventTypes,
@@ -12,11 +13,12 @@ import type { EventBus } from "../../events/bus.ts";
 import type { Logger } from "../../log.ts";
 import { inTransaction } from "../../store/commands.ts";
 import type { Db } from "../../store/db.ts";
-import { deleteDevice, deviceRole } from "../../store/devices.ts";
+import { deleteDevice, deviceRole, hasDeviceRight } from "../../store/devices.ts";
 import { ApiError } from "../errors.ts";
 import { PairingCodes } from "./codes.ts";
 import { PairRequests } from "./pair-requests.ts";
 import { SourceBuckets, TokenBucket } from "./rate-limit.ts";
+import { RightsRequests } from "./rights-requests.ts";
 import { NonceStore, TokenStore } from "./tokens.ts";
 
 /** An authenticated event socket, as the registry sees it. */
@@ -128,6 +130,8 @@ export class AuthState {
   readonly tokens: TokenStore;
   /** FB-99: pair requests of other hubs, waiting for the user. */
   readonly pairRequests: PairRequests;
+  /** FB-104: rights that paired hubs asked for, in memory. */
+  readonly rightsRequests: RightsRequests;
   readonly limits: {
     pair: TokenBucket;
     auth: TokenBucket;
@@ -166,6 +170,7 @@ export class AuthState {
       ...(options.tokenTtlMs === undefined ? {} : { ttlMs: options.tokenTtlMs }),
     });
     this.pairRequests = new PairRequests({ now });
+    this.rightsRequests = new RightsRequests({ now });
     this.limits = {
       pair: new TokenBucket({ capacity: 10, now }),
       auth: new TokenBucket({ capacity: 30, now }),
@@ -183,6 +188,11 @@ export class AuthState {
   /** FB-83: the role of a paired device, from the store (a change applies at once). */
   roleOf(deviceId: string): DeviceRole | null {
     return deviceRole(this.db, deviceId);
+  }
+
+  /** FB-104: read from the store on every call. */
+  hasRight(deviceId: string, right: DeviceRight): boolean {
+    return hasDeviceRight(this.db, deviceId, right);
   }
 
   /**
@@ -238,6 +248,7 @@ export class AuthState {
    */
   afterDeviceDeleted(deviceId: string): void {
     this.tokens.dropDevice(deviceId);
+    this.rightsRequests.end(deviceId);
     this.nonces.dropDevice(deviceId);
     const closed = this.sockets.closeDevice(deviceId, CloseCodes.revoked, "device revoked");
     this.log.info("device_revoked", { deviceId, socketsClosed: closed });

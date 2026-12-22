@@ -6,11 +6,13 @@ import {
   type MachinePairing,
   PairRequestList,
   type PendingPairRequest,
+  type PendingRightsRequest,
   type ReadyFrame,
   type ResyncFrame,
 } from "@agent-hub/contract";
 import { useSyncExternalStore } from "react";
 import { ApiError } from "../api/client.ts";
+import { listDevices } from "../api/devices.ts";
 import {
   answerPairRequest,
   cancelMachinePairing,
@@ -20,6 +22,7 @@ import {
   reconnectMachine,
   removeMachine,
   renameMachine,
+  setDeviceRights,
 } from "../api/machines.ts";
 
 /** What the stores need from the app (fakes in tests). */
@@ -154,6 +157,8 @@ export class MachinesStore extends Store<MachinesState> {
 export interface PairRequestsState {
   /** Requests of other hubs waiting for this user, oldest first. */
   items: readonly PendingPairRequest[];
+  /** FB-104: paired hubs asking for one more right, oldest first. */
+  rights: readonly PendingRightsRequest[];
 }
 
 /** How often the core is asked again while a request shows. */
@@ -171,7 +176,7 @@ export class PairRequestsStore extends Store<PairRequestsState> {
   private timer: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
-    super({ items: [] });
+    super({ items: [], rights: [] });
   }
 
   start(deps: MachinesDeps): void {
@@ -182,7 +187,7 @@ export class PairRequestsStore extends Store<PairRequestsState> {
     const offEvent = deps.socket.onEvent((event) => {
       if (event.type !== EventTypes.pairRequestsChanged) return;
       const parsed = PairRequestList.safeParse(event.data);
-      if (parsed.success) this.take(parsed.data.items);
+      if (parsed.success) this.take(parsed.data);
     });
     this.off = () => {
       offControl();
@@ -195,7 +200,7 @@ export class PairRequestsStore extends Store<PairRequestsState> {
     this.off = null;
     this.deps = null;
     this.version += 1;
-    this.set({ items: [] });
+    this.set({ items: [], rights: [] });
     this.watch();
   }
 
@@ -203,16 +208,16 @@ export class PairRequestsStore extends Store<PairRequestsState> {
   private watch(): void {
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer =
-      this.deps === null || this.state.items.length === 0
+      this.deps === null || this.state.items.length + this.state.rights.length === 0
         ? null
         : setTimeout(() => void this.load(), PAIR_REQUESTS_POLL_MS);
   }
 
-  private take(items: readonly PendingPairRequest[]): void {
+  private take(list: PairRequestList): void {
     this.version += 1;
-    this.set({
-      items: [...items].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)),
-    });
+    const oldestFirst = <T extends { createdAt: string }>(all: readonly T[]): T[] =>
+      [...all].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+    this.set({ items: oldestFirst(list.items), rights: oldestFirst(list.rightsRequests ?? []) });
     this.watch();
   }
 
@@ -221,7 +226,7 @@ export class PairRequestsStore extends Store<PairRequestsState> {
     const at = this.version;
     try {
       const list = await this.deps.authed(getPairRequests);
-      if (at === this.version) this.take(list.items);
+      if (at === this.version) this.take(list);
     } catch {
       // A core without pairing, or no link: the event brings the list.
       this.watch();
@@ -231,12 +236,40 @@ export class PairRequestsStore extends Store<PairRequestsState> {
   /** Allow or decline. A request that is gone meanwhile leaves the list without an error. */
   async answer(requestId: string, accept: boolean): Promise<void> {
     if (this.deps === null) return;
+    // What the dialog of this request named: nothing else is granted.
+    const named = this.state.items.find((r) => r.requestId === requestId)?.rights;
     try {
-      await this.deps.authed((token) => answerPairRequest(token, requestId, accept));
+      await this.deps.authed((token) => answerPairRequest(token, requestId, accept, named));
     } catch (error) {
       if (!(error instanceof ApiError && error.code === "pair_request_not_found")) throw error;
     }
-    this.take(this.state.items.filter((r) => r.requestId !== requestId));
+    this.take({
+      items: this.state.items.filter((r) => r.requestId !== requestId),
+      rightsRequests: [...this.state.rights],
+    });
+  }
+
+  /**
+   * FB-104: allow adds what was asked to what the device has; decline writes back what it has,
+   * which ends the request.
+   */
+  async answerRights(request: PendingRightsRequest, accept: boolean): Promise<void> {
+    if (this.deps === null) return;
+    try {
+      await this.deps.authed(async (token) => {
+        const device = (await listDevices(token)).find((d) => d.deviceId === request.deviceId);
+        // Revoked meanwhile: there is nothing to answer.
+        if (!device) return;
+        const has = request.rights.filter((right) => device.rights?.includes(right));
+        await setDeviceRights(token, request.deviceId, accept ? request.rights : has);
+      });
+    } catch (error) {
+      if (!(error instanceof ApiError && error.code === "device_not_found")) throw error;
+    }
+    this.take({
+      items: [...this.state.items],
+      rightsRequests: this.state.rights.filter((r) => r.deviceId !== request.deviceId),
+    });
   }
 }
 

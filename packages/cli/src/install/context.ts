@@ -7,6 +7,11 @@ import { accessSync, constants, existsSync, readFileSync } from "node:fs";
 import { delimiter, isAbsolute, join, resolve } from "node:path";
 import type { WinAcl } from "@agent-hub/platform/acl";
 import type { FileGuard } from "@agent-hub/platform/fs";
+import {
+  INTERFACE_DIR_KEY,
+  type InterfaceGuards,
+  installDirOf,
+} from "@agent-hub/platform/interface-folder";
 import type { Ipc } from "@agent-hub/platform/ipc";
 import { detectLayout, type Layout, recordedPaths } from "@agent-hub/platform/layout";
 import { osKind } from "@agent-hub/platform/os";
@@ -296,4 +301,20 @@ export function readRemoteOrigin(paths: InstallPaths): string | null {
   } catch {
     return null;
   }
+}
+
+/** The raw `interfaceDir` of `config.json`; undefined when absent or the file is unusable. */
+export function readInterfaceDir(paths: InstallPaths): unknown {
+  try {
+    const parsed = JSON.parse(readFileSync(paths.config, "utf8")) as Record<string, unknown>;
+    return parsed[INTERFACE_DIR_KEY];
+  } catch {
+    return undefined;
+  }
+}
+
+/** What an interface folder may not be nor contain, as the core judges it (FB-106). */
+export function interfaceGuards(ctx: InstallContext): InterfaceGuards {
+  const { userHome, stateDir } = installPaths(ctx);
+  return { homeDir: userHome, stateDir, installDir: installDirOf(ctx.layout) };
 }

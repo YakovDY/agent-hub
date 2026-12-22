@@ -125,6 +125,10 @@ Plan and design: `_bmad-output/initiative-agent-hub-mvp/plan-fb-64-98-install-an
 - **Rehearsal** (`npm run release:rehearsal [-- --keep|--only a1,c]`, about 13 minutes, Docker): throwaway keys, five signed linux-arm64 versions, a container with a real systemd: install, update with a live session, two broken versions that return, settings consent, terminal update and rollback, a killed run, uninstall. Run it before a release that touches setup, update or the service.
 - **Following Claude Code** (`npm run agent:drift [-- --text|--offline|--record]`, no model turn, empty temporary profile): installed, tested and published versions, the changelog between them, and the shapes of SDK answers, hooks, transcript rows and `mcp` output against `packages/core/fixtures/shapes/`. The skill `hub-agent-drift` (`.claude/skills/`) walks through taking a new version over. `supported-versions.json` holds `minimum`, `testedUpTo`, `knownBad`; doctor fails below the minimum and only notes a newer version.
 
+## One's own interface (FB-106, 2026-12-22)
+
+`agent-hub interface set <built folder>`, then `agent-hub restart`: the hub opens that interface at `/own/`, and `/` leads there. `agent-hub interface show` gives the state and the addresses; `agent-hub interface reset` and a restart remove it; `/?ui=standard` brings one browser back to the standard interface, `/?ui=own` undoes that. Files are read on each request, so a rebuild needs only a page reload. Refused: the disk root, the home folder, the hub's state folder and what lies in it, its install, a folder that contains one of these, and a folder with `package.json`, `.git` or `node_modules`. `agent-hub doctor` checks the folder only when one is set.
+
 ## Another hub as a client, and the hub's own address (FB-83 R2a, FB-99, 2026-12-22)
 
 - **Roles.** A device is `person` (a browser or app of the user) or `core` (another hub). A `core` device has an allowlist in `packages/core/src/api/access.ts` that denies by default (`access.test.ts` fails for a new route, command or event nobody decided on) and gets nothing of another machine (`api/depth.ts`). `Meta.features` holds `core-link-1`.

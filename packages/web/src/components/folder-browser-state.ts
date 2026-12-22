@@ -3,7 +3,16 @@ import { ApiError, NetworkError } from "../api/client.ts";
 import { type PlainKey, t } from "../i18n/uk.ts";
 
 /** FB-97: the folder browser's state as pure steps, so the rules need no DOM. */
-export type BrowserFailure = "unreadable" | "missing" | "oldCore" | "network" | "generic";
+export type BrowserFailure =
+  | "unreadable"
+  | "missing"
+  | "oldCore"
+  | "network"
+  | "generic"
+  // FB-104: browsing another computer.
+  | "noRight"
+  | "away"
+  | "outdated";
 
 export interface BrowserState {
   /** The last folder shown; stays visible (dimmed) while the next one loads. */
@@ -48,6 +57,10 @@ export function browserReducer(state: BrowserState, action: BrowserAction): Brow
 export function classifyFailure(error: unknown): BrowserFailure {
   if (error instanceof NetworkError) return "network";
   if (error instanceof ApiError) {
+    if (error.code === "right_missing") return "noRight";
+    if (error.code === "machine_unreachable") return "away";
+    if (error.code === "machine_outdated") return "outdated";
+    if (error.code === "machine_not_found" || error.code === "hub_outdated") return "generic";
     if (error.code === "path_not_readable") return "unreadable";
     if (
       error.code === "path_not_found" ||
@@ -72,6 +85,9 @@ export const FAILURE_TEXT: Record<BrowserFailure, PlainKey> = {
   oldCore: "folders.oldCore",
   network: "errors.networkDown",
   generic: "errors.generic",
+  noRight: "errors.project.right_missing",
+  away: "errors.project.machine_unreachable",
+  outdated: "errors.project.machine_outdated",
 };
 
 /** The quiet word at a folder that cannot be a project; none for an `ok` folder. */

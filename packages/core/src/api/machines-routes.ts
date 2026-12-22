@@ -6,16 +6,23 @@
  */
 import {
   CommandNames,
+  ErrorCodes,
+  type FolderListing,
+  MachineId,
   MachinesCancelPairing,
   MachinesPair,
   MachinesReconnect,
+  MachinesRegisterProject,
   MachinesRemove,
   MachinesRename,
+  MachinesRequestRights,
 } from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
+import type { MachineProjects } from "../domain/machine-projects.ts";
 import type { Machines } from "../domain/machines.ts";
 import { MachineError } from "../domain/machines-client.ts";
 import { accepted, type CommandOutcome, registerAsyncCommand, rejected } from "./commands.ts";
+import { ApiError } from "./errors.ts";
 import { requireToken } from "./request-auth.ts";
 import type { ApiContext } from "./server.ts";
 
@@ -24,6 +31,8 @@ export type MachinesPort = Pick<
   "list" | "discover" | "pair" | "cancelPairing" | "rename" | "reconnect" | "remove"
 >;
 
+export type MachineProjectsPort = Pick<MachineProjects, "folders" | "register" | "requestRights">;
+
 async function outcome(
   commandId: string,
   run: () => Record<string, unknown> | Promise<Record<string, unknown>>,
@@ -31,6 +40,10 @@ async function outcome(
   try {
     return accepted(commandId, await run());
   } catch (error) {
+    // The provider gateway answers with the API's own errors (FB-104).
+    if (error instanceof ApiError) {
+      return rejected(commandId, error.statusCode, error.code, error.message, error.details);
+    }
     if (!(error instanceof MachineError)) throw error;
     return rejected(commandId, error.httpStatus, error.code, error.message, error.details);
   }
@@ -73,5 +86,63 @@ export function registerMachinesRoutes(app: FastifyInstance, ctx: ApiContext): v
     name: CommandNames.machinesRemove,
     schema: MachinesRemove,
     run: (body) => outcome(body.commandId, () => machines.remove(body.id)),
+  });
+}
+
+/**
+ * FB-104: the folders and projects of another computer, for a person's device only. Routes of
+ * their own: an older route would ignore an extra parameter and answer for this computer.
+ */
+export function registerMachineProjectRoutes(app: FastifyInstance, ctx: ApiContext): void {
+  const projects = ctx.machineProjects;
+  if (!projects) return;
+
+  app.get<{ Params: { id: string } }>(
+    "/api/v1/machines/:id/folders",
+    { onRequest: requireToken(ctx) },
+    async (request): Promise<FolderListing> => {
+      const { path, hidden } = request.query as { path?: string | string[]; hidden?: string };
+      const id = MachineId.safeParse(request.params.id);
+      if (!id.success) {
+        throw new ApiError(404, ErrorCodes.machineNotFound, "Unknown machine.");
+      }
+      if (path !== undefined && (typeof path !== "string" || path.length > 4096)) {
+        throw new ApiError(400, ErrorCodes.badRequest, "Invalid path.");
+      }
+      try {
+        const listing = await projects.folders(id.data, {
+          ...(path === undefined ? {} : { path }),
+          hidden: hidden === "1",
+        });
+        ctx.log.info("machine_folders_listed", { result: "ok", count: listing.folders.length });
+        return listing;
+      } catch (error) {
+        const known = error instanceof MachineError || error instanceof ApiError;
+        ctx.log.info("machine_folders_listed", {
+          result: known ? error.code : "internal",
+          count: 0,
+        });
+        if (error instanceof MachineError) {
+          throw new ApiError(error.httpStatus, error.code, error.message, error.details);
+        }
+        throw error;
+      }
+    },
+  );
+
+  registerAsyncCommand(app, ctx, {
+    name: CommandNames.machinesRegisterProject,
+    schema: MachinesRegisterProject,
+    run: (body) =>
+      outcome(body.commandId, async () => ({ project: await projects.register(body) })),
+  });
+  registerAsyncCommand(app, ctx, {
+    name: CommandNames.machinesRequestRights,
+    schema: MachinesRequestRights,
+    run: (body) =>
+      outcome(body.commandId, async () => {
+        await projects.requestRights(body.id, body.rights);
+        return {};
+      }),
   });
 }

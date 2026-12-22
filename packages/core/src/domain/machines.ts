@@ -213,6 +213,7 @@ export class Machines {
       lastSeenAt: status?.lastSeenAt ?? null,
       version: status?.version ?? null,
       os: status?.os ?? null,
+      ...(status?.features ? { features: status.features } : {}),
     };
   }
 

@@ -5355,6 +5355,52 @@ a.row-action:hover {
 
 /* ---------- Project path and folder browser (FB-96, FB-97) ---------- */
 
+/* FB-104: the computer of a new project; names wrap, never cut. */
+.computers {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.form .computers .computer {
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.computer input {
+  flex: none;
+  width: auto;
+}
+
+.computer > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.computer-why {
+  display: block;
+}
+
+.right-missing {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+}
+
+.right-missing p {
+  margin: 0;
+}
+
+.rights-who {
+  overflow-wrap: anywhere;
+}
+
 .path-field {
   display: grid;
   gap: var(--space-1);

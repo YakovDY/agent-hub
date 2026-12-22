@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, posix, win32 } from "node:path";
 import { RemoteOrigin, UPLOAD_LIMITS } from "@agent-hub/contract";
+import { parseInterfaceDir } from "@agent-hub/platform/interface-folder";
 import { resolveProgram } from "@agent-hub/platform/paths";
 import { z } from "zod";
 import { CLAUDE_LEGACY_KEYS, CLAUDE_PACKAGE, UPDATE_SOURCE } from "./config-defaults.ts";
@@ -77,6 +78,9 @@ export const ConfigFile = z.object({
     maxTotalBytes: UPLOAD_LIMITS.totalBytes,
   }),
   updates: UpdatesConfig.default({ auto: true, source: UPDATE_SOURCE }),
+  // FB-106: the folder of one's own interface. Any value parses: a wrong one means none, never a
+  // `ConfigError`, which would stop the core.
+  interfaceDir: z.unknown().optional(),
   allowedHosts: z.array(z.string().min(1)).default([]),
   // FB-49: `2` = the explicit form (providers as written); absent = legacy (Claude lifted in).
   configVersion: z.union([z.literal(1), z.literal(2)]).optional(),
@@ -145,7 +149,9 @@ export const ConfigFile = z.object({
 export const WATCHDOG_FLAG_MAX_MS = 580000;
 
 /** Effective config: ports include `AGENT_HUB_PORT_OFFSET`, paths are absolute. */
-export interface Config extends Omit<z.output<typeof ConfigFile>, "claudeBin"> {
+export interface Config extends Omit<z.output<typeof ConfigFile>, "claudeBin" | "interfaceDir"> {
+  /** FB-106: absolute path, or null: no interface of one's own. */
+  interfaceDir: string | null;
   /** Absolute path, or the bare name `claude` to be found on `PATH`. */
   claudeBin: string;
 }
@@ -164,6 +170,8 @@ export interface LoadedConfig {
   config: Config;
   /** Keys present in the file that this version does not know (dotted paths). */
   unknownKeys: string[];
+  /** FB-106: why the written `interfaceDir` means none (for the log); absent when it is fine. */
+  interfaceDirProblem?: string;
 }
 
 const NESTED: Record<string, z.ZodObject> = {
@@ -308,9 +316,11 @@ export function parseConfig(raw: unknown, portOffset: number): LoadedConfig {
     throw new ConfigError("hookPort", "port plus AGENT_HUB_PORT_OFFSET > 65535");
   }
   const { providers, providerOptions } = effectiveProviders(raw as Record<string, unknown>, file);
+  const own = parseInterfaceDir(file.interfaceDir);
   return {
     config: {
       ...file,
+      interfaceDir: own.dir,
       providers,
       providerOptions,
       apiPort,
@@ -320,6 +330,7 @@ export function parseConfig(raw: unknown, portOffset: number): LoadedConfig {
       swttch: { ...file.swttch, registryDir: expandHome(file.swttch.registryDir) },
     },
     unknownKeys: findUnknownKeys(raw as Record<string, unknown>),
+    ...(own.problem === null ? {} : { interfaceDirProblem: own.problem }),
   };
 }
 

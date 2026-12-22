@@ -52,6 +52,8 @@ import {
   MachinesRemoveAccepted,
   MachinesRename,
   MachinesRenameAccepted,
+  MachinesRequestRights,
+  MachinesRequestRightsAccepted,
   ProjectsRegister,
   ProjectsRegisterAccepted,
   ProjectsRemove,
@@ -325,6 +327,8 @@ export {
   MachinesRemoveAccepted,
   MachinesRename,
   MachinesRenameAccepted,
+  MachinesRequestRights,
+  MachinesRequestRightsAccepted,
   MessageAttachments,
   ProjectsRegister,
   ProjectsRegisterAccepted,
@@ -877,6 +881,8 @@ export const v1Schemas = {
   DevicesSetRightsAccepted,
   MachinesRegisterProject,
   MachinesRegisterProjectAccepted,
+  MachinesRequestRights,
+  MachinesRequestRightsAccepted,
 };
 export { type ResolvedQuestion, resolveQuestion } from "./question-answers.ts";
 export {

@@ -60,8 +60,8 @@ describe("owner routing (FB-83, AD-119)", () => {
       // The column, and the wire.
       "core/src/store/projects.ts": 9,
       "core/src/store/sessions.ts": 5,
-      // Claude's ports, all filled from `localRoot`.
-      "provider-claude/src/wiring.ts": 3,
+      // Claude's ports, filled from `localRoot` or `roots()`, which leaves machines' out.
+      "provider-claude/src/wiring.ts": 4,
     });
   });
 
@@ -112,6 +112,8 @@ describe("owner routing (FB-83, AD-119)", () => {
       // Local registration and browsing.
       "core/src/domain/folders.ts": 8,
       "core/src/domain/projects.ts": 7,
+      // The user's own interface: its path comes from this computer's config.json only (FB-106).
+      "core/src/domain/interface-run.ts": 1,
       // Never asked for a machine's session (`Roster` places it by the reported project).
       "core/src/domain/membership.ts": 7,
       // Markers are matched in `projects()` of the runtime, which holds local projects only.

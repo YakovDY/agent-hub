@@ -2,7 +2,7 @@
 // Navigations are network-first with the cached shell as offline fallback; other same-origin
 // GETs (hashed build assets, icons, manifest) are cache-first and cached on first use.
 
-const CACHE = "agent-hub-shell-v2";
+const CACHE = "agent-hub-shell-v3";
 const SHELL = [
   "/",
   "/m/",
@@ -15,6 +15,11 @@ const SHELL = [
 
 function isApi(url) {
   return url.pathname === "/api" || url.pathname.startsWith("/api/");
+}
+
+// FB-106: the user's own interface is never cached or answered by this worker.
+function isOwn(url) {
+  return url.pathname === "/own" || url.pathname.startsWith("/own/");
 }
 
 function isPhone(url) {
@@ -45,7 +50,7 @@ self.addEventListener("fetch", (event) => {
   const request = event.request;
   if (request.method !== "GET") return;
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin || isApi(url)) return; // straight to the network
+  if (url.origin !== self.location.origin || isApi(url) || isOwn(url)) return; // to the network
 
   if (request.mode === "navigate") {
     // The phone entry (`/m`, `/m/…`) has its own shell; everything else is the desktop one.

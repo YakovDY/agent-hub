@@ -9,6 +9,7 @@
  */
 import { doctorCommand } from "./commands/doctor.ts";
 import { installCommand } from "./commands/install.ts";
+import { interfaceCommand } from "./commands/interface.ts";
 import { pairCommand } from "./commands/pair.ts";
 import { remoteCommand } from "./commands/remote.ts";
 import { restartCommand } from "./commands/restart.ts";
@@ -39,6 +40,9 @@ Commands:
   remote     set-origin <https-url>   Save the tunnel's HTTPS origin in config.json
              (takes effect on the next core restart)
              setup   Print the steps and commands to set up the Tailscale tunnel
+  interface  [show] | set <folder> | reset
+             Show your own interface at /own/ instead of the standard one
+             (takes effect on the next core restart)
   restart    Restart the core through its service (all session agents keep running)
   status     Show the running core's version, epoch, ports, counts and health
   doctor     Check the connected providers and the install
@@ -64,6 +68,9 @@ export async function run(
     return statusCommand(io, undefined, ctx?.ipc, ctx ?? defaultInstallContext());
   if (command === "restart") return restartCommand(rest, io, ctx ?? defaultInstallContext());
   if (command === "remote") return remoteCommand(rest, io, ctx ?? defaultInstallContext());
+  if (command === "interface") {
+    return interfaceCommand(rest, io, ctx ?? defaultInstallContext());
+  }
   if (command === "install") return installCommand(rest, io, ctx ?? defaultInstallContext());
   if (command === "setup") return setupCommand(rest, io, ctx ?? defaultInstallContext());
   if (command === "update") return updateCommand(rest, io, ctx ?? defaultInstallContext());

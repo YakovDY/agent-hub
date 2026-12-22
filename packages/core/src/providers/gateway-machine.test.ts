@@ -58,6 +58,18 @@ describe("ProviderGateway: a machine's control op", () => {
     expect(await answer("session.message", unsent)).toEqual([502, "machine_unreachable"]);
   });
 
+  it("passes that computer's 403 on as the refusal it is, a sign-in code never (FB-104)", async () => {
+    const refusal = (code: string) =>
+      new ProviderCallError("refused", undefined, { details: { status: 403, code } });
+    for (const op of CONTROL) {
+      expect(await answer(op, refusal("role_forbidden"))).toEqual([403, "role_forbidden"]);
+    }
+    expect(await answer("session.message", refusal("device_unknown"))).toEqual([
+      502,
+      "channel_failed",
+    ]);
+  });
+
   it("leaves reads, this computer's providers and a plugin's own refusals as they were", async () => {
     const timeout = new ProviderCallError("timeout");
     expect(await answer("history.list", timeout)).toEqual([502, "channel_failed"]);
