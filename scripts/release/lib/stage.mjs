@@ -54,6 +54,24 @@ const KIT_FILES = [
   "client/types/client/index.d.ts",
 ];
 
+/**
+ * The invented agents of `agent-hub interface try` (FB-106): the reference plugin and its fake
+ * agent, outside `node_modules` so that nothing takes them for a plugin of the hub and Node can
+ * run them as TypeScript.
+ */
+export const DEMO_DIR = "interface-try-invented-agents";
+const DEMO_FILES = ["plugin.ts", "fake-agent.ts"];
+
+function copyDemo(repo, to) {
+  mkdirSync(to, { recursive: true });
+  for (const file of DEMO_FILES) {
+    const from = join(repo, "examples", "provider-reference", file);
+    if (!existsSync(from)) throw new Error(`examples/provider-reference/${file} is missing`);
+    copyFileSync(from, join(to, file));
+    chmodSync(join(to, file), 0o644);
+  }
+}
+
 /** Copies the built kit as it is, after a check that it is whole and of this version. */
 function copyKit(from, to, version) {
   for (const file of KIT_FILES) {
@@ -130,7 +148,8 @@ function allLicenses(dirs) {
  * Builds `<root>/<version>/` for `platform`. `depsDir` holds `node_modules` with the
  * production dependencies; `node` is `{binary, license, version}`; `licenseDirs` are further
  * `node_modules` folders whose packages are compiled in (the web client's), licences only.
- * `kitDir` holds the built start kit of this version, copied to `interface-kit/`. The Agent SDK is
+ * `kitDir` holds the built start kit of this version, copied to `interface-kit/`; the invented
+ * agents of `interface try` go to `DEMO_DIR`. The Agent SDK is
  * left out (FB-105): `bundle.json` pins the version and hash that the user's computer fetches from
  * npm.
  */
@@ -177,6 +196,7 @@ export function stageVersion({
 
   if (!kitDir) throw new Error("no start kit to put in the bundle");
   copyKit(kitDir, join(out, KIT_DIR), version);
+  copyDemo(repo, join(out, DEMO_DIR));
 
   writeFileSync(
     join(out, "bundle.json"),

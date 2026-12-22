@@ -2,7 +2,8 @@
  * FB-106: the example interface in a real browser. Builds the start kit, lets a temporary core
  * serve its `site/` at `/own/` with the real CSP, and works it by clicks in headless Chrome:
  * pairing, an approval, a message, a lost answer, the core going away, and the way back to the
- * standard interface. No real `claude`. Needs `npm run build` first.
+ * standard interface. Then the same example on the hub of `agent-hub interface try`, worked by its
+ * triggers. No real `claude`. Needs `npm run build` first.
  *
  *   npm run interface:smoke [-- --shots <dir>]   pictures of the page: light, dark, 390 px
  *
@@ -385,6 +386,63 @@ async function main(chrome: string): Promise<void> {
     await go("/");
     await sees("reset", `location.pathname !== "/own/"`);
     step("a broken folder, and reset");
+
+    // `agent-hub interface try`: the example on its throwaway hub, driven by the triggers.
+    const stand = spawn(
+      process.execPath,
+      [join(REPO_ROOT, "packages", "cli", "dist", "main.js"), "interface", "try", site],
+      { env: { ...process.env, HOME: work, AGENT_HUB_HOME: join(work, "no-hub") } },
+    );
+    const gone = new Promise((resolve) => stand.once("exit", resolve));
+    try {
+      let printed = "";
+      stand.stdout.on("data", (chunk) => {
+        printed += String(chunk);
+      });
+      const control = await until("interface try", () =>
+        printed.includes("Ctrl+C")
+          ? printed.match(/http:\/\/127\.0\.0\.1:\d+\/[0-9a-f]+/)?.[0]
+          : undefined,
+      );
+      const call = async (name: string, headers: Record<string, string> = {}) => {
+        const answer = await fetch(`${control}/${name}`, { headers });
+        return { status: answer.status, text: await answer.text() };
+      };
+      const own = printed.match(/http:\/\/localhost:\d+\/own\/#code=\S+/)?.[0];
+      if (!own) throw new Error("interface try printed no pairing link");
+      await cdp.send("Page.navigate", { url: own });
+      await says("#connection", "live");
+      await says("#waiting", "npm test -- cart");
+      await call("question");
+      await says("#waiting", "Asks a question");
+      await call("finish");
+      await says("#waiting", "finished, not read");
+      await call("alert");
+      await says("#waiting", "the last turn failed");
+      await press("Allow", "#waiting");
+      await until("the answer in the log", async () =>
+        (await call("log")).text.includes('"behavior":"allow"'),
+      );
+      const foreign = await call("code", { origin: "http://evil.example" });
+      if (foreign.status !== 403) throw new Error("the control address answered a web page");
+      await press("Fix the cart total");
+      await says("#items", "discount is applied");
+      await call("lost");
+      await type("#text", "Run them again.");
+      await press("Send", "#composer");
+      await says("#composer-note", "may have arrived");
+      await call("lost/off");
+      await press("Ask the hub again");
+      await says("#composer-note", "Sent.");
+      await call("restart");
+      await says("#connection", "live", 45_000);
+      // The one refused WebSocket of a restart is the browser's own log, not an error of the page.
+      await noErrors("interface try");
+      step("interface try: its triggers, a lost answer, a restart");
+    } finally {
+      stand.kill("SIGINT");
+      await gone;
+    }
   } finally {
     await browser.close();
     await core.dispose();

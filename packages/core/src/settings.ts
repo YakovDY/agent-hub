@@ -10,6 +10,11 @@ export interface Settings {
   /** `AGENT_HUB_DEV=1`: dev-only behaviour (e.g. debug routes in later stories). */
   dev: boolean;
   /**
+   * `AGENT_HUB_THROWAWAY=1`: the hub of `agent-hub interface try` (FB-106). It never touches the
+   * computer's install or Tailscale, and it can be told to lose answers.
+   */
+  throwaway: boolean;
+  /**
    * Dev record mode: `AGENT_HUB_HOOK_RECORD_DIR` (absolute), honoured only with
    * `AGENT_HUB_DEV=1`; null otherwise.
    */
@@ -71,7 +76,7 @@ export function readSettings(env: NodeJS.ProcessEnv = process.env): Settings {
   const hookRecordDir =
     dev && rawRecord !== undefined && rawRecord !== "" ? resolve(expandHome(rawRecord)) : null;
 
-  return { home, portOffset, dev, hookRecordDir };
+  return { home, portOffset, dev, throwaway: env.AGENT_HUB_THROWAWAY === "1", hookRecordDir };
 }
 
 export function homePaths(home: string): HomePaths {

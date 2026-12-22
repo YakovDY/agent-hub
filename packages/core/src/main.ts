@@ -35,6 +35,7 @@ import { buildAdmin } from "./api/admin.ts";
 import { type AdminListener, listenAdmin } from "./api/admin-listen.ts";
 import { type AuthState, createAuthState } from "./api/auth/state.ts";
 import { foreignFrom } from "./api/depth.ts";
+import { installLoseAnswers } from "./api/lose-answers.ts";
 import { endpointProblem } from "./api/push/endpoint.ts";
 import { PushSender, realTimers, webPushSend } from "./api/push/sender.ts";
 import { ensureVapid } from "./api/push/vapid.ts";
@@ -795,6 +796,7 @@ async function boot(): Promise<Running> {
     ownOrigin: () => remoteOrigin,
     deviceName: hostname().slice(0, 64) || "agent-hub",
     tailscale: () => {
+      if (settings.throwaway) return null;
       const bin = findTailscaleBin(process.env.PATH);
       return bin === null ? null : tailscaleExecFor(bin);
     },
@@ -1022,7 +1024,8 @@ async function boot(): Promise<Running> {
   // the offer, and a detached `update-run` of the new version does the switch.
   const layout = detectLayout(import.meta.url);
   let launching = 0;
-  const bundle = layout.kind === "bundle" ? layout : null;
+  // A throwaway hub runs from the real install and must not update or roll it back.
+  const bundle = layout.kind === "bundle" && !settings.throwaway ? layout : null;
   const updatePorts = bundle ? bundlePorts({ layout: bundle, stateDir: paths.home }) : null;
   const updates = new UpdateService({
     version: info.coreVersion,
@@ -1187,6 +1190,7 @@ async function boot(): Promise<Running> {
     configPath: paths.config,
     taken: takenPortStore(db),
     log,
+    ...(settings.throwaway ? { cli: () => null } : {}),
   });
   // One control port for the API's steer commands and the watchdog's status ask (FB-49 P6b).
   const plainControl = gatewayControl({
@@ -1339,6 +1343,7 @@ async function boot(): Promise<Running> {
     removeLock(paths.lock, lock);
     throw new BootExit(ExitCode.fatal);
   }
+  const loseAnswers = settings.throwaway ? installLoseAnswers(api.server) : undefined;
   const admin = buildAdmin({
     meta: () => meta,
     log,
@@ -1354,6 +1359,7 @@ async function boot(): Promise<Running> {
     // FB-49 runtime: `GET /admin/v1/providers`.
     providers: () => ({ providers: runtime.adminInfo() }),
     onClockJump: (ms) => wake.injectJump(ms),
+    ...(loseAnswers ? { loseAnswers } : {}),
     census: () => claude.census(),
     shutdown: {
       ready: () => requestStop !== null,
@@ -1392,7 +1398,9 @@ async function boot(): Promise<Running> {
     removeLock(paths.lock, lock);
     throw new BootExit(ExitCode.fatal);
   }
-  remoteMonitor.start();
+  if (!settings.throwaway) remoteMonitor.start();
+  // A throwaway hub does not outlive the command that started it, however that one ended.
+  else process.stdin.on("end", () => process.kill(process.pid, "SIGTERM")).resume();
   updates.start();
 
   // Step: schedulers (retention, roster sweep, metrics flush and load sampler, Swttch registry,

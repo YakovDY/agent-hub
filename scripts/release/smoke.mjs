@@ -2,7 +2,7 @@
 // node scripts/release/smoke.mjs <archive or folder>: unpack, fetch the Agent SDK the bundle pins
 // with its own Node from the npm registry (needs a network, FB-105), load the session host, start
 // the core from it on a throwaway state folder and a free port offset, check /api/meta, the web
-// client, `agent-hub --help` and the start kit (`interface create`, `set`, `/own/`), stop it. For
+// client, `agent-hub --help` and the start kit (`interface create`, `set`, `/own/`, `try`), stop it. For
 // the host's own platform. The copy is laid out as an install: `<work>/install/versions/<version>`.
 import { spawn, spawnSync } from "node:child_process";
 import {
@@ -167,6 +167,34 @@ export async function smoke(source) {
         r.status === 0,
         r.status === 0 ? "" : (r.stderr || r.stdout).trim().slice(-400),
       );
+    }
+
+    // `interface try`: its own throwaway hub and invented agents, from the bundle alone.
+    const stand = spawn(
+      exe,
+      [join(pkg("cli"), "bin", "agent-hub.mjs"), "interface", "try", join(own, "site")],
+      { env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true },
+    );
+    const standGone = new Promise((done) => stand.once("exit", done));
+    let printed = "";
+    for (const stream of [stand.stdout, stand.stderr]) {
+      stream.on("data", (d) => {
+        printed += d;
+      });
+    }
+    try {
+      for (let i = 0; i < 300 && !printed.includes("Ctrl+C") && stand.exitCode === null; i++) {
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      const control = /http:\/\/127\.0\.0\.1:\d+\/[0-9a-f]+/.exec(printed)?.[0];
+      const local = /http:\/\/localhost:\d+(?=\/own\/)/.exec(printed)?.[0];
+      check("interface try starts", Boolean(control && local), printed.slice(-400));
+      const asked = await (await fetch(`${control}/request`)).text();
+      const shown = await fetch(`${local.replace("localhost", "127.0.0.1")}/own/`);
+      check("interface try serves and triggers", shown.ok && asked.includes("asks"), asked.trim());
+    } finally {
+      stand.kill("SIGINT");
+      await standGone;
     }
 
     core = spawn(exe, [join(pkg("core"), "dist", "main.js")], {

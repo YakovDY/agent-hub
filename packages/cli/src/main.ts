@@ -44,6 +44,7 @@ Commands:
              Show your own interface at /own/ instead of the standard one
              (takes effect on the next core restart)
              create <folder>   Write a start of your own interface into an empty folder
+             try <folder> [--port <n>]   Show it from a throwaway hub with invented agents
   restart    Restart the core through its service (all session agents keep running)
   status     Show the running core's version, epoch, ports, counts and health
   doctor     Check the connected providers and the install

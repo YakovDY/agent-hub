@@ -155,6 +155,26 @@ describe("the start kit in a bundle", () => {
   });
 });
 
+describe("the invented agents of `interface try` in a bundle", () => {
+  it("are the two files, outside node_modules, and must be there", () => {
+    const out = stage();
+    const demo = walk(out)
+      .map((i) => i.rel)
+      .filter((rel) => rel.startsWith("interface-try"));
+    expect(demo.sort()).toEqual([
+      "interface-try-invented-agents",
+      "interface-try-invented-agents/fake-agent.ts",
+      "interface-try-invented-agents/plugin.ts",
+    ]);
+    const { repo } = fakeRepo();
+    track(repo);
+    rmSync(join(repo, "examples/provider-reference/fake-agent.ts"));
+    expect(() => stage("linux-x64", fakeDeps().deps, { repo })).toThrow(
+      /fake-agent\.ts is missing/,
+    );
+  });
+});
+
 describe("what a bundle cannot carry", () => {
   it("refuses the SDK's platform package and a second copy of the SDK", () => {
     for (const path of [

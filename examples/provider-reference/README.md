@@ -37,6 +37,7 @@ The second line needs `npm run build` first. It starts a real core and no real a
 
 ## Do not break
 
+- `plugin.ts` and `fake-agent.ts` are also the invented agents of `agent-hub interface try`: a release copies these two files, so they import nothing else of this folder or of the repository.
 - The end-to-end tests, the memory check and the session guard's test depend on this plugin and on the commands of the fake agent.
 - Everything new in the protocol gets an example here.
 - It imports only `@agent-hub/contract`.

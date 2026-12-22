@@ -1,9 +1,10 @@
 /**
- * `agent-hub interface show | set <folder> | reset | create <folder>` (FB-106): the folder of
+ * `agent-hub interface show | set <folder> | reset | create <folder> | try <folder>` (FB-106): the folder of
  * one's own interface, which the core serves at `/own/` without sign-in. Only `interfaceDir` of
  * `config.json` is written, atomically, keeping every other key; the core reads it at start. There
  * is no API for it on purpose: setting it needs the computer itself. `create` only copies the start
- * kit that was built with this install; it needs no network and writes over nothing.
+ * kit that was built with this install; it needs no network and writes over nothing. `try` is in
+ * `interface-try.ts`.
  */
 import { constants, copyFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -28,8 +29,11 @@ import {
 import { readManifest } from "../install/manifest.ts";
 import { restartCommands } from "../install/service.ts";
 import { Exit, type Io } from "../io.ts";
+import { isTryPort, tryInterface } from "./interface-try.ts";
 
-const USAGE = "usage: agent-hub interface [show] | set <folder> | reset | create <folder>\n";
+const USAGE =
+  "usage: agent-hub interface [show] | set <folder> | reset | create <folder> | " +
+  "try <folder> [--port <n>]\n";
 
 export const INTERFACE_WARNING =
   "Whoever can write to this folder, agents included, acts in the hub with your rights.";
@@ -49,6 +53,12 @@ export async function interfaceCommand(
     if (sub === "reset" && folder === undefined) return await reset(io, ctx, paths);
     if (sub === "create" && folder !== undefined && folder !== "" && extra.length === 0) {
       return create(folder, io, ctx);
+    }
+    if (sub === "try" && folder !== undefined && folder !== "") {
+      const port = extra.length === 0 ? null : Number(extra[1]);
+      if (extra.length === 0 || (extra.length === 2 && extra[0] === "--port" && isTryPort(port))) {
+        return await tryInterface(folder, port, io, ctx);
+      }
     }
   } catch (error) {
     io.err(`agent-hub interface ${sub}: ${error instanceof Error ? error.message : error}\n`);
@@ -171,6 +181,8 @@ function create(folder: string, io: Io, ctx: InstallContext): Exit {
       `The start of your own interface is in ${dir}; read its README.md.`,
       "To show it, run:",
       `  agent-hub interface set "${join(dir, "site")}"`,
+      "To try it first with invented agents:",
+      `  agent-hub interface try "${join(dir, "site")}"`,
       "",
     ].join("\n"),
   );

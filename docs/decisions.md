@@ -2,6 +2,14 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-22 — FB-106: `agent-hub interface try`
+
+After a trial in which an agent with only the kit built another interface, trying it needed a hand-written stand.
+
+- **A second core, not a fake library.** `try` runs the real core with the reference plugin and its fake agent, on its own temporary home and free ports. A release carries the two files in `interface-try-invented-agents/`, outside `node_modules`.
+- **`AGENT_HUB_THROWAWAY=1`** tells that core to stay away from the computer: no update or rollback (it runs from the real install's folder), no Tailscale command. It also adds the admin route that loses command answers, for the lost-answer drill.
+- **Triggers** are lines in the terminal and GETs on a second loopback port with a random path; a request with `Origin` or a browser's `Sec-Fetch-Site` other than `none` is refused.
+
 ## 2026-12-22 — FB-106 S6 and S7: the library's last pieces, the guide
 
 - **One word for what to show.** `hub.view` (`loading`, `pair`, `offline`, `failed`, `data`) joins `auth` and `roster`; `hub.subscribe` now tells of every change. `roster.state.loaded` tells an empty list from an unread one. The library derives both; the stores our web client uses are unchanged.

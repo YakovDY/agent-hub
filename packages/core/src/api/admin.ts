@@ -31,6 +31,8 @@ export interface AdminContext {
   dev?: boolean;
   /** `POST /admin/v1/debug/clock-jump`: fakes a wall-clock jump of `ms` for wake detection. */
   onClockJump?: (ms: number) => void;
+  /** `POST /admin/v1/debug/lose-answers` of a throwaway hub; the route is 404 without it. */
+  loseAnswers?: (seconds: number) => void;
   /** `GET /admin/v1/census` for doctor (AD-35); the route is 404 without it. Names only. */
   census?: () => Promise<AdminCensus>;
   /** `health.push` (E06 story 3): the clock for "failing for a day"; omitted means push is off. */
@@ -64,6 +66,7 @@ function pushHealth(db: Db, push: { enabled: boolean; now: () => number }) {
 
 /** `POST /admin/v1/debug/clock-jump` body: a jump of 1 ms up to one day. */
 const ClockJumpBody = z.object({ ms: z.number().int().min(1).max(86_400_000) });
+const LoseAnswersBody = z.object({ seconds: z.number().int().min(0).max(3600) });
 
 function storeHealth(db: Db): "ok" | "failing" {
   try {
@@ -144,6 +147,18 @@ export function buildAdmin(ctx: AdminContext): FastifyInstance {
       // The stop closes this listener: it starts only once the answer has been written.
       reply.raw.once("finish", () => shutdown.run());
       return reply.code(202).header("connection", "close").send(body);
+    });
+  }
+
+  const loseAnswers = ctx.loseAnswers;
+  if (loseAnswers) {
+    app.post("/admin/v1/debug/lose-answers", async (request, reply) => {
+      const parsed = LoseAnswersBody.safeParse(request.body);
+      if (!parsed.success) {
+        throw new ApiError(400, ErrorCodes.badRequest, "Body must be {seconds: 0…3600}.");
+      }
+      loseAnswers(parsed.data.seconds);
+      return reply.code(202).send({});
     });
   }
 
