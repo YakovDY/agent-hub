@@ -1,11 +1,388 @@
 /**
- * The seam between the link and the provider protocol. A forwarder turns the mirror into
- * provider events; the sessions and projects of the other hub are added here (R3). This first one
- * reports the link alone.
+ * The seam between the link and the provider protocol (FB-83 R3): the mirror of the other hub
+ * becomes `projects.report` and `session.batch`.
+ *
+ * - Only a picture of a ready link is sent; the latest state of each session wins.
+ * - One batch per 250 ms, at most 40 per 10 s, each at most 500 items and 200 KiB, so the core's
+ *   flood and size limits are never reached.
+ * - When the link is lost past its grace every session the core holds as live goes asleep; when
+ *   it returns the true states and times are sent again. A session that disappeared ends.
+ * - Times are already in this computer's clock (the mirror shifts them).
  */
-import type { ProviderContext } from "@agent-hub/contract/provider/v2";
+import type { MachineLinkStatus, Project, Session } from "@agent-hub/contract";
+import {
+  EventSchemas,
+  PROVIDER_V2_LIMITS,
+  type ProviderContext,
+  ReportedProject,
+} from "@agent-hub/contract/provider/v2";
 import type { RemoteLink } from "./link.ts";
 
-export type Forwarder = (link: RemoteLink, ctx: ProviderContext) => () => void;
+export const BATCH_INTERVAL_MS = 250;
+export const BATCHES_PER_WINDOW = 40;
+export const WINDOW_MS = 10_000;
+/** Below the core's event limit (256 KiB). */
+export const BATCH_BYTES = 200 * 1024;
+export const REASON_READ_ONLY = "machine_read_only";
+export const NOTICE_SKIPPED = "session_ids_skipped";
 
-export const forwardNothing: Forwarder = () => () => {};
+type Upsert = Record<string, unknown> & { sessionId: string };
+type Item = { upsert: Upsert } | { ended: { sessionId: string; state: "asleep" } };
+
+export interface ForwardHandle {
+  /** `sessions.seed`: the sessions the core holds from before this worker started. */
+  seed(sessionIds: readonly string[]): void;
+  /** `sessions.resend`: send these again, whole. */
+  resend(sessionIds: readonly string[]): void;
+  /** `session.seen`: the user saw a turn end here. */
+  seen(sessionId: string, turnEndAt: string): void;
+  stop(): void;
+}
+
+export type Forwarder = (link: RemoteLink, ctx: ProviderContext) => ForwardHandle;
+
+const OWN_ID = /^[A-Za-z0-9._-]{1,90}$/;
+
+/**
+ * The id this plugin reports: the other hub's, which may not hold a colon here, so a session of
+ * another provider there (`codex:abc`) is `p.codex.abc`. Null: it cannot be written.
+ */
+export function ownSessionId(remoteId: string): string | null {
+  const colon = remoteId.indexOf(":");
+  const id = colon < 0 ? remoteId : `p.${remoteId.slice(0, colon)}.${remoteId.slice(colon + 1)}`;
+  return OWN_ID.test(id) ? id : null;
+}
+
+/** The other hub's id of one of ours. */
+export function remoteSessionId(ownId: string): string {
+  const match = /^p\.([a-z][a-z0-9-]{0,31})\.(.+)$/.exec(ownId);
+  return match ? `${match[1]}:${match[2]}` : ownId;
+}
+
+function upsertOf(sessionId: string, session: Session): Upsert {
+  return {
+    sessionId,
+    projectRemoteId: session.projectId,
+    relativeCwd: session.relativeCwd,
+    cwd: session.cwd,
+    state: session.state,
+    live: session.live,
+    waitingFor: session.waitingFor,
+    activity: { kind: session.activity.kind, tool: session.activity.tool },
+    title: session.title,
+    origin: session.origin,
+    holder: session.holder,
+    endReason: session.endReason,
+    startedAt: session.startedAt,
+    stateSince: session.stateSince,
+    activitySince: session.activity.since,
+    lastActivityAt: session.lastActivityAt,
+    lastTurnEndAt: session.lastTurnEndAt ?? null,
+    alert: session.alert,
+    alertAt: session.alertAt,
+    warning: session.warning,
+    backgroundState: session.backgroundState,
+    // The other computer's process ids mean nothing here.
+    pid: null,
+    backgroundId: null,
+    model: session.model ?? null,
+    effort: session.effort ?? null,
+    ...(session.effortSource ? { effortSource: session.effortSource } : {}),
+    ...(session.context === undefined ? {} : { context: session.context }),
+    toolErrorAt: session.toolErrorAt ?? null,
+    backgroundTasks: session.backgroundTasks ?? [],
+    // Nothing is controlled through the link yet (R5).
+    steer: {
+      message: false,
+      interrupt: false,
+      continue: false,
+      stop: false,
+      reason: REASON_READ_ONLY,
+    },
+    prompted: true,
+  };
+}
+
+function asleepOf(upsert: Upsert, since: string): Upsert {
+  return {
+    ...upsert,
+    state: "asleep",
+    live: false,
+    waitingFor: null,
+    activity: { kind: "sleeping", tool: null },
+    stateSince: since,
+    activitySince: since,
+    backgroundTasks: [],
+    toolErrorAt: null,
+  };
+}
+
+interface Report {
+  projects: ReportedProject[];
+  complete: boolean;
+}
+
+function reportOf(projects: Iterable<Project>): Report {
+  const out: ReportedProject[] = [];
+  let bytes = 0;
+  let complete = true;
+  for (const project of projects) {
+    // Depth one: a project the other hub itself got from a third one is not passed on.
+    if (project.provider !== undefined) continue;
+    const parsed = ReportedProject.safeParse({
+      remoteId: project.projectId,
+      root: project.rootPath,
+      name: project.name.slice(0, 64),
+      color: project.color,
+      shape: project.shape,
+      ignoredFolders: project.ignoredFolders.filter((folder) => folder.length <= 256).slice(0, 32),
+      active: project.active,
+    });
+    if (!parsed.success) continue;
+    bytes += Buffer.byteLength(JSON.stringify(parsed.data)) + 1;
+    if (out.length >= PROVIDER_V2_LIMITS.batchItems || bytes > BATCH_BYTES) {
+      complete = false;
+      break;
+    }
+    out.push(parsed.data);
+  }
+  return { projects: out, complete };
+}
+
+interface Held {
+  upsert: Upsert;
+  json: string;
+}
+
+export interface ForwardOptions {
+  now?: () => number;
+}
+
+export function createForwarder(options: ForwardOptions = {}): Forwarder {
+  const now = options.now ?? Date.now;
+  return (link, ctx) => {
+    /** What the core holds, by our id, as last queued. */
+    const held = new Map<string, Held>();
+    /** Waiting to be sent, one per session, oldest first. */
+    const pending = new Map<string, Item>();
+    /** Sessions of an earlier run of this worker, until the first picture says what became of them. */
+    const seeded = new Set<string>();
+    /** Sessions the user removed on the other hub. */
+    const removedThere = new Set<string>();
+    let reported = new Set<string>();
+    let lastReport = "";
+    let skipped = 0;
+    let offline = false;
+    /** The first picture and the one after a loss: not sampled for freshness. */
+    let catchUp = true;
+    let sentAt: number[] = [];
+    let sendTimer: NodeJS.Timeout | null = null;
+    let lookTimer: NodeJS.Timeout | null = null;
+
+    const drain = (): void => {
+      if (sendTimer) return;
+      if (pending.size === 0) {
+        catchUp = false;
+        return;
+      }
+      const at = now();
+      sentAt = sentAt.filter((time) => at - time < WINDOW_MS);
+      const last = sentAt.at(-1);
+      const oldest = sentAt[0];
+      const wait = Math.max(
+        last === undefined ? 0 : last + BATCH_INTERVAL_MS - at,
+        sentAt.length >= BATCHES_PER_WINDOW && oldest !== undefined ? oldest + WINDOW_MS - at : 0,
+      );
+      if (wait > 0) {
+        sendTimer = setTimeout(() => {
+          sendTimer = null;
+          drain();
+        }, wait);
+        sendTimer.unref();
+        return;
+      }
+      const items: Item[] = [];
+      let bytes = 0;
+      for (const [id, item] of pending) {
+        const size = Buffer.byteLength(JSON.stringify(item)) + 1;
+        if (
+          items.length >= PROVIDER_V2_LIMITS.batchItems ||
+          (items.length > 0 && bytes + size > BATCH_BYTES)
+        ) {
+          break;
+        }
+        bytes += size;
+        items.push(item);
+        pending.delete(id);
+      }
+      sentAt.push(at);
+      ctx.emit("session.batch", {
+        origin: {
+          source: "link",
+          at: new Date(at).toISOString(),
+          ...(catchUp ? { sampled: false } : {}),
+        },
+        items,
+      });
+      drain();
+    };
+
+    const queue = (id: string, item: Item): void => {
+      pending.delete(id);
+      pending.set(id, item);
+    };
+
+    /** Compares the mirror with what the core holds and sends the difference. */
+    const look = (): void => {
+      if (lookTimer) clearTimeout(lookTimer);
+      lookTimer = null;
+      const state = link.state;
+      // Never from a stale mirror: only a ready link says what is there.
+      if (link.status.link !== "online" || state === null) return;
+
+      const report = reportOf(state.projects.values());
+      const json = JSON.stringify(report);
+      if (json !== lastReport) {
+        const ids = new Set(report.projects.map((project) => project.remoteId));
+        // The sessions of a project the core did not know are sent again, after it.
+        for (const [id, one] of held) {
+          const project = one.upsert.projectRemoteId as string;
+          if (ids.has(project) && !reported.has(project)) held.delete(id);
+        }
+        reported = ids;
+        lastReport = json;
+        ctx.emit("projects.report", report);
+      }
+
+      const seen = new Set<string>();
+      let unwritable = 0;
+      for (const session of state.sessions.values()) {
+        if (!reported.has(session.projectId)) continue;
+        const id = ownSessionId(session.sessionId);
+        const upsert = id === null ? null : upsertOf(id, session);
+        if (id === null || !EventSchemas["session.upsert"].safeParse(upsert).success) {
+          unwritable += 1;
+          continue;
+        }
+        seen.add(id);
+        seeded.delete(id);
+        const next = JSON.stringify(upsert);
+        if (held.get(id)?.json === next) continue;
+        held.set(id, { upsert: upsert as Upsert, json: next });
+        // Restored there: the removal that came from there is undone here.
+        const restored = removedThere.delete(id);
+        queue(id, { upsert: { ...(upsert as Upsert), ...(restored ? { removed: false } : {}) } });
+      }
+      for (const [id, one] of held) {
+        if (seen.has(id)) continue;
+        held.delete(id);
+        if (removedThere.has(id)) queue(id, { upsert: { ...one.upsert, removedByUser: true } });
+        else if (one.upsert.live === true) queue(id, { ended: { sessionId: id, state: "asleep" } });
+      }
+      for (const id of seeded) queue(id, { ended: { sessionId: id, state: "asleep" } });
+      seeded.clear();
+
+      if (unwritable !== skipped) {
+        skipped = unwritable;
+        ctx.emit("notice", {
+          code: NOTICE_SKIPPED,
+          tone: "warn",
+          args: { count: String(skipped) },
+          active: skipped > 0,
+        });
+      }
+      drain();
+    };
+
+    const soon = (): void => {
+      if (lookTimer) return;
+      const last = sentAt.at(-1);
+      lookTimer = setTimeout(
+        look,
+        last === undefined ? 0 : Math.max(0, last + BATCH_INTERVAL_MS - now()),
+      );
+      lookTimer.unref();
+    };
+
+    /** The link is lost: nothing is live there that this hub can see. */
+    const sleep = (status: MachineLinkStatus): void => {
+      offline = true;
+      // What still waits stays queued; a live session's entry is replaced by its sleeping one.
+      for (const [id, one] of held) {
+        if (one.upsert.live !== true) continue;
+        const upsert = asleepOf(one.upsert, status.since);
+        held.set(id, { upsert, json: JSON.stringify(upsert) });
+        queue(id, { upsert });
+      }
+      drain();
+    };
+
+    const stopStatus = link.onStatus((status) => {
+      if (status.link === "online") {
+        if (offline) {
+          offline = false;
+          catchUp = true;
+        }
+        // Before the link is told: the core has the true states when it hears `online`.
+        look();
+      } else if (status.link !== "connecting" && !offline) {
+        sleep(status);
+      }
+    });
+    const stopChanges = link.onChange((change) => {
+      if (change.kind === "snapshot") {
+        catchUp = true;
+      } else if (change.type === "session.removed") {
+        const data = change.data as { sessionId: string; reason: string };
+        const id = data.reason === "user" ? ownSessionId(data.sessionId) : null;
+        if (id !== null) removedThere.add(id);
+      }
+      soon();
+    });
+
+    return {
+      seed(sessionIds) {
+        for (const id of sessionIds) if (!held.has(id)) seeded.add(id);
+      },
+      resend(sessionIds) {
+        for (const id of sessionIds) held.delete(id);
+        soon();
+      },
+      seen(sessionId, turnEndAt) {
+        if (link.status.link !== "online") return;
+        // Seen there already: nothing to say.
+        if (link.state?.sessions.get(remoteSessionId(sessionId))?.unseenTurnEndAt === null) return;
+        void link
+          .request("/api/v1/commands/sessions.markSeen", {
+            method: "POST",
+            interactive: false,
+            body: {
+              commandId: commandId(),
+              sessionId: remoteSessionId(sessionId),
+              // Back into the other computer's clock.
+              turnEndAt: new Date(Date.parse(turnEndAt) + link.clockOffsetMs).toISOString(),
+            },
+          })
+          .catch(() => {});
+      },
+      stop() {
+        stopStatus();
+        stopChanges();
+        if (sendTimer) clearTimeout(sendTimer);
+        if (lookTimer) clearTimeout(lookTimer);
+        sendTimer = lookTimer = null;
+      },
+    };
+  };
+}
+
+const ULID_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+/** A command id as API v1 wants it. */
+function commandId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(26));
+  const chars = Array.from(bytes, (byte, index) =>
+    ULID_ALPHABET.charAt(byte % (index === 0 ? 8 : 32)),
+  );
+  return `cmd_${chars.join("")}`;
+}

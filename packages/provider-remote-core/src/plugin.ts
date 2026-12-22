@@ -11,7 +11,13 @@ import {
   ProviderError,
   type ProviderModule,
 } from "@agent-hub/contract/provider/v2";
-import { type Forwarder, forwardNothing } from "./forward.ts";
+import {
+  createForwarder,
+  type Forwarder,
+  type ForwardHandle,
+  NOTICE_SKIPPED,
+  REASON_READ_ONLY,
+} from "./forward.ts";
 import { type LinkDeps, type LinkRecord, RemoteLink } from "./link.ts";
 
 /** The cursor is written at most this often. */
@@ -34,7 +40,7 @@ export interface PluginDeps extends LinkDeps {
 
 export function createRemotePlugin(instance: string, deps: PluginDeps = {}): ProviderModule {
   let link: RemoteLink | null = null;
-  let stopForwarding: (() => void) | null = null;
+  let forwarding: ForwardHandle | null = null;
   let cursorTimer: NodeJS.Timeout | null = null;
 
   const manifest: Manifest = {
@@ -45,7 +51,16 @@ export function createRemotePlugin(instance: string, deps: PluginDeps = {}): Pro
     agent: { name: "agent-hub" },
     // Nothing is controlled or read through the link yet.
     capabilities: { sessions: true },
-    texts: {},
+    texts: {
+      [REASON_READ_ONLY]: {
+        en: "Sessions of another computer can only be watched for now.",
+        uk: "Сесії іншого комп'ютера поки можна лише переглядати.",
+      },
+      [NOTICE_SKIPPED]: {
+        en: "{count} sessions of this computer cannot be shown.",
+        uk: "Не показано сесій цього комп'ютера: {count}.",
+      },
+    },
   };
 
   function connect(ctx: ProviderContext, record: LinkRecord, coreVersion: string, offset: number) {
@@ -56,6 +71,8 @@ export function createRemotePlugin(instance: string, deps: PluginDeps = {}): Pro
       clockOffsetMs: offset,
     });
     let storedOffset = offset;
+    // The forwarder listens first: the facts go out before the link's new state.
+    forwarding = (deps.forward ?? createForwarder())(made, ctx);
     made.onStatus((status) => ctx.emit("link.changed", status));
     made.onChange((change) => {
       if (change.kind === "snapshot" && made.clockOffsetMs !== storedOffset) {
@@ -76,7 +93,6 @@ export function createRemotePlugin(instance: string, deps: PluginDeps = {}): Pro
     });
     ctx.emit("storage.put", { key: "coreId", value: record.coreId });
     ctx.emit("link.changed", made.status);
-    stopForwarding = (deps.forward ?? forwardNothing)(made, ctx);
     return made;
   }
 
@@ -95,6 +111,15 @@ export function createRemotePlugin(instance: string, deps: PluginDeps = {}): Pro
           typeof offset === "number" ? offset : 0,
         );
       },
+      "sessions.seed": (args) => {
+        forwarding?.seed(args.sessions.map((session) => session.sessionId));
+      },
+      "sessions.resend": (args) => {
+        forwarding?.resend(args.sessionIds);
+      },
+      "session.seen": (args) => {
+        forwarding?.seen(args.sessionId, args.turnEndAt);
+      },
     },
     ops: {
       start: () => {
@@ -109,7 +134,7 @@ export function createRemotePlugin(instance: string, deps: PluginDeps = {}): Pro
       stop: () => {
         if (cursorTimer) clearTimeout(cursorTimer);
         cursorTimer = null;
-        stopForwarding?.();
+        forwarding?.stop();
         link?.stop();
         return {};
       },
