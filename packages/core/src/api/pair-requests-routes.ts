@@ -13,6 +13,7 @@ import {
   PairRequestProof,
   type PairRequestRevealed,
   type PairRequestStatus,
+  pairRequestCommit,
   toTime,
 } from "@agent-hub/contract";
 import type { FastifyInstance, FastifyRequest } from "fastify";
@@ -143,7 +144,7 @@ export function registerPairRequestRoutes(app: FastifyInstance, ctx: ApiContext)
       if (auth.pairRequests.list().length < shown) changed();
       return {
         requestId: entry.requestId,
-        nonce: entry.nonce,
+        nonceCommit: await pairRequestCommit(entry.nonce),
         expiresAt: toTime(entry.expiresAt),
       };
     },
@@ -155,7 +156,9 @@ export function registerPairRequestRoutes(app: FastifyInstance, ctx: ApiContext)
     async (request): Promise<PairRequestRevealed> => {
       const { entry, clientNonce } = await proven(request.params.requestId, request.body);
       if (await auth.pairRequests.reveal(entry, clientNonce)) changed();
-      return { status: auth.pairRequests.stateOf(entry) };
+      const status = auth.pairRequests.stateOf(entry);
+      // Only for a request a person was shown: until then the requester cannot know the code.
+      return entry.code === null ? { status } : { status, nonce: entry.nonce };
     },
   );
 

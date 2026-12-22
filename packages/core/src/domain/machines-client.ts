@@ -10,6 +10,7 @@ import {
   CoreOs,
   ErrorCodes,
   PairRequestCreated,
+  PairRequestRevealed,
   type PublicKeyJwk,
   pairRequestCode,
   pairRequestCommit,
@@ -205,11 +206,17 @@ export class HubClient {
     }
     const parsed = PairRequestCreated.safeParse(created.body);
     if (created.status !== 200 || !parsed.success) throw refused(HubClient.codeOf(created));
-    const { requestId, nonce, expiresAt } = parsed.data;
+    const { requestId, nonceCommit, expiresAt } = parsed.data;
     const revealed = await this.call(origin, `/api/v1/pair/requests/${requestId}/reveal`, {
       body: { clientNonce },
     });
     if (revealed.status !== 200) throw refused(HubClient.codeOf(revealed));
+    const nonce = PairRequestRevealed.safeParse(revealed.body).data?.nonce;
+    if (nonce === undefined) throw refused("expired");
+    // It must be the value the other side was bound to before it saw ours.
+    if ((await pairRequestCommit(nonce)) !== nonceCommit) {
+      throw refused(ErrorCodes.pairRequestMismatch);
+    }
     return { requestId, code: await pairRequestCode(publicKey, clientNonce, nonce), expiresAt };
   }
 

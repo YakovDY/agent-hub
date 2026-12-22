@@ -6,6 +6,7 @@ import {
   EventTypes,
   PairRequestCreated,
   PairRequestList,
+  PairRequestRevealed,
   PairRequestStatus,
   PairResponse,
   pairRequestCode,
@@ -78,13 +79,17 @@ describe("pair requests", () => {
     const early = await answer(person, request.requestId, true);
     expect(early.status).toBe(404);
 
-    expect((await reveal(request.requestId, request.clientNonce)).body).toEqual({
-      status: "pending",
-    });
+    const revealed = PairRequestRevealed.parse(
+      (await reveal(request.requestId, request.clientNonce)).body,
+    );
+    expect(revealed.status).toBe("pending");
+    // The nonce comes only now, and it is the one promised at the start.
+    const hubNonce = String(revealed.nonce);
+    expect(await pairRequestCommit(hubNonce)).toBe(request.nonceCommit);
     const [shown] = await waiting(person);
     expect(shown).toMatchObject({ requestId: request.requestId, name: "Mac" });
     expect(shown?.code).toBe(
-      await pairRequestCode(request.other.publicKey, request.clientNonce, request.nonce),
+      await pairRequestCode(request.other.publicKey, request.clientNonce, hubNonce),
     );
     expect(seen).toHaveLength(1);
     // A repeat of the reveal changes nothing.
@@ -105,7 +110,7 @@ describe("pair requests", () => {
     const again = await ask(request.other);
     expect([again.response.status, code(again.response.body)]).toEqual([409, "key_already_paired"]);
     expect(api.logLines.join("\n")).not.toContain(request.clientNonce);
-    expect(api.logLines.join("\n")).not.toContain(request.nonce);
+    expect(api.logLines.join("\n")).not.toContain(hubNonce);
   });
 
   it("tells a declined request so", async () => {
@@ -158,6 +163,8 @@ describe("pair requests", () => {
     // The same key again replaces its older request.
     const replaced = await asked(first.other);
     expect((await status(first.requestId, first.clientNonce)).body).toEqual({ status: "expired" });
+    // It was never shown, so its nonce (and with it the code) stays unknown.
+    expect((await reveal(first.requestId, first.clientNonce)).body).toEqual({ status: "expired" });
     await reveal(replaced.requestId, replaced.clientNonce);
 
     api.clock.now += 31_000;

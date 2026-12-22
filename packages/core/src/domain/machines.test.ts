@@ -51,6 +51,8 @@ class OtherHub {
   commit: string | null = null;
   publicKey: unknown = null;
   clientNonce: string | null = null;
+  /** What the reveal answers: a computer in the middle could swap it. */
+  nonce: string | null = NONCE;
   role: unknown = null;
   readonly calls: string[] = [];
   readonly revoked: string[] = [];
@@ -77,11 +79,17 @@ class OtherHub {
       this.commit = body.commit;
       this.publicKey = body.publicKey;
       this.role = body.role;
-      return json({ requestId: REQUEST, nonce: NONCE, expiresAt: "2099-01-01T00:00:00.000Z" });
+      return json({
+        requestId: REQUEST,
+        nonceCommit: await pairRequestCommit(NONCE),
+        expiresAt: "2099-01-01T00:00:00.000Z",
+      });
     }
     if (path.endsWith("/reveal")) {
       this.clientNonce = body.clientNonce;
-      return json({ status: "pending" });
+      return json(
+        this.nonce === null ? { status: "expired" } : { status: "pending", nonce: this.nonce },
+      );
     }
     if (path.endsWith("/status")) {
       return json({
@@ -201,6 +209,16 @@ describe("Machines: matching code", () => {
     // Neither an event nor a log line carries a key, a device id or a host name.
     expect(JSON.stringify(lists)).not.toMatch(/privateKey|dev_|"d":/);
     expect(JSON.stringify(lines)).not.toMatch(/ts\.net|dev_|token/);
+  });
+
+  it.each([
+    ["another nonce than the one promised", "x".repeat(43), "pair_request_mismatch"],
+    ["no nonce", null, "expired"],
+  ])("refuses %s and shows no code", async (_what, nonce, code) => {
+    other.nonce = nonce;
+    const service = machines();
+    await expect(service.pair({ origin: PC })).rejects.toMatchObject({ details: { code } });
+    expect(service.list().pairings).toEqual([]);
   });
 
   it("says declined and leaves nothing behind", async () => {
