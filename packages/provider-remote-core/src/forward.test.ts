@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createForwarder,
   type ForwardHandle,
+  NOTICE_PROJECTS_SKIPPED,
   NOTICE_SKIPPED,
   ownSessionId,
   remoteSessionId,
@@ -189,6 +190,22 @@ describe("forwarder", () => {
       args: { count: "1" },
       active: true,
     });
+  });
+
+  it("says once how many projects did not fit into one report", async () => {
+    const idOf = (i: number) => `prj_01ARZ3NDEKTSV4RRFFQ69G${String(i).padStart(4, "0")}`;
+    hub.extra = {
+      projects: Array.from({ length: 501 }, (_, i) =>
+        project({ projectId: idOf(i), rootPath: `C:\\work\\p${i}` }),
+      ),
+    };
+    await start();
+    hub.event("project.updated", { project: project({ projectId: idOf(1), name: "renamed" }) });
+    await pass(2000, 50);
+    const notices = emitted.filter((one) => one.type === "notice").map((one) => one.data);
+    expect(notices).toEqual([
+      { code: NOTICE_PROJECTS_SKIPPED, tone: "warn", args: { count: "1" }, active: true },
+    ]);
   });
 
   it("sends 500 sessions in one snapshot within the protocol's limits", async () => {

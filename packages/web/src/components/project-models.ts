@@ -15,8 +15,9 @@ export const AUTO_RETRY_MS = 31_000;
 export const AUTO_RETRY_MAX = 3;
 const cache = new Map<string, { at: number; promise: Promise<ProjectModels> }>();
 
-const cacheKey = (projectId: string, provider: string | undefined) =>
-  `${projectId}|${provider ?? ""}`;
+/** `sessionId` (FB-83 R7): a computer's project, whose lists differ by the session's agent. */
+const cacheKey = (projectId: string, provider: string | undefined, sessionId?: string) =>
+  `${projectId}|${provider ?? ""}${sessionId === undefined ? "" : `|${sessionId}`}`;
 
 /**
  * The list of a project, from memory for a minute; a failed read and a `source: "none"` answer
@@ -27,12 +28,13 @@ export function loadProjectModels(
   projectId: string,
   provider?: string,
   refresh = false,
+  sessionId?: string,
 ): Promise<ProjectModels> {
-  const key = cacheKey(projectId, provider);
+  const key = cacheKey(projectId, provider, sessionId);
   const held = cache.get(key);
   if (!refresh && held && Date.now() - held.at < KEEP_MS) return held.promise;
   const promise = auth.authed((token) =>
-    getProjectModels(token, projectId, undefined, provider, refresh),
+    getProjectModels(token, projectId, undefined, provider, refresh, { sessionId }),
   );
   cache.set(key, { at: Date.now(), promise });
   const drop = () => {
@@ -52,8 +54,9 @@ export function subscribeProjectModels(
   projectId: string,
   provider: string | undefined,
   fn: (list: ProjectModels) => void,
+  sessionId?: string,
 ): () => void {
-  const key = cacheKey(projectId, provider);
+  const key = cacheKey(projectId, provider, sessionId);
   const set = listeners.get(key) ?? new Set();
   set.add(fn);
   listeners.set(key, set);
@@ -122,6 +125,7 @@ export function watchFailedList(options: {
   tries: number;
   projectId: string;
   provider: string | undefined;
+  sessionId?: string | undefined;
   countTry: () => void;
   reload: () => void;
   env?: RetryEnv;
@@ -132,7 +136,7 @@ export function watchFailedList(options: {
       options.tries,
       () => {
         options.countTry();
-        forgetProjectModels(options.projectId, options.provider);
+        forgetProjectModels(options.projectId, options.provider, options.sessionId);
         options.reload();
       },
       options.env,
@@ -145,16 +149,21 @@ export function retryOnOpen(options: {
   failed: boolean;
   projectId: string;
   provider: string | undefined;
+  sessionId?: string | undefined;
   reload: () => void;
 }): void {
   if (!options.failed) return;
-  forgetProjectModels(options.projectId, options.provider);
+  forgetProjectModels(options.projectId, options.provider, options.sessionId);
   options.reload();
 }
 
 /** Drops the kept list (the chip's "Спробувати ще"). */
-export function forgetProjectModels(projectId: string, provider?: string): void {
-  cache.delete(cacheKey(projectId, provider));
+export function forgetProjectModels(
+  projectId: string,
+  provider?: string,
+  sessionId?: string,
+): void {
+  cache.delete(cacheKey(projectId, provider, sessionId));
 }
 
 /** How the conversation's setting-change items name models and the default effort. */
@@ -171,23 +180,34 @@ export function useProjectSettingNames(
     projectId: string,
     provider?: string,
     refresh?: boolean,
+    sessionId?: string,
   ) => Promise<ProjectModels> = loadProjectModels,
   provider?: string,
+  sessionId?: string,
 ): SettingNames {
   const [models, setModels] = useState<ProjectModels | null>(null);
   useEffect(() => {
     if (projectId === undefined) return;
     let live = true;
-    load(projectId, provider).then(
+    const read =
+      sessionId === undefined
+        ? load(projectId, provider)
+        : load(projectId, provider, false, sessionId);
+    read.then(
       (list) => live && setModels(list.source === "none" ? null : list),
       () => {},
     );
     // A later good answer (the chip's retry, another reader) reaches these names too (FB-84).
-    const off = subscribeProjectModels(projectId, provider, (list) => live && setModels(list));
+    const off = subscribeProjectModels(
+      projectId,
+      provider,
+      (list) => live && setModels(list),
+      sessionId,
+    );
     return () => {
       live = false;
       off();
     };
-  }, [projectId, load, provider]);
+  }, [projectId, load, provider, sessionId]);
   return settingNamesOf(models);
 }

@@ -19,6 +19,7 @@ import {
   createForwarder,
   type Forwarder,
   type ForwardHandle,
+  NOTICE_PROJECTS_SKIPPED,
   NOTICE_SKIPPED,
   REASON_OUTDATED,
 } from "./forward.ts";
@@ -118,6 +119,10 @@ export function createRemotePlugin(instance: string, deps: PluginDeps = {}): Pro
         uk: "Комп'ютер не в мережі.",
       },
       ...Object.fromEntries(ANSWER_THERE.map((where) => [`there.${where}`, THERE_TEXTS[where]])),
+      [NOTICE_PROJECTS_SKIPPED]: {
+        en: "{count} projects of this computer cannot be shown.",
+        uk: "Не показано проєктів цього комп'ютера: {count}.",
+      },
       [NOTICE_SKIPPED]: {
         en: "{count} sessions of this computer cannot be shown.",
         uk: "Не показано сесій цього комп'ютера: {count}.",

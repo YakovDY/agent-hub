@@ -1,3 +1,5 @@
+import type { IncomingMessage } from "node:http";
+import { Readable } from "node:stream";
 import {
   ErrorCodes,
   UPLOAD_LIMITS,
@@ -5,6 +7,7 @@ import {
   type Upload,
   UploadId,
 } from "@agent-hub/contract";
+import { discardBody } from "@agent-hub/platform/linger";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { uploadRefusal } from "../domain/attachments.ts";
@@ -33,6 +36,12 @@ const UploadQuery = z.object({
 
 function unknownUpload(): unknown {
   return toApiError(new UploadError("upload_not_found"));
+}
+
+/** The whole refusal at once; it ends, and the connection with it, when the body is dealt with. */
+async function* refusalOf(request: IncomingMessage, text: string): AsyncGenerator<Buffer> {
+  yield Buffer.from(text);
+  await discardBody(request);
 }
 
 /** The header's name, percent-decoded; an undecodable or oversized one is 400. */
@@ -65,11 +74,15 @@ export function registerUploadRoutes(app: FastifyInstance, ctx: ApiContext): voi
     // No built-in parser may buffer or parse an upload (`text/plain`, `application/json`).
     scope.removeAllContentTypeParsers();
     scope.addContentTypeParser("*", (_request, payload, done) => done(null, payload));
-    // Every refusal of an upload leaves its body unread: close the connection instead of
-    // draining it, whichever check refused (token, query, size, quota).
+    // Every refusal of an upload leaves its body unread, whichever check refused (token, query,
+    // size, quota): the connection closes, but not before the client could read the refusal.
     scope.addHook("onSend", async (request, reply, payload) => {
-      if (request.method === "POST" && reply.statusCode >= 400) reply.header("connection", "close");
-      return payload;
+      if (request.method !== "POST" || reply.statusCode < 400) return payload;
+      reply.header("connection", "close");
+      const { raw } = request;
+      if (typeof payload !== "string" || raw.complete || raw.destroyed) return payload;
+      reply.header("content-length", Buffer.byteLength(payload));
+      return Readable.from(refusalOf(raw, payload), { objectMode: false });
     });
     const guards = [requireToken(ctx), rateLimited(ctx.auth.limits.upload)];
 

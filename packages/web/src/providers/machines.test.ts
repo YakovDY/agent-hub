@@ -10,6 +10,7 @@ import {
   machineStateText,
   projectMachine,
   projectTitle,
+  projectTitleById,
   providersForProject,
   requestBlockedBy,
 } from "./machines.ts";
@@ -100,6 +101,12 @@ describe("projects and requests of a computer", () => {
     expect(projectTitle({ name: "Shop" }, machineById(providersWith("online"), "pc"))).toBe(
       "Shop · ПК",
     );
+    const projects = [{ projectId: "p", name: "Shop", provider: "pc" }];
+    const online = providersWith("online");
+    expect(projectTitleById(projects, online, "p")).toBe(
+      projectTitle({ name: "Shop" }, machineById(online, "pc")),
+    );
+    expect(projectTitleById(projects, online, "gone")).toBeNull();
   });
 
   it("never counts a computer as one more agent", () => {

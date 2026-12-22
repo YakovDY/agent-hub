@@ -33,6 +33,7 @@ export const BATCH_BYTES = 200 * 1024;
 /** `steer.reason` and `reasonCode`: the other hub is too old to be controlled (FB-83 R5). */
 export const REASON_OUTDATED = "machine_outdated";
 export const NOTICE_SKIPPED = "session_ids_skipped";
+export const NOTICE_PROJECTS_SKIPPED = "projects_skipped";
 
 type Upsert = Record<string, unknown> & { sessionId: string };
 type Item = { upsert: Upsert } | { ended: { sessionId: string; state: "asleep" } };
@@ -177,9 +178,11 @@ interface Report {
   complete: boolean;
 }
 
-function reportOf(projects: Iterable<Project>, whole: boolean): Report {
+function reportOf(projects: Iterable<Project>, whole: boolean): Report & { cut: number } {
   const out: ReportedProject[] = [];
   let bytes = 0;
+  /** Left out for the limits of one report. */
+  let cut = 0;
   // A complete report deletes what it leaves out, with the user's settings and the sessions.
   let complete = whole;
   for (const project of projects) {
@@ -200,11 +203,12 @@ function reportOf(projects: Iterable<Project>, whole: boolean): Report {
     bytes += Buffer.byteLength(JSON.stringify(parsed.data)) + 1;
     if (out.length >= PROVIDER_V2_LIMITS.batchItems || bytes > BATCH_BYTES) {
       complete = false;
-      break;
+      cut += 1;
+      continue;
     }
     out.push(parsed.data);
   }
-  return { projects: out, complete };
+  return { projects: out, complete, cut };
 }
 
 interface Held {
@@ -235,6 +239,7 @@ export function createForwarder(options: ForwardOptions = {}): Forwarder {
     let reported = new Set<string>();
     let lastReport = "";
     let skipped = 0;
+    let cutProjects = 0;
     let offline = false;
     /** The first picture and the one after a loss: not sampled for freshness. */
     let catchUp = true;
@@ -322,7 +327,16 @@ export function createForwarder(options: ForwardOptions = {}): Forwarder {
       if (link.status.link !== "online" || state === null) return;
       lookedAt = now();
 
-      const report = reportOf(state.projects.values(), state.projectsWhole);
+      const { cut, ...report } = reportOf(state.projects.values(), state.projectsWhole);
+      if (cut !== cutProjects) {
+        cutProjects = cut;
+        ctx.emit("notice", {
+          code: NOTICE_PROJECTS_SKIPPED,
+          tone: "warn",
+          args: { count: String(cut) },
+          active: cut > 0,
+        });
+      }
       const json = JSON.stringify(report);
       if (json !== lastReport) {
         const ids = new Set(report.projects.map((project) => project.remoteId));
@@ -499,7 +513,7 @@ export function createForwarder(options: ForwardOptions = {}): Forwarder {
       adoptProject(project) {
         link.adoptProject(project);
         // Not complete: it says nothing about the others.
-        const report = reportOf([project], false);
+        const { cut: _, ...report } = reportOf([project], false);
         if (report.projects.length === 0) return false;
         ctx.emit("projects.report", report);
         return true;

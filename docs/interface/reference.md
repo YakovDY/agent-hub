@@ -866,6 +866,8 @@ Token needed. Who may call: the user's devices and another hub.
 | `projectId` | path | yes | The project (`prj_…`). |
 | `refresh` | query |  | `1`: read the list again now instead of using the cached one. |
 | `provider` | query |  | Whose list to read; default: the project's own provider. |
+| `agent` | query |  | For a project of another computer: which of its agents' list; default: its first one. 422 for a project of this one. |
+| `sessionId` | query |  | For a project of another computer: the session that asks; its agent's list is read. Ignored for a project of this one. |
 
 Answer (200): [SessionCommands](#sessioncommands).
 
@@ -882,6 +884,8 @@ Token needed. Who may call: the user's devices and another hub.
 | `projectId` | path | yes | The project (`prj_…`). |
 | `refresh` | query |  | `1`: read the list again now instead of using the cached one. |
 | `provider` | query |  | Whose list to read; default: the project's own provider. |
+| `agent` | query |  | For a project of another computer: which of its agents' list; default: its first one. 422 for a project of this one. |
+| `sessionId` | query |  | For a project of another computer: the session that asks; its agent's list is read. Ignored for a project of this one. |
 
 Answer (200): [ProjectModels](#projectmodels).
 
