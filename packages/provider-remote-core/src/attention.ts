@@ -16,7 +16,12 @@
  * the rest wait for a place.
  */
 import { createHash } from "node:crypto";
-import { Attention, type AttentionSummary, type MachineLink } from "@agent-hub/contract";
+import {
+  ATTENTION_SUGGESTION_TEXT_MAX,
+  Attention,
+  type AttentionSummary,
+  type MachineLink,
+} from "@agent-hub/contract";
 import {
   type EventData,
   type OpArgs,
@@ -87,12 +92,20 @@ export function detailOfThere(
     cut: detail.cut,
     title: detail.title === null ? null : clip(detail.title, 1000),
     description: detail.description === null ? null : clip(detail.description, 4000),
-    suggestions: detail.suggestions.slice(0, 20).map((s) => ({
-      suggestionId: s.suggestionId,
-      label: clip(s.label, 300),
-      scope: s.scope,
-      subject: s.subject === null ? null : clip(s.subject, 1000),
-    })),
+    // A grant is read in full or not offered: one too long for the protocol is left out.
+    suggestions: detail.suggestions
+      .filter(
+        (s) =>
+          s.label.length <= ATTENTION_SUGGESTION_TEXT_MAX &&
+          (s.subject?.length ?? 0) <= ATTENTION_SUGGESTION_TEXT_MAX,
+      )
+      .slice(0, 20)
+      .map((s) => ({
+        suggestionId: s.suggestionId,
+        label: s.label,
+        scope: s.scope,
+        subject: s.subject,
+      })),
     // A question and its options are answered by their exact text, so they are never cut here.
     questions: detail.questions.slice(0, 10),
   };

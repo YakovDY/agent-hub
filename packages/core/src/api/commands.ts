@@ -183,11 +183,18 @@ function foreignTarget(
   if (request.deviceRole !== "core") return null;
   const foreign = ctx.foreign ?? NOTHING_FOREIGN;
   const named = body as { attentionId?: unknown; sessionId?: unknown };
-  const sessionId =
+  const summary =
     typeof named.attentionId === "string"
-      ? ctx.attention.get(named.attentionId)?.summary.sessionId
-      : named.sessionId;
-  const refused = foreignNamed(foreign, { ...body, sessionId });
+      ? ctx.attention.get(named.attentionId)?.summary
+      : undefined;
+  let refused = foreignNamed(foreign, {
+    ...body,
+    sessionId: summary?.sessionId ?? named.sessionId,
+  });
+  // A request names its project too, which is another machine's with or without its link.
+  if (refused === null && summary !== undefined && foreign.project(summary.projectId)) {
+    refused = new ApiError(404, ErrorCodes.attentionNotFound, "Unknown attention request.");
+  }
   return refused
     ? rejected(body.commandId, refused.statusCode, refused.code, refused.message)
     : null;
@@ -523,6 +530,7 @@ export function registerDeviceCommands(app: FastifyInstance, ctx: ApiContext): v
         target: body.target,
         formFactor: body.formFactor,
         remoteOrigin,
+        madeBy: call.deviceId,
       });
       auth.rememberPairingCommand(body.commandId, {
         name: CommandNames.devicesCreatePairingCode,

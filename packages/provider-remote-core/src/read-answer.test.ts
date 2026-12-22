@@ -866,18 +866,22 @@ describe("requests", () => {
     expect(second.commandId).not.toBe(first.commandId);
   });
 
-  it("shows where a title, a description or a rule was cut", () => {
+  it("shows where a title or a description was cut, and offers no grant it cannot say in full", () => {
     const long = "x".repeat(5000);
     const shown = detailOfThere({
       ...detail({ title: long, description: long }),
       questions: [],
-      suggestions: [{ suggestionId: "s", label: long, scope: "rules", subject: long }],
+      suggestions: [
+        { suggestionId: "s", label: long, scope: "rules", subject: long },
+        { suggestionId: "t", label: "x".repeat(4000), scope: "rules", subject: "y" },
+      ],
     });
+    expect(shown.suggestions).toEqual([
+      { suggestionId: "t", label: "x".repeat(4000), scope: "rules", subject: "y" },
+    ]);
     for (const [text, max] of [
       [shown.title, 1000],
       [shown.description, 4000],
-      [shown.suggestions[0]?.label, 300],
-      [shown.suggestions[0]?.subject, 1000],
     ] as const) {
       expect(text).toHaveLength(max);
       expect(text?.endsWith("…")).toBe(true);

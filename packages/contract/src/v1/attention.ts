@@ -69,6 +69,12 @@ export const AttentionSummary = z.object({
 });
 export type AttentionSummary = z.infer<typeof AttentionSummary>;
 
+/**
+ * Longest text of a suggestion. A suggestion is shown in full or not offered: a text that would
+ * be longer is never cut.
+ */
+export const ATTENTION_SUGGESTION_TEXT_MAX = 4000;
+
 /** One Claude Code permission suggestion whose `destination` is `session` (AD-54). */
 export const AttentionSuggestion = z.object({
   suggestionId: z.string(),

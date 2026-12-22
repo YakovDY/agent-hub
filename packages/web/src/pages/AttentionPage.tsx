@@ -1,4 +1,9 @@
-import type { AttentionSummary, Project, Session } from "@agent-hub/contract";
+import {
+  type AttentionSummary,
+  type Project,
+  type Session,
+  visibleText,
+} from "@agent-hub/contract";
 import type { CSSProperties } from "react";
 import { useRoster } from "../app-state.ts";
 import { kindLabel } from "../components/AttentionCard.tsx";
@@ -60,7 +65,7 @@ export function AttentionList({
               <MachineLabel machine={projectMachine(providers, project)} />
             </a>
             <span className="small">
-              {kindLabel(item.kind)} · {item.toolName}
+              {kindLabel(item.kind)} · {visibleText(item.toolName)}
               {item.agentId !== null ? t("attention.subagentMark") : ""} · {t("attention.waiting")}{" "}
               <time dateTime={item.openedAt}>{relativeSince(item.openedAt, now)}</time>
               {blocked !== null && ` · ${blockedText(blocked)}`}

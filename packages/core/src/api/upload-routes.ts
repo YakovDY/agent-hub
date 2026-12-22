@@ -81,7 +81,8 @@ export function registerUploadRoutes(app: FastifyInstance, ctx: ApiContext): voi
             body: still ? whilePaired(raw, still, () => request.raw.destroy()) : raw,
             abort: () => request.raw.destroy(),
           });
-          if (still !== undefined && !still()) {
+          // Any device may have been revoked while its bytes arrived: nothing of it is kept.
+          if (ctx.auth.roleOf(request.deviceId ?? "") === null) {
             await ctx.uploads.remove(upload.uploadId);
             throw revoked();
           }

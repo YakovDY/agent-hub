@@ -64,6 +64,7 @@ import {
 import type { PushSender } from "./push/sender.ts";
 import { registerPushRoutes } from "./push-routes.ts";
 import { type RemoteAccessPort, registerRemoteRoutes } from "./remote-routes.ts";
+import { recheckDevice } from "./request-auth.ts";
 import { registerRightsCommands } from "./rights-commands.ts";
 import { registerSessionCommands } from "./session-commands.ts";
 import { registerSessionCommandsRoute } from "./session-commands-route.ts";
@@ -244,14 +245,27 @@ function looksLikeFile(url: string): boolean {
   return /\.[A-Za-z0-9]+$/.test(last) && !/:|%3a/i.test(last);
 }
 
+/**
+ * How long a whole request (headers and body) may take to arrive. The largest upload (100 MB)
+ * fits at about 0.5 Mbit/s; a body that never ends is cut off.
+ */
+export const REQUEST_TIMEOUT_MS = 30 * 60_000;
+
 /** The interface API on the API port: `/api/meta`, the error envelope and the web client. */
 export async function buildApi(ctx: ApiContext): Promise<FastifyInstance> {
   // `return503OnClosing` would answer with Fastify's own body, outside the error envelope;
   // requests that still arrive while closing are served normally instead.
-  const app = Fastify({ logger: false, bodyLimit: BODY_LIMIT_BYTES, return503OnClosing: false });
+  const app = Fastify({
+    logger: false,
+    bodyLimit: BODY_LIMIT_BYTES,
+    return503OnClosing: false,
+    requestTimeout: REQUEST_TIMEOUT_MS,
+  });
   installErrorHandling(app, ctx.log);
   app.decorateRequest("deviceId", null);
   app.decorateRequest("deviceRole", null);
+  // Before any route is registered, so every one gets it.
+  app.addHook("preHandler", recheckDevice(ctx));
   const { onRoute } = ctx;
   if (onRoute) {
     app.addHook("onRoute", (route) => {

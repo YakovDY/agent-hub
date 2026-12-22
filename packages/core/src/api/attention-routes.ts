@@ -4,9 +4,11 @@ import {
   AttentionId,
   type AttentionList,
   ErrorCodes,
+  visibleText,
 } from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
+import { foreignRecord, NOTHING_FOREIGN, requestForCore } from "./depth.ts";
 import { ApiError } from "./errors.ts";
 import { requireToken } from "./request-auth.ts";
 import type { ApiContext } from "./server.ts";
@@ -21,6 +23,31 @@ const ListQuery = z.object({
     .pipe(z.number().int().min(ATTENTION_LIST_LIMIT.min).max(ATTENTION_LIST_LIMIT.max))
     .optional(),
 });
+
+/**
+ * The detail as a person is to read it, for every interface and for another hub: nothing in it
+ * is unseen or reorders the line. The producer keeps the request's own bytes. A question's texts
+ * stay as they are, because they are answered by their exact text.
+ */
+function shown(attention: Attention): Attention {
+  const { detail } = attention;
+  if (detail === null) return attention;
+  const text = (value: string | null) => (value === null ? null : visibleText(value));
+  return {
+    ...attention,
+    detail: {
+      ...detail,
+      title: text(detail.title),
+      description: text(detail.description),
+      inputText: visibleText(detail.inputText),
+      suggestions: detail.suggestions.map((suggestion) => ({
+        ...suggestion,
+        label: visibleText(suggestion.label),
+        subject: text(suggestion.subject),
+      })),
+    },
+  };
+}
 
 /**
  * `GET /api/v1/attention` (summaries only, AD-51) and `GET /api/v1/attention/{attentionId}`
@@ -41,8 +68,12 @@ export function registerAttentionRoutes(app: FastifyInstance, ctx: ApiContext): 
         parsed.data.state ?? "open",
         parsed.data.limit ?? ATTENTION_LIST_LIMIT.default,
       );
-      const foreign = request.deviceRole === "core" ? ctx.foreign : undefined;
-      return { items: foreign ? items.filter((item) => !foreign.session(item.sessionId)) : items };
+      if (request.deviceRole !== "core") return { items };
+      const foreign = ctx.foreign ?? NOTHING_FOREIGN;
+      // A summary names its project too, which is another machine's with or without its link.
+      return {
+        items: items.filter((item) => !foreignRecord(foreign, item)).map(requestForCore),
+      };
     },
   );
 
@@ -59,7 +90,8 @@ export function registerAttentionRoutes(app: FastifyInstance, ctx: ApiContext): 
       const hidden =
         request.deviceRole === "core" &&
         known !== null &&
-        (ctx.foreign?.session(known.summary.sessionId) ?? false);
+        ctx.foreign !== undefined &&
+        foreignRecord(ctx.foreign, known.summary);
       const found = known === null || hidden ? null : await ctx.attention.read(attentionId);
       if (found === null) {
         throw new ApiError(404, ErrorCodes.attentionNotFound, "Unknown attention request.");
@@ -67,7 +99,10 @@ export function registerAttentionRoutes(app: FastifyInstance, ctx: ApiContext): 
       if (found === "unavailable") {
         throw new ApiError(503, ErrorCodes.channelFailed, "The request's detail did not come.");
       }
-      return found;
+      const read = shown(found);
+      return request.deviceRole === "core"
+        ? { ...read, summary: requestForCore(read.summary) }
+        : read;
     },
   );
 }

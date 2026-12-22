@@ -18,6 +18,7 @@ import { request } from "node:http";
 import { basename, join } from "node:path";
 import { ErrorEnvelope, UPLOAD_LIMITS, Upload } from "@agent-hub/contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { REQUEST_TIMEOUT_MS } from "../../src/api/server.ts";
 import { UploadError } from "../../src/domain/uploads.ts";
 import { createTestApi, pairedDevice, type TestApi } from "../support/api.ts";
 import type { DeviceClient } from "../support/device-client.ts";
@@ -323,7 +324,7 @@ describe("uploads", () => {
 
     it("does not cut a slow body", async () => {
       await start();
-      expect(api.app.server.requestTimeout).toBe(0);
+      expect(api.app.server.requestTimeout).toBe(REQUEST_TIMEOUT_MS);
       expect(api.app.server.timeout).toBe(0);
       const parts = [Buffer.alloc(3000, 0x61), Buffer.alloc(3000, 0x62), Buffer.alloc(3000, 0x63)];
       const reply = await send("POST", "/api/v1/uploads", {

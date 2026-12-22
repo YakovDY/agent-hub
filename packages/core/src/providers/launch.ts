@@ -25,7 +25,7 @@ export interface LaunchServiceOptions {
   rootOf: (projectId: string) => string | null;
   /** FB-83: the machine that owns the project (its root goes to it alone); null: this computer. */
   ownerOf?: (projectId: string) => string | null;
-  /** FB-95: the project needs no trust question (trusted through the hub, or has sessions). */
+  /** FB-95: the user trusted the project's folder through the hub. */
   trustKnown?: (projectId: string) => boolean;
 }
 
@@ -74,7 +74,7 @@ export class LaunchService {
           markersMatch,
           options: described.options,
           ...(described.warningCode !== undefined ? { warningCode: described.warningCode } : {}),
-          // FB-95: the question is only for a folder the agent does not trust and the hub never saw.
+          // FB-95: the question is only for a folder neither the agent nor the user (here) trusted.
           // FB-83 R5: for a machine's project that computer's answer stands alone.
           ...(described.folderTrust === "ask" &&
           (info.machine !== undefined || this.options.trustKnown?.(projectId) !== true)
