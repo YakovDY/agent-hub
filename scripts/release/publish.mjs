@@ -98,7 +98,12 @@ export async function publish({
     return 1;
   }
   const refs = gh(
-    ["api", `repos/{owner}/{repo}/git/matching-refs/tags/${tag}`, "--jq", '.[] | .ref + " " + .object.sha'],
+    [
+      "api",
+      `repos/{owner}/{repo}/git/matching-refs/tags/${tag}`,
+      "--jq",
+      '.[] | .ref + " " + .object.sha',
+    ],
     repo,
   );
   // The route answers by the beginning of the name: v1.0.0 also finds v1.0.0-rc.1.
