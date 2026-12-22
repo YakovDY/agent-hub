@@ -1,6 +1,6 @@
 import { realpathSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { executableOf, versionIn } from "../src/install/update-deps.ts";
+import { executableOf, hostPids, versionIn } from "../src/install/update-deps.ts";
 
 describe("the version a session host runs from", () => {
   it("reads it from the executable's path, not the command line a host renames", () => {
@@ -31,4 +31,12 @@ describe("the version a session host runs from", () => {
       }
     },
   );
+
+  it("finds the hosts by their process title", () => {
+    expect(
+      hostPids(
+        " 65050 agent-hub-host 18fcdde5\n  7170 node backend.mjs\n123 agent-hub-host\n 9 agent-hub-hostile x",
+      ),
+    ).toEqual([65050, 123]);
+  });
 });

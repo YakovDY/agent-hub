@@ -42,7 +42,6 @@ import {
   CoreUnreachableError,
 } from "../admin-client.ts";
 import { type InstallContext, installPaths, readInstallConfig } from "./context.ts";
-import { listHosts } from "./hosts.ts";
 import { readManifest } from "./manifest.ts";
 import { fetchMeta } from "./preflight.ts";
 import { buildService } from "./service.ts";
@@ -332,29 +331,39 @@ export function versionIn(path: string, prefix: string): string | null {
   return path.slice(prefix.length + 1).split("/")[0] || null;
 }
 
-/** The versions the running session hosts run from (read from their executables), or null. */
+/**
+ * The versions the running session hosts run from, or null when they cannot all be read. Hosts
+ * are found by their process title (`agent-hub-host <id>`), not through their sockets: a host
+ * takes one client, and the core holds it.
+ */
 async function hostVersions(
-  ctx: InstallContext,
+  _ctx: InstallContext,
   layout: BundleLayout,
-  hostsDir: string,
+  _hostsDir: string,
 ): Promise<ReadonlySet<string> | null> {
   if (process.platform === "win32") return null;
-  const paths = installPaths(ctx);
-  const hosts = await listHosts(hostsDir, paths.hostToken, 0, {
-    ...(ctx.ipc ? { ipc: ctx.ipc } : {}),
-    hubDb: join(paths.stateDir, "hub.db"),
-  });
+  const listed = await runTool("ps", ["-axo", "pid=,args="], { timeoutMs: 5000 });
+  if (!listed.ok) return null;
   const used = new Set<string>();
   const prefix = join(layout.installRoot, VERSIONS_NAME);
-  for (const host of hosts) {
-    if (host.pid === null) return null;
-    const exe = await executableOf(host.pid);
+  for (const pid of hostPids(listed.stdout)) {
+    const exe = await executableOf(pid);
     if (exe === null) return null;
     // A host started from a checkout or another place holds no version folder.
     const version = versionIn(exe, prefix);
     if (version !== null) used.add(version);
   }
   return used;
+}
+
+/** Pids of the session hosts in `ps -axo pid=,args=` output. */
+export function hostPids(psOutput: string): number[] {
+  const pids: number[] = [];
+  for (const line of psOutput.split("\n")) {
+    const match = /^\s*(\d+)\s+agent-hub-host(?:\s|$)/.exec(line);
+    if (match) pids.push(Number(match[1]));
+  }
+  return pids;
 }
 
 export type { RunOptions };
