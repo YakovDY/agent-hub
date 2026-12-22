@@ -54,6 +54,8 @@ What works: projects and sessions of another computer in the lists, with its nam
 
 **Known limits of the first stage:** a computer with a session idle for more than 24 h drops it from the list while it is offline; restarting the Mac's hub while the PC is offline hides the PC's open requests until it returns; more than 500 projects of one computer are cut without a word; desktop notifications and metrics name the project without its computer.
 
+**GitHub CI** was red before this work and had been for a long time; found and fixed 2026-12-22: tests that read this Mac's own folder trust, waits counted in event-loop turns, a formatter check broken by CRLF on Windows. The Linux sequence is green in the container. Still open, not caused by this stage: the Windows unit tests fail in great number and run over 25 minutes (does not block, the Windows half of FB-82 X11), and GitHub does not always give a macOS runner. No product code changed after 0.3.0.
+
 **Old test cores:** about 57 orphaned `agent-hub-core` processes of earlier sessions (left by `update-bundle.test.ts`, fixed 2026-12-22) still hold ports between 47820 and 49150; they go with a restart of the Mac, or on the user's word.
 
 **2026-12-21: FB-100 (command autocomplete anywhere in the message) and FB-101 (header of a chat from Історія) built, merged and accepted by the user** (`npm test` 4506, gate 54/54, vitest e2e 26 files / 125; in `master`, not in `main`).

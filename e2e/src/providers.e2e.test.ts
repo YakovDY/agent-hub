@@ -1304,7 +1304,12 @@ describe.skipIf(!ENABLED)(
 
       it("answers the last turn's categories, labelled by the plugin, and learns the window", async () => {
         const { projectId } = (await r.snapshot()).projects[0] as { projectId: string };
-        const launched = await r.client.command("sessions.launch", { projectId, prompt: "hello" });
+        const launched = await r.client.command("sessions.launch", {
+          projectId,
+          prompt: "hello",
+          // The profile of whoever runs this may not trust the folder (FB-95).
+          trustFolder: true,
+        });
         expect(launched.status, JSON.stringify(launched.body)).toBe(200);
         const { sessionId } = (launched.body as { result: { sessionId: string } }).result;
         try {
