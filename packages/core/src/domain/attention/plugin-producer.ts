@@ -15,8 +15,8 @@
  * - at most `MAX_OPEN` open requests per plugin;
  * - the content (detail) lives in the store's memory and the store's detail column only while
  *   open; this class keeps no content of its own, only the plugin's `answerAtCode` per key;
- * - an `onDemand` request (FB-83) carries no content: its identity is session, agent, kind, tool
- *   and `rev`, and the store asks for the detail when it needs it.
+ * - an `onDemand` request (FB-83) carries no content: its identity is session, agent, kind, tool,
+ *   key and `rev`, and the store asks for the detail when it needs it.
  *
  * Logs carry the provider id, the event name and a code, never keys, ids of unknown sessions or
  * content.
@@ -91,7 +91,8 @@ export function detailOf(detail: PluginAttentionDetail): AttentionDetail {
 
 /**
  * SHA-256 over what the user is asked to approve: session, agent, kind, tool and detail, and the
- * plugin's `rev` when it sends one (a request without a `rev` hashes as before P13).
+ * plugin's `rev` when it sends one (a request without a `rev` hashes as before P13). Without the
+ * detail the key counts too: a `rev` tells contents apart only under its own key.
  */
 export function contentHash(sessionId: string, data: OpenData): string {
   const { detail } = data;
@@ -103,7 +104,7 @@ export function contentHash(sessionId: string, data: OpenData): string {
         data.kind,
         data.toolName,
         ...(detail === undefined
-          ? ["onDemand"]
+          ? ["onDemand", data.key]
           : [
               detail.inputText,
               detail.suggestions.map((s) => [s.suggestionId, s.label, s.scope, s.subject]),

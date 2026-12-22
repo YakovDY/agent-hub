@@ -48,6 +48,7 @@ export interface ReportedSubagentsOptions {
 
 interface Held {
   provider: string;
+  projectId: string;
   items: Map<string, SubagentSummary>;
 }
 
@@ -85,6 +86,19 @@ export class ReportedSubagents implements WatchdogApi {
     this.now = options.now ?? Date.now;
   }
 
+  /**
+   * What is held for a session. A removed project takes its sessions out of the roster without a
+   * session change, and they may come back under another project: what was held for them goes.
+   */
+  private heldOf(sessionId: string): Held | undefined {
+    const held = this.sessions.get(sessionId);
+    if (held === undefined) return undefined;
+    if (this.options.roster.entry(sessionId)?.record.projectId === held.projectId) return held;
+    this.sessions.delete(sessionId);
+    this.publishedCounts.delete(sessionId);
+    return undefined;
+  }
+
   /** The session's subagents are this source's: its provider reports them. */
   serves(sessionId: string): boolean {
     const provider = this.options.roster.entry(sessionId)?.record.provider;
@@ -110,7 +124,8 @@ export class ReportedSubagents implements WatchdogApi {
       drop(provider, "subagent.report", "session_not_live");
       return;
     }
-    const held = this.sessions.get(sessionId) ?? { provider, items: new Map() };
+    const { projectId } = entry.record;
+    const held = this.heldOf(sessionId) ?? { provider, projectId, items: new Map() };
     this.sessions.set(sessionId, held);
     const changed: SubagentSummary[] = [];
     if (data.complete) {
@@ -121,10 +136,15 @@ export class ReportedSubagents implements WatchdogApi {
         if (running(item)) changed.push(this.ended(item, "reconciled", now));
       }
     }
+    let { inSession, inPlugin } = this.runningNow(provider, held);
     for (const summary of data.summaries) {
-      const item: SubagentSummary = { ...summary, sessionId, projectId: entry.record.projectId };
+      const item: SubagentSummary = { ...summary, sessionId, projectId };
       const before = held.items.get(item.agentId);
-      if (running(item) && !(before && running(before)) && !this.hasRoom(provider, held)) {
+      const more = Number(running(item)) - Number(before !== undefined && running(before));
+      if (
+        more > 0 &&
+        (inSession >= MAX_RUNNING_PER_SESSION || inPlugin >= MAX_RUNNING_PER_PLUGIN)
+      ) {
         drop(provider, "subagent.report", "too_many");
         continue;
       }
@@ -134,6 +154,8 @@ export class ReportedSubagents implements WatchdogApi {
       }
       if (before !== undefined && JSON.stringify(before) === JSON.stringify(item)) continue;
       held.items.set(item.agentId, item);
+      inSession += more;
+      inPlugin += more;
       changed.push(item);
     }
     this.publish(sessionId, changed, now);
@@ -143,14 +165,18 @@ export class ReportedSubagents implements WatchdogApi {
     }
   }
 
-  private hasRoom(provider: string, session: Held): boolean {
-    const count = (held: Held): number => [...held.items.values()].filter(running).length;
-    if (count(session) >= MAX_RUNNING_PER_SESSION) return false;
+  /** Unfinished subagents of the session and of the whole plugin (counted once per report). */
+  private runningNow(provider: string, session: Held): { inSession: number; inPlugin: number } {
+    let inSession = 0;
     let inPlugin = 0;
-    for (const held of this.sessions.values()) {
-      if (held.provider === provider) inPlugin += count(held);
+    for (const sessionId of [...this.sessions.keys()]) {
+      const held = this.heldOf(sessionId);
+      if (held?.provider !== provider) continue;
+      const count = [...held.items.values()].filter(running).length;
+      inPlugin += count;
+      if (held === session) inSession = count;
     }
-    return inPlugin < MAX_RUNNING_PER_PLUGIN;
+    return { inSession, inPlugin };
   }
 
   private ended(
@@ -206,25 +232,26 @@ export class ReportedSubagents implements WatchdogApi {
   // --- WatchdogApi ---------------------------------------------------------------------------
 
   counts(sessionId: string): SubagentCounts {
-    return countsOf([...(this.sessions.get(sessionId)?.items.values() ?? [])].map((s) => s.state));
+    return countsOf([...(this.heldOf(sessionId)?.items.values() ?? [])].map((s) => s.state));
   }
 
   summaries(now: number): SubagentSummary[] {
     const out: SubagentSummary[] = [];
-    for (const [sessionId, held] of this.sessions) {
-      if (this.options.roster.isInRoster(sessionId, now)) out.push(...held.items.values());
+    for (const sessionId of [...this.sessions.keys()]) {
+      const held = this.heldOf(sessionId);
+      if (held && this.options.roster.isInRoster(sessionId, now)) out.push(...held.items.values());
     }
     return out;
   }
 
   republish(sessionId: string): void {
-    for (const subagent of this.sessions.get(sessionId)?.items.values() ?? []) {
+    for (const subagent of this.heldOf(sessionId)?.items.values() ?? []) {
       this.options.bus.publish(EventTypes.subagentUpdated, { subagent });
     }
   }
 
   async askStatus(sessionId: string, agentId: string): Promise<AskOutcome> {
-    if (!this.sessions.get(sessionId)?.items.has(agentId)) return UNKNOWN;
+    if (!this.heldOf(sessionId)?.items.has(agentId)) return UNKNOWN;
     try {
       const value = await this.options
         .gateway()
@@ -245,7 +272,7 @@ export class ReportedSubagents implements WatchdogApi {
     episodeId: string,
     value: boolean,
   ): Promise<MarkOutcome> {
-    if (!this.sessions.get(sessionId)?.items.has(agentId)) return UNKNOWN;
+    if (!this.heldOf(sessionId)?.items.has(agentId)) return UNKNOWN;
     try {
       await this.options
         .gateway()
@@ -254,7 +281,7 @@ export class ReportedSubagents implements WatchdogApi {
       return refusal(error);
     }
     // The report may have moved on during the call: mark only the episode that is still shown.
-    const items = this.sessions.get(sessionId)?.items;
+    const items = this.heldOf(sessionId)?.items;
     const item = items?.get(agentId);
     if (items && item?.episode?.episodeId === episodeId && item.episode.falseAlarm !== value) {
       const marked = { ...item, episode: { ...item.episode, falseAlarm: value } };

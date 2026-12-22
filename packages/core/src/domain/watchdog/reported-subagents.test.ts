@@ -21,6 +21,8 @@ let events: EventEnvelope[];
 let drops: string[];
 let calls: Array<[string, unknown]>;
 let live: boolean;
+/** The project the roster holds the sessions under; null: it was removed. */
+let projectId: string | null;
 let caps: ProviderCapabilities | null;
 let fail: ApiError | null;
 let bus: EventBus;
@@ -28,8 +30,8 @@ let reported: ReportedSubagents;
 
 const roster = {
   entry: (sessionId: string) =>
-    sessionId.startsWith("pc:")
-      ? ({ record: { provider: "pc", live, projectId: "prj_1" } } as never)
+    sessionId.startsWith("pc:") && projectId !== null
+      ? ({ record: { provider: "pc", live, projectId } } as never)
       : undefined,
   isInRoster: () => true,
   wireIfInRoster: (sessionId: string) => ({ sessionId }) as never,
@@ -40,6 +42,7 @@ beforeEach(() => {
   drops = [];
   calls = [];
   live = true;
+  projectId = "prj_1";
   fail = null;
   caps = { sessions: true, subagents: { reported: true } };
   bus = new EventBus({ epoch: "ep_test" });
@@ -206,6 +209,43 @@ describe("reported subagents", () => {
     expect(held()).toHaveLength(MAX_HELD_PER_SESSION);
     expect(held()).toContain(`d${MAX_HELD_PER_SESSION - 1}:finished`);
     expect(held()).not.toContain("d0:finished");
+  });
+
+  it("bounds the unfinished ones of a whole plugin", () => {
+    for (let s = 0; s < 6; s += 1) {
+      report(
+        Array.from({ length: 200 }, (_, i) => item(`r${i}`)),
+        true,
+        `pc:s${s}`,
+      );
+    }
+    expect(held()).toHaveLength(1000);
+    expect(drops).toContain("pc:subagent.report:too_many");
+    // Room again once some finish, also inside the same report.
+    report([item("r0", { state: "finished", endedAt: AT }), item("new")], false, "pc:s0");
+    expect(reported.counts("pc:s0").running).toBe(200);
+  });
+
+  it("forgets a removed project's sessions, and what they held", async () => {
+    for (let s = 0; s < 5; s += 1) {
+      report(
+        Array.from({ length: 200 }, (_, i) => item(`r${i}`)),
+        true,
+        `pc:s${s}`,
+      );
+    }
+    projectId = null;
+    expect(reported.counts("pc:s1").running).toBe(0);
+    expect(await reported.askStatus("pc:s1", "r1")).toMatchObject({ status: 404 });
+    // The folder is registered again: a new project, the same session ids.
+    projectId = "prj_2";
+    events.length = 0;
+    reported.republish("pc:s1");
+    expect(published()).toEqual([]);
+    expect(held()).toEqual([]);
+    report([item("a1")]);
+    expect(reported.summaries(0)).toMatchObject([{ agentId: "a1", projectId: "prj_2" }]);
+    expect(drops).toEqual([]);
   });
 
   it("asks and marks through the plugin, keeping its refusals", async () => {

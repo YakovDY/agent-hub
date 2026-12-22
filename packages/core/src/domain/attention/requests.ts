@@ -294,6 +294,36 @@ export function failure(
 /** The producer said it no longer holds a request whose detail was asked. */
 const DETAIL_GONE: Held = { state: "gone", resolvedBy: "interrupt" };
 
+/** A plugin's code as it is, or `other` for anything that could be text. */
+const codeOnly = (code: string): string => (/^[\w.-]{1,64}$/.test(code) ? code : "other");
+
+/**
+ * The delivery of an on-demand request without the plugin's own words: they may quote what the
+ * hub must not keep, and the outcome is logged and stored with its command.
+ */
+function withoutText(outcome: DeliveryOutcome): DeliveryOutcome {
+  if (outcome.kind === "failed") return { kind: "failed", why: codeOnly(outcome.why) };
+  if (outcome.kind === "gone") return { ...outcome, code: codeOnly(outcome.code) };
+  if (outcome.kind !== "refused") return outcome;
+  const { status, code, details } = outcome.outcome;
+  const kept = Object.fromEntries(
+    ["answerAt", "answerAtCode"].flatMap((name) => {
+      const value = details?.[name];
+      return typeof value === "string" ? [[name, codeOnly(value)]] : [];
+    }),
+  );
+  return {
+    kind: "refused",
+    outcome: {
+      ok: false,
+      status,
+      code,
+      message: "The provider refused the answer.",
+      ...(Object.keys(kept).length > 0 ? { details: kept } : {}),
+    },
+  };
+}
+
 function storeFailed(log: Logger, id: string, error: unknown): void {
   log.error("attention_store_failed", {
     id,
@@ -514,7 +544,7 @@ export class AttentionRequests implements AttentionService {
       this.options.log.warn("attention_detail_failed", {
         id: req.row.id,
         sessionId: req.row.sessionId,
-        why: got.why,
+        why: codeOnly(got.why),
         ms: this.now() - started,
       });
     }
@@ -671,6 +701,7 @@ export class AttentionRequests implements AttentionService {
     } catch (error) {
       outcome = { kind: "failed", why: error instanceof Error ? error.name : "error" };
     }
+    if (req.detail === null) outcome = withoutText(outcome);
     req.claim = null;
     try {
       const ms = this.now() - started;

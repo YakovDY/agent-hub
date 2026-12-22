@@ -266,6 +266,78 @@ describe("requests with their detail on demand", () => {
     expect(deliveries).toEqual([]);
   });
 
+  it("gives another key its own request, though the tool call and the rev are the same", () => {
+    const first = open({ toolUseId: "t1" });
+    plugin.resolved({ key: "k1", by: "gone" });
+    // A `rev` says something only under its key: a card of `k1` must not answer `k2`.
+    expect(open({ key: "k2", toolUseId: "t1" })).not.toBe(first);
+    expect(row(first).state).toBe("gone");
+  });
+
+  it("keeps a plugin's own words about a request out of its outcome and the log", async () => {
+    const id = open();
+    const refused = answer(id);
+    reads[0]?.settle(detail);
+    await settle();
+    deliveries[0]?.settle({
+      kind: "refused",
+      outcome: {
+        ok: false,
+        status: 422,
+        code: "not_answerable",
+        message: `cannot run ${SECRET}`,
+        details: { answerAt: "host", command: SECRET },
+      },
+    });
+    // The outcome is stored with its command for 24 hours.
+    const outcome = await refused;
+    expect(outcome).toMatchObject({ status: 422, details: { answerAt: "host" } });
+    expect(JSON.stringify(outcome)).not.toContain(SECRET);
+
+    const failed = answer(id);
+    reads[1]?.settle(detail);
+    await settle();
+    deliveries[1]?.settle({ kind: "failed", why: `no ${SECRET}` });
+    expect(await failed).toMatchObject({ status: 502 });
+    const read = requests.read(id);
+    reads[2]?.settle({ kind: "failed", why: `no ${SECRET}` });
+    expect(await read).toBe("unavailable");
+    const lost = answer(id);
+    reads[3]?.settle(detail);
+    await settle();
+    deliveries[2]?.settle({ kind: "gone", code: `no ${SECRET}`, resolvedBy: "elsewhere" });
+    expect(await lost).toMatchObject({ status: 409 });
+    expect(logged.join("\n")).not.toContain(SECRET);
+  });
+
+  it("delivers nothing when the plugin goes off or stops taking answers during the read", async () => {
+    const id = open();
+    const off = answer(id);
+    plugin.allGone("session_end");
+    reads[0]?.settle(detail);
+    expect(await off).toMatchObject({ ok: false, status: 409 });
+
+    const other = open({ key: "k2" });
+    const late = answer(other);
+    plugin.update({ key: "k2", answerable: false });
+    reads[1]?.settle(detail);
+    expect(await late).toMatchObject({ ok: false, status: 422 });
+    expect(deliveries).toEqual([]);
+  });
+
+  it("does not show a claimed request the content of the one that replaced it", async () => {
+    const first = open();
+    const answered = answer(first);
+    reads[0]?.settle(detail);
+    await settle();
+    open({ rev: "2" });
+    const read = requests.read(first);
+    reads[1]?.settle(detail);
+    expect(await read).toMatchObject({ summary: { id: first }, detail: null });
+    deliveries[0]?.settle({ kind: "ok" });
+    expect(await answered).toMatchObject({ ok: true });
+  });
+
   it("reads the plugin's op: a timeout is a failed read, gone is gone", async () => {
     let fail = true;
     const read = gatewayDetail(() => ({
