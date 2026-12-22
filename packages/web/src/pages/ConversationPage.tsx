@@ -68,11 +68,12 @@ import {
   settingLabel,
   settingOutlineEntries,
 } from "../components/composer-chip-model.ts";
+import { sendFileText } from "../components/file-failure.ts";
 import { headerSource } from "../components/header-source.ts";
 import { MachineStateLine } from "../components/MachineStateLine.tsx";
 import { Markdown } from "../components/Markdown.tsx";
 import { EFFORT_SCALE, glyphBarHeight } from "../components/model-effort-picker-model.ts";
-import { useNoFiles } from "../components/no-files.ts";
+import { tooOldForFiles, useNoFiles } from "../components/no-files.ts";
 import { OutcomeNotice } from "../components/OutcomeNotice.tsx";
 import {
   SettingNamesContext,
@@ -269,6 +270,11 @@ function SettingChangeView({
   );
 }
 
+/** Whether the session's files can be opened here: always this computer's (FB-83 R6). */
+export function filesOpen(provider: WebProvider): boolean {
+  return provider.machine === undefined || can(provider, "artifacts");
+}
+
 /** One item as the core sent it; agent content renders as text or safe Markdown only. */
 export function ConversationItemView({
   item,
@@ -314,7 +320,7 @@ export function ConversationItemView({
             <Markdown text={item.text ?? ""} breaks highlight={highlight} />
           )}
           {item.attachments !== undefined && item.attachments.length > 0 && (
-            <AttachmentChips attachments={item.attachments} />
+            <AttachmentChips attachments={item.attachments} sessionId={sessionId} />
           )}
         </div>
       );
@@ -355,9 +361,9 @@ export function ConversationItemView({
             <ul className="file-paths">
               {item.tool.filePaths.map((path) => (
                 <li key={path} className="path">
-                  {/* Opened through the confined /file route, in the artifact viewer; FB-83: another
-                      computer's files are not on this disk, so there it is only the name. */}
-                  {provider.machine === undefined ? (
+                  {/* Opened through the confined /file route, in the artifact viewer; FB-83: a
+                      computer whose hub cannot pass files on leaves only the name. */}
+                  {filesOpen(provider) ? (
                     <a
                       href={sessionFilePath(sessionId, path)}
                       onClick={linkTo(sessionFilePath(sessionId, path))}
@@ -837,25 +843,47 @@ export function SteerControls({
           : onContinue(text, ids, choice ?? undefined, commandId)
     : undefined;
   const continuing = mode === "continue";
-  const attach = useAttachments(sessionId ?? null, draft?.uploads);
-  const canAttach = mode !== "none" && sessionId !== undefined && can(provider, "uploads");
-  const imagesOnly = uploadsImagesOnly(provider);
-  const addFiles = (files: File[]) => attach.controller.add(imagesOnly ? onlyImages(files) : files);
-  const drop = useFileDrop(addFiles, canAttach);
-  const attached = canAttach ? attach.items : [];
   // FB-83 R5: a command of another computer is tracked until its end is known.
   const machine = (provider as WebProvider).machine;
+  const farName = machine === undefined ? null : machine.label || t("machines.unnamed");
+  const attach = useAttachments(sessionId ?? null, draft?.uploads, { machine: farName });
+  const canAttach = mode !== "none" && sessionId !== undefined && can(provider, "uploads");
+  const imagesOnly = uploadsImagesOnly(provider);
+  /** FB-83 R6: the words of a refused send; one about its files marks those the core lost. */
+  function sendFailure(failure: unknown): string {
+    if (failure instanceof AttachmentsFailed) return failure.message;
+    if (
+      failure instanceof ApiError &&
+      (failure.code === "upload_expired" || failure.code === "upload_not_found")
+    ) {
+      // A restored file the core no longer has: mark the unchecked ones "термін минув".
+      attach.controller.expireUnverified();
+    }
+    const far = farName === null ? null : sendFileText(failure, farName);
+    return far ?? (continuing ? continueFailureText : steerFailureText)(failure);
+  }
   const noFiles = useNoFiles(canAttach ? undefined : machine);
   const outcome = useOutcome(sessionId ?? null, machine, {
-    onDelivered: (_response, sent) => setText((now) => (now === sent ? "" : now)),
-    onRejected: (failure) =>
-      setError((continuing ? continueFailureText : steerFailureText)(failure)),
+    onDelivered: (_response, sent) => {
+      setText((now) => (now === sent ? "" : now));
+      attach.controller.clear();
+    },
+    onRejected: (failure) => setError(sendFailure(failure)),
   });
   const { held } = outcome;
+  // While a command is on its way its files are its own: none is added or taken back.
+  const addFiles = (files: File[]) => {
+    if (!held) attach.controller.add(imagesOnly ? onlyImages(files) : files);
+  };
+  const drop = useFileDrop(addFiles, canAttach);
+  // Another computer that went away keeps its files in sight: they are still there.
+  const showFiles =
+    canAttach || (machine !== undefined && sessionId !== undefined && attach.items.length > 0);
+  const attached = showFiles ? attach.items : [];
   // The box with an unsettled or unanswered text stays, whatever the session can do by now.
   const unanswered = outcome.state?.phase === "never" || outcome.state?.phase === "unknown";
-  const writable = mode !== "none" || held || (unanswered && text !== "");
-  useDraftSaver(sessionId, text, canAttach ? attach.controller.draftUploads() : []);
+  const writable = mode !== "none" || held || (unanswered && (text !== "" || attached.length > 0));
+  useDraftSaver(sessionId, text, showFiles ? attach.controller.draftUploads() : []);
 
   async function run(
     action: () => Promise<unknown>,
@@ -889,9 +917,9 @@ export function SteerControls({
         await action(files);
         return;
       }
-      delivered = (await outcomes.send(sessionId, text, (id) => action(files, id))).delivered;
+      const kept = attach.controller.draftUploads();
+      delivered = (await outcomes.send(sessionId, text, (id) => action(files, id), kept)).delivered;
     };
-    const describe = continuing ? continueFailureText : steerFailureText;
     void run(
       send,
       () => {
@@ -900,17 +928,7 @@ export function SteerControls({
         attach.controller.clear();
         if (sessionId !== undefined) removeDraft(sessionId);
       },
-      (failure) => {
-        if (failure instanceof AttachmentsFailed) return failure.message;
-        if (
-          failure instanceof ApiError &&
-          (failure.code === "upload_expired" || failure.code === "upload_not_found")
-        ) {
-          // A restored file the core no longer has: mark the unchecked ones "термін минув".
-          attach.controller.expireUnverified();
-        }
-        return describe(failure);
-      },
+      sendFailure,
     );
   }
 
@@ -930,8 +948,13 @@ export function SteerControls({
       {...noFiles.handlers}
       data-dropping={drop.dragging ? "true" : undefined}
     >
-      {canAttach && (
-        <AttachmentStripView items={attached} onRemove={(id) => attach.controller.remove(id)} />
+      {showFiles && (
+        <AttachmentStripView
+          items={attached}
+          machine={farName}
+          locked={held}
+          onRemove={(id) => attach.controller.remove(id)}
+        />
       )}
       {drop.dragging && <p className="attach-drop muted small">{t("attach.dropHere")}</p>}
       {writable && (
@@ -949,10 +972,13 @@ export function SteerControls({
       <div className="composer-actions">
         {canAttach && (
           <AttachButton
-            disabled={busy}
+            disabled={busy || held}
             onFiles={addFiles}
             {...(imagesOnly ? { accept: "image/*" } : {})}
           />
+        )}
+        {!canAttach && mode !== "none" && tooOldForFiles(machine) && (
+          <AttachButton onFiles={addFiles} onRefused={noFiles.refuse} />
         )}
         {chipSession && (
           <SessionModelChip
@@ -1008,6 +1034,7 @@ export function SteerControls({
         state={outcome.state}
         machine={machine}
         text={text}
+        hasFiles={attached.length > 0}
         onDrop={outcome.drop}
         onDismiss={outcome.dismiss}
       />
@@ -1579,14 +1606,25 @@ export function ConversationPanel({
                   <>
                     {rosterSession && <RenameItem onRename={() => setRenaming(true)} />}
                     <BackgroundTasks tasks={rosterSession?.backgroundTasks} />
-                    {machine === null && (
+                    {(machine === null || can(provider, "artifacts")) && (
                       <details className="shared-files">
                         <summary>
                           {rosterSession
                             ? t("conversation.sharedFilesCount", { n: rosterSession.artifactCount })
                             : t("conversation.sharedFiles")}
                         </summary>
-                        <ArtifactsPanel sessionId={sessionId} />
+                        <ArtifactsPanel
+                          sessionId={sessionId}
+                          {...(machine === null
+                            ? {}
+                            : {
+                                far: {
+                                  name: machine.label || t("machines.unnamed"),
+                                  link: machine.status?.link,
+                                  count: rosterSession?.artifactCount,
+                                },
+                              })}
+                        />
                       </details>
                     )}
                   </>

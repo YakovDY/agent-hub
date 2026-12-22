@@ -2,6 +2,15 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-22 — FB-106 S6 and S7: the library's last pieces, the guide
+
+- **One word for what to show.** `hub.view` (`loading`, `pair`, `offline`, `failed`, `data`) joins `auth` and `roster`; `hub.subscribe` now tells of every change. `roster.state.loaded` tells an empty list from an unread one. The library derives both; the stores our web client uses are unchanged.
+- **A lost answer is the library's work.** `hub.attempt` (its id is required, made and kept by the author) and `hub.settle` end in `done`, `failed`, `unknown` or `open`. A `done` whose own answer proves nothing (`internal`, `unknown_outcome`) is `unknown`, and an id the hub closed is `failed`. The typed `response` lives in the client only: the contract's schema stays open, because provider plugins pass such answers through it.
+- **`visibleText` is a public name of the library**: tool names and questions reach an interface as the agent wrote them.
+- **A folder inside a release's install is refused** for `set` and `create`: the next update would delete it. A checkout still serves its own kit.
+- **The guide is tested as code.** Its links are written for the repository and rewritten for the kit's root (`withKitLinks`); every block is type-checked against the kit, the example too (this would have caught its `markSeen` without `turnEndAt`); the first page and the Node program run in `interface:smoke`.
+- **A program without a browser keeps its own key.** The library's keys cannot be exported, so the guide shows a store that pairs through `POST /api/v1/pair` with a key it writes to a file. Not in the library: where a key lies is the author's decision.
+
 ## 2026-12-22 — FB-106 S2 and S3: one's own interface at `/own/`
 
 Plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-106-own-interface.md`. The user: a client must be able to build a completely different interface through the core's API, with no tie to the meadow or the sidebar.

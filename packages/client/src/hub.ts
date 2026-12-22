@@ -1,7 +1,6 @@
 /** `createHub`: one paired client of one core, with its live data kept up to date. */
 import {
   type CommandName,
-  type CommandOutcomeResult,
   type ConversationPage,
   DeviceUpdatedData,
   type EventEnvelope,
@@ -19,11 +18,18 @@ import {
 import { type DeviceStore, indexedDbStore } from "./device-store.ts";
 import { EventSocket } from "./events.ts";
 import { callAll } from "./listeners.ts";
-import { getCommandOutcome } from "./outcomes.ts";
+import {
+  type Attempt,
+  attemptOf,
+  type CommandOutcome,
+  getCommandOutcome,
+  settledOf,
+} from "./outcomes.ts";
 import { type RosterState, RosterStore } from "./roster.ts";
 import {
   type CallContext,
   type CommandArgs,
+  type CommandInput,
   type CommandOptions,
   type CommandResult,
   callCommand,
@@ -53,7 +59,24 @@ export type Connection = "idle" | "connecting" | "live" | "reconnecting" | "resy
 /** The hub's live lists. `connection` says whether they are kept up to date now. */
 export type HubRosterState = Omit<RosterState, "phase" | "banner" | "epoch" | "seq"> & {
   connection: Connection;
+  /**
+   * The lists were read at least once: an empty one is really empty. False before that, after
+   * `stop()` and when the device is not paired. It stays true while the connection is down: the
+   * lists then show what was last known.
+   */
+  loaded: boolean;
 };
+
+/**
+ * What an interface shows now, one word for `auth` and `roster` together:
+ *
+ * - `loading`: signing in, or the first data is on its way;
+ * - `pair`: this device is not paired (any more): ask for a code, `auth.pair`;
+ * - `offline`: the hub cannot be reached and there is no data to show; it is tried again by itself;
+ * - `failed`: signing in failed, `auth.state.code` says why; offer `auth.retry()`;
+ * - `data`: the lists hold data. They are up to date while `roster.state.connection` is `live`.
+ */
+export type HubView = "loading" | "pair" | "offline" | "failed" | "data";
 
 /** `client_too_old`: the core asks for a newer library than this one. */
 export type Compatibility = "unknown" | "ok" | "client_too_old";
@@ -91,10 +114,12 @@ export interface HubConversation {
 export interface Hub {
   readonly auth: HubAuth;
   readonly roster: HubRoster;
+  /** What to show now; see `HubView`. */
+  readonly view: HubView;
   /** What `GET /api/meta` answered last; null before. */
   readonly meta: Meta | null;
   readonly compatibility: Compatibility;
-  /** Told when `meta` changes. */
+  /** Told when anything of the hub changes: `auth`, `roster`, `view`, `meta`. */
   subscribe(listener: () => void): () => void;
   /** Signs in and, once paired, follows the core's live data until `stop`. */
   start(): void;
@@ -108,8 +133,21 @@ export interface Hub {
    * resend.
    */
   command<N extends CommandName>(name: N, ...args: CommandArgs<N>): Promise<CommandResult<N>>;
-  /** What became of a command whose answer was lost. */
-  outcome(commandId: string): Promise<CommandOutcomeResult>;
+  /**
+   * The same, for a command that must not run twice, such as a message. It does not throw when
+   * the command fails: it says what became of it, and after a lost answer it asks the hub first.
+   * Make the id with `newCommandId()` and keep it with the text before you call; forget it when
+   * the state is no longer `open`.
+   */
+  attempt<N extends CommandName>(
+    name: N,
+    input: CommandInput<N>,
+    options: CommandOptions & { commandId: string },
+  ): Promise<Attempt<N>>;
+  /** Asks again about an attempt that was `open`, also after a reload. Sends nothing again. */
+  settle<N extends CommandName>(name: N, commandId: string): Promise<Attempt<N>>;
+  /** The hub's own answer about a command, as it came. `attempt` and `settle` read it for you. */
+  outcome<N extends CommandName = CommandName>(commandId: string): Promise<CommandOutcome<N>>;
   /**
    * The conversation of a session, or (read-only) of one of its subagents. The core streams at
    * most four sessions at a time to one hub; for a fifth `state.stream` is `refused`.
@@ -183,6 +221,13 @@ export function createHub(options: HubOptions = {}): Hub {
   let meta: Meta | null = null;
   let compatibility: Compatibility = "unknown";
   const metaListeners = new Set<() => void>();
+  const outcome = <N extends CommandName>(commandId: string) =>
+    auth.authed((token) => getCommandOutcome<N>(token, commandId, transport));
+  const command = <N extends CommandName>(name: N, input: object, options: CommandOptions = {}) =>
+    callCommand(context, name, input, {
+      ...options,
+      commandId: options.commandId ?? newCommandId(),
+    });
   const readMeta = async () => {
     try {
       const next = await callRoute(context, "GET /api/meta");
@@ -201,7 +246,7 @@ export function createHub(options: HubOptions = {}): Hub {
     let out = wrapped.get(state);
     if (!out) {
       const { phase: _phase, banner: _banner, epoch: _epoch, seq: _seq, ...lists } = state;
-      out = { ...lists, connection: connectionOf(state) };
+      out = { ...lists, connection: connectionOf(state), loaded: state.epoch !== null };
       wrapped.set(state, out);
     }
     return out;
@@ -264,6 +309,13 @@ export function createHub(options: HubOptions = {}): Hub {
     }
   };
 
+  const viewOf = (): HubView => {
+    const { status } = auth.getState();
+    if (status === "unpaired") return "pair";
+    if (roster.getState().epoch !== null) return "data";
+    return status === "offline" || status === "failed" ? status : "loading";
+  };
+
   return {
     auth: {
       get state() {
@@ -281,6 +333,9 @@ export function createHub(options: HubOptions = {}): Hub {
       },
       subscribe: roster.subscribe,
     },
+    get view() {
+      return viewOf();
+    },
     get meta() {
       return meta;
     },
@@ -288,8 +343,10 @@ export function createHub(options: HubOptions = {}): Hub {
       return compatibility;
     },
     subscribe(listener) {
+      const offs = [auth.subscribe(listener), roster.subscribe(listener)];
       metaListeners.add(listener);
       return () => {
+        for (const off of offs) off();
         metaListeners.delete(listener);
       };
     },
@@ -322,10 +379,12 @@ export function createHub(options: HubOptions = {}): Hub {
     request: (key, ...args) => callRoute(context, key, args[0]),
     command: (name, ...args) => {
       const [input, extra] = args as [object?, CommandOptions?];
-      const commandId = extra?.commandId ?? newCommandId();
-      return callCommand(context, name, input ?? {}, { ...extra, commandId });
+      return command(name, input ?? {}, extra);
     },
-    outcome: (commandId) => auth.authed((token) => getCommandOutcome(token, commandId, transport)),
+    attempt: (name, input, extra) =>
+      attemptOf(name, extra.commandId, () => command(name, input, extra), outcome, onUnknown),
+    settle: (name, commandId) => settledOf(name, commandId, outcome, onUnknown),
+    outcome,
     conversation(sessionId, { agentId } = {}) {
       const loadPage = (before: string | null, limit?: number): Promise<ConversationPage> => {
         const query = {

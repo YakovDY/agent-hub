@@ -8,7 +8,14 @@
 import { isUnsettled } from "@agent-hub/client";
 import { type CommandOutcomeResult, ErrorCodes } from "@agent-hub/contract";
 import { ApiError, newCommandId, toApiError } from "../api/client.ts";
-import { type DraftNotice, holdDraft, loadDraft, releaseDraft, removeDraft } from "./drafts.ts";
+import {
+  type DraftNotice,
+  type DraftUpload,
+  holdDraft,
+  loadDraft,
+  releaseDraft,
+  removeDraft,
+} from "./drafts.ts";
 
 /** `text` is what was sent: only that is cleared from a box when it was delivered. */
 export type OutcomeState =
@@ -71,11 +78,13 @@ export class OutcomeStore {
     key: string,
     text: string,
     run: (commandId: string) => Promise<R>,
+    /** The files that go with it (FB-83 R6): they stay in the draft with the text. */
+    uploads: readonly DraftUpload[] = [],
   ): Promise<{ delivered: true; value: R } | { delivered: false }> {
     if (isHeld(this.get(key))) return { delivered: false };
     const commandId = (this.#deps.newId ?? newCommandId)();
     const since = Date.now();
-    holdDraft(key, text, commandId);
+    holdDraft(key, text, commandId, undefined, undefined, uploads);
     this.#set(key, { phase: "sending", commandId, text });
     try {
       const value = await run(commandId);

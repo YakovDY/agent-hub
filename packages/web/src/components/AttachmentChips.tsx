@@ -6,11 +6,12 @@
  * push, and the thumbnail is dropped; the core's own `expired` flag covers early deletion.
  */
 import type { ConversationAttachment } from "@agent-hub/contract";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { fetchUploadImage } from "../api/uploads.ts";
 import { session } from "../auth/session.ts";
 import { formatMegabytes } from "../i18n/format.ts";
 import { t } from "../i18n/uk.ts";
+import { ProviderContext } from "../providers/context.ts";
 
 /** Longest `setTimeout` delay the browsers honour. */
 const MAX_TIMER_MS = 2_147_483_647;
@@ -57,20 +58,29 @@ export function AttachmentChipsView({
   );
 }
 
-/** Fetches a thumbnail per not-expired image once the list is on screen; revokes on unmount. */
-function useThumbs(attachments: readonly ConversationAttachment[], now: number) {
+/**
+ * Fetches a thumbnail per not-expired image once the list is on screen; revokes on unmount. Those
+ * of another computer that could not be read are asked again when its link changes.
+ */
+function useThumbs(
+  attachments: readonly ConversationAttachment[],
+  now: number,
+  sessionId: string,
+  link: string | undefined,
+) {
   const [thumbs, setThumbs] = useState<ReadonlyMap<string, string>>(new Map());
   const urls = useRef(new Map<string, string>());
   const wanted = attachments
     .filter((a) => a.preview && !isExpired(a, now))
     .map((a) => a.uploadId)
     .join(",");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a link that returned asks again
   useEffect(() => {
     let cancelled = false;
     for (const id of wanted === "" ? [] : wanted.split(",")) {
       if (urls.current.has(id)) continue;
       session
-        .authed((token) => fetchUploadImage(token, id))
+        .authed((token) => fetchUploadImage(token, id, { sessionId }))
         .then((blob) => {
           if (cancelled) return;
           urls.current.set(id, URL.createObjectURL(blob));
@@ -81,7 +91,7 @@ function useThumbs(attachments: readonly ConversationAttachment[], now: number) 
     return () => {
       cancelled = true;
     };
-  }, [wanted]);
+  }, [wanted, sessionId, link]);
   useEffect(
     () => () => {
       for (const url of urls.current.values()) URL.revokeObjectURL(url);
@@ -115,10 +125,13 @@ function useExpiryClock(attachments: readonly ConversationAttachment[]): number 
 
 export function AttachmentChips({
   attachments,
+  sessionId,
 }: {
   attachments: readonly ConversationAttachment[];
+  sessionId: string;
 }) {
   const now = useExpiryClock(attachments);
-  const thumbs = useThumbs(attachments, now);
+  const link = useContext(ProviderContext)?.machine?.link;
+  const thumbs = useThumbs(attachments, now, sessionId, link);
   return <AttachmentChipsView attachments={attachments} now={now} thumbs={thumbs} />;
 }

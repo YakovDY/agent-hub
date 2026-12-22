@@ -1,4 +1,4 @@
-import { commandIdOf, createHub, isUnsettled } from "@agent-hub/client";
+import { createHub, newCommandId } from "@agent-hub/client";
 
 const hub = createHub(); // the page's own address, the key in IndexedDB
 
@@ -6,7 +6,8 @@ const list = document.querySelector("ul") as HTMLElement;
 const status = document.querySelector("output") as HTMLElement;
 
 function render() {
-  status.textContent = `${hub.auth.state.status}, ${hub.roster.state.connection}`;
+  // `loading`, `pair`, `offline`, `failed` or `data`; the data may be old while it is not `live`.
+  status.textContent = `${hub.view}, ${hub.roster.state.connection}`;
   list.replaceChildren(
     ...hub.roster.state.sessions.map((session) => {
       const item = document.createElement("li");
@@ -21,23 +22,16 @@ function render() {
 async function say(sessionId: string) {
   const text = prompt("Message");
   if (!text) return;
-  try {
-    await hub.command("sessions.sendMessage", { sessionId, text });
-  } catch (error) {
-    const commandId = commandIdOf(error);
-    if (!commandId || !isUnsettled(error)) {
-      status.textContent = `not sent: ${String(error)}`;
-      return;
-    }
-    // The answer was lost. Never send the text again before the hub says what became of it.
-    // It cannot say while the connection is down: keep the text and the id, and ask again later.
-    const outcome = await hub.outcome(commandId).catch(() => null);
-    status.textContent = `the message: ${outcome?.state ?? "not known yet"}`;
-  }
+  const commandId = newCommandId();
+  // Kept before it is sent, so that a closed page cannot make you send it twice.
+  localStorage.setItem("unsent", JSON.stringify({ commandId, sessionId, text }));
+  const sent = await hub.attempt("sessions.sendMessage", { sessionId, text }, { commandId });
+  // `open`: the answer was lost. Keep the text and ask later: hub.settle(name, commandId).
+  if (sent.state !== "open") localStorage.removeItem("unsent");
+  status.textContent = sent.state === "failed" ? `not sent: ${sent.error.message}` : sent.state;
 }
 
-hub.auth.subscribe(render);
-hub.roster.subscribe(render);
+hub.subscribe(render);
 hub.start();
 
 // Once per browser: open this page with `#code=` and the code that `agent-hub pair` prints.
