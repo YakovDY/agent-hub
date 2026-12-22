@@ -11,6 +11,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  readlinkSync,
   rmSync,
   statfsSync,
   statSync,
@@ -300,7 +301,38 @@ async function pruneVersions(
   }
 }
 
-/** The versions the running session hosts run from (read from their command lines), or null. */
+/**
+ * The version a process runs from: the path of its executable (a session host renames itself, so
+ * its command line names no folder). macOS: the first `txt` file `lsof` names; Linux: `/proc/<pid>/exe`.
+ * Null when it cannot be read.
+ */
+export async function executableOf(
+  pid: number,
+  platform: string = process.platform,
+): Promise<string | null> {
+  if (platform === "linux") {
+    try {
+      return readlinkSync(`/proc/${pid}/exe`);
+    } catch {
+      return null;
+    }
+  }
+  if (platform !== "darwin") return null;
+  const out = await runTool("lsof", ["-a", "-p", String(pid), "-d", "txt", "-Fn"], {
+    timeoutMs: 3000,
+  });
+  if (!out.ok) return null;
+  const line = out.stdout.split("\n").find((entry) => entry.startsWith("n/"));
+  return line === undefined ? null : line.slice(1);
+}
+
+/** The version folder named in `path` under `prefix` (`<root>/versions`), or null. */
+export function versionIn(path: string, prefix: string): string | null {
+  if (!path.startsWith(`${prefix}/`)) return null;
+  return path.slice(prefix.length + 1).split("/")[0] || null;
+}
+
+/** The versions the running session hosts run from (read from their executables), or null. */
 async function hostVersions(
   ctx: InstallContext,
   layout: BundleLayout,
@@ -316,11 +348,11 @@ async function hostVersions(
   const prefix = join(layout.installRoot, VERSIONS_NAME);
   for (const host of hosts) {
     if (host.pid === null) return null;
-    const out = await runTool("ps", ["-o", "args=", "-p", String(host.pid)], { timeoutMs: 3000 });
-    if (!out.ok) return null;
-    const at = out.stdout.indexOf(`${prefix}/`);
-    if (at < 0) return null;
-    used.add(out.stdout.slice(at + prefix.length + 1).split("/")[0] ?? "");
+    const exe = await executableOf(host.pid);
+    if (exe === null) return null;
+    // A host started from a checkout or another place holds no version folder.
+    const version = versionIn(exe, prefix);
+    if (version !== null) used.add(version);
   }
   return used;
 }
