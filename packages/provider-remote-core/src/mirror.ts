@@ -54,6 +54,16 @@ export function subagentKey(sessionId: string, agentId: string): string {
   return `${sessionId}\n${agentId}`;
 }
 
+/** At most this many of each kind are kept: another hub must not fill this computer's memory. */
+export const MAX_ITEMS = 5000;
+
+/** Sets an entry; a new one over the limit is refused. */
+function keep<T>(map: Map<string, T>, key: string, value: T): boolean {
+  if (map.size >= MAX_ITEMS && !map.has(key)) return false;
+  map.set(key, value);
+  return true;
+}
+
 /** The parts of a snapshot that are not lists; a list is read item by item. */
 const Head = Snapshot.pick({ epoch: true, seq: true, generatedAt: true });
 const Core = Snapshot.shape.core;
@@ -61,7 +71,7 @@ const Core = Snapshot.shape.core;
 function list<T>(value: unknown, schema: Schema<T>, offsetMs: number): T[] {
   if (!Array.isArray(value)) return [];
   const out: T[] = [];
-  for (const item of value) {
+  for (const item of value.slice(0, MAX_ITEMS)) {
     const parsed = tolerantParse(schema, item);
     if (parsed !== null) out.push(shiftTimes(parsed, offsetMs));
   }
@@ -149,11 +159,12 @@ export class Mirror {
         );
         if (data === null) return null;
         if (this.isForeign(data.session)) {
-          this.foreignSessions.add(data.session.sessionId);
+          if (this.foreignSessions.size < MAX_ITEMS) {
+            this.foreignSessions.add(data.session.sessionId);
+          }
           return null;
         }
-        state.sessions.set(data.session.sessionId, data.session);
-        return change(data);
+        return keep(state.sessions, data.session.sessionId, data.session) ? change(data) : null;
       }
       case EventTypes.sessionRemoved: {
         const data = this.data(SessionRemovedData, raw);
@@ -174,8 +185,7 @@ export class Mirror {
           raw,
         );
         if (data === null) return null;
-        state.projects.set(data.project.projectId, data.project);
-        return change(data);
+        return keep(state.projects, data.project.projectId, data.project) ? change(data) : null;
       }
       case EventTypes.projectRemoved: {
         const data = this.data(ProjectRemovedData, raw);
@@ -195,33 +205,31 @@ export class Mirror {
         const data = this.data(AttentionEventData, raw);
         if (data === null || this.foreignSessions.has(data.attention.sessionId)) return null;
         if (type === EventTypes.attentionResolved) state.attention.delete(data.attention.id);
-        else state.attention.set(data.attention.id, data.attention);
+        else if (!keep(state.attention, data.attention.id, data.attention)) return null;
         return change(data);
       }
       case EventTypes.subagentUpdated: {
         const data = this.data(SubagentEventData, raw);
         if (data === null || this.foreignSessions.has(data.subagent.sessionId)) return null;
         const key = subagentKey(data.subagent.sessionId, data.subagent.agentId);
-        state.subagents.set(key, data.subagent);
-        return change(data);
+        return keep(state.subagents, key, data.subagent) ? change(data) : null;
       }
       case EventTypes.providerUpdated: {
         const data = this.data(ProviderUpdatedData, raw);
         if (data === null) return null;
         const { provider } = data;
         if (provider.machine) {
-          this.foreignProviders.add(provider.id);
+          if (this.foreignProviders.size < MAX_ITEMS) this.foreignProviders.add(provider.id);
           state.providers.delete(provider.id);
           return null;
         }
-        state.providers.set(provider.id, provider);
-        return change(data);
+        this.foreignProviders.delete(provider.id);
+        return keep(state.providers, provider.id, provider) ? change(data) : null;
       }
       case EventTypes.providerUsage: {
         const data = this.data(ProviderUsageData, raw);
         if (data === null || this.foreignProviders.has(data.provider)) return null;
-        state.usage.set(data.provider, data.usage);
-        return change(data);
+        return keep(state.usage, data.provider, data.usage) ? change(data) : null;
       }
       case EventTypes.sessionCommandsChanged: {
         const data = this.data(SessionCommandsChangedEventData, raw);

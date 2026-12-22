@@ -8,6 +8,8 @@
  *   closes nothing.
  * - A lost link is `connecting` for 30 s, then `offline`; it dials again after 1, 2, 5, 10 and
  *   then every 30 s, and at once on `wake()`.
+ * - The waits start again from 1 s only after the link held for 30 s, so a hub that accepts and
+ *   closes, or changes its epoch all the time, is asked less and less often.
  * - 4401 and 401 sign in again without showing a loss. 4403 and `device_unknown` mean
  *   `unpaired`: it then dials only on `wake()`.
  */
@@ -45,6 +47,11 @@ export const BACKOFF_MS: readonly number[] = [1000, 2000, 5000, 10_000, 30_000];
 const CLOCK_TOLERANCE_MS = 2000;
 /** A second 4401 inside this time is a loss, not a new sign-in (no hot loop). */
 const REAUTH_MS = 10_000;
+/** A link that held this long starts its waits from the shortest again. */
+const STABLE_MS = 30_000;
+/** At most this many snapshots over open sockets in `RESYNC_WINDOW_MS`; more is a loss. */
+const MAX_RESYNCS = 6;
+const RESYNC_WINDOW_MS = 60_000;
 
 export interface LinkRecord {
   /** The other hub's origin: `https:`, or `http:` for a loopback name. */
@@ -162,7 +169,13 @@ export class RemoteLink {
   private lastReauthAt: number | null = null;
   /** Events that arrive while a new snapshot is read; null: none is being read. */
   private buffer: EventEnvelope[] | null = null;
+  /** The size of `buffer`, as text. */
+  private buffered = 0;
   private resyncAgain = false;
+  /** `ready` named another epoch: a `resync` must follow, or the next ping asks itself. */
+  private resyncDue = false;
+  private resyncs: number[] = [];
+  private onlineAt: number | null = null;
   private offsetMs: number;
   private retryTimer: unknown = null;
   private pingTimer: unknown = null;
@@ -272,23 +285,32 @@ export class RemoteLink {
     return `${this.options.record.origin}${path}`;
   }
 
+  /**
+   * `lane` null: the link's own sign-in and snapshot. They are one at a time and wait for no
+   * slot, or requests that hang on a frozen hub would keep the link from dialling again.
+   */
   private async http(
     path: string,
     request: HttpRequest,
-    interactive: boolean,
+    lane: "interactive" | "background" | null,
   ): Promise<HttpResponse> {
-    return this.limiter.run(interactive, async () => {
+    const send = async () => {
       if (request.signal?.aborted) throw new LinkError("stopped");
       const response = await httpRequest(this.fetchFn, this.timers, this.url(path), request);
-      this.lastSeen = this.now();
+      // A 502 is the tunnel's answer, not the hub's.
+      if (response.status < 500) this.lastSeen = this.now();
       return response;
-    });
+    };
+    return lane === null ? send() : this.limiter.run(lane === "interactive", send);
   }
 
   private async authed(
     path: string,
     request: LinkRequest,
     signal: AbortSignal,
+    lane: "interactive" | "background" | null = request.interactive === false
+      ? "background"
+      : "interactive",
   ): Promise<HttpResponse> {
     for (let attempt = 0; ; attempt += 1) {
       const token = this.token ?? (await this.signIn(signal));
@@ -301,7 +323,7 @@ export class RemoteLink {
           timeoutMs: request.timeoutMs ?? REQUEST_TIMEOUT_MS,
           signal,
         },
-        request.interactive ?? true,
+        lane,
       );
       if (response.status !== 401 || attempt > 0) return response;
       // Expired, or the other core restarted and forgot it.
@@ -333,7 +355,7 @@ export class RemoteLink {
   private async doSignIn(signal: AbortSignal): Promise<string> {
     const { deviceId, privateKeyJwk } = this.options.record;
     const post = (path: string, body: unknown) =>
-      this.http(path, { method: "POST", body, timeoutMs: REQUEST_TIMEOUT_MS, signal }, true);
+      this.http(path, { method: "POST", body, timeoutMs: REQUEST_TIMEOUT_MS, signal }, null);
     const challenge = await post("/api/v1/auth/challenge", { deviceId });
     if (challenge.status !== 200) throw this.refused(challenge);
     const nonce = (challenge.body as { nonce?: unknown } | null)?.nonce;
@@ -377,7 +399,7 @@ export class RemoteLink {
       const answer = await this.http(
         "/api/meta",
         { method: "GET", timeoutMs: REQUEST_TIMEOUT_MS, signal },
-        true,
+        null,
       );
       if (gen !== this.gen) return;
       if (answer.status !== 200) throw new LinkError("unreachable");
@@ -399,19 +421,21 @@ export class RemoteLink {
       else if (this.token === null) await this.signIn(signal);
       if (gen !== this.gen) return;
       this.openSocket(gen);
-    } catch (error) {
-      this.failed(gen, error);
+    } catch {
+      this.failed(gen);
     }
   }
 
   private async readSnapshot(gen: number, signal: AbortSignal): Promise<void> {
     const sentAt = this.now();
-    const answer = await this.authed("/api/v1/snapshot", {}, signal);
+    const answer = await this.authed("/api/v1/snapshot", {}, signal, null);
     const receivedAt = this.now();
     if (gen !== this.gen) return;
     if (answer.status !== 200) throw this.refused(answer);
+    const coreId = Mirror.coreIdOf(answer.body);
+    if (coreId === null) throw new LinkError("bad_answer");
     // Another computer (or a reset one) answers at this address: our pairing is not with it.
-    if (Mirror.coreIdOf(answer.body) !== this.options.record.coreId) {
+    if (coreId !== this.options.record.coreId) {
       this.becomeUnpaired();
       throw new LinkError("unpaired");
     }
@@ -440,7 +464,13 @@ export class RemoteLink {
       );
     });
     socket.addEventListener("message", (event: never) => {
-      if (mine()) this.onMessage(gen, (event as { data: unknown }).data);
+      if (!mine()) return;
+      try {
+        this.onMessage(gen, (event as { data: unknown }).data);
+      } catch {
+        // Nothing the other hub sends may end the worker.
+        if (mine()) this.lost();
+      }
     });
     socket.addEventListener("close", (event: never) => {
       if (mine()) this.onClose((event as { code: number }).code);
@@ -454,29 +484,41 @@ export class RemoteLink {
       return;
     }
     this.lastSeen = this.now();
-    this.clearTimer("pongTimer");
+    // Until `ready`, other frames do not count: the wait for it goes on.
+    if (this.ready) this.clearTimer("pongTimer");
     let json: unknown;
     try {
       json = JSON.parse(data);
     } catch {
       return;
     }
+    // A newer hub may name a reason this one does not know: a resync is a resync.
+    if ((json as { op?: unknown } | null)?.op === "resync") {
+      if (this.ready) void this.resync(gen);
+      return;
+    }
     const control = ControlFrame.safeParse(json);
     if (control.success) {
       const frame = control.data;
       if (frame.op === "ping") this.socket?.send(JSON.stringify({ op: "pong" }));
-      else if (frame.op === "ready") {
+      else if (frame.op === "ready" && !this.ready) {
         this.ready = true;
+        this.clearTimer("pongTimer");
         this.schedulePing(gen);
         // Another epoch: a `resync` follows, and the snapshot after it.
         if (frame.epoch === this.mirror.state?.epoch) this.online();
-      } else if (frame.op === "resync") void this.resync(gen);
+        else this.resyncDue = true;
+      }
       return;
     }
+    if (!this.ready) return;
     const event = EventEnvelope.safeParse(json);
     if (event.success) {
-      if (this.buffer) this.buffer.push(event.data);
-      else this.applyEvent(gen, event.data);
+      if (this.buffer) {
+        this.buffered += data.length;
+        if (this.buffered > MAX_RESPONSE_BYTES) this.lost();
+        else this.buffer.push(event.data);
+      } else this.applyEvent(gen, event.data);
       return;
     }
     for (const listener of this.frameListeners) listener(json);
@@ -506,17 +548,27 @@ export class RemoteLink {
     if (!signal) return;
     const buffer: EventEnvelope[] = [];
     this.buffer = buffer;
+    this.buffered = 0;
+    this.resyncDue = false;
     try {
       do {
         this.resyncAgain = false;
+        const at = this.now();
+        this.resyncs = this.resyncs.filter((time) => Math.abs(at - time) < RESYNC_WINDOW_MS);
+        if (this.resyncs.length >= MAX_RESYNCS) throw new LinkError("bad_answer");
+        this.resyncs.push(at);
         await this.readSnapshot(gen, signal);
         if (gen !== this.gen) return;
       } while (this.resyncAgain);
       this.buffer = null;
-      for (const event of buffer) this.applyEvent(gen, event);
+      for (const event of buffer) {
+        if (gen !== this.gen) return;
+        this.applyEvent(gen, event);
+      }
+      if (gen !== this.gen) return;
       this.online();
-    } catch (error) {
-      this.failed(gen, error);
+    } catch {
+      this.failed(gen);
     }
   }
 
@@ -565,7 +617,7 @@ export class RemoteLink {
   }
 
   private online(): void {
-    this.attempt = 0;
+    this.onlineAt ??= this.now();
     this.clearTimer("graceTimer");
     this.set("online");
   }
@@ -590,10 +642,9 @@ export class RemoteLink {
     }, delay);
   }
 
-  private failed(gen: number, error: unknown): void {
+  /** An attempt failed; one that ended as `unpaired` is of an older `gen` by now. */
+  private failed(gen: number): void {
     if (gen !== this.gen || this.stopped) return;
-    // `unpaired` already took the link down.
-    if (error instanceof LinkError && error.code === "unpaired") return;
     this.lost();
   }
 
@@ -602,6 +653,8 @@ export class RemoteLink {
     this.gen += 1;
     this.drop();
     if (this.stopped) return;
+    if (this.onlineAt !== null && this.now() - this.onlineAt >= STABLE_MS) this.attempt = 0;
+    this.onlineAt = null;
     if (this.current.link !== "offline") {
       if (this.current.link !== "connecting") this.set("connecting");
       this.armGrace();
@@ -613,6 +666,7 @@ export class RemoteLink {
   private unusable(link: "outdated" | "main_outdated", facts: Partial<MachineLinkStatus>): void {
     this.gen += 1;
     this.drop();
+    this.onlineAt = null;
     this.clearTimer("graceTimer");
     this.set(link, facts);
     this.scheduleRetry(BACKOFF_MS.at(-1));
@@ -621,6 +675,7 @@ export class RemoteLink {
   private becomeUnpaired(): void {
     this.gen += 1;
     this.drop();
+    this.onlineAt = null;
     this.token = null;
     this.clearTimer("retryTimer");
     this.clearTimer("graceTimer");
@@ -632,6 +687,7 @@ export class RemoteLink {
     this.ready = false;
     this.buffer = null;
     this.resyncAgain = false;
+    this.resyncDue = false;
     this.abort?.abort();
     this.abort = null;
     // The next attempt must not share a sign-in that was just aborted.
@@ -649,6 +705,7 @@ export class RemoteLink {
     this.pingTimer = this.timers.setTimeout(() => {
       this.pingTimer = null;
       if (gen !== this.gen) return;
+      if (this.resyncDue) void this.resync(gen);
       this.ping();
       this.schedulePing(gen);
     }, PING_MS);

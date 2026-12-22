@@ -9,12 +9,14 @@ import { DeviceId, MachineId, MachineLabel, Time } from "@agent-hub/contract";
 import { fileGuard } from "@agent-hub/platform/fs";
 import { z } from "zod";
 import type { Logger } from "../log.ts";
+import { machineOrigin } from "./machines-client.ts";
 
 export const MachineRecord = z.object({
   version: z.literal(1),
   id: MachineId,
   label: MachineLabel,
-  origin: z.string().min(1),
+  /** As `machineOrigin` gives it: an edited file must not send our proof of the key elsewhere. */
+  origin: z.string().refine((origin) => machineOrigin(origin) === origin),
   deviceId: DeviceId,
   privateKeyJwk: z.looseObject({ kty: z.literal("EC"), d: z.string() }),
   coreId: z.string().min(1),
@@ -47,6 +49,8 @@ export class MachineStore {
     }
     const records: MachineRecord[] = [];
     for (const name of names.sort()) {
+      // A write that was cut off left a copy of the key.
+      if (/\.json\.\d+\.tmp$/.test(name)) rmSync(join(this.dir, name), { force: true });
       if (!name.endsWith(".json")) continue;
       const id = name.slice(0, -".json".length);
       try {
