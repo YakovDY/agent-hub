@@ -8,7 +8,7 @@ import type { ApiContext } from "./server.ts";
 export function registerDeviceRoutes(app: FastifyInstance, ctx: ApiContext): void {
   app.get(
     "/api/v1/devices",
-    { onRequest: requireToken(ctx.auth.tokens) },
+    { onRequest: requireToken(ctx) },
     async (request): Promise<DevicesList> => ({
       items: listDevices(ctx.db).map((row) => toWireDevice(row, row.id === request.deviceId)),
     }),

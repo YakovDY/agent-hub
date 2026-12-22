@@ -25,7 +25,7 @@ export function registerPushRoutes(app: FastifyInstance, ctx: ApiContext): void 
     if (row) bus.publish(EventTypes.deviceUpdated, { device: toWireDevice(row, false) });
   };
 
-  app.get("/api/v1/push/key", { onRequest: requireToken(ctx.auth.tokens) }, async () => {
+  app.get("/api/v1/push/key", { onRequest: requireToken(ctx) }, async () => {
     if (!push.enabled) throw new ApiError(409, ErrorCodes.pushDisabled, "Web Push is turned off.");
     return { vapidPublicKey: push.vapidPublicKey };
   });

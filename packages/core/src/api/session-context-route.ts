@@ -17,7 +17,7 @@ export function registerSessionContextRoute(app: FastifyInstance, ctx: ApiContex
   if (!read) return;
   app.get<{ Params: { sessionId: string } }>(
     "/api/v1/sessions/:sessionId/context",
-    { onRequest: requireToken(ctx.auth.tokens) },
+    { onRequest: requireToken(ctx) },
     async (request): Promise<SessionContextDetail> => {
       const detail = await read(request.params.sessionId);
       if (detail === null) {

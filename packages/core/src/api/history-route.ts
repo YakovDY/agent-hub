@@ -25,7 +25,7 @@ const HistoryQuery = z.object({
 export function registerHistoryRoute(app: FastifyInstance, ctx: ApiContext): void {
   app.get<{ Params: { projectId: string }; Querystring: Record<string, unknown> }>(
     "/api/v1/projects/:projectId/history",
-    { onRequest: requireToken(ctx.auth.tokens) },
+    { onRequest: requireToken(ctx) },
     async (request): Promise<ProjectHistory> => {
       const query = HistoryQuery.safeParse(request.query ?? {});
       if (!query.success) {
@@ -54,7 +54,18 @@ export function registerHistoryRoute(app: FastifyInstance, ctx: ApiContext): voi
       if (page === "project_not_found") {
         throw new ApiError(404, ErrorCodes.projectNotFound, "Unknown project.");
       }
-      return page;
+      const foreign = request.deviceRole === "core" ? ctx.foreign : undefined;
+      if (!foreign) return page;
+      // FB-83 (AD-125): another machine's sessions and agents are not passed on.
+      const own = (provider: string) => !foreign.provider(provider);
+      return {
+        ...page,
+        items: page.items.filter(
+          (item) => !foreign.session(item.sessionId) && own(item.provider ?? ""),
+        ),
+        ...(page.incomplete ? { incomplete: page.incomplete.filter(own) } : {}),
+        ...(page.loading ? { loading: page.loading.filter(own) } : {}),
+      };
     },
   );
 }

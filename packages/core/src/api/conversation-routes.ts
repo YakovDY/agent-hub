@@ -87,7 +87,7 @@ function toApiError(error: unknown): unknown {
 export function registerConversationRoutes(app: FastifyInstance, ctx: ApiContext): void {
   app.get<{ Params: { sessionId: string }; Querystring: Record<string, unknown> }>(
     "/api/v1/sessions/:sessionId/conversation",
-    { onRequest: requireToken(ctx.auth.tokens) },
+    { onRequest: requireToken(ctx) },
     async (request): Promise<ConversationPage> => {
       const page = pageRequest(request.query);
       try {
@@ -102,7 +102,7 @@ export function registerConversationRoutes(app: FastifyInstance, ctx: ApiContext
 
   app.get<{ Params: { sessionId: string }; Querystring: Record<string, unknown> }>(
     "/api/v1/sessions/:sessionId/conversation/outline",
-    { onRequest: requireToken(ctx.auth.tokens) },
+    { onRequest: requireToken(ctx) },
     async (request): Promise<ConversationOutline> => {
       const q = outlineQuery(request.query);
       try {
@@ -118,7 +118,7 @@ export function registerConversationRoutes(app: FastifyInstance, ctx: ApiContext
     Querystring: Record<string, unknown>;
   }>(
     "/api/v1/sessions/:sessionId/subagents/:agentId/conversation",
-    { onRequest: requireToken(ctx.auth.tokens) },
+    { onRequest: requireToken(ctx) },
     async (request): Promise<ConversationPage> => {
       const page = pageRequest(request.query);
       try {

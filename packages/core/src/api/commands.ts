@@ -7,11 +7,12 @@ import {
   DevicesRevoke,
   ErrorCodes,
 } from "@agent-hub/contract";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { z } from "zod";
 import { findCommand, insertCommand, inTransaction } from "../store/commands.ts";
 import { deleteDevice } from "../store/devices.ts";
-import { parseBody, requireToken } from "./request-auth.ts";
+import { NOTHING_FOREIGN } from "./depth.ts";
+import { foreignNamed, parseBody, requireToken } from "./request-auth.ts";
 import type { ApiContext } from "./server.ts";
 
 /** What a command handler decides: the HTTP answer, plus effects to run after commit. */
@@ -106,6 +107,28 @@ export interface AsyncCommandSpec<S extends z.ZodType<{ commandId: string }>> {
 }
 
 /**
+ * FB-83 (AD-125): a `core` device cannot steer what belongs to another machine; the answer is
+ * the unknown-object one, and nothing is stored.
+ */
+function foreignTarget(
+  ctx: ApiContext,
+  request: FastifyRequest,
+  body: { commandId: string },
+): CommandOutcome | null {
+  if (request.deviceRole !== "core") return null;
+  const foreign = ctx.foreign ?? NOTHING_FOREIGN;
+  const named = body as { attentionId?: unknown; sessionId?: unknown };
+  const sessionId =
+    typeof named.attentionId === "string"
+      ? ctx.attention.get(named.attentionId)?.summary.sessionId
+      : named.sessionId;
+  const refused = foreignNamed(foreign, { ...body, sessionId });
+  return refused
+    ? rejected(body.commandId, refused.statusCode, refused.code, refused.message)
+    : null;
+}
+
+/**
  * Registers an asynchronous, persisted command (E02: launch, message, interrupt, stop).
  * Idempotency by `commandId` (AD-11): a stored answer (same name and body within 24 h) is
  * returned again, else 409 `command_id_reused`; a repeat while the first still runs awaits the
@@ -122,12 +145,14 @@ export function registerAsyncCommand<S extends z.ZodType<{ commandId: string }>>
   app.post(
     `/api/v1/commands/${spec.name}`,
     {
-      onRequest: requireToken(auth.tokens),
+      onRequest: requireToken(ctx),
       ...(spec.bodyLimit === undefined ? {} : { bodyLimit: spec.bodyLimit }),
     },
     async (request, reply) => {
       const body = parseBody(spec.schema, request.body);
       const { commandId } = body;
+      const blocked = foreignTarget(ctx, request, body);
+      if (blocked) return reply.code(blocked.httpStatus).send(blocked.body);
       const bodyHash = commandBodyHash(spec.name, body);
       const reused = (): CommandOutcome =>
         rejected(
@@ -219,10 +244,12 @@ export function registerCommand<S extends z.ZodType<{ commandId: string }>>(
   const { auth, bus, db, log } = ctx;
   app.post(
     `/api/v1/commands/${spec.name}`,
-    { onRequest: requireToken(auth.tokens) },
+    { onRequest: requireToken(ctx) },
     async (request, reply) => {
       const body = parseBody(spec.schema, request.body);
       const { commandId } = body;
+      const blocked = foreignTarget(ctx, request, body);
+      if (blocked) return reply.code(blocked.httpStatus).send(blocked.body);
       const bodyHash = commandBodyHash(spec.name, body);
       const now = auth.now();
 
@@ -315,7 +342,16 @@ export function registerDeviceCommands(app: FastifyInstance, ctx: ApiContext): v
     name: CommandNames.devicesRevoke,
     schema: DevicesRevoke,
     persist: true,
-    run(body) {
+    run(body, call) {
+      // FB-83 (AD-121): another hub may end its own pairing, nobody else's.
+      if (call.deviceId !== body.deviceId && auth.roleOf(call.deviceId ?? "") !== "person") {
+        return rejected(
+          body.commandId,
+          403,
+          ErrorCodes.roleForbidden,
+          "This device may only revoke itself.",
+        );
+      }
       if (!deleteDevice(db, body.deviceId)) {
         return rejected(body.commandId, 404, ErrorCodes.deviceNotFound, "Unknown device.");
       }

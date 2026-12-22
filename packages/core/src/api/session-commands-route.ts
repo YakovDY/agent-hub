@@ -14,7 +14,7 @@ import type { ApiContext } from "./server.ts";
 export function registerSessionCommandsRoute(app: FastifyInstance, ctx: ApiContext): void {
   app.get<{ Params: { sessionId: string } }>(
     "/api/v1/sessions/:sessionId/commands",
-    { onRequest: requireToken(ctx.auth.tokens) },
+    { onRequest: requireToken(ctx) },
     async (request): Promise<SessionCommands> => {
       const found = await ctx.commands.get(request.params.sessionId);
       if (found === null) throw new ApiError(404, ErrorCodes.sessionNotFound, "Unknown session.");

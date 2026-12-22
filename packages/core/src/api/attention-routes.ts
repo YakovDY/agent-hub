@@ -30,30 +30,34 @@ const ListQuery = z.object({
 export function registerAttentionRoutes(app: FastifyInstance, ctx: ApiContext): void {
   app.get<{ Querystring: Record<string, unknown> }>(
     "/api/v1/attention",
-    { onRequest: requireToken(ctx.auth.tokens) },
+    { onRequest: requireToken(ctx) },
     async (request): Promise<AttentionList> => {
       const parsed = ListQuery.safeParse(request.query ?? {});
       if (!parsed.success) {
         throw new ApiError(400, ErrorCodes.badRequest, "Invalid state or limit.");
       }
-      return {
-        items: ctx.attention.list(
-          parsed.data.state ?? "open",
-          parsed.data.limit ?? ATTENTION_LIST_LIMIT.default,
-        ),
-      };
+      const items = ctx.attention.list(
+        parsed.data.state ?? "open",
+        parsed.data.limit ?? ATTENTION_LIST_LIMIT.default,
+      );
+      const foreign = request.deviceRole === "core" ? ctx.foreign : undefined;
+      return { items: foreign ? items.filter((item) => !foreign.session(item.sessionId)) : items };
     },
   );
 
   app.get<{ Params: { attentionId: string } }>(
     "/api/v1/attention/:attentionId",
-    { onRequest: requireToken(ctx.auth.tokens) },
+    { onRequest: requireToken(ctx) },
     async (request): Promise<Attention> => {
       const { attentionId } = request.params;
       const found = AttentionId.safeParse(attentionId).success
         ? ctx.attention.get(attentionId)
         : null;
-      if (found === null) {
+      const hidden =
+        request.deviceRole === "core" &&
+        found !== null &&
+        (ctx.foreign?.session(found.summary.sessionId) ?? false);
+      if (found === null || hidden) {
         throw new ApiError(404, ErrorCodes.attentionNotFound, "Unknown attention request.");
       }
       return found;

@@ -575,7 +575,7 @@ describe("hub agents outlive the core (spawned core, real host, fake CLI)", {
     });
     const db = new DatabaseSync(join(home, "hub.db"), { readOnly: true });
     try {
-      expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 27 });
+      expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 28 });
       const removed = db
         .prepare("SELECT removed_at FROM sessions WHERE session_id = ?")
         .get(idling) as { removed_at: number | null };

@@ -33,6 +33,7 @@ import { registerAuthRoutes } from "./auth-routes.ts";
 import { BODY_LIMIT_BYTES, bodyLimitOf } from "./body-limits.ts";
 import { registerDeviceCommands } from "./commands.ts";
 import { registerConversationRoutes } from "./conversation-routes.ts";
+import type { Foreign } from "./depth.ts";
 import { registerDeviceRoutes } from "./devices-routes.ts";
 import { ApiError, installErrorHandling, isApiPath } from "./errors.ts";
 import { registerEventsSocket, WS_MAX_PAYLOAD_BYTES, type WsTimings } from "./events-socket.ts";
@@ -73,6 +74,13 @@ export interface ApiContext {
   bus: EventBus;
   /** Codes, nonces, tokens, rate buckets, sockets and revocation (one object, AD-30). */
   auth: AuthState;
+  /**
+   * FB-83 (AD-125): what belongs to another machine and is therefore kept from `core` devices.
+   * Absent: nothing does.
+   */
+  foreign?: Foreign;
+  /** Called for every route as it is registered (the role test walks them). */
+  onRoute?: (method: string, url: string) => void;
   /** The bound API port (a getter: tests listen on port 0). */
   apiPort: () => number;
   /** `config.allowedHosts`, added to `localhost:<apiPort>` and `127.0.0.1:<apiPort>`. */
@@ -195,6 +203,13 @@ export async function buildApi(ctx: ApiContext): Promise<FastifyInstance> {
   const app = Fastify({ logger: false, bodyLimit: BODY_LIMIT_BYTES, return503OnClosing: false });
   installErrorHandling(app, ctx.log);
   app.decorateRequest("deviceId", null);
+  app.decorateRequest("deviceRole", null);
+  const { onRoute } = ctx;
+  if (onRoute) {
+    app.addHook("onRoute", (route) => {
+      for (const method of [route.method].flat()) onRoute(method, route.url);
+    });
+  }
 
   // The plugin's own `onRequest` only marks upgrade requests (so a refused upgrade's socket is
   // destroyed after the error answer); it must run before any check that can refuse one.

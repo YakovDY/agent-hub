@@ -11,6 +11,7 @@ import {
 import type { FastifyInstance } from "fastify";
 import type { ConversationSubscriber } from "../domain/conversation-hub.ts";
 import type { RegisteredSocket } from "./auth/state.ts";
+import { eventForCore, NOTHING_FOREIGN } from "./depth.ts";
 import { ApiError } from "./errors.ts";
 import { requireAllowedOrigin } from "./host-guard.ts";
 import type { ApiContext } from "./server.ts";
@@ -85,6 +86,7 @@ function parseFrame(data: unknown, isBinary: boolean): ClientFrame | null {
  */
 function serveSocket(socket: WsLike, ctx: ApiContext, timings: WsTimings): void {
   const { auth, bus, log, conversationHub } = ctx;
+  const foreign = ctx.foreign ?? NOTHING_FOREIGN;
   const timers: NodeJS.Timeout[] = [];
   let registered: RegisteredSocket | null = null;
   let unsubscribe: (() => void) | null = null;
@@ -134,6 +136,15 @@ function serveSocket(socket: WsLike, ctx: ApiContext, timings: WsTimings): void 
         return;
       }
       const deviceId = check.deviceId;
+      if (auth.roleOf(deviceId) === null) {
+        close(CloseCodes.revoked, "device revoked");
+        return;
+      }
+      /** FB-83: the role is read for every event, so a change applies to this socket too. */
+      const carries = (event: EventEnvelope) => {
+        const role = auth.roleOf(deviceId);
+        return role === "person" || (role === "core" && eventForCore(foreign, event));
+      };
       registered = { deviceId, close };
       auth.sockets.add(registered);
       log.info("socket_ready", { deviceId });
@@ -144,13 +155,16 @@ function serveSocket(socket: WsLike, ctx: ApiContext, timings: WsTimings): void 
         ? bus.resume(frame.resume.epoch, frame.resume.seq)
         : { events: [] };
       if ("events" in resumed) {
-        send({ op: "ready", epoch: bus.epoch, seq: bus.seq, replayed: resumed.events.length });
-        for (const event of resumed.events) send(event);
+        const replay = resumed.events.filter(carries);
+        send({ op: "ready", epoch: bus.epoch, seq: bus.seq, replayed: replay.length });
+        for (const event of replay) send(event);
       } else {
         send({ op: "ready", epoch: bus.epoch, seq: bus.seq, replayed: 0 });
         send({ op: "resync", epoch: bus.epoch, seq: bus.seq, reason: resumed.resync });
       }
-      unsubscribe = bus.subscribe((event) => send(event));
+      unsubscribe = bus.subscribe((event) => {
+        if (carries(event)) send(event);
+      });
       // A reconcile ended (frames were held meanwhile): the client reloads the snapshot.
       unsubscribeControl = bus.onControl((reason) =>
         send({ op: "resync", epoch: bus.epoch, seq: bus.seq, reason }),
@@ -170,6 +184,11 @@ function serveSocket(socket: WsLike, ctx: ApiContext, timings: WsTimings): void 
     if (frame?.op === "ping") send({ op: "pong" });
     if (frame?.op === "subscribe") {
       const { sessionId } = frame;
+      // FB-83 (AD-125): another machine's conversation is unknown to a `core` device.
+      if (auth.roleOf(registered.deviceId) !== "person" && foreign.session(sessionId)) {
+        send({ op: "subscription", sessionId, status: "refused", reason: "session_not_found" });
+        return;
+      }
       if (!subscribed.has(sessionId) && subscribed.size >= MAX_SUBSCRIPTIONS_PER_SOCKET) {
         send({
           op: "subscription",

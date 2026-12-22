@@ -42,9 +42,7 @@ function answer(commandId: string, outcome: UpdateOutcome) {
 export function registerUpdatesRoutes(app: FastifyInstance, ctx: ApiContext): void {
   const updates = ctx.updates;
   if (!updates) return;
-  app.get("/api/v1/updates", { onRequest: requireToken(ctx.auth.tokens) }, async () =>
-    updates.status(),
-  );
+  app.get("/api/v1/updates", { onRequest: requireToken(ctx) }, async () => updates.status());
 
   registerAsyncCommand(app, ctx, {
     name: CommandNames.updatesCheck,

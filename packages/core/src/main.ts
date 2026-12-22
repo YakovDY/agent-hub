@@ -29,6 +29,7 @@ import { ulid } from "ulid";
 import { buildAdmin } from "./api/admin.ts";
 import { type AdminListener, listenAdmin } from "./api/admin-listen.ts";
 import { type AuthState, createAuthState } from "./api/auth/state.ts";
+import { foreignFrom } from "./api/depth.ts";
 import { endpointProblem } from "./api/push/endpoint.ts";
 import { PushSender, realTimers, webPushSend } from "./api/push/sender.ts";
 import { ensureVapid } from "./api/push/vapid.ts";
@@ -78,8 +79,8 @@ import { Reconciler } from "./reconcile.ts";
 import { RemoteMonitor } from "./remote-check.ts";
 import { type HomePaths, homePaths, readSettings, SettingsError } from "./settings.ts";
 import { endForeignOpenAttention } from "./store/attention.ts";
-import { type Db, openStore, readUserVersion, StoreTooNewError, setMeta } from "./store/db.ts";
 import { coreIdOf } from "./store/core-id.ts";
+import { type Db, openStore, readUserVersion, StoreTooNewError, setMeta } from "./store/db.ts";
 import { getDevice, toWireDevice } from "./store/devices.ts";
 import { MigrationError } from "./store/migrate.ts";
 import { folderTrustKnown, getProject, listProjects, markFolderTrusted } from "./store/projects.ts";
@@ -996,6 +997,13 @@ async function boot(): Promise<Running> {
     continue: (input) => counted(() => plainControl.continue(input)),
   };
   controlRef = control;
+  // FB-83 (AD-125): sessions and providers of another machine stay off a `core` device. No
+  // provider carries `machine` before FB-83 R2b.
+  const foreign = foreignFrom({
+    providers: () => runtime.info(),
+    providerOfSession: (sessionId) =>
+      gateway.providerOf(sessionId) ?? gateway.providerByPrefix(sessionId),
+  });
   let apiPort = config.apiPort;
   let api: FastifyInstance;
   try {
@@ -1005,6 +1013,7 @@ async function boot(): Promise<Running> {
       db,
       bus,
       auth,
+      foreign,
       apiPort: () => apiPort,
       allowedHosts: config.allowedHosts,
       trustForwardedHost: config.trustForwardedHost,

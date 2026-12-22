@@ -1,5 +1,6 @@
 import {
   CloseCodes,
+  type DeviceRole,
   ErrorCodes,
   EventTypes,
   type FormFactor,
@@ -11,7 +12,7 @@ import type { EventBus } from "../../events/bus.ts";
 import type { Logger } from "../../log.ts";
 import { inTransaction } from "../../store/commands.ts";
 import type { Db } from "../../store/db.ts";
-import { deleteDevice } from "../../store/devices.ts";
+import { deleteDevice, deviceRole } from "../../store/devices.ts";
 import { ApiError } from "../errors.ts";
 import { PairingCodes } from "./codes.ts";
 import { TokenBucket } from "./rate-limit.ts";
@@ -142,6 +143,11 @@ export class AuthState {
       // FB-62: uploads per minute (a message carries at most 10 files).
       upload: new TokenBucket({ capacity: 120, now }),
     };
+  }
+
+  /** FB-83: the role of a paired device, from the store (a change applies at once). */
+  roleOf(deviceId: string): DeviceRole | null {
+    return deviceRole(this.db, deviceId);
   }
 
   /**

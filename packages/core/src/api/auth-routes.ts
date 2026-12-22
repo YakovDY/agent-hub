@@ -5,6 +5,7 @@ import {
   type AuthTokenResponse,
   authChallengeMessage,
   DeviceName,
+  DeviceRole,
   ErrorCodes,
   EventTypes,
   FormFactor,
@@ -38,6 +39,7 @@ const PairBody = z.object({
   name: DeviceName,
   publicKey: z.record(z.string(), z.unknown()),
   formFactor: FormFactor.optional(),
+  role: DeviceRole.optional(),
 });
 
 const CODE_STATUS: Record<string, number> = {
@@ -95,6 +97,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: ApiContext): void 
         origin: request.originKind,
         formFactor: body.formFactor ?? "desktop",
         push: false,
+        role: body.role ?? "person",
       };
       insertDevice(db, row);
       log.info("device_paired", { deviceId: row.id });
