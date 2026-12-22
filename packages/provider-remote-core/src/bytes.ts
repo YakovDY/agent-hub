@@ -25,7 +25,13 @@ import {
 } from "node:http";
 import { request as httpsRequest } from "node:https";
 import type { Writable } from "node:stream";
-import { CORE_BYTES_FEATURE, ErrorCodes, UPLOAD_NAME_HEADER, Upload } from "@agent-hub/contract";
+import {
+  CORE_BYTES_FEATURE,
+  ErrorCodes,
+  UPLOAD_LIMITS,
+  UPLOAD_NAME_HEADER,
+  Upload,
+} from "@agent-hub/contract";
 import { BYTES_TICKET_HEADER, type OpArgs, type OpValue } from "@agent-hub/contract/provider/v2";
 import { discardBody } from "@agent-hub/platform/linger";
 import { REASON_OUTDATED, remoteSessionId } from "./forward.ts";
@@ -47,6 +53,16 @@ export const READER_MS = 2 * 60_000;
  * waits that moment here instead of being refused there with its body already gone.
  */
 export const RELEASE_MS = 1000;
+/**
+ * A file the other hub may refuse by its type (larger than any file but a video may be) starts
+ * slowly: the head, enough to tell the type, then a piece every `HEAD_STEP_MS` for `HEAD_STEPS`
+ * pieces. Behind `tailscale serve` an early answer is held back until more of the body comes and
+ * the connection then closes at once; a fast writer meets that with a broken write and loses the
+ * answer (measured: 16 of 40 without this, 0 of 40 with it).
+ */
+export const HEAD_BYTES = 256 * 1024;
+export const HEAD_STEP_MS = 200;
+export const HEAD_STEPS = 10;
 /** At once, for one computer; uploads are what the other hub allows one device. */
 export const UPLOAD_SLOTS = 3;
 export const DOWNLOAD_SLOTS = 4;
@@ -200,13 +216,21 @@ class Transfer {
    * `sink` that does not take what it is given. A reader here that takes nothing has longer.
    * Rejects on anything but the whole body.
    */
-  pipe(source: IncomingMessage, sink: Writable, length: number, other: "source" | "sink") {
+  pipe(
+    source: IncomingMessage,
+    sink: Writable,
+    length: number,
+    other: "source" | "sink",
+    /** The first pieces after `HEAD_BYTES` go one at a time, `HEAD_STEP_MS` apart. */
+    slowStart = false,
+  ) {
     return new Promise<void>((resolve, reject) => {
       let got = 0;
       let over = false;
       let ended = false;
       /** Pieces read and not yet written. */
       let waiting = 0;
+      let slow = slowStart ? HEAD_STEPS : 0;
       let timer: unknown = null;
       const disarm = () => {
         if (timer !== null) this.timers.clearTimeout(timer);
@@ -233,13 +257,17 @@ class Transfer {
         // piece goes out only after what has arrived was read: an answer stops the sending.
         source.pause();
         waiting += 1;
-        setImmediate(() => {
+        const write = () => {
           waiting -= 1;
           if (over) return;
           if (!sink.write(chunk)) arm();
           else if (ended) end();
           else source.resume();
-        });
+        };
+        if (slow > 0 && got > HEAD_BYTES) {
+          slow -= 1;
+          this.timers.setTimeout(write, HEAD_STEP_MS);
+        } else setImmediate(write);
       };
       const drain = () => {
         if (other === "source") arm();
@@ -547,13 +575,15 @@ export function createBytes(link: RemoteLink, options: BytesOptions = {}): Bytes
       [UPLOAD_NAME_HEADER]: encodeURIComponent(args.name.toWellFormed()),
     });
     if (made === null) return;
-    const sending = transfer.pipe(request, made.upstream, args.length, "sink").then(
-      () => {
-        made.upstream.end();
-        return "sent";
-      },
-      (error: Error) => error.message,
-    );
+    const sending = transfer
+      .pipe(request, made.upstream, args.length, "sink", args.length > UPLOAD_LIMITS.fileBytes)
+      .then(
+        () => {
+          made.upstream.end();
+          return "sent";
+        },
+        (error: Error) => error.message,
+      );
     // The other hub may refuse the file before it took all of it.
     const first = await Promise.race([sending, made.response.then(() => "answered")]);
     if (first === "silent" || first === "length") {

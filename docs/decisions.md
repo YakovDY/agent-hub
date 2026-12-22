@@ -2,6 +2,12 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-22 — FB-83 R8: a refusal behind `tailscale serve`
+
+- **Measured on two temporary hubs behind a real `tailscale serve`:** with the orderly end of a refused upload (`discardBody`, U5 review), a 60 MB file that the other hub refuses by its type still reached the page as "the transfer broke" 16 times of 40: the proxy holds the early answer back until more of the body comes, then closes, and the fast writer's broken write throws the unread answer away.
+- **So an upload over 50 MB also starts slowly between hubs** (256 KB, then one piece every 200 ms, ten times) and stops at the first answer: 40 of 40 refusals arrived with their reason. Costs about 2 s on a large video. Not `Expect: 100-continue` (the other hub decides only after reading the head), not a full pause (the proxy then holds the answer).
+- **Doctor's rows of other computers never fail** and name no address or label (R6-R8 plan, section 8).
+
 ## 2026-12-22 — FB-106: `agent-hub interface try`
 
 After a trial in which an agent with only the kit built another interface, trying it needed a hand-written stand.
