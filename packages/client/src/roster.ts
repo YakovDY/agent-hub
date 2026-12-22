@@ -97,6 +97,7 @@ function defaultRetry(attempt: number): number {
   return Math.min(30_000, 1_000 * 2 ** (attempt - 1));
 }
 
+/** What the connection banner should say for a roster phase and the socket beside it. */
 export function bannerOf(phase: RosterPhase, status: SocketStatus, attempt: number): Banner {
   if (phase === "idle") return null;
   if (status === "reconnecting") return { kind: "reconnecting", attempt };
