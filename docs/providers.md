@@ -78,12 +78,12 @@ Every message is JSON only (no functions, `Date`, `Buffer`). Session ids inside 
 | `projects.set` (note) | `{projects[]}` (root, ignored folders, active) on every change | always | one-way |
 | `start` / `stop` | `{}` / `{graceMs}` | always | 10 s / grace |
 | `reconcile` | `{trigger: start\|wake, budgetMs}` to `{poll: ok\|failed\|skipped}` | inline plugins on `start` and `wake`; a worker only on `wake` (it sends its picture after `welcome`, so never on `start`) | the budget |
-| `session.message` | `{sessionId, text, attachments[], origin, hubMessageId}` to `{delivery, messageId}` | `message` | `hostCommandTimeoutMs` |
-| `session.interrupt` | `{sessionId}` to `{delivery}` | `interrupt` | same |
-| `session.stop` | `{sessionId, interrupt}` to `{}` | `stop` | same |
-| `session.launch` | `{projectRoot, prompt, attachments[], title?, model?, effort?, options}` to `{sessionId}` | `launch` | `launchTimeoutMs` (default 20 s) |
-| `session.continue` | `{sessionId, text, attachments[], model?, effort?, options, takeOver?}` to `{sessionId}` | `continue` | same |
-| `session.setModel` | `{sessionId, model?, effort?}` to the applied `{model?, effort?}` | `models.switchRunning` | 5 s |
+| `session.message` | `{sessionId, text, attachments[], origin, hubMessageId, commandId?}` to `{delivery, messageId}` | `message` | `hostCommandTimeoutMs` |
+| `session.interrupt` | `{sessionId, commandId?}` to `{delivery}` | `interrupt` | same |
+| `session.stop` | `{sessionId, interrupt, commandId?}` to `{}` | `stop` | same |
+| `session.launch` | `{projectRoot, prompt, attachments[], title?, model?, effort?, options, commandId?, trustFolder?}` to `{sessionId}` | `launch` | `launchTimeoutMs` (default 20 s) |
+| `session.continue` | `{sessionId, text, attachments[], model?, effort?, options, takeOver?, commandId?}` to `{sessionId}` | `continue` | same |
+| `session.setModel` | `{sessionId, model?, effort?, commandId?}` to the applied `{model?, effort?}` | `models.switchRunning` | 5 s |
 | `session.forget` (note) | `{sessionId}`: the user removed it in the hub | always | one-way |
 | `attention.answer` | `{key, behavior, message?, answers?, suggestionId?, rev?}` to `{}`, `{gone: {code, resolvedBy}}` or `{failed: {why}}` | `attention` | 10 s |
 | `attention.detail` | `{key, rev?}` to `{detail}` or `{gone: true}` | `attention` (only for `onDemand` requests) | 10 s |
@@ -99,6 +99,14 @@ Every message is JSON only (no functions, `Date`, `Buffer`). Session ids inside 
 | `usage.refresh` | `{}` to a `UsageSnapshot` or null | `usage` | 15 s |
 | `session.contextDetail` | `{sessionId}` to `{categories[]}` or null | `context.categories` | 5 s |
 | `diagnose` | `{}` to `{checks[]}` | `diagnose` | 30 s |
+| `command.outcome` | `{commandId}` to `{state: done, httpStatus, response}` or `{state: running\|unknown\|never}` | a package of another computer (see [Command ids](#command-ids)) | 10 s |
+| `folders.list` | `{path?, hidden?}` to the API's `FolderListing` of the other computer | `ownsProjects` | 15 s |
+| `project.register` | `{commandId, path, name?, color?, shape?}` to `{remoteId}`; report the project before answering | `ownsProjects` | 15 s |
+| `rights.request` | `{rights: ["projects"]}` to `{}`: asks the other computer's user | `ownsProjects` | 10 s |
+
+### Command ids
+
+`commandId` is the id of the user's API command (`cmd_` and a ULID) behind a control op; it is absent from the hub's own messages (a watchdog ask) and may be ignored by a plugin that drives a local agent: the core already runs a command once. A plugin that passes commands on to another computer sends the same id there, may repeat the same body after a lost answer (that core runs it at most once) and answers `command.outcome` from that core's `POST /api/v1/command-outcomes`, with the ids in `response` rewritten as its own events write them. `trustFolder` in `session.launch` is set only for a project of another computer: the user's answer to the folder-trust question, which that computer records and enforces.
 
 An op your plugin does not define answers `unknown_op`, which the hub treats as "capability absent". `defineProvider()` does this for you.
 
@@ -122,6 +130,7 @@ When the Mac wakes, the hub sends `reconcile {trigger: "wake", budgetMs}` to eve
 | `usage.updated` | a `UsageSnapshot` | indicator (share left, tone) and panel rows, already localised by the plugin |
 | `notice` | `{code, tone, active, args?}` | a health message; words come from your `texts` |
 | `capabilities.changed` | `{capabilities}` | the web hides or shows features at run time |
+| `texts.changed` | `{texts}` | a `machine` package only: replaces the `hello` catalogue (labels learnt once linked) |
 | `storage.put` / `storage.delete` | `{key, value?}` | section 5 |
 | `load.sample` | `{cpuMs}` | CPU of children the plugin ran, for the hub's load budget |
 

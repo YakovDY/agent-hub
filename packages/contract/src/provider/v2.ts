@@ -10,9 +10,13 @@
  * The v1 subpath (`@agent-hub/contract/provider`) stays frozen.
  */
 import { z } from "zod";
-import { Time } from "../v1/common.ts";
+import { CommandOutcomeResult } from "../v1/command-outcomes.ts";
+import { CommandId, Time } from "../v1/common.ts";
+import { DeviceRights } from "../v1/devices.ts";
+import { FolderListing } from "../v1/folders.ts";
 import { absolutePath } from "../v1/paths.ts";
 import { EffortLevel, ProjectModels } from "../v1/project-models.ts";
+import { ProjectName, SlimeShape } from "../v1/projects.ts";
 import {
   ContextCategory,
   MachineLinkStatus,
@@ -93,6 +97,10 @@ export const OP_TIMEOUT_MS = Object.freeze({
   "usage.refresh": 15_000,
   "session.contextDetail": 5_000,
   diagnose: 30_000,
+  "command.outcome": 10_000,
+  "folders.list": 15_000,
+  "project.register": 15_000,
+  "rights.request": 10_000,
 } as const satisfies Record<string, number | null>);
 
 /** Result codes a plugin may return (AD-106); any other code reaches the API as `channel_failed`. */
@@ -182,6 +190,12 @@ const Options = z.record(z.string(), z.string());
 const Attachments = z.array(DeliveredAttachment);
 const Delivery = z.object({ delivery: z.string(), messageId: z.string().nullable() });
 const NoArgs = z.object({});
+
+/**
+ * FB-83 R5: the API command id behind a control op. A plugin that passes the command on repeats
+ * it under this id, so it runs once; others ignore it. Absent from the hub's own messages.
+ */
+const ApiCommandId = CommandId.optional();
 
 /** The hub's projects as a plugin sees them (`projects.set`). */
 export const ProjectInfo = z.object({
@@ -302,15 +316,24 @@ export const OpSchemas = {
       hubMessageId: z.string(),
       /** The device that asked (recorded with the answer entry); P6, additive. */
       deviceId: z.string().nullable().optional(),
+      commandId: ApiCommandId,
     }),
     value: Delivery,
   },
   "session.interrupt": {
-    args: z.object({ sessionId: OwnSessionId, deviceId: z.string().nullable().optional() }),
+    args: z.object({
+      sessionId: OwnSessionId,
+      deviceId: z.string().nullable().optional(),
+      commandId: ApiCommandId,
+    }),
     value: z.object({ delivery: z.string() }),
   },
   "session.stop": {
-    args: z.object({ sessionId: OwnSessionId, interrupt: z.boolean() }),
+    args: z.object({
+      sessionId: OwnSessionId,
+      interrupt: z.boolean(),
+      commandId: ApiCommandId,
+    }),
     value: NoArgs,
   },
   "session.launch": {
@@ -324,6 +347,12 @@ export const OpSchemas = {
       options: Options,
       /** The device that asked (recorded with the answer entry); P6, additive. */
       deviceId: z.string().nullable().optional(),
+      commandId: ApiCommandId,
+      /**
+       * FB-83 R5: the user's answer to the folder-trust question, for a project of another
+       * computer (that computer records it). Never sent for a local project.
+       */
+      trustFolder: z.boolean().optional(),
     }),
     value: z.object({ sessionId: OwnSessionId }),
   },
@@ -337,6 +366,7 @@ export const OpSchemas = {
       options: Options,
       takeOver: z.boolean().optional(),
       deviceId: z.string().nullable().optional(),
+      commandId: ApiCommandId,
     }),
     value: z.object({ sessionId: OwnSessionId }),
   },
@@ -346,6 +376,7 @@ export const OpSchemas = {
       sessionId: OwnSessionId,
       model: z.string().min(1).max(100).nullable().optional(),
       effort: EffortLevel.nullable().optional(),
+      commandId: ApiCommandId,
     }),
     /** The applied values, as the session wire carries them. */
     value: z.object({
@@ -455,6 +486,35 @@ export const OpSchemas = {
     value: z.object({ categories: z.array(ContextCategory) }).nullable(),
   },
   diagnose: { args: NoArgs, value: z.object({ checks: z.array(DiagnoseCheck) }) },
+  /**
+   * FB-83 R5: what the other computer knows of a command this hub passed on. The value's
+   * `response` carries the ids of this hub (the plugin maps them).
+   */
+  "command.outcome": {
+    args: z.object({ commandId: CommandId }),
+    value: CommandOutcomeResult,
+  },
+  /** FB-104, `ownsProjects` packages: `GET /folders` of the other computer. */
+  "folders.list": {
+    args: z.object({ path: z.string().max(4096).optional(), hidden: z.boolean().optional() }),
+    value: FolderListing,
+  },
+  /**
+   * FB-104, `ownsProjects` packages: registers a folder of the other computer as a project. The
+   * project is reported (`projects.report`) before the op answers, under `remoteId`.
+   */
+  "project.register": {
+    args: z.object({
+      commandId: CommandId,
+      path: z.string().min(1).max(4096),
+      name: ProjectName.optional(),
+      color: z.string().optional(),
+      shape: SlimeShape.optional(),
+    }),
+    value: z.object({ remoteId: z.string().min(1).max(128) }),
+  },
+  /** FB-104, `ownsProjects` packages: asks the other computer's user for rights. */
+  "rights.request": { args: z.object({ rights: DeviceRights.min(1) }), value: NoArgs },
 } as const;
 export type OpName = keyof typeof OpSchemas;
 export type OpArgs<O extends OpName> = z.infer<(typeof OpSchemas)[O]["args"]>;
@@ -804,6 +864,11 @@ export const EventSchemas = {
   notice: ProviderNotice.extend({ active: z.boolean() }),
   /** FB-83: accepted from a `machine` package only. */
   "link.changed": MachineLinkStatus,
+  /**
+   * FB-83 R5: accepted from a `machine` package only. Replaces the texts of its `hello`: those
+   * of the other computer's plugins (option and trust labels) are known only once linked.
+   */
+  "texts.changed": z.object({ texts: TextCatalogue }),
   "capabilities.changed": z.object({ capabilities: ProviderCapabilities }),
   /** Metadata only (AD-18, AD-105); JSON value at most `storageValueBytes`. */
   "storage.put": z.object({ key: z.string().min(1).max(200), value: z.unknown() }),

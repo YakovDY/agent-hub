@@ -25,6 +25,7 @@ import {
   AttentionSummary,
   ResolvedBy,
 } from "./attention.ts";
+import { CommandOutcomeQuery, CommandOutcomeResult } from "./command-outcomes.ts";
 import {
   CommandAccepted,
   CommandBase,
@@ -33,14 +34,20 @@ import {
   DevicesAnswerPairRequestAccepted,
   DevicesCreatePairingCode,
   DevicesCreatePairingCodeAccepted,
+  DevicesRequestRights,
+  DevicesRequestRightsAccepted,
   DevicesRevoke,
   DevicesRevokeAccepted,
+  DevicesSetRights,
+  DevicesSetRightsAccepted,
   MachinesCancelPairing,
   MachinesCancelPairingAccepted,
   MachinesPair,
   MachinesPairAccepted,
   MachinesReconnect,
   MachinesReconnectAccepted,
+  MachinesRegisterProject,
+  MachinesRegisterProjectAccepted,
   MachinesRemove,
   MachinesRemoveAccepted,
   MachinesRename,
@@ -105,6 +112,7 @@ import {
   AuthTokenRequest,
   AuthTokenResponse,
   Device,
+  DeviceRight,
   DeviceRole,
   DevicesList,
   PairingCode,
@@ -153,6 +161,7 @@ import {
   PairRequestState,
   PairRequestStatus,
   PendingPairRequest,
+  PendingRightsRequest,
 } from "./pair-requests.ts";
 import { EffortLevel, ProjectModel, ProjectModels } from "./project-models.ts";
 import { Color, Project, ProjectId, SlimeShape } from "./projects.ts";
@@ -284,6 +293,11 @@ export {
   ResolvedBy,
 } from "./attention.ts";
 export {
+  COMMAND_NEVER_MAX_AGE_MS,
+  CommandOutcomeQuery,
+  CommandOutcomeResult,
+} from "./command-outcomes.ts";
+export {
   CommandAccepted,
   CommandBase,
   type CommandName,
@@ -293,14 +307,20 @@ export {
   DevicesAnswerPairRequestAccepted,
   DevicesCreatePairingCode,
   DevicesCreatePairingCodeAccepted,
+  DevicesRequestRights,
+  DevicesRequestRightsAccepted,
   DevicesRevoke,
   DevicesRevokeAccepted,
+  DevicesSetRights,
+  DevicesSetRightsAccepted,
   MachinesCancelPairing,
   MachinesCancelPairingAccepted,
   MachinesPair,
   MachinesPairAccepted,
   MachinesReconnect,
   MachinesReconnectAccepted,
+  MachinesRegisterProject,
+  MachinesRegisterProjectAccepted,
   MachinesRemove,
   MachinesRemoveAccepted,
   MachinesRename,
@@ -369,6 +389,8 @@ export {
   authChallengeMessage,
   Device,
   DeviceName,
+  DeviceRight,
+  DeviceRights,
   DeviceRole,
   DevicesList,
   PairingCode,
@@ -412,7 +434,13 @@ export {
   MachinePairingId,
   MachinePairingState,
 } from "./machines.ts";
-export { CORE_LINK_FEATURE, Epoch, Meta } from "./meta.ts";
+export {
+  CORE_CONTROL_FEATURE,
+  CORE_LINK_FEATURE,
+  CORE_PROJECTS_FEATURE,
+  Epoch,
+  Meta,
+} from "./meta.ts";
 export {
   AnswersByDay,
   AnswersByDeviceKind,
@@ -442,6 +470,7 @@ export {
   PairRequestState,
   PairRequestStatus,
   PendingPairRequest,
+  PendingRightsRequest,
   pairRequestCode,
   pairRequestCommit,
 } from "./pair-requests.ts";
@@ -838,6 +867,16 @@ export const v1Schemas = {
   MachinesReconnectAccepted,
   MachinesRemove,
   MachinesRemoveAccepted,
+  CommandOutcomeQuery,
+  CommandOutcomeResult,
+  DeviceRight,
+  PendingRightsRequest,
+  DevicesRequestRights,
+  DevicesRequestRightsAccepted,
+  DevicesSetRights,
+  DevicesSetRightsAccepted,
+  MachinesRegisterProject,
+  MachinesRegisterProjectAccepted,
 };
 export { type ResolvedQuestion, resolveQuestion } from "./question-answers.ts";
 export {

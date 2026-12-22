@@ -19,6 +19,16 @@ export const DeviceRole = z.enum(["person", "core"]);
 export type DeviceRole = z.infer<typeof DeviceRole>;
 
 /**
+ * FB-104: a right beyond the role, granted by this computer's user. `projects`: list this
+ * computer's folders and register projects.
+ */
+export const DeviceRight = z.enum(["projects"]);
+export type DeviceRight = z.infer<typeof DeviceRight>;
+
+/** The rights a request names. */
+export const DeviceRights = z.array(DeviceRight).max(8);
+
+/**
  * A paired device. `current` is true only in HTTP responses, for the calling device; it is
  * always false inside events (broadcast).
  */
@@ -38,6 +48,8 @@ export const Device = z.object({
   push: DevicePush.optional(),
   /** FB-83: absent means `person` (an older core). */
   role: DeviceRole.optional(),
+  /** FB-104: granted rights (`DeviceRight`; open); absent or empty: none. */
+  rights: z.array(z.string()).optional(),
 });
 export type Device = z.infer<typeof Device>;
 
