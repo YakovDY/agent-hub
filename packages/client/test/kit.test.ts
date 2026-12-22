@@ -1,6 +1,14 @@
 /** The start kit (FB-106): what a person without our repo gets. */
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -9,7 +17,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { scanDist } from "../../web/scripts/csp-scan.ts";
 import * as library from "../src/index.ts";
 
-const BUILDER = join(import.meta.dirname, "..", "scripts", "build-kit.ts");
+const REPO = join(import.meta.dirname, "..", "..", "..");
 const TSC = join(
   dirname(createRequire(import.meta.url).resolve("typescript/package.json")),
   "bin",
@@ -22,7 +30,10 @@ const node = (args: string[], cwd = work) =>
 const read = (...parts: string[]) => readFileSync(join(kit, ...parts), "utf8");
 
 beforeAll(() => {
-  node([BUILDER, "--version", "9.8.7", "--out", kit]);
+  // Through a link, as a release reaches its temp worktree on macOS.
+  symlinkSync(REPO, join(work, "repo"), "junction");
+  const builder = join(work, "repo", "packages", "client", "scripts", "build-kit.ts");
+  node([builder, "--version", "9.8.7", "--out", kit]);
 }, 180_000);
 afterAll(() => rmSync(work, { recursive: true, force: true }));
 

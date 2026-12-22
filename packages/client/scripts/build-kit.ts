@@ -168,7 +168,8 @@ export async function buildKit(version: string, out: string): Promise<void> {
   if (!existsSync(join(site, "index.html"))) throw new Error("the example has no index.html");
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// Not a compare of paths: a release runs this in a temp folder that macOS reaches through a link.
+if (import.meta.main) {
   const { values } = parseArgs({
     options: { version: { type: "string" }, out: { type: "string" } },
   });
