@@ -28,6 +28,8 @@ export interface SessionMemory {
   warning?: string | null;
   /** P4b-1: shown on the wire in place of stored fields, never stored. */
   display?: UpsertData["display"];
+  /** FB-83 R6, a machine's session: the files shared in it there. */
+  artifactCount?: number;
   contextAt: number;
 }
 
@@ -54,6 +56,7 @@ export function upsertItemOf(
     if (data.backgroundTasks !== undefined) memory.backgroundTasks = data.backgroundTasks;
     if (data.toolErrorAt !== undefined) memory.toolErrorAt = data.toolErrorAt;
     if (data.warning !== undefined) memory.warning = data.warning;
+    if (data.artifactCount !== undefined) memory.artifactCount = data.artifactCount;
     if (data.display !== undefined) {
       if (data.display === null) delete memory.display;
       else memory.display = data.display;

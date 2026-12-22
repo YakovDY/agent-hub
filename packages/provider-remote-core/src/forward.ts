@@ -10,6 +10,7 @@
  * - Times are already in this computer's clock (the mirror shifts them).
  */
 import {
+  CORE_BYTES_FEATURE,
   CORE_CONTROL_FEATURE,
   type MachineLinkStatus,
   type Project,
@@ -106,9 +107,12 @@ const noSteer = (reason: string) => ({
   reason,
 });
 
-function upsertOf(sessionId: string, session: Session, control: boolean): Upsert {
+function upsertOf(sessionId: string, session: Session, link: RemoteLink): Upsert {
+  const control = controllable(link);
   return {
     sessionId,
+    // Only of a hub whose files can be opened from here.
+    ...(link.features.includes(CORE_BYTES_FEATURE) ? { artifactCount: session.artifactCount } : {}),
     projectRemoteId: session.projectId,
     relativeCwd: session.relativeCwd,
     cwd: session.cwd,
@@ -345,7 +349,7 @@ export function createForwarder(options: ForwardOptions = {}): Forwarder {
           seen.add(id);
           continue;
         }
-        const upsert = id === null ? null : upsertOf(id, session, controllable(link));
+        const upsert = id === null ? null : upsertOf(id, session, link);
         const next = JSON.stringify(upsert);
         if (
           id === null ||
@@ -445,7 +449,7 @@ export function createForwarder(options: ForwardOptions = {}): Forwarder {
       if (!reported.has(session.projectId)) return null;
       const id = ownSessionId(session.sessionId);
       if (id === null) return null;
-      const fresh = upsertOf(id, session, controllable(link));
+      const fresh = upsertOf(id, session, link);
       if (!EventSchemas["session.upsert"].safeParse(fresh).success) return null;
       seeded.delete(id);
       removedThere.delete(id);
