@@ -364,12 +364,12 @@ async function codeOf(response: IncomingMessage): Promise<unknown> {
 async function jsonOf(response: IncomingMessage): Promise<unknown> {
   const pieces: Buffer[] = [];
   let size = 0;
-  for await (const piece of response as AsyncIterable<Buffer>) {
-    size += piece.length;
-    if (size > MAX_ANSWER_BYTES) return undefined;
-    pieces.push(piece);
-  }
   try {
+    for await (const piece of response as AsyncIterable<Buffer>) {
+      size += piece.length;
+      if (size > MAX_ANSWER_BYTES) return undefined;
+      pieces.push(piece);
+    }
     return JSON.parse(Buffer.concat(pieces).toString("utf8"));
   } catch {
     return undefined;

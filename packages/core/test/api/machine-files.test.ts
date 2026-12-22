@@ -90,7 +90,8 @@ describe("files of another computer (FB-83 R6)", () => {
       ownerOfProject: (id) => (id === "prj_far" ? "pc" : null),
       projectOfSession: () => "prj_far",
       maxBytes: 1000,
-      idleMs: 500,
+      // Long enough that a loaded computer is not taken for a silent browser.
+      idleMs: 1500,
       log: createLogger({
         dir: null,
         mirrorToStderr: true,

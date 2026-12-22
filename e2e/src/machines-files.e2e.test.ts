@@ -43,9 +43,10 @@ const PLUGIN = join(REPO_ROOT, "examples", "provider-reference", "plugin.ts");
 const FAKE_AGENT = join(REPO_ROOT, "examples", "provider-reference", "fake-agent.ts");
 const MB = 1024 * 1024;
 /**
- * How far this hub's resident size may rise while a file passes. Freed pieces wait for the
- * garbage collector, about 150 MB at most whatever the size; a hub that held the 600 MB file
- * would be far past this.
+ * How far this hub's resident size may rise while a file passes. What it holds of the file is a
+ * few MB ("takes no more of a file than the other computer takes"); the rest is freed pieces
+ * that wait for the garbage collector, about 150 MB at most whatever the size. A hub that held
+ * the 600 MB file would be far past this.
  */
 const MEMORY_ROOM = 256 * MB;
 
@@ -559,6 +560,34 @@ describe.skipIf(process.platform === "win32")(
       const onDisk = createHash("sha256").update(readFileSync(join(b.core.home, "uploads", name)));
       expect(onDisk.digest("hex")).toBe(made.current?.sha256());
       expect((await remove(value.body.uploadId as string)).status).toBe(204);
+    });
+
+    it("takes no more of a file than the other computer takes", async () => {
+      await online();
+      const film = upload({ name: "stuck.mp4", size: 200 * MB });
+      film.answer.catch(() => {});
+      await until("under way", async () => film.sent() > 0);
+      const there = b.core.child.pid as number;
+      process.kill(there, "SIGSTOP");
+      try {
+        let last = -1;
+        await until("standing still", async () => {
+          const same = film.sent() === last;
+          last = film.sent();
+          if (!same) await new Promise((resolve) => setTimeout(resolve, 500));
+          return same;
+        });
+        const stored = uploadsThere().find((one) => one.endsWith("stuck.mp4"));
+        const taken = stored ? statSync(join(b.core.home, "uploads", stored)).size : 0;
+        process.stdout.write(`memory: on the way ${Math.round((last - taken) / MB)} MB\n`);
+        // The buffers of the sockets on the way, not the file.
+        expect(last - taken).toBeLessThan(32 * MB);
+      } finally {
+        process.kill(there, "SIGCONT");
+      }
+      film.made.destroy();
+      await until("cleaned", async () => !uploadsThere().some((one) => one.endsWith("stuck.mp4")));
+      await online();
     });
 
     it("refuses a file that is too large for its kind before it is all sent", async () => {

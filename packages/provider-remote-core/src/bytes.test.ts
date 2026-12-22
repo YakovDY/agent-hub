@@ -14,6 +14,8 @@ import {
   DOWNLOAD_SLOTS,
   LISTENER_IDLE_MS,
   QUEUE_MAX,
+  READER_MS,
+  RELEASE_MS,
   SILENCE_MS,
   TICKET_MS,
   UPLOAD_SLOTS,
@@ -364,6 +366,46 @@ describe("the way of the bytes", () => {
     expect((await Promise.all(all)).map((got) => got.status)).toEqual(Array(8).fill(200));
   });
 
+  it("holds a slot for a reader that takes nothing for two minutes at most, and few bytes", async () => {
+    const size = 64 * 1024 * 1024;
+    const responses: ServerResponse[] = [];
+    let taken = 0;
+    answer = (_request, response) => {
+      responses.push(response);
+      response.writeHead(200, { "content-length": size });
+      const piece = Buffer.alloc(64 * 1024);
+      const more = () => {
+        while (taken < size && !response.destroyed) {
+          taken += piece.length;
+          if (!response.write(piece)) return void response.once("drain", more);
+        }
+      };
+      more();
+    };
+    const made = fetchAt(await bytes.open(download));
+    made.got.catch(() => {});
+    made.made.removeAllListeners("response");
+    await new Promise<void>((resolve) =>
+      made.made.once("response", (response) => {
+        response.on("error", () => {});
+        response.pause();
+        resolve();
+      }),
+    );
+    let last = -1;
+    while (last !== taken) {
+      last = taken;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    // What the sockets on the way hold, whatever the size of the file.
+    expect(taken).toBeLessThan(8 * 1024 * 1024);
+    clock.advance(SILENCE_MS);
+    expect(responses[0]?.destroyed).toBe(false);
+    clock.advance(READER_MS);
+    await until(() => sockets.size === 0);
+    made.made.destroy();
+  });
+
   it("lets 4 run and 20 wait, and refuses the next", async () => {
     const responses: ServerResponse[] = [];
     answer = (_request, response) => void responses.push(response);
@@ -533,6 +575,14 @@ describe("the way of the bytes", () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
       for (const one of round === 1 ? [...all].reverse() : all) one.made.destroy();
       await until(() => sockets.size === 0);
+      // The other hub may still count the cut ones: the next upload waits a moment.
+      const next = await post(8, null);
+      next.got.catch(() => {});
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      expect(sockets.size).toBe(0);
+      next.made.destroy();
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      clock.advance(RELEASE_MS);
     }
     expect(cut).toBeGreaterThanOrEqual(3 * UPLOAD_SLOTS);
     stores();

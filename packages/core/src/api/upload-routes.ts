@@ -159,7 +159,7 @@ export function registerUploadRoutes(app: FastifyInstance, ctx: ApiContext): voi
 
     scope.get<{ Params: { uploadId: string }; Querystring: Record<string, unknown> }>(
       `${UPLOAD_PATH}/:uploadId/content`,
-      { onRequest: guards },
+      { onRequest: [requireToken(ctx), rateLimited(ctx.auth.limits.uploadRead)] },
       async (request, reply) => {
         const { uploadId } = request.params;
         const far = ctx.machineFiles?.owner(request.query);
@@ -171,8 +171,11 @@ export function registerUploadRoutes(app: FastifyInstance, ctx: ApiContext): voi
         if (request.deviceRole === "core") {
           // Decided before anything else about the upload is told, its expiry included.
           const row = ctx.uploads.get(uploadId);
+          const { sessionId } = request.query;
           const seen =
             row !== null &&
+            // Asked for as a part of one conversation, it is not served out of another.
+            (sessionId === undefined || row.sessionId === null || row.sessionId === sessionId) &&
             row.deletedAt === null &&
             row.kind === "image" &&
             (row.sessionId === null

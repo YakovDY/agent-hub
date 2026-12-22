@@ -39,6 +39,13 @@ export const LISTENER_IDLE_MS = 60_000;
 export const SILENCE_MS = 60_000;
 /** It has all the bytes and does not answer. */
 export const ANSWER_MS = 30_000;
+/** This side's reader takes nothing for this long: it may not hold a slot for good. */
+export const READER_MS = 2 * 60_000;
+/**
+ * The other hub learns of a cut upload a moment later and counts it until then, so the next one
+ * waits that moment here instead of being refused there with its body already gone.
+ */
+export const RELEASE_MS = 1000;
 /** At once, for one computer; uploads are what the other hub allows one device. */
 export const UPLOAD_SLOTS = 3;
 export const DOWNLOAD_SLOTS = 4;
@@ -113,6 +120,8 @@ function pathThere(args: Args): string {
 class Transfer {
   /** Whether anything left for the other hub: after that it may have got it. */
   sent = false;
+  /** The other hub answered, so it no longer counts this one. */
+  answered = false;
   over = false;
   readonly response: ServerResponse;
   private readonly timers: Timers;
@@ -187,7 +196,8 @@ class Transfer {
   /**
    * Exactly `length` bytes of `source` into `sink`, never held: a slow `sink` pauses `source`.
    * The silence that counts is the other hub's: of the `source` that is read from it, or of the
-   * `sink` that does not take what it is given. Rejects on anything but the whole body.
+   * `sink` that does not take what it is given. A reader here that takes nothing has longer.
+   * Rejects on anything but the whole body.
    */
   pipe(source: IncomingMessage, sink: Writable, length: number, other: "source" | "sink") {
     return new Promise<void>((resolve, reject) => {
@@ -197,9 +207,9 @@ class Transfer {
         if (timer !== null) this.timers.clearTimeout(timer);
         timer = null;
       };
-      const arm = () => {
+      const arm = (ms = SILENCE_MS) => {
         disarm();
-        timer = this.timers.setTimeout(() => stop(new Error("silent")), SILENCE_MS);
+        timer = this.timers.setTimeout(() => stop(new Error("silent")), ms);
       };
       const data = (chunk: Buffer) => {
         got += chunk.length;
@@ -210,8 +220,7 @@ class Transfer {
         if (other === "source") arm();
         if (sink.write(chunk)) return;
         source.pause();
-        if (other === "source") disarm();
-        else arm();
+        arm(other === "source" ? READER_MS : SILENCE_MS);
       };
       const drain = () => {
         if (other === "source") arm();
@@ -487,10 +496,11 @@ export function createBytes(link: RemoteLink, options: BytesOptions = {}): Bytes
       response.flushHeaders();
       try {
         await transfer.pipe(there, response, length, "source");
+        // Over only when the last piece has left: the listener may close after that.
+        await transfer.within<void>(READER_MS, (done) => response.end(() => done()));
       } catch {
         return transfer.fail(ErrorCodes.transferInterrupted);
       }
-      response.end();
       return;
     }
   };
@@ -525,6 +535,7 @@ export function createBytes(link: RemoteLink, options: BytesOptions = {}): Bytes
     // Also after a broken write: its refusal may still be on the way.
     const there = await answerThere(transfer, made.response, ANSWER_MS);
     if (there === null) return transfer.fail(ErrorCodes.transferInterrupted);
+    transfer.answered = true;
     there.on("error", () => {});
     if (there.statusCode === 401) {
       link.forgetToken(made.token);
@@ -564,7 +575,9 @@ export function createBytes(link: RemoteLink, options: BytesOptions = {}): Bytes
       transfer.fail(transfer.sent ? ErrorCodes.transferInterrupted : ErrorCodes.machineUnreachable);
     } finally {
       transfer.end();
-      release?.();
+      if (release && args.kind === "upload" && transfer.sent && !transfer.answered) {
+        timers.setTimeout(release, RELEASE_MS);
+      } else release?.();
       transfers.delete(transfer);
       // What is left of a refused body is thrown away.
       request.resume();
@@ -611,6 +624,11 @@ export function createBytes(link: RemoteLink, options: BytesOptions = {}): Bytes
         reject(error);
       });
       made.listen({ host: "127.0.0.1", port: 0 }, () => {
+        if (stopped) {
+          made.close();
+          reject(notSent());
+          return;
+        }
         const address = made.address();
         port = typeof address === "object" && address !== null ? address.port : 0;
         server = made;
@@ -643,8 +661,13 @@ export function createBytes(link: RemoteLink, options: BytesOptions = {}): Bytes
         }, TICKET_MS),
       });
       rest();
-      const at = await listen();
-      return { port: at, ticket };
+      try {
+        return { port: await listen(), ticket };
+      } catch (error) {
+        drop(ticket);
+        rest();
+        throw error;
+      }
     },
     stop() {
       stopped = true;

@@ -489,6 +489,11 @@ describe("uploads", () => {
         if (reply.status === 429) refused = i;
       }
       expect(refused).toBeGreaterThan(100);
+      // Thumbnails are counted apart: many pictures neither use up the uploads nor wait for them.
+      for (let i = 0; i < 200; i += 1) {
+        const reply = await send("GET", "/api/v1/uploads/upl_01J9Z3K5V7X8Y9Z0A1B2C3D4E5/content");
+        expect(reply.status).toBe(404);
+      }
     });
 
     it("tightens a loose folder mode to 0700 when it is used", async () => {
