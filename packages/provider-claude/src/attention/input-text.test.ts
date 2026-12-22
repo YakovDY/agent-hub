@@ -3,7 +3,7 @@ import { cutUtf8, inputText } from "./input-text.ts";
 
 describe("inputText", () => {
   it("shows a Bash command as it is, markup included", () => {
-    expect(inputText("Bash", { command: "echo '<script>alert(1)</script>'", timeout: 5 })).toEqual({
+    expect(inputText("Bash", { command: "echo '<script>alert(1)</script>'" })).toEqual({
       text: "echo '<script>alert(1)</script>'",
       cut: false,
     });
@@ -32,6 +32,71 @@ describe("inputText", () => {
       '{\n  "url": "https://x",\n  "prompt": "p"\n}',
     );
     expect(inputText("Bash", { cmd: "ls" }).text).toBe('{\n  "cmd": "ls"\n}');
+  });
+
+  it("lists every key the short form does not show", () => {
+    expect(inputText("Bash", { command: "ls", description: "List", timeout: 5 }).text).toBe(
+      'ls\n\n--- other input\ndescription: "List"\ntimeout: 5',
+    );
+    for (const [tool, input] of [
+      ["Bash", { command: "ls" }],
+      ["Write", { file_path: "/p/a", content: "x" }],
+      ["Edit", { file_path: "/p/a", old_string: "a", new_string: "b" }],
+      ["MultiEdit", { file_path: "/p/a", edits: [{ old_string: "a", new_string: "b" }] }],
+    ] as const) {
+      expect(inputText(tool, { ...input, extra_key: "v" }).text).toContain('extra_key: "v"');
+    }
+    expect(
+      inputText("MultiEdit", {
+        file_path: "/p/a",
+        edits: [{ old_string: "a", new_string: "b", note: "n" }],
+      }).text,
+    ).toContain('note: "n"');
+    // A shown key that is not text is not shown by the body.
+    expect(inputText("Write", { file_path: "/p/a", content: ["x"] }).text).toContain(
+      'content: ["x"]',
+    );
+  });
+
+  it("puts flags that change how a call runs first", () => {
+    expect(
+      inputText("Bash", {
+        command: "npm test",
+        run_in_background: true,
+        dangerouslyDisableSandbox: true,
+      }).text,
+    ).toBe("[run_in_background: true]\n[dangerouslyDisableSandbox: true]\n\nnpm test");
+    expect(
+      inputText("Edit", {
+        file_path: "/p/a",
+        old_string: "a",
+        new_string: "b",
+        replace_all: true,
+      }).text,
+    ).toMatch(/^\[replace_all: true\]\n\n\/p\/a/);
+    expect(
+      inputText("MultiEdit", {
+        file_path: "/p/a",
+        edits: [
+          { old_string: "a", new_string: "b", replace_all: false },
+          { old_string: "c", new_string: "d", replace_all: true },
+        ],
+      }).text,
+    ).toMatch(/^\[replace_all: true \(edit 2\)\]\n\n/);
+  });
+
+  it("names every other key at the top of a text that is cut", () => {
+    const long = inputText("Bash", {
+      command: "x".repeat(70_000),
+      timeout: 5,
+      dangerouslyDisableSandbox: true,
+    });
+    expect(long.cut).toBe(true);
+    expect(long.text).toMatch(
+      /^\[dangerouslyDisableSandbox: true\]\n\[other input keys: timeout\]\n\n/,
+    );
+    const other = inputText("Tool", { a: "x".repeat(70_000), run_in_background: true });
+    expect(other.text).toMatch(/^\[run_in_background: true\]\n\[other input keys: a\]/);
   });
 
   it("cuts at 64 KiB on a character boundary", () => {
