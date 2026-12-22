@@ -3,6 +3,7 @@ import { type FormEvent, useState } from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
 import { session } from "../auth/session.ts";
 import { type PlainKey, t } from "../i18n/uk.ts";
+import { type PlatformSource, platformName } from "../keyboard.ts";
 import { navigate } from "../router.ts";
 
 const ERROR_TEXT: Record<string, PlainKey> = {
@@ -110,14 +111,8 @@ export function PairPage({
 }
 
 /** Default name for a desktop browser: its platform (Mac, Windows, Linux), else a plain "browser". */
-export function desktopDeviceName(
-  nav:
-    | { userAgentData?: { platform?: string }; platform?: string }
-    | undefined = typeof navigator === "undefined"
-    ? undefined
-    : (navigator as Navigator & { userAgentData?: { platform?: string } }),
-): string {
-  const raw = (nav?.userAgentData?.platform || nav?.platform || "").toLowerCase();
+export function desktopDeviceName(nav?: PlatformSource): string {
+  const raw = platformName(nav);
   if (raw.startsWith("mac")) return t("pair.device.mac");
   if (raw.startsWith("win")) return t("pair.device.windows");
   if (raw.includes("linux")) return t("pair.device.linux");
