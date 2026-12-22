@@ -1,0 +1,195 @@
+/** FB-99: pairing another hub with a matching code, and what the exchange refuses. */
+import { randomBytes } from "node:crypto";
+import {
+  CommandNames,
+  ErrorEnvelope,
+  EventTypes,
+  PairRequestCreated,
+  PairRequestList,
+  PairRequestStatus,
+  PairResponse,
+  pairRequestCode,
+  pairRequestCommit,
+} from "@agent-hub/contract";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createTestApi, pairedDevice, type TestApi } from "../support/api.ts";
+import { DeviceClient, newCommandId } from "../support/device-client.ts";
+
+const nonce = () => randomBytes(32).toString("base64url");
+
+describe("pair requests", () => {
+  let api: TestApi;
+  beforeEach(async () => {
+    api = await createTestApi({ fakeClock: true });
+  });
+  afterEach(() => api.close());
+
+  const post = (url: string, body: unknown) => api.http({ method: "POST", url, body });
+  const code = (body: unknown) => ErrorEnvelope.parse(body).error.code;
+
+  async function ask(client?: DeviceClient, name = "Mac") {
+    const other = client ?? (await DeviceClient.create(api.http));
+    const clientNonce = nonce();
+    const response = await post("/api/v1/pair/requests", {
+      name,
+      publicKey: other.publicKey,
+      role: "core",
+      commit: await pairRequestCommit(clientNonce),
+    });
+    return { other, clientNonce, response };
+  }
+
+  async function asked(client?: DeviceClient) {
+    const { other, clientNonce, response } = await ask(client);
+    return { other, clientNonce, ...PairRequestCreated.parse(response.body) };
+  }
+
+  const reveal = (requestId: string, clientNonce: string) =>
+    post(`/api/v1/pair/requests/${requestId}/reveal`, { clientNonce });
+  const status = (requestId: string, clientNonce: string) =>
+    post(`/api/v1/pair/requests/${requestId}/status`, { clientNonce });
+
+  async function waiting(person: DeviceClient) {
+    const response = await api.http({
+      method: "GET",
+      url: "/api/v1/pair/requests",
+      token: person.token ?? "",
+    });
+    return PairRequestList.parse(response.body).items;
+  }
+
+  const answer = (person: DeviceClient, requestId: string, accept: boolean) =>
+    person.command(CommandNames.devicesAnswerPairRequest, {
+      commandId: newCommandId(),
+      requestId,
+      accept,
+    });
+
+  it("shows nothing before the reveal, then the same code on both sides, and pairs on accept", async () => {
+    const person = await pairedDevice(api);
+    const seen: unknown[] = [];
+    api.bus.subscribe((event) => {
+      if (event.type === EventTypes.pairRequestsChanged) seen.push(event.data);
+    });
+    const request = await asked();
+    expect(await waiting(person)).toEqual([]);
+    expect(seen).toEqual([]);
+    const early = await answer(person, request.requestId, true);
+    expect(early.status).toBe(404);
+
+    expect((await reveal(request.requestId, request.clientNonce)).body).toEqual({
+      status: "pending",
+    });
+    const [shown] = await waiting(person);
+    expect(shown).toMatchObject({ requestId: request.requestId, name: "Mac" });
+    expect(shown?.code).toBe(
+      await pairRequestCode(request.other.publicKey, request.clientNonce, request.nonce),
+    );
+    expect(seen).toHaveLength(1);
+    // A repeat of the reveal changes nothing.
+    expect((await reveal(request.requestId, request.clientNonce)).status).toBe(200);
+    expect(seen).toHaveLength(1);
+
+    expect((await answer(person, request.requestId, true)).status).toBe(200);
+    const done = PairRequestStatus.parse(
+      (await status(request.requestId, request.clientNonce)).body,
+    );
+    expect(done.status).toBe("accepted");
+    expect(done.device).toMatchObject({ role: "core", name: "Mac" });
+    request.other.deviceId = done.device?.deviceId ?? null;
+    await request.other.signIn();
+    expect(await waiting(person)).toEqual([]);
+    // Over: neither another answer nor the same key again.
+    expect((await answer(person, request.requestId, false)).status).toBe(404);
+    const again = await ask(request.other);
+    expect([again.response.status, code(again.response.body)]).toEqual([409, "key_already_paired"]);
+    expect(api.logLines.join("\n")).not.toContain(request.clientNonce);
+    expect(api.logLines.join("\n")).not.toContain(request.nonce);
+  });
+
+  it("tells a declined request so", async () => {
+    const person = await pairedDevice(api);
+    const request = await asked();
+    await reveal(request.requestId, request.clientNonce);
+    expect((await answer(person, request.requestId, false)).status).toBe(200);
+    expect((await status(request.requestId, request.clientNonce)).body).toEqual({
+      status: "declined",
+    });
+    expect(await person.listDevices()).toHaveLength(1);
+  });
+
+  it("answers nobody who does not know the client nonce", async () => {
+    await pairedDevice(api);
+    const request = await asked();
+    for (const call of [reveal, status]) {
+      const wrong = await call(request.requestId, nonce());
+      expect([wrong.status, code(wrong.body)]).toEqual([403, "pair_request_mismatch"]);
+    }
+    const unknown = await status("pr_01J9Z3K5V7X8Y9Z0A1B2C3D4E5", request.clientNonce);
+    expect([unknown.status, code(unknown.body)]).toEqual([404, "pair_request_not_found"]);
+  });
+
+  it("is refused when nobody could confirm it", async () => {
+    const none = await ask();
+    expect([none.response.status, code(none.response.body)]).toEqual([409, "pairing_unavailable"]);
+    // A core device cannot confirm anything either.
+    const hub = await DeviceClient.create(api.http);
+    PairResponse.parse(
+      (
+        await post("/api/v1/pair", {
+          code: api.auth.createPairingCode(api.port()).code,
+          name: "Other hub",
+          publicKey: hub.publicKey,
+          role: "core",
+        })
+      ).body,
+    );
+    expect((await ask()).response.status).toBe(409);
+  });
+
+  it("keeps at most three open, frees an unrevealed place after 30 s and expires after 5 min", async () => {
+    const person = await pairedDevice(api);
+    const first = await asked();
+    await asked();
+    await asked();
+    const full = await ask();
+    expect([full.response.status, code(full.response.body)]).toEqual([429, "pair_requests_full"]);
+    // The same key again replaces its older request.
+    const replaced = await asked(first.other);
+    expect((await status(first.requestId, first.clientNonce)).body).toEqual({ status: "expired" });
+    await reveal(replaced.requestId, replaced.clientNonce);
+
+    api.clock.now += 31_000;
+    const next = await asked();
+    await reveal(next.requestId, next.clientNonce);
+    expect(await waiting(person)).toHaveLength(2);
+
+    api.clock.now += 5 * 60_000;
+    expect(await waiting(person)).toEqual([]);
+    expect((await answer(person, next.requestId, true)).status).toBe(404);
+    expect((await status(next.requestId, next.clientNonce)).body).toEqual({ status: "expired" });
+  });
+
+  it("limits how fast anybody may ask", async () => {
+    await pairedDevice(api);
+    const statuses: number[] = [];
+    for (let i = 0; i < 12; i += 1) statuses.push((await ask()).response.status);
+    expect(statuses.filter((it) => it === 429).length).toBeGreaterThan(0);
+    expect(statuses.slice(10)).toEqual([429, 429]);
+  });
+
+  it("takes no answer from a device that was revoked, and nothing but the role core", async () => {
+    const person = await pairedDevice(api);
+    const request = await asked();
+    await reveal(request.requestId, request.clientNonce);
+    api.auth.revokeDevice(person.deviceId ?? "");
+    expect((await answer(person, request.requestId, true)).status).toBe(401);
+    const wrongRole = await post("/api/v1/pair/requests", {
+      name: "Mac",
+      publicKey: request.other.publicKey,
+      role: "person",
+      commit: await pairRequestCommit(nonce()),
+    });
+    expect(wrongRole.status).toBe(400);
+  });
+});

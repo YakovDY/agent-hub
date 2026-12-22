@@ -41,6 +41,7 @@ import { registerFoldersRoute } from "./folders-route.ts";
 import { registerHistoryRoute } from "./history-route.ts";
 import { installHostGuard } from "./host-guard.ts";
 import { registerMetricsRoute } from "./metrics-route.ts";
+import { registerPairRequestRoutes } from "./pair-requests-routes.ts";
 import { registerProjectCommands } from "./project-commands.ts";
 import {
   registerProjectCommandsRoute,
@@ -253,6 +254,7 @@ export async function buildApi(ctx: ApiContext): Promise<FastifyInstance> {
   registerAuthRoutes(app, ctx);
   registerDeviceRoutes(app, ctx);
   registerDeviceCommands(app, ctx);
+  registerPairRequestRoutes(app, ctx);
   registerPushRoutes(app, ctx);
   registerSnapshotRoute(app, ctx);
   registerProjectCommands(app, ctx);

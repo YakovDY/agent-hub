@@ -15,6 +15,7 @@ import type { Db } from "../../store/db.ts";
 import { deleteDevice, deviceRole } from "../../store/devices.ts";
 import { ApiError } from "../errors.ts";
 import { PairingCodes } from "./codes.ts";
+import { PairRequests } from "./pair-requests.ts";
 import { TokenBucket } from "./rate-limit.ts";
 import { NonceStore, TokenStore } from "./tokens.ts";
 
@@ -112,7 +113,16 @@ export class AuthState {
   readonly codes: PairingCodes;
   readonly nonces: NonceStore;
   readonly tokens: TokenStore;
-  readonly limits: { pair: TokenBucket; auth: TokenBucket; upload: TokenBucket };
+  /** FB-99: pair requests of other hubs, waiting for the user. */
+  readonly pairRequests: PairRequests;
+  readonly limits: {
+    pair: TokenBucket;
+    auth: TokenBucket;
+    upload: TokenBucket;
+    /** FB-99: create and reveal; the status poll has its own, so a poll cannot use these up. */
+    pairRequest: TokenBucket;
+    pairStatus: TokenBucket;
+  };
   readonly sockets = new SocketRegistry();
   private readonly pairingCommands = new Map<string, PairingCommand>();
   private readonly db: Db;
@@ -137,11 +147,14 @@ export class AuthState {
       now,
       ...(options.tokenTtlMs === undefined ? {} : { ttlMs: options.tokenTtlMs }),
     });
+    this.pairRequests = new PairRequests({ now });
     this.limits = {
       pair: new TokenBucket({ capacity: 10, now }),
       auth: new TokenBucket({ capacity: 30, now }),
       // FB-62: uploads per minute (a message carries at most 10 files).
       upload: new TokenBucket({ capacity: 120, now }),
+      pairRequest: new TokenBucket({ capacity: 10, now }),
+      pairStatus: new TokenBucket({ capacity: 120, now }),
     };
   }
 

@@ -232,6 +232,12 @@ export interface TestApiOptions {
   listModels?: RawProjectModels | null;
   /** FB-49 P8: the usage service behind the usage route and `providers.refreshUsage`. */
   usage?: NonNullable<ApiContext["usage"]>;
+  /** FB-83: what a `core` device must not see (default: nothing). */
+  foreign?: NonNullable<ApiContext["foreign"]>;
+  /** FB-83: called for every registered route. */
+  onRoute?: NonNullable<ApiContext["onRoute"]>;
+  /** FB-49 P6: the launch candidates route. */
+  launch?: NonNullable<ApiContext["launch"]>;
   /** FB-64: the update service behind `GET /updates` and `updates.*`. */
   updates?: NonNullable<ApiContext["updates"]>;
   /** FB-49 P11: the session context route's reader. */
@@ -650,6 +656,9 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     models,
     artifacts,
     uploads,
+    ...(options.foreign ? { foreign: options.foreign } : {}),
+    ...(options.onRoute ? { onRoute: options.onRoute } : {}),
+    ...(options.launch ? { launch: options.launch } : {}),
     ...(options.usage ? { usage: options.usage } : {}),
     ...(options.updates ? { updates: options.updates } : {}),
     ...(options.sessionContext ? { sessionContext: options.sessionContext } : {}),
