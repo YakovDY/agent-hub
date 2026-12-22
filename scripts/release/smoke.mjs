@@ -2,9 +2,11 @@
 // node scripts/release/smoke.mjs <archive or folder>: unpack, fetch the Agent SDK the bundle pins
 // with its own Node from the npm registry (needs a network, FB-105), load the session host, start
 // the core from it on a throwaway state folder and a free port offset, check /api/meta, the web
-// client, `agent-hub --help` and the start kit (`interface create`, `set`, `/own/`), stop it. For
-// the host's own platform. The copy is laid out as an install: `<work>/install/versions/<version>`.
+// client, `agent-hub --help` and the start kit (`interface create`, `set`, `/own/`), send one hook
+// through the installed hook command as Claude Code runs it, stop the core and run the command
+// again: it must end at once with 0 and print nothing. For the host's own platform. The copy is laid out as an install: `<work>/install/versions/<version>`.
 import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import {
   cpSync,
   existsSync,
@@ -52,6 +54,50 @@ const portFree = (port) =>
     const s = createServer().once("error", () => done(false));
     s.listen(port, "127.0.0.1", () => s.close(() => done(true)));
   });
+
+/** Pairs a client, registers the folder and prints `{ok: true}`; run by the bundle's own Node. */
+const REGISTER = `
+const [client, admin, sock, base, folder] = process.argv.slice(1);
+const { createHub, memoryStore } = await import(client);
+const { adminRequest } = await import(admin);
+const { code } = await adminRequest("POST", "/admin/v1/pairing-codes", { socketPath: sock, body: {} });
+const hub = createHub({ baseUrl: base, store: memoryStore() });
+await hub.auth.pair(code, "smoke");
+await hub.command("projects.register", { path: folder });
+hub.stop();
+process.exit(0);
+`;
+
+/** The hook field names the core has seen, by event. */
+const CENSUS = `
+const [admin, sock] = process.argv.slice(1);
+const { adminRequest } = await import(admin);
+const census = await adminRequest("GET", "/admin/v1/census", { socketPath: sock, timeoutMs: 15000 });
+console.log(JSON.stringify(census.hookFields));
+`;
+
+/** Prints the `hooks` entry of `settings.json` for one event, as `agent-hub install` writes it. */
+const HOOK_ENTRY = `
+const [block, form, events, shim, state] = process.argv.slice(1);
+const { buildBlock, readEvents } = await import(block);
+const { hookForm } = await import(form);
+const entries = buildBlock(readEvents(events), shim, state,
+  hookForm({ platform: process.platform, nodePath: process.execPath }));
+console.log(JSON.stringify(Object.fromEntries(entries.map((e) => [e.event, e.group.hooks[0]]))));
+`;
+
+/** Runs a hook entry as Claude Code does: a command line in the shell, or a program with `args`. */
+function runHook(entry, payload, env, cwd) {
+  const started = Date.now();
+  const options = { env, cwd, input: JSON.stringify(payload), encoding: "utf8", timeout: 30000 };
+  const r = entry.args
+    ? spawnSync(entry.command, entry.args, { ...options, windowsHide: true })
+    : spawnSync("/bin/sh", ["-c", entry.command], options);
+  const ms = Date.now() - started;
+  const silent = r.status === 0 && r.stdout === "" && r.stderr === "";
+  const said = `${r.stdout ?? ""}${r.stderr ?? ""}`.trim().slice(-300);
+  return { silent, ms, detail: `exit ${r.status}, ${ms} ms${said ? `, printed: ${said}` : ""}` };
+}
 
 /** Offsets from 3000 up: the hub's own 47800 and 47801 stay out of reach. */
 async function freeOffset() {
@@ -169,6 +215,24 @@ export async function smoke(source) {
       );
     }
 
+    // The hook command of an install: an older script in `<state>/bin`, which the core replaces.
+    const shimSource = (name) => readFileSync(join(pkg("hook-shim"), name));
+    const shimName = process.platform === "win32" ? "agent-hub-hook.mjs" : "agent-hub-hook";
+    const shim = join(home, "bin", "agent-hub-hook");
+    const installed = join(home, "bin", shimName);
+    mkdirSync(join(home, "bin"));
+    writeFileSync(installed, "// an older script\n", { mode: 0o755 });
+    const listed = bundled(
+      HOOK_ENTRY,
+      url(pkg("provider-claude"), "dist", "setup", "settings-block.js"),
+      url(pkg("provider-claude"), "dist", "setup", "hook-form.js"),
+      join(pkg("hook-shim"), "events.json"),
+      shim,
+      home,
+    );
+    check("hook command", listed.status === 0, listed.stderr.trim().slice(-400));
+    const hooks = JSON.parse(listed.stdout);
+
     core = spawn(exe, [join(pkg("core"), "dist", "main.js")], {
       env,
       stdio: ["ignore", "pipe", "pipe"],
@@ -209,10 +273,60 @@ export async function smoke(source) {
       const text = await r.text();
       check(`own interface ${path}`, r.ok && text.length > 0, `HTTP ${r.status}`);
     }
+
+    check(
+      "the core put its own hook script in place",
+      readFileSync(installed).equals(shimSource(shimName)),
+    );
+    const project = join(work, "a project");
+    mkdirSync(project);
+    const adminClient = url(pkg("cli"), "dist", "admin-client.js");
+    const sock = join(home, "admin.sock");
+    const registered = bundled(
+      REGISTER,
+      url(own, "site", "hub-client.js"),
+      adminClient,
+      sock,
+      `http://localhost:${47800 + offset}`,
+      project,
+    );
+    check("a project is registered", registered.status === 0, registered.stderr.trim().slice(-400));
+    // A proxy that is not there: a hook that followed it would never arrive.
+    const proxy = "http://127.0.0.1:9";
+    const hookEnv = { ...env, http_proxy: proxy, all_proxy: proxy, NODE_USE_ENV_PROXY: "1" };
+    const payload = (event, more) => ({
+      hook_event_name: event,
+      session_id: "5a0c0b1e-0000-4000-8000-000000000001",
+      cwd: project,
+      transcript_path: join(work, "none.jsonl"),
+      ...more,
+    });
+    const sent = runHook(
+      hooks.SessionStart,
+      payload("SessionStart", { source: "startup", smoke_marker: 1 }),
+      hookEnv,
+      project,
+    );
+    check("a hook with the core running is silent", sent.silent, sent.detail);
+    let seen = [];
+    for (let i = 0; i < 20 && !seen.includes("smoke_marker"); i++) {
+      if (i > 0) await new Promise((r) => setTimeout(r, 300));
+      const census = bundled(CENSUS, adminClient, sock);
+      if (census.status === 0) seen = JSON.parse(census.stdout).SessionStart ?? [];
+    }
+    check("the core received the hook", seen.includes("smoke_marker"), seen.join(" "));
+
+    core.kill();
+    if (core.exitCode === null && core.signalCode === null) await once(core, "exit");
+    for (const event of ["SessionStart", "PermissionRequest"]) {
+      const more = event === "PermissionRequest" ? { tool_name: "Bash", tool_input: {} } : {};
+      const run = runHook(hooks[event], payload(event, more), hookEnv, project);
+      check(`${event} with the core stopped ends at once`, run.silent && run.ms < 5000, run.detail);
+    }
   } finally {
-    if (core && core.exitCode === null) {
+    if (core && core.exitCode === null && core.signalCode === null) {
       core.kill();
-      await new Promise((r) => (core.exitCode !== null ? r() : core.once("exit", r)));
+      await once(core, "exit");
     }
     rmSync(work, { recursive: true, force: true });
   }

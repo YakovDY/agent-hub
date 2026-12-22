@@ -23,7 +23,7 @@ import {
   type SupportedVersions,
   type VersionRange,
 } from "./checks.ts";
-import { hookForm } from "./hook-form.ts";
+import { HOOKS_OFF, hookForm } from "./hook-form.ts";
 import { type ClaudePaths, claudeInputs, mcpEnv } from "./inputs.ts";
 import { mcpGet, SHARE_ALLOW_RULE } from "./mcp.ts";
 import { type EventEntry, hasAllowRule } from "./settings-block.ts";
@@ -346,6 +346,15 @@ function differs(installed: string, source: string): boolean {
   }
 }
 
+/** True when the running (or last) core said that it takes no hooks. */
+function hooksOff(stateDir: string): boolean {
+  try {
+    return readFileSync(join(stateDir, "hook.url"), "utf8").trim() === HOOKS_OFF;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Claude's install facts, or null when its part of the manifest is missing or invalid: then
  * `settings.json` is never opened.
@@ -385,6 +394,7 @@ export async function readInstallFacts(
     )
       ? { shimStale: true }
       : {}),
+    ...(hooksOff(ctx.stateDir) ? { hooksOff: true } : {}),
     mcp: {
       serverExpected: manifest.mcpServerAdded,
       allowRuleExpected: manifest.allowRuleAdded,

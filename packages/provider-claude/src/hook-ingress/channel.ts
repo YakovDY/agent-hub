@@ -13,13 +13,13 @@
  * older version can use, so that script stays silent; a `hook.url` with a bare
  * `http://127.0.0.1:…` address was written by an older core, which the newer script still reaches.
  */
-import { randomBytes } from "node:crypto";
-import { chmodSync, lstatSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fileGuard } from "@agent-hub/platform/fs";
 import { ipc } from "@agent-hub/platform/ipc";
+import { HOOKS_OFF } from "../setup/hook-form.ts";
 import {
   boundPort,
   buildHookIngress,
@@ -34,6 +34,8 @@ export interface HookChannel {
   port: number;
   /** The line of `hook.url`. */
   address: string;
+  /** Set when the hub runs without hooks: why the socket could not be made (an error code). */
+  problem?: string;
   close(): Promise<void>;
 }
 
@@ -60,7 +62,12 @@ function closeServer(server: Server): Promise<void> {
   });
 }
 
-/** Binds the hook channel. A port or a socket that another core holds rejects `EADDRINUSE`. */
+/**
+ * Binds the hook channel. A port or a socket that another core holds rejects `EADDRINUSE`. Any
+ * other failure of the socket (a path too long for the system, a file system without sockets)
+ * does not stop the hub: it runs without hooks, `address` is `HOOKS_OFF`, and `problem` says why. The
+ * open TCP port is no way out: nothing there proves to the `sh` script who listens.
+ */
 export async function startHookChannel(options: HookChannelOptions): Promise<HookChannel> {
   const { socketPath } = options;
   if (socketPath === null) {
@@ -76,6 +83,8 @@ export async function startHookChannel(options: HookChannelOptions): Promise<Hoo
     response.writeHead(404, { connection: "close" }).end();
   });
   await listenTcp(guard, options.port);
+  const bound = guard.address();
+  const port = typeof bound === "object" && bound !== null ? bound.port : 0;
   const app = buildHookIngress(options);
   try {
     if ((await ipc.probe(socketPath, "", 1000)) === "live") {
@@ -87,12 +96,15 @@ export async function startHookChannel(options: HookChannelOptions): Promise<Hoo
     fileGuard.secureFileSync(socketPath);
   } catch (error) {
     await app.close();
-    await closeServer(guard);
-    throw error;
+    const code = (error as NodeJS.ErrnoException).code ?? "unknown";
+    if (code === "EADDRINUSE") {
+      await closeServer(guard);
+      throw error;
+    }
+    return { port, address: HOOKS_OFF, problem: code, close: () => closeServer(guard) };
   }
-  const address = guard.address();
   return {
-    port: typeof address === "object" && address !== null ? address.port : 0,
+    port,
     address: `unix:${HOOK_SOCKET_NAME}`,
     close: async () => {
       await app.close();
@@ -137,14 +149,9 @@ export function refreshInstalledShims(stateDir: string, sources: string = SHIM_S
     }
     const wanted = readFileSync(join(sources, name));
     if (wanted.equals(readFileSync(target))) continue;
-    const tmp = `${target}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
-    try {
-      writeFileSync(tmp, wanted, { mode: 0o755 });
-      chmodSync(tmp, 0o755);
-      renameSync(tmp, target);
-    } finally {
-      rmSync(tmp, { force: true });
-    }
+    // One rename of a synced file, tried again on Windows while a hook or a scanner holds it: a
+    // hook that starts meanwhile reads the old script or the new one, never a part.
+    fileGuard.writeAtomic(target, wanted, 0o755);
     replaced.push(name);
   }
   return replaced;

@@ -14,13 +14,14 @@ There is nothing to build. `agent-hub install` copies the script into `<state di
 
 The core writes `hook.url` in the state dir at each start:
 
-| Line                                    | Written by                       | The script                                                                            |
-| --------------------------------------- | -------------------------------- | ------------------------------------------------------------------------------------- |
-| `unix:hook.sock`                        | the core on macOS, Linux, WSL    | talks to the socket `hook.sock` (0600) in the state dir (0700)                        |
-| `proof http://127.0.0.1:<port>/hook/v1` | the core on Windows              | asks the hub to prove that it knows the hook token, then sends on the same connection |
-| `http://127.0.0.1:<port>/hook/v1`       | an older core (after a rollback) | posts to the port, as before                                                          |
+| Line                                    | Written by                            | The script                                                                            |
+| --------------------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------- |
+| `unix:hook.sock`                        | the core on macOS, Linux, WSL         | talks to the socket `hook.sock` (0600) in the state dir (0700)                        |
+| `proof http://127.0.0.1:<port>/hook/v1` | the core on Windows                   | asks the hub to prove that it knows the hook token, then sends on the same connection |
+| `http://127.0.0.1:<port>/hook/v1`       | an older core (after a rollback)      | posts to the port, as before                                                          |
+| `unix:off`                              | a core that could not make its socket | sends nothing; `agent-hub doctor` says so                                             |
 
-A script of an older version cannot use the first two lines, so with a newer core it stays silent. Any other line: the script sends nothing. The TCP hook port is still bound on macOS and Linux (it keeps a second core out), and answers 404 to everything. A core that finds a bare address in `hook.url` makes a new `hook.token`.
+A script of an older version can use only the bare address, so with a newer core it stays silent. Any other line: the script sends nothing. The TCP hook port is still bound on macOS and Linux (it keeps a second core out), and answers 404 to everything. A core that finds a bare address in `hook.url` makes a new `hook.token`.
 
 ```sh
 npx vitest run --project @agent-hub/hook-shim

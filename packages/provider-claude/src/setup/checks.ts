@@ -706,6 +706,8 @@ export interface InstallFacts {
   shimExecutable: boolean;
   /** The installed script is not this version's (the core replaces it at its start). */
   shimStale?: boolean;
+  /** The core runs without hooks: it could not make its hook socket (`HOOKS_OFF` in `hook.url`). */
+  hooksOff?: boolean;
   /** The shim is the node script (Windows): a file to run through node, so "present", not "executable". */
   shimIsNodeScript?: boolean;
   mcp: McpFacts;
@@ -770,10 +772,16 @@ export function installChecks(
     mcpFails.push("the share tool's allow rule is missing from settings.json");
   }
   const mcpNone = !facts.mcp.serverExpected && !facts.mcp.allowRuleExpected;
-  const stale =
-    facts.shimStale === true
+  const stale = [
+    ...(facts.shimStale === true
       ? ["the installed hook script is not this version's: run agent-hub restart"]
-      : [];
+      : []),
+    ...(facts.hooksOff === true
+      ? [
+          "the hub gets no hooks: its socket hook.sock could not be made (the core's log names the error under hook_channel_off)",
+        ]
+      : []),
+  ];
   return [
     checkFrom(block[0], block[1], {
       fails: facts.blockProblems,

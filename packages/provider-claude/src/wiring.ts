@@ -422,6 +422,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
     }
     const hookPort = ingress.port;
     const hookAddress = ingress.address;
+    if (ingress.problem !== undefined) log.error("hook_channel_off", { code: ingress.problem });
     // Before any hook can arrive: an installed script of an older version cannot reach this core.
     try {
       const replaced = refreshInstalledShims(paths.home);

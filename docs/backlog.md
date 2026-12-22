@@ -864,3 +864,10 @@ To build: a description of every route kept in the contract and checked against 
 ## FB-107 — Security audit (2026-12-22)
 
 From the user: run the vulnerability skill of the local Claude (`security-audit`) over the project's code. Full audit mode, profile `standard`, on the joined code of FB-83 R5 and FB-106 S2/S3. The report goes outside the repository (`~/security-audit-skill/agent-hub/run-1`), because it describes holes before they are fixed. Then: every confirmed finding is fixed with a test, high ones before the next release; what needs the user's machines or a decision goes to the check list. The repository is not opened to the public with an open high or medium finding.
+
+**Built 2026-12-22** (`docs/decisions.md`): all confirmed findings are fixed. Left, all low:
+
+- When an update returns by itself and today's database cannot be read, only the run's log asks to check the device list; the settings page could say it too.
+- A hub that runs without hooks says so in the log and in `agent-hub doctor`, not on a page.
+- While the hub is stopped its port on this computer is free (SECURITY.md); letting the service manager hold the port would close that.
+- The checks on a real Windows computer: the release smoke on GitHub's runner, then one permission answered from the hub on the user's PC.

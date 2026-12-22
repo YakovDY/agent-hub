@@ -287,6 +287,27 @@ describe("agent-hub-hook.mjs (Node shim)", { timeout: 20_000 }, () => {
     }
   });
 
+  it("does not wait for a peer that takes the connection and says nothing", async () => {
+    const server = createServer(() => {});
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    servers.push(server);
+    writeHome(null);
+    const { port } = server.address() as AddressInfo;
+    writeFileSync(join(home, "hook.url"), `proof http://127.0.0.1:${port}/hook/v1\n`);
+    const run = await runShim(["PermissionRequest", "86400", home]);
+    expectSilent(run);
+    expect(run.ms).toBeLessThan(6000);
+  });
+
+  it("takes no proof made with an empty or cut token", async () => {
+    for (const cut of ["", "short"]) {
+      const peer = await proving(proofWith(cut));
+      writeFileSync(join(home, "hook.token"), cut === "" ? "" : `Authorization: Bearer ${cut}\n`);
+      expectSilent(await runShim(["PermissionRequest", "3", home]));
+      expect(peer.got).toEqual([]);
+    }
+  });
+
   it.skipIf(process.platform === "win32")(
     "keeps the token out of the running child's real command line",
     async () => {

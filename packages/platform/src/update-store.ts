@@ -115,7 +115,17 @@ function removePart(part: string): void {
 }
 
 /** What a store says each paired device may do; `null` where its schema has no such column. */
-type DeviceRights = Map<string, { role: string | null; rights: string | null }>;
+type DeviceRights = Map<
+  string,
+  { role: string | null; rights: string | null; push: boolean | null }
+>;
+
+export interface RestoreResult {
+  /** False: the live store could not be read, so the copy came back as it is. */
+  revocationsKept: boolean;
+  /** The devices of the restored store. */
+  devices: string[];
+}
 
 function columnsOf(db: DatabaseSync, table: string): Set<string> {
   const rows = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
@@ -134,7 +144,17 @@ function readDeviceRights(path: string): DeviceRights | null {
     const rows = db
       .prepare(`SELECT id, ${role} AS role, ${rights} AS rights FROM devices`)
       .all() as Array<{ id: string; role: string | null; rights: string | null }>;
-    return new Map(rows.map((row) => [row.id, row]));
+    const push = columnsOf(db, "push_subscriptions").has("device_id")
+      ? new Set(
+          db
+            .prepare("SELECT device_id FROM push_subscriptions")
+            .all()
+            .map((row) => row.device_id),
+        )
+      : null;
+    return new Map(
+      rows.map((row) => [row.id, { ...row, push: push === null ? null : push.has(row.id) }]),
+    );
   } catch {
     return null;
   } finally {
@@ -142,29 +162,47 @@ function readDeviceRights(path: string): DeviceRights | null {
   }
 }
 
-/** Takes from the store at `path` every device, role and right that `live` no longer gives. */
-function keepRevocations(path: string, live: DeviceRights): void {
+/**
+ * Takes from the store at `path` every device, role, right and push subscription that `live` no
+ * longer gives. `known`: the devices that `live` started with, when it was itself restored; a
+ * device outside it was never there to be removed. Returns the devices that stay.
+ */
+function keepRevocations(
+  path: string,
+  live: DeviceRights | null,
+  known: ReadonlySet<string> | null,
+): string[] {
   const db = new DatabaseSync(path);
   try {
     const columns = columnsOf(db, "devices");
-    if (columns.size === 0) return;
+    if (!columns.has("id")) return [];
     const hasPush = columnsOf(db, "push_subscriptions").size > 0;
     const rows = db.prepare("SELECT * FROM devices").all() as Array<{
       id: string;
       role?: string;
       rights?: string;
     }>;
+    if (live === null) return rows.map((row) => row.id);
+    const stay: string[] = [];
     db.exec("BEGIN");
     for (const row of rows) {
       const now = live.get(row.id);
+      if (now === undefined && known !== null && !known.has(row.id)) {
+        stay.push(row.id);
+        continue;
+      }
       // Anything but `person` is the lesser role; an older schema without roles cannot say it,
       // and its core would treat the device as a person's.
       const lowered = now !== undefined && now.role !== null && now.role !== "person";
-      if (now === undefined || (lowered && !columns.has("role"))) {
-        if (hasPush) db.prepare("DELETE FROM push_subscriptions WHERE device_id = ?").run(row.id);
+      const removed = now === undefined || (lowered && !columns.has("role"));
+      if (hasPush && (removed || now.push === false)) {
+        db.prepare("DELETE FROM push_subscriptions WHERE device_id = ?").run(row.id);
+      }
+      if (removed) {
         db.prepare("DELETE FROM devices WHERE id = ?").run(row.id);
         continue;
       }
+      stay.push(row.id);
       if (lowered) db.prepare("UPDATE devices SET role = ? WHERE id = ?").run(now.role, row.id);
       if (now.rights !== null && row.rights !== undefined) {
         const still = new Set(now.rights.split(" "));
@@ -173,6 +211,7 @@ function keepRevocations(path: string, live: DeviceRights): void {
       }
     }
     db.exec("COMMIT");
+    return stay;
   } finally {
     db.close();
   }
@@ -198,10 +237,15 @@ function syncFile(path: string): void {
  *
  * What was taken from a device stays taken: a device that the live store no longer has is not in
  * the restored one, and no device gets back a role or a right it lost (`keepRevocations`, done
- * on the temp copy, so the store is never there without it). False when the live store cannot
- * be read: the copy is restored as it is.
+ * on the temp copy, so the store is never there without it). `known`: the `devices` of the
+ * restore that made the live store (the way back of a rollback), so that a device paired after
+ * that older copy does not count as removed.
  */
-export function restoreStore(copy: string, dest: string): boolean {
+export function restoreStore(
+  copy: string,
+  dest: string,
+  known: readonly string[] | null = null,
+): RestoreResult {
   const temp = `${dest}.restoring`;
   const aside = `${dest}-wal.replaced`;
   let live: DeviceRights | null = null;
@@ -214,7 +258,7 @@ export function restoreStore(copy: string, dest: string): boolean {
     // The copy first: without it the live store is not even opened.
     copyFileSync(copy, temp);
     live = readDeviceRights(dest);
-    if (live !== null) keepRevocations(temp, live);
+    const devices = keepRevocations(temp, live, known === null ? null : new Set(known));
     syncFile(temp);
     fileGuard.fsyncDir(dirname(dest));
     let moved = false;
@@ -240,7 +284,7 @@ export function restoreStore(copy: string, dest: string): boolean {
     fileGuard.fsyncDir(dirname(dest));
     rmSync(`${dest}-shm`, { force: true });
     rmSync(aside, { force: true });
-    return live !== null;
+    return { revocationsKept: live !== null, devices };
   } catch (error) {
     removeStoreFiles(temp);
     throw new UpdateStoreError("restore", error instanceof Error ? error.message : String(error));

@@ -29,7 +29,7 @@ import {
   type UpdateRun,
   type UpdateStep,
 } from "./update-file.ts";
-import { UpdateStoreError } from "./update-store.ts";
+import { type RestoreResult, UpdateStoreError } from "./update-store.ts";
 
 export interface RunTimes {
   /** How long the core gets to be really gone after the stop (systemd's own stop may take 90 s). */
@@ -91,8 +91,8 @@ export interface RunDeps {
   startCore(): Promise<boolean>;
   copyStore(dest: string): Promise<number>;
   storeSchema(): number | null;
-  /** False: devices removed since the copy could not be read, so they are paired again. */
-  restoreStore(copy: string): boolean;
+  /** `known`: the devices of the restore that made the live store (`update-store.ts`). */
+  restoreStore(copy: string, known: readonly string[] | null): RestoreResult;
   /** True when a restore died between moving the WAL aside and the rename (`-wal.replaced`). */
   walLeft(): boolean;
   removeFile(path: string): void;
@@ -219,6 +219,7 @@ class Run {
 
   /** The record of the copy, kept here too: a failing write of `update.json` loses nothing. */
   private memBackup: { path: string; schema: number } | null = null;
+  private memRestored: string[] | null = null;
 
   private edit(change: (run: UpdateRun) => void): void {
     editUpdateFile(this.deps.stateDir, (file) => {
@@ -278,6 +279,18 @@ class Run {
     this.memBackup = backup;
     this.editSoft((run) => {
       run.backup = backup;
+    });
+  }
+
+  /** The devices of the older store that this rollback put in place; null when it put none. */
+  restored(): string[] | null {
+    return this.memRestored ?? readUpdateFile(this.deps.stateDir).run?.restored ?? null;
+  }
+
+  setRestored(devices: string[]): void {
+    this.memRestored = devices;
+    this.editSoft((run) => {
+      run.restored = devices;
     });
   }
 
@@ -440,11 +453,14 @@ async function pruneSoft(deps: RunDeps, keep: readonly string[]): Promise<void> 
   }
 }
 
-function restoreStore(deps: RunDeps, copy: string): void {
-  if (deps.restoreStore(copy)) return;
+/** Puts a store copy back and returns its devices. `known`: see `restoreStore` in `update-store.ts`. */
+function restoreStore(deps: RunDeps, copy: string, known: string[] | null): string[] {
+  const { revocationsKept, devices } = deps.restoreStore(copy, known);
+  if (revocationsKept) return devices;
   deps.log(
     "the database before the restore could not be read: devices removed since the copy are paired again; check the device list",
   );
+  return devices;
 }
 
 /**
@@ -467,7 +483,7 @@ async function giveBack(deps: RunDeps, run: Run, reason: string): Promise<RunOut
     if (deps.currentVersion() !== opts.from) deps.switchTo(opts.from);
     const backup = run.backup();
     if (gone && backup !== null && (deps.storeSchema() !== backup.schema || deps.walLeft())) {
-      restoreStore(deps, backup.path);
+      restoreStore(deps, backup.path, run.restored());
     }
     let started = false;
     if (opts.acceptSettings) {
@@ -573,7 +589,7 @@ export async function runUpdate(deps: RunDeps, opts: RunOptions): Promise<RunOut
       try {
         deps.switchTo(opts.to);
         if (opts.restoreBackup && deps.storeSchema() !== opts.restoreBackup.schema) {
-          restoreStore(deps, opts.restoreBackup.path);
+          run.setRestored(restoreStore(deps, opts.restoreBackup.path, null));
         }
       } catch (error) {
         return await giveBack(deps, run, storeReason(error, "switch"));

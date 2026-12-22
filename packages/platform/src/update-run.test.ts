@@ -104,7 +104,7 @@ function machine(options: { newSchema?: number; behaviour?: Record<string, unkno
       calls.push("restore");
       state.schema = 6;
       void copy;
-      return true;
+      return { revocationsKept: true, devices: [] };
     },
     walLeft: () => state.walLeft,
     removeFile: () => {},
@@ -259,7 +259,7 @@ describe("runUpdate", () => {
     const { deps } = machine();
     deps.currentVersion = () => "1.1.0";
     const lines: string[] = [];
-    deps.restoreStore = () => false;
+    deps.restoreStore = () => ({ revocationsKept: false, devices: [] });
     deps.log = (line) => lines.push(line);
     await runUpdate(deps, {
       kind: "rollback",
@@ -269,6 +269,30 @@ describe("runUpdate", () => {
       restoreBackup: { path: join(dir, "old.db"), schema: 3 },
     });
     expect(lines.join("\n")).toContain("check the device list");
+  });
+
+  it("the way back of a rollback knows which devices the older store had", async () => {
+    const { deps } = machine();
+    deps.currentVersion = () => "1.1.0";
+    // The older version never answers, so the newer one comes back.
+    deps.meta = async () => null;
+    const known: unknown[] = [];
+    let schema = 9;
+    deps.storeSchema = () => schema;
+    deps.copyStore = async () => 9;
+    deps.restoreStore = (_copy, devices) => {
+      known.push(devices);
+      schema = schema === 9 ? 3 : 9;
+      return { revocationsKept: true, devices: ["kept"] };
+    };
+    await runUpdate(deps, {
+      kind: "rollback",
+      from: "1.1.0",
+      to: "1.0.0",
+      acceptSettings: false,
+      restoreBackup: { path: join(dir, "old.db"), schema: 3 },
+    });
+    expect(known).toEqual([null, ["kept"]]);
   });
 
   it("a rollback restores the older store when its schema differs", async () => {

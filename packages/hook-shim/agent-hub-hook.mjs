@@ -113,6 +113,10 @@ function send() {
 
 function proveThenSend() {
   const token = headers.Authorization?.replace(/^Bearer /, "") ?? "";
+  // Without a whole token anybody could compute the proof.
+  if (token.length < 32) process.exit(0);
+  // A port held by a program that never answers: a permission hook would wait for hours.
+  const hello = setTimeout(done, 3000);
   const nonce = randomBytes(32).toString("base64url");
   const expected = Buffer.from(
     createHmac("sha256", token)
@@ -123,6 +127,7 @@ function proveThenSend() {
   open(options, (response) => {
     const given = Buffer.from(String(response.headers["x-agent-hub-proof"] ?? ""));
     if (given.length !== expected.length || !timingSafeEqual(given, expected)) done();
+    clearTimeout(hello);
     response.resume();
     response.on("error", done);
     // The agent takes the connection back after `end`.

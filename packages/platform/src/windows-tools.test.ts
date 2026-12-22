@@ -51,6 +51,13 @@ it("resolves a tool under %SystemRoot%\\System32, whatever the case of the varia
   );
 });
 
+it("takes no SystemRoot that is empty or not an absolute drive path", () => {
+  for (const odd of ["", ".", "Windows", "\\\\host\\share", "\\Windows"]) {
+    expect(system32("whoami.exe", { SystemRoot: odd })).toBe("C:\\Windows\\System32\\whoami.exe");
+  }
+  expect(system32("whoami.exe", { SystemRoot: "D:\\Win\\" })).toBe("D:\\Win\\System32\\whoami.exe");
+});
+
 it("no source names a Windows system tool without its folder", () => {
   const found: string[] = [];
   for (const file of sources(PACKAGES)) {

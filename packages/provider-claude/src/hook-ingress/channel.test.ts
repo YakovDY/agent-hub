@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import { createLogger } from "@agent-hub/core/internal/log";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { posixOnly } from "../../../../test-support/platform.ts";
+import { HOOKS_OFF } from "../setup/hook-form.ts";
 import {
   HOOK_SOCKET_NAME,
   type HookChannel,
@@ -122,6 +123,7 @@ gated.describe("hook channel", { timeout: 20_000 }, () => {
       await channel.close();
       open.length = 0;
     }
+    expect((await run("curl", ["-q", "-s", `${HOOKS_OFF}/Stop`])).code).toBe(3);
   });
 
   it("proves itself to the Node script on a TCP channel", async () => {
@@ -137,6 +139,24 @@ gated.describe("hook channel", { timeout: 20_000 }, () => {
     await expect(start()).rejects.toMatchObject({ code: "EADDRINUSE" });
     await sh();
     await expect.poll(() => seen).toEqual(["Stop"]);
+  });
+
+  it("runs without hooks when the socket cannot be made, and the scripts stay silent", async () => {
+    // Longer than any system takes, and a folder in the socket's place.
+    const long = join(home, "x".repeat(120));
+    mkdirSync(long);
+    const short = home;
+    mkdirSync(join(short, HOOK_SOCKET_NAME));
+    for (const dir of [long, short]) {
+      home = dir;
+      writeFileSync(join(home, "hook.token"), `Authorization: Bearer ${TOKEN}\n`);
+      const channel = await start();
+      expect(channel).toMatchObject({ address: HOOKS_OFF, problem: expect.any(String) });
+      expect(await sh()).toEqual({ code: 0, stdout: "" });
+      expect(await node()).toEqual({ code: 0, stdout: "" });
+      expect(await postTcp(channel.port)).toBe(404);
+    }
+    expect(seen).toEqual([]);
   });
 
   it("refuses a taken TCP port and leaves the socket alone", async () => {

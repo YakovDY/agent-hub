@@ -1,7 +1,7 @@
 #!/bin/sh
 ev="$1"; mt="${2:-3}"; home="${3:-$HOME/.agent-hub}"
 if [ ! -r "$home/hook.token" ] || [ ! -r "$home/hook.url" ]; then cat >/dev/null 2>&1; exit 0; fi
-read -r url < "$home/hook.url" || exit 0
+{ read -r url < "$home/hook.url"; } 2>/dev/null || url=
 # A current hub listens on a socket only the user can open; a bare address is an older hub's. Any
 # other line: not a hub this script knows, so it sends nothing.
 case $url in
