@@ -10,6 +10,7 @@
  * The v1 subpath (`@agent-hub/contract/provider`) stays frozen.
  */
 import { z } from "zod";
+import { Artifact, ArtifactId } from "../v1/artifacts.ts";
 import { CommandOutcomeResult } from "../v1/command-outcomes.ts";
 import { CommandId, Time } from "../v1/common.ts";
 import { DeviceRights } from "../v1/devices.ts";
@@ -39,7 +40,7 @@ import {
   SessionState,
 } from "../v1/sessions.ts";
 import { ConversationOutline, ConversationPage, SteerCapabilities } from "../v1/steer.ts";
-import { UploadId, UploadKind } from "../v1/uploads.ts";
+import { UPLOAD_LIMITS, UploadId, UploadKind } from "../v1/uploads.ts";
 import {
   SubagentEndReason,
   SubagentEpisode,
@@ -65,6 +66,8 @@ export const PROVIDER_V2_LIMITS = Object.freeze({
   projectMarkers: 16,
   /** Items of one `session.batch` and sessions of one `sessions.seed` chunk. */
   batchItems: 500,
+  /** FB-83 R6: artifacts of one session a machine reports in `artifacts.list`. */
+  artifactItems: 500,
   contextMinIntervalMs: 10_000,
   usageRefreshMinIntervalMs: 30_000,
 });
@@ -101,6 +104,9 @@ export const OP_TIMEOUT_MS = Object.freeze({
   "folders.list": 15_000,
   "project.register": 15_000,
   "rights.request": 10_000,
+  "bytes.open": 10_000,
+  "artifacts.list": 10_000,
+  "upload.remove": 10_000,
 } as const satisfies Record<string, number | null>);
 
 /** Result codes a plugin may return (AD-106); any other code reaches the API as `channel_failed`. */
@@ -196,6 +202,41 @@ const NoArgs = z.object({});
  * it under this id, so it runs once; others ignore it. Absent from the hub's own messages.
  */
 const ApiCommandId = CommandId.optional();
+
+/**
+ * FB-83 R6, `machine` packages: files already uploaded to the other computer (`bytes.open`),
+ * in the order the user attached them. `attachments` stays empty for such a package.
+ */
+const MachineUploadIds = z.array(UploadId).max(UPLOAD_LIMITS.perMessageFiles).optional();
+
+/**
+ * FB-83 R6: the header that carries the ticket of `bytes.open` on the request to the plugin's
+ * loopback address (`127.0.0.1:<port>`; the core never dials another host for it).
+ */
+export const BYTES_TICKET_HEADER = "x-agent-hub-ticket";
+
+/** What one `bytes.open` ticket is for. Ids are the other computer's, as in every op. */
+const BytesOpenArgs = z.discriminatedUnion("kind", [
+  /** Sends a file there; without `sessionId` it is staged there for a launch. */
+  z.object({
+    kind: z.literal("upload"),
+    name: z.string().max(2048),
+    length: z.number().int().min(0).max(UPLOAD_LIMITS.videoBytes),
+    sessionId: OwnSessionId.optional(),
+  }),
+  z.object({
+    kind: z.literal("uploadContent"),
+    uploadId: UploadId,
+    sessionId: OwnSessionId.optional(),
+  }),
+  z.object({ kind: z.literal("artifact"), sessionId: OwnSessionId, artifactId: ArtifactId }),
+  z.object({
+    kind: z.literal("file"),
+    sessionId: OwnSessionId,
+    /** As the conversation names it, a path of the other computer. */
+    path: z.string().min(1).max(4096),
+  }),
+]);
 
 /** The hub's projects as a plugin sees them (`projects.set`). */
 export const ProjectInfo = z.object({
@@ -312,6 +353,7 @@ export const OpSchemas = {
       sessionId: OwnSessionId,
       text: z.string(),
       attachments: Attachments,
+      uploadIds: MachineUploadIds,
       origin: z.enum(["user", "watchdog", "meadow"]),
       hubMessageId: z.string(),
       /** The device that asked (recorded with the answer entry); P6, additive. */
@@ -341,6 +383,7 @@ export const OpSchemas = {
       projectRoot: absolutePath(),
       prompt: z.string(),
       attachments: Attachments,
+      uploadIds: MachineUploadIds,
       title: z.string().optional(),
       model: z.string().optional(),
       effort: EffortLevel.optional(),
@@ -361,6 +404,7 @@ export const OpSchemas = {
       sessionId: OwnSessionId,
       text: z.string(),
       attachments: Attachments,
+      uploadIds: MachineUploadIds,
       model: z.string().optional(),
       effort: EffortLevel.optional(),
       options: Options,
@@ -448,6 +492,11 @@ export const OpSchemas = {
          * project's own settings, so no hook or MCP server of an unasked folder runs.
          */
         trusted: z.boolean().optional(),
+        /**
+         * FB-83 R6, `ownsProjects` packages: the agent of the other computer whose list to read;
+         * absent: its first one.
+         */
+        agent: ProviderId.optional(),
       }),
     ]),
     value: SessionCommands,
@@ -458,6 +507,10 @@ export const OpSchemas = {
       refresh: z.boolean().optional(),
       /** FB-95: as for `commands.list`. */
       trusted: z.boolean().optional(),
+      /** FB-83 R6: as for `commands.list`. */
+      agent: ProviderId.optional(),
+      /** FB-83 R6: the session of the chat that asks; its agent is the one to read. */
+      sessionId: OwnSessionId.optional(),
     }),
     value: ProjectModels,
   },
@@ -515,6 +568,29 @@ export const OpSchemas = {
   },
   /** FB-104, `ownsProjects` packages: asks the other computer's user for rights. */
   "rights.request": { args: z.object({ rights: DeviceRights.min(1) }), value: NoArgs },
+  /**
+   * FB-83 R6, `machine` packages: a one-time way to move a file between the two computers. The
+   * plugin listens on `127.0.0.1:port`; the core sends one request there with the ticket in
+   * `BYTES_TICKET_HEADER` and pipes the body through, so no file is held in memory or on disk.
+   * The ticket (256 random bits, base64url) is good for 60 s and one request.
+   */
+  "bytes.open": {
+    args: BytesOpenArgs,
+    value: z.object({
+      port: z.number().int().min(1).max(65_535),
+      ticket: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+    }),
+  },
+  /** FB-83 R6, `machine` packages: the files shared in a session of the other computer. */
+  "artifacts.list": {
+    args: z.object({ sessionId: OwnSessionId }),
+    value: z.object({ items: z.array(Artifact).max(PROVIDER_V2_LIMITS.artifactItems) }),
+  },
+  /** FB-83 R6, `machine` packages: drops a file this hub uploaded there and did not send. */
+  "upload.remove": {
+    args: z.object({ uploadId: UploadId, sessionId: OwnSessionId.optional() }),
+    value: NoArgs,
+  },
 } as const;
 export type OpName = keyof typeof OpSchemas;
 export type OpArgs<O extends OpName> = z.infer<(typeof OpSchemas)[O]["args"]>;
@@ -683,6 +759,11 @@ const SessionUpsert = z.object({
    * removed here too, also while it is live and resting; work clears it, as any removal.
    */
   removedByUser: z.boolean().optional(),
+  /**
+   * FB-83 R6, `machine` packages: files shared in the session on that computer. Kept in memory
+   * only; no artifact event comes from another computer.
+   */
+  artifactCount: z.number().int().min(0).optional(),
   /**
    * FB-83, `ownsProjects` only: the turn end already seen on that computer. Read only at first
    * sight; afterwards the seen mark is this hub's own.

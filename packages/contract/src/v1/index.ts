@@ -439,6 +439,7 @@ export {
   MachinePairingState,
 } from "./machines.ts";
 export {
+  CORE_BYTES_FEATURE,
   CORE_CONTROL_FEATURE,
   CORE_LINK_FEATURE,
   CORE_PROJECTS_FEATURE,
