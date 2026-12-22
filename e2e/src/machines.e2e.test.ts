@@ -263,9 +263,9 @@ describe.skipIf(process.platform === "win32")(
         state: "working",
         title: "over there",
         live: true,
-        steer: { message: false, stop: false, continue: false, reason: "machine_read_only" },
+        // FB-83 R5: what that hub offers for it (machines-control.e2e covers the commands).
+        steer: { message: true, stop: true, continue: false, reason: null },
       });
-      expect(Object.values(seen.steer).filter((flag) => flag === true)).toEqual([]);
       // A's own project of the same folder holds nothing of B's.
       expect((await snap(a)).sessions.filter((s) => s.projectId === local[0]?.projectId)).toEqual(
         [],
@@ -288,9 +288,6 @@ describe.skipIf(process.platform === "win32")(
         projectId: foreign?.projectId,
         ignoredFolders: ["node_modules"],
       });
-      await refused("sessions.sendMessage", { sessionId: remote(), text: "hello" });
-      await refused("sessions.stop", { sessionId: remote() });
-      await refused("sessions.launch", { projectId: foreign?.projectId, prompt: "hello" });
       const history = await a.client.http("GET", `/api/v1/projects/${foreign?.projectId}/history`);
       expect(history.body).toMatchObject({ items: [] });
       // Claude on this computer was never asked to run anything there.

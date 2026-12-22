@@ -9,14 +9,19 @@
  *   it returns the true states and times are sent again. A session that disappeared ends.
  * - Times are already in this computer's clock (the mirror shifts them).
  */
-import type { MachineLinkStatus, Project, Session } from "@agent-hub/contract";
+import {
+  CORE_CONTROL_FEATURE,
+  type MachineLinkStatus,
+  type Project,
+  type Session,
+} from "@agent-hub/contract";
 import {
   EventSchemas,
   PROVIDER_V2_LIMITS,
   type ProviderContext,
   ReportedProject,
 } from "@agent-hub/contract/provider/v2";
-import { newCommandId } from "./call.ts";
+import { newCommandId, REASON_OFFLINE } from "./call.ts";
 import type { RemoteLink } from "./link.ts";
 
 export const BATCH_INTERVAL_MS = 250;
@@ -24,7 +29,8 @@ export const BATCHES_PER_WINDOW = 40;
 export const WINDOW_MS = 10_000;
 /** Below the core's event limit (256 KiB). */
 export const BATCH_BYTES = 200 * 1024;
-export const REASON_READ_ONLY = "machine_read_only";
+/** `steer.reason` and `reasonCode`: the other hub is too old to be controlled (FB-83 R5). */
+export const REASON_OUTDATED = "machine_outdated";
 export const NOTICE_SKIPPED = "session_ids_skipped";
 
 type Upsert = Record<string, unknown> & { sessionId: string };
@@ -42,6 +48,17 @@ export interface ForwardHandle {
    * (FB-104). False when the protocol cannot carry it.
    */
   adoptProject(project: Project): boolean;
+  /**
+   * Hands over at once the session the other hub just answered a command with (FB-83 R5), so
+   * the core holds it before the op answers. Returns the id it was sent under; null when it
+   * cannot be.
+   */
+  adopt(session: unknown): string | null;
+  /**
+   * Hands over at once a session (the other hub's id) as the mirror holds it. Null: it holds
+   * none, or it cannot be sent.
+   */
+  present(remoteId: string): string | null;
   /** Whether the core was last told of this session as a live one. */
   delivered(sessionId: string): boolean;
   /**
@@ -72,7 +89,24 @@ export function remoteSessionId(ownId: string): string {
   return match ? `${match[1]}:${match[2]}` : ownId;
 }
 
-function upsertOf(sessionId: string, session: Session): Upsert {
+/** Whether commands may be passed on to that hub: it runs each of them at most once. */
+export function controllable(link: RemoteLink): boolean {
+  return link.features.includes(CORE_CONTROL_FEATURE);
+}
+
+const noSteer = (reason: string) => ({
+  message: false,
+  interrupt: false,
+  continue: false,
+  stop: false,
+  takeOver: false,
+  model: false,
+  effort: false,
+  settingsReason: reason,
+  reason,
+});
+
+function upsertOf(sessionId: string, session: Session, control: boolean): Upsert {
   return {
     sessionId,
     projectRemoteId: session.projectId,
@@ -108,14 +142,8 @@ function upsertOf(sessionId: string, session: Session): Upsert {
     ...(session.context === undefined ? {} : { context: session.context }),
     toolErrorAt: session.toolErrorAt ?? null,
     backgroundTasks: session.backgroundTasks ?? [],
-    // Nothing is controlled through the link yet (R5).
-    steer: {
-      message: false,
-      interrupt: false,
-      continue: false,
-      stop: false,
-      reason: REASON_READ_ONLY,
-    },
+    // What the other hub offers for it; nothing from a hub that could run a command twice.
+    steer: control ? session.steer : noSteer(REASON_OUTDATED),
     prompted: true,
   };
 }
@@ -131,7 +159,13 @@ function asleepOf(upsert: Upsert, since: string): Upsert {
     activitySince: since,
     backgroundTasks: [],
     toolErrorAt: null,
+    steer: noSteer(REASON_OFFLINE),
   };
+}
+
+function steerable(upsert: Upsert): boolean {
+  const steer = upsert.steer as Record<string, unknown>;
+  return Object.values(steer).includes(true);
 }
 
 interface Report {
@@ -205,6 +239,30 @@ export function createForwarder(options: ForwardOptions = {}): Forwarder {
     let sendTimer: NodeJS.Timeout | null = null;
     let lookTimer: NodeJS.Timeout | null = null;
 
+    const send = (items: Item[], at: number, catching: boolean): void => {
+      sentAt.push(at);
+      const fresh: string[] = [];
+      ctx.emit("session.batch", {
+        origin: {
+          source: "link",
+          at: new Date(at).toISOString(),
+          ...(catching ? { sampled: false } : {}),
+        },
+        items,
+      });
+      for (const item of items) {
+        const upsert = "upsert" in item ? item.upsert : null;
+        const id = upsert
+          ? upsert.sessionId
+          : (item as Exclude<Item, { upsert: Upsert }>).ended.sessionId;
+        if (upsert?.live === true && upsert.removedByUser !== true) {
+          if (!liveThere.has(id)) fresh.push(id);
+          liveThere.add(id);
+        } else liveThere.delete(id);
+      }
+      if (fresh.length > 0) for (const listener of liveListeners) listener(fresh);
+    };
+
     const drain = (): void => {
       if (sendTimer) return;
       if (pending.size === 0) {
@@ -242,27 +300,7 @@ export function createForwarder(options: ForwardOptions = {}): Forwarder {
         items.push(item);
         pending.delete(id);
       }
-      sentAt.push(at);
-      const fresh: string[] = [];
-      ctx.emit("session.batch", {
-        origin: {
-          source: "link",
-          at: new Date(at).toISOString(),
-          ...(catchUp ? { sampled: false } : {}),
-        },
-        items,
-      });
-      for (const item of items) {
-        const upsert = "upsert" in item ? item.upsert : null;
-        const id = upsert
-          ? upsert.sessionId
-          : (item as Exclude<Item, { upsert: Upsert }>).ended.sessionId;
-        if (upsert?.live === true && upsert.removedByUser !== true) {
-          if (!liveThere.has(id)) fresh.push(id);
-          liveThere.add(id);
-        } else liveThere.delete(id);
-      }
-      if (fresh.length > 0) for (const listener of liveListeners) listener(fresh);
+      send(items, at, catchUp);
       drain();
     };
 
@@ -307,7 +345,7 @@ export function createForwarder(options: ForwardOptions = {}): Forwarder {
           seen.add(id);
           continue;
         }
-        const upsert = id === null ? null : upsertOf(id, session);
+        const upsert = id === null ? null : upsertOf(id, session, controllable(link));
         const next = JSON.stringify(upsert);
         if (
           id === null ||
@@ -365,10 +403,14 @@ export function createForwarder(options: ForwardOptions = {}): Forwarder {
     /** The link is lost: nothing is live there that this hub can see. */
     const sleep = (status: MachineLinkStatus): void => {
       offline = true;
-      // What still waits stays queued; a live session's entry is replaced by its sleeping one.
+      // What still waits stays queued; a live session's entry is replaced by its sleeping one,
+      // and a resting one that could be continued there cannot be for now.
       for (const [id, one] of held) {
-        if (one.upsert.live !== true) continue;
-        const upsert = asleepOf(one.upsert, status.since);
+        if (one.upsert.live !== true && !steerable(one.upsert)) continue;
+        const upsert =
+          one.upsert.live === true
+            ? asleepOf(one.upsert, status.since)
+            : { ...one.upsert, steer: noSteer(REASON_OFFLINE) };
         held.set(id, { upsert, json: JSON.stringify(upsert), source: null });
         queue(id, { upsert });
       }
@@ -397,6 +439,28 @@ export function createForwarder(options: ForwardOptions = {}): Forwarder {
       }
       soon();
     });
+
+    /** Sends the session at once; its id here, or null when it cannot be sent. */
+    const handOver = (session: Session): string | null => {
+      if (!reported.has(session.projectId)) return null;
+      const id = ownSessionId(session.sessionId);
+      if (id === null) return null;
+      const fresh = upsertOf(id, session, controllable(link));
+      if (!EventSchemas["session.upsert"].safeParse(fresh).success) return null;
+      seeded.delete(id);
+      removedThere.delete(id);
+      // The link may have been lost since the answer came: it is then handed over asleep.
+      const upsert = offline ? asleepOf(fresh, link.status.since) : fresh;
+      held.set(id, {
+        upsert,
+        json: JSON.stringify(upsert),
+        source: offline ? null : session,
+      });
+      pending.delete(id);
+      // Now, not with the next batch: the op's answer follows.
+      send([{ upsert }], now(), false);
+      return id;
+    };
 
     return {
       seed(sessionIds) {
@@ -435,6 +499,14 @@ export function createForwarder(options: ForwardOptions = {}): Forwarder {
         if (report.projects.length === 0) return false;
         ctx.emit("projects.report", report);
         return true;
+      },
+      adopt(raw) {
+        const session = link.adoptSession(raw);
+        return session === null ? null : handOver(session);
+      },
+      present(remoteId) {
+        const session = link.state?.sessions.get(remoteId);
+        return session === undefined ? null : handOver(session);
       },
       delivered: (sessionId) => liveThere.has(sessionId),
       onLive(listener) {

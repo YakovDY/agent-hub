@@ -385,7 +385,8 @@ export const messages = {
   "picker.loading": "Завантаження списку моделей…",
   "picker.nameOf": (p: { value: string }) => `Модель і зусилля: ${p.value}`,
   "picker.readOnly": "лише перегляд",
-  "chip.tooltip": (p: { value: string }) => `Модель і зусилля (⌥M): ${p.value}`,
+  "chip.tooltip": (p: { value: string; keys: string }) =>
+    `Модель і зусилля (${p.keys}): ${p.value}`,
   "chip.tooltipPhone": (p: { value: string }) => `Модель і зусилля: ${p.value}`,
   "chip.defaultTooltip": (p: { value: string }) => `Типово для проєкту: ${p.value}`,
   "chip.continueHint": "Для продовження: вибір піде разом із повідомленням.",
@@ -431,7 +432,8 @@ export const messages = {
   "launch.backToSessions": "До сесій",
   "launch.unknownProject": "Хаб не знає цього проєкту.",
   "launch.promptPlaceholder": "Що має зробити агент?",
-  "launch.hint": "/ — команди · ⌘↵ — запустити",
+  "launch.hint": (p: { keys: string }) => `/ — команди · ${p.keys} — запустити`,
+  "launch.hintPhone": "/ — команди",
   "launch.attachFiles": "Файли",
   "launch.warning.signedOut":
     "Агент не ввійшов в акаунт, тому хід, найімовірніше, завершиться помилкою. Увійдіть в акаунт на комп’ютері з хабом. Якщо ви вже ввійшли, просто запускайте.",

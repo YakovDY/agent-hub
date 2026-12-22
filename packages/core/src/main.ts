@@ -1234,8 +1234,11 @@ async function boot(): Promise<Running> {
             : typeof projectId === "string"
               ? owners.ofProject(projectId)
               : null,
-        outcome: (machine, commandId) =>
-          gateway.call({ provider: machine }, "command.outcome", { commandId }),
+        // A computer removed here can never be asked: it is not waited for.
+        outcome: async (machine, commandId, startedAt) =>
+          machines.gone(machine, startedAt)
+            ? { state: "unknown" }
+            : gateway.call({ provider: machine }, "command.outcome", { commandId }),
       },
       // FB-83: the seen mark of a machine's session is passed on to it.
       seen: (sessionId, turnEndAt) => {

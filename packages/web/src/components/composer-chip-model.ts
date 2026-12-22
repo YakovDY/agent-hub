@@ -57,10 +57,27 @@ export function modelValueOf(models: ProjectModels, id: string | null): string {
   return id;
 }
 
+/** The version in a model id: "claude-opus-4-1-20250805" is "4.1" (the date is not part of it). */
+function idVersion(id: string): string {
+  return (id.replace(/\[[^\]]*\]$/, "").match(/(?<!\d)\d{1,2}(?!\d)/g) ?? []).join(".");
+}
+
+/**
+ * The list's name of a model id. An alias row names one version only, so it is not taken for an
+ * id of another one: "claude-opus-4-1" is not "Opus 5.5". "1M" in a name is no version.
+ */
+function listedName(models: ProjectModels, id: string): string | undefined {
+  const found = matchModel(models, id);
+  if (!found || found.value === id) return found?.displayName;
+  const asked = idVersion(id);
+  const named = found.displayName.match(/(?<![\w.])\d{1,2}(?:\.\d{1,2})?(?![\w.])/)?.[0];
+  return asked && named && asked !== named ? undefined : found.displayName;
+}
+
 /** The model's name for people: the list's display name, else the id as it is. */
 export function modelName(models: ProjectModels, id: string | null): string {
   if (id === null) return t("setting.unknown");
-  return matchModel(models, id)?.displayName ?? id;
+  return listedName(models, id) ?? id;
 }
 
 /** What the session runs with, as the picker's value ("" = nothing chosen). */
@@ -160,7 +177,10 @@ export function chipView(
 ): ChipView {
   const levels = levelsOf(models, value.model);
   const live = pending ? null : session.model;
-  const name = live?.displayName ?? chosenModel(models, value.model)?.displayName ?? "";
+  // FB-103: the session's own name may be the bare id until its provider has listed the folder.
+  const name = live
+    ? (listedName(models, live.value) ?? live.displayName)
+    : (chosenModel(models, value.model)?.displayName ?? "");
   const level: EffortLevel | null =
     value.effort !== ""
       ? value.effort

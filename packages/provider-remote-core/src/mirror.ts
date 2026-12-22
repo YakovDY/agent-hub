@@ -137,6 +137,21 @@ export class Mirror {
     return true;
   }
 
+  /** Keeps `session` unless the state holds a later one; returns what it holds then. */
+  adoptSession(session: Session): Session | null {
+    const state = this.state;
+    if (state === null || this.isForeign(session)) return null;
+    const held = state.sessions.get(session.sessionId);
+    if (
+      held !== undefined &&
+      (Date.parse(held.stateSince) > Date.parse(session.stateSince) ||
+        Date.parse(held.lastActivityAt ?? "") > Date.parse(session.lastActivityAt ?? ""))
+    ) {
+      return held;
+    }
+    return keep(state.sessions, session.sessionId, session) ? session : null;
+  }
+
   private isForeign(session: Session): boolean {
     return this.foreignProviders.has(session.provider ?? "claude");
   }

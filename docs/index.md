@@ -9,8 +9,13 @@ Read the file that matches your task before acting on it. Keep this index curren
 | [decisions.md](decisions.md) | You are about to choose a tool, transport, integration mechanism or touch a client project |
 | [environment.md](environment.md) | You run, install or integrate anything on this Mac (Claude Code version, IDE plugin, toolchain) |
 | [providers.md](providers.md) | You write or configure a provider plugin for another kind of agent (API v2 guide, v1 watch-only; reference plugin in `examples/provider-reference/`) |
+| [plugins/](plugins/README.md) | You write a provider plugin by hand, or change the step-by-step guide (its code: `examples/provider-tutorial/`; keep both the same) |
+| [examples.md](examples.md) | You look for an example plugin |
+| [../README.md](../README.md), [../SECURITY.md](../SECURITY.md), [../CONTRIBUTING.md](../CONTRIBUTING.md) | You change what the public reads: the project page with the dated comparison, the security model, how to contribute. Pictures in `images/` show invented data only |
 | [backlog.md](backlog.md) | You plan the next stories or touch the web client: user feedback waiting to be scheduled (FB-n) |
 | [pause-status.md](pause-status.md) | Temporary: work is paused; read first to see where it stopped and how to resume (delete once resumed) |
+
+Every package, `e2e/` and `scripts/` has a `README.md`: what it is, how to test it, what must not be broken. Read it before changing that folder.
 
 Research and planning artifacts (BMad output) live in `_bmad-output/`:
 
@@ -55,6 +60,7 @@ FB-10 menu-bar status design (2026-12-16, not built): `_bmad-output/initiative-a
 FB-83 several cores design (2026-12-19, accepted, questions answered; AD-119…AD-125): `_bmad-output/initiative-agent-hub-mvp/design-fb-83-several-cores.md` — read before connecting another machine's core, changing project ownership or path handling, or wiring attention and subagent events of non-Claude plugins.
 FB-83 first stage plan (2026-12-22): `_bmad-output/initiative-agent-hub-mvp/plan-fb-83-stage-1.md` — read before changing the link to another hub, pairing between hubs, the `core` role or projects of another machine.
 FB-83 R5 with FB-104 plan (2026-12-22, approved): `_bmad-output/initiative-agent-hub-mvp/plan-fb-83-r5-fb-104.md` — read before changing commands to another hub, `commandId` handling, device rights or adding a project of another computer.
+FB-106 plan (2026-12-22, not built): `_bmad-output/initiative-agent-hub-mvp/plan-fb-106-own-interface.md` — read before changing the description of API routes, how the core serves an interface (`/`, `/own/`, the service worker), the client library or the interface example and guide.
 FB-95 plan (2026-12-21, built): `_bmad-output/initiative-agent-hub-mvp/plan-fb-95-sign-in-and-trust.md` and its probes `spikes/fb95-probe/README.md` — read before changing session alerts, the account check, folder trust or what runs in a project's folder before a launch.
 FB-96/97 plan (2026-12-21, built): `_bmad-output/initiative-agent-hub-mvp/plan-fb-96-97-project-path-and-folder-browser.md` — read before changing project registration or the folder listing.
 FB-64/98 plan (2026-12-21, built; the Mac runs from a release): `_bmad-output/initiative-agent-hub-mvp/plan-fb-64-98-install-and-update.md` and its research `_bmad-output/research-fb64-fb98-install-update/research-fb64-fb98-install-update.md` — read before changing installers, bundles, releases, updates or how the hub follows Claude Code's versions; probes `spikes/fb98-probe/README.md`.

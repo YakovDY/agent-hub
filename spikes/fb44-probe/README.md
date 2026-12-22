@@ -45,8 +45,8 @@ Where it sits (MB):
 There is no Rust toolchain on this Mac and the brief said not to install one. A Tauri 2 app on macOS is a window around the system WKWebView, so `webview-shell/` builds the same thing with the preinstalled `swiftc` (Command Line Tools; no Xcode, no Rust, nothing installed): `main.swift` (about 40 lines) and `build.sh`. It loads the hub URL with a persistent website data store, so the device key in IndexedDB survives a restart. The output `HubShell.app` is git-ignored.
 
 ```sh
-sh /Users/someone/Projects/agent-hub/spikes/fb44-probe/webview-shell/build.sh
-/Users/someone/Projects/agent-hub/spikes/fb44-probe/webview-shell/HubShell.app/Contents/MacOS/HubShell http://127.0.0.1:47800/ 1600 1000
+sh spikes/fb44-probe/webview-shell/build.sh
+spikes/fb44-probe/webview-shell/HubShell.app/Contents/MacOS/HubShell http://127.0.0.1:47800/ 1600 1000
 ```
 
 The shell is a new device to the hub: pair it once (`agent-hub pair` in Terminal, then type the code in the shell's pairing page). It loads `http://127.0.0.1:47800`, which WebKit treats as a secure context, so WebCrypto works.
@@ -60,7 +60,7 @@ Not checked in the shell (open questions for the demo):
 From the repo root (needs `node_modules`, the hub core on 47800, Chrome and Safari not running):
 
 ```sh
-cd /Users/someone/Projects/agent-hub
+cd <repository root>
 sh spikes/fb44-probe/webview-shell/build.sh
 node --conditions=development spikes/fb44-probe/serve-meadow.ts &
 OUT=/tmp/fb44-results.jsonl sh spikes/fb44-probe/run-all.sh

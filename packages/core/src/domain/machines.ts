@@ -148,6 +148,7 @@ export class Machines {
   private readonly now: () => number;
   private readonly newer: (a: string, b: string) => boolean;
   private readonly records = new Map<string, MachineRecord>();
+  private loaded = false;
   private readonly pending = new Map<string, Pending>();
   /** Pairings on their way to `pending`, by origin. */
   private readonly opening = new Map<string, Promise<MachinePairing>>();
@@ -167,6 +168,7 @@ export class Machines {
 
   /** Starts a link for every record; a record that is this hub or a double is not started. */
   load(): void {
+    this.loaded = true;
     for (const record of this.store.load()) {
       const double = [...this.records.values()].some((other) => other.coreId === record.coreId);
       const self = record.coreId === this.options.ownCoreId();
@@ -213,6 +215,16 @@ export class Machines {
       os: status?.os ?? null,
       ...(status?.features ? { features: status.features } : {}),
     };
+  }
+
+  /**
+   * Whether the pairing of `since` (ms) is over: removed here, also when another one took its id
+   * later. That one may be another computer, which would truly say it never got the command.
+   */
+  gone(id: string, since: number): boolean {
+    if (!this.loaded) return false;
+    const record = this.records.get(id);
+    return record === undefined || Date.parse(record.addedAt) > since;
   }
 
   list(): MachineList {

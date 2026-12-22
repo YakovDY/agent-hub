@@ -1,0 +1,55 @@
+# Security
+
+agent-hub can read your agent sessions, start agents and approve their commands. A hole in it is serious, so reports are very welcome.
+
+## Report a problem
+
+Please **do not open a public issue** for a security problem. Use GitHub's private reporting: the **Security** tab of this repository, then **Report a vulnerability**. If the button is not there, open an issue that only asks for a private contact, without any details.
+
+Helpful to include: the version (`agent-hub status`), the system, the steps, and what an attacker gains. Use invented data. Do not send real session texts, tokens or your database.
+
+This is a small project without a security team or a reward program. No answer time is promised. Only the latest version gets fixes.
+
+## What the hub protects
+
+| Threat | Protection |
+|---|---|
+| Someone in your network | the hub listens only on `127.0.0.1` |
+| A web page open in your browser | requests with an unknown `Host` are refused; every request needs a device token; a strict content policy lets the client load code only from the hub |
+| A stranger with a pairing code | a code works once, for 5 minutes, and stops after 5 wrong tries |
+| A stolen token | tokens last 12 hours, live in memory, and are stored on the hub only as a hash; the device's key stays in its browser |
+| A lost device | revoke it in the settings |
+| A changed update | updates are signed, and the hub checks the signature and the checksum |
+
+## What it does not protect against
+
+- **Programs that run as your user.** They can read the hub's files, as they can read your agent's own files.
+- **A paired device in the wrong hands.** A device paired by a person may do everything you can do in the hub.
+- **Plugins.** They run with your rights and without a sandbox. Connect only code you have read.
+- **The agent itself.** The hub shows its requests and passes your answers on. It does not judge whether a command is safe.
+- **The first download.** The install script checks a checksum from the same release. It protects against a damaged file, not against a release made by an attacker. Later updates check a signature.
+
+## Rights of another hub
+
+When you link two of your computers, the other hub gets a smaller role. It may read sessions, conversations, history and usage, answer requests, launch, continue, write to and stop sessions. It may not read files, uploads or folders, add or remove projects, manage devices, or update the hub. The list is one file: [`packages/core/src/api/access.ts`](packages/core/src/api/access.ts). What is not named there is refused.
+
+Today's screens offer only reading and answering for another computer. The rights above are what the core would accept from a linked hub.
+
+## What leaves your computer
+
+| What | To whom | When |
+|---|---|---|
+| the agent's own traffic | the agent's vendor | always, also without the hub |
+| "a notification was sent", without session text | the push service of your browser's maker | if you switch notifications on |
+| a question for the latest version | GitHub | once a day, can be switched off |
+| your traffic between your devices | through your private network, encrypted | if you set up remote access |
+
+There are no statistics and no crash reports.
+
+On your computer, the hub's database holds the list of projects and sessions with their titles, states and times. It does not hold conversations. The text of a permission request is kept only while the request is open. Files you attach are kept for up to 12 hours.
+
+## Please never
+
+- publish the hub with Tailscale Funnel, a public tunnel or an open port;
+- share a pairing code or link;
+- attach `~/.agent-hub` to an issue.

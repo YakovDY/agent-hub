@@ -35,6 +35,7 @@ import { ModelEffortPicker } from "../components/ModelEffortPicker.tsx";
 import { OptionField, optionInitial } from "../components/OptionField.tsx";
 import { armAutoRetry } from "../components/project-models.ts";
 import { type PlainKey, t } from "../i18n/uk.ts";
+import { shortcutText } from "../keyboard.ts";
 import {
   can,
   LEGACY_PROVIDER,
@@ -567,6 +568,8 @@ export function LaunchForm({
   }
   const pending = busy || waiting;
   const uploading = waiting || attach.items.some((item) => item.status === "uploading");
+  const submitKeys = phone ? null : shortcutText("submit");
+  const submitTitle = submitKeys ? `${t("launch.submit")} (${submitKeys})` : t("launch.submit");
   return (
     <form
       className="launch-card"
@@ -638,7 +641,9 @@ export function LaunchForm({
                 {...(imagesOnly ? { accept: "image/*" } : {})}
               />
             )}
-            <span className="prompt-hint muted small">{t("launch.hint")}</span>
+            <span className="prompt-hint muted small">
+              {submitKeys ? t("launch.hint", { keys: submitKeys }) : t("launch.hintPhone")}
+            </span>
           </div>
         </div>
         {(attach.items.length > 0 || drop.dragging) && (
@@ -715,7 +720,7 @@ export function LaunchForm({
             className="btn-primary"
             ref={submitButton}
             disabled={pending || !hasInput}
-            title={hasInput ? `${t("launch.submit")} (⌘↵)` : t("launch.needsInput")}
+            title={hasInput ? submitTitle : t("launch.needsInput")}
           >
             {busy ? (
               <>

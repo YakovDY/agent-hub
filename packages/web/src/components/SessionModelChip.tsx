@@ -14,6 +14,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { setSessionModel } from "../api/sessions.ts";
 import { session as auth } from "../auth/session.ts";
 import { t } from "../i18n/uk.ts";
+import { shortcutText } from "../keyboard.ts";
 import {
   can,
   LEGACY_PROVIDER,
@@ -116,7 +117,7 @@ export interface SessionModelChipProps {
   canContinue: boolean;
   /** The session's provider (FB-49): no `models` capability, no chip; its texts word the notes. */
   provider?: WebProvider | undefined;
-  /** A phone: the picker opens as a bottom sheet and there is no ⌥M. */
+  /** A phone: the picker opens as a bottom sheet and no shortcut is named. */
   phone?: boolean;
   /** A change opens the popover (the ⌥M shortcut). */
   openRequest?: number;
@@ -156,7 +157,8 @@ export function SessionModelChip({
   const resting = !session.steer.message;
   const { listing, retry, retryQuietly } = useModelList(
     session.projectId,
-    mode === "full" || mode === "model",
+    // A read-only chip needs the list too: it names the model (FB-103).
+    mode !== "hidden",
     loadModels,
     requestProviderId(provider),
   );
@@ -210,14 +212,15 @@ export function SessionModelChip({
   const readOnly = mode === "readonly";
   const view = chipView(models, value, known, pending !== null, listing.status === "ready");
   const reason = readOnly ? settingsReasonText(session.steer.settingsReason, provider) : undefined;
-  const shortcut = phone ? "" : " (⌥M)";
+  const keys = phone ? null : shortcutText("model");
+  const shortcut = keys === null ? "" : ` (${keys})`;
   const title = readOnly
     ? (reason ?? "")
     : view.muted && view.defaultsText
       ? `${t("chip.defaultTooltip", { value: view.defaultsText })}${shortcut}`
-      : phone
+      : keys === null
         ? t("chip.tooltipPhone", { value: view.text })
-        : t("chip.tooltip", { value: view.text });
+        : t("chip.tooltip", { value: view.text, keys });
   const note = resting
     ? t("chip.continueHint")
     : mode === "model"

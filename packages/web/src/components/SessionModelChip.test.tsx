@@ -1,6 +1,6 @@
 import type { Session } from "@agent-hub/contract";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionModelChip } from "./SessionModelChip.tsx";
 
 const model = { value: "claude-opus-5-5", displayName: "Opus 5.5" };
@@ -33,6 +33,17 @@ function chip(
 }
 
 describe("SessionModelChip", () => {
+  // FB-102: the shortcut follows the device's keyboard.
+  beforeEach(() => vi.stubGlobal("navigator", { platform: "MacIntel" }));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("names Alt+M on Windows", () => {
+    vi.stubGlobal("navigator", { userAgentData: { platform: "Windows" } });
+    const html = chip({ model: true, effort: true });
+    expect(html).toContain("(Alt+M)");
+    expect(html).not.toContain("⌥");
+  });
+
   it("is a ghost chip with caret and a dialog popup for a hosted session", () => {
     const html = chip({ model: true, effort: true });
     expect(html).toContain("chipbtn");

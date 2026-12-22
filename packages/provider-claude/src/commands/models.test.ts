@@ -1,5 +1,5 @@
 /** FB-68: deriving the picker list from the SDK's model rows, and the per-cwd cache. */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   deriveProjectModels,
   MODELS_CACHE_TTL_MS,
@@ -53,6 +53,17 @@ describe("deriveProjectModels", () => {
 });
 
 describe("ProjectModelsService", () => {
+  it("FB-103: names a model from the project root's list when the folder has none", () => {
+    const warm = vi.fn(async () => undefined);
+    const service = new ProjectModelsService({ warm });
+    expect(service.displayName("/p/sub", "m-b", "/p")).toBe("m-b");
+    service.record("/p", RAW);
+    expect(service.displayName("/p/sub", "m-b", "/p")).toBe("Beta");
+    expect(service.displayName("/p/sub", "m-b")).toBe("m-b");
+    expect(service.displayName("/p/sub", "mystery", "/p")).toBe("mystery");
+    expect(warm).not.toHaveBeenCalled();
+  });
+
   function setup(report: boolean) {
     let now = 1_000_000;
     const warmed: string[] = [];

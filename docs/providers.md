@@ -9,6 +9,8 @@ Two protocol versions are accepted:
 
 The reference plugin `examples/provider-reference/plugin.ts` implements every v2 capability against a fake agent (`fake-agent.ts`) and is the plugin of the hub's end-to-end tests. Every section below is written from it.
 
+This file is the reference. If you write your first plugin, start with the step-by-step guide in [`docs/plugins/`](plugins/README.md); its code is in `examples/provider-tutorial/`.
+
 ## 1. Write a plugin in five steps
 
 1. Copy `examples/provider-reference/` to a folder **outside any client project** (an agent working in a client project could otherwise change the plugin). Keep `plugin.ts` as `.ts`/`.mts` (Node strips types only from those) or compile it to `.mjs`.
@@ -17,7 +19,7 @@ The reference plugin `examples/provider-reference/plugin.ts` implements every v2
 4. Delete every block marked "delete this block if your agent has no X", together with that capability key in `manifest.capabilities` and its ops. What stays is what the hub offers for your agent.
 5. Run `npx vitest run` on a copy of `plugin.test.ts` (it validates every op value and every event with the same schemas the core uses), then connect it (section 6).
 
-The plugin imports types from `@agent-hub/contract/provider/v2` (and shared wire types from `@agent-hub/contract`) plus the helper `defineProvider()` and `ProviderError` from the same subpath. It must not import anything from the hub's other packages.
+The plugin imports types from `@agent-hub/contract/provider/v2` (and shared wire types from `@agent-hub/contract`) plus the helper `defineProvider()` and `ProviderError` from the same subpath. It must not import anything from the hub's other packages. The contract package is not on npm yet: a plugin outside the checkout needs a link to it in its own `node_modules` ([how](plugins/12-connect.md#let-it-find-the-contract)).
 
 ## 2. The manifest
 
@@ -106,7 +108,7 @@ Every message is JSON only (no functions, `Date`, `Buffer`). Session ids inside 
 
 ### Command ids
 
-`commandId` is the id of the user's API command (`cmd_` and a ULID) behind a control op; it is absent from the hub's own messages (a watchdog ask) and may be ignored by a plugin that drives a local agent: the core already runs a command once. A plugin that passes commands on to another computer sends the same id there, may repeat the same body after a lost answer (that core runs it at most once) and answers `command.outcome` from that core's `POST /api/v1/command-outcomes`, with the ids in `response` rewritten as its own events write them. `trustFolder` in `session.launch` is set only for a project of another computer: the user's answer to the folder-trust question, which that computer records and enforces.
+`commandId` is the id of the user's API command (`cmd_` and a ULID) behind a control op; it is absent from the hub's own messages (a watchdog ask) and may be ignored by a plugin that drives a local agent: the core already runs a command once. A plugin that passes commands on to another computer sends the same id there, may repeat the same body after a lost answer (that core runs it at most once) and answers `command.outcome` from that core's `POST /api/v1/command-outcomes`, with the ids in `response` rewritten as its own events write them. `trustFolder` in `session.launch` is set only for a project of another computer: the user's answer to the folder-trust question, which that computer records and enforces. The control ops of a `machine` package have 15 s (60 s for `session.launch` and `session.continue`); a timeout, a crash or an unusable result of one is answered `unknown_outcome`, so a plugin that knows nothing left says so itself (`refused`, 502 `machine_unreachable`). It hands the session over (`session.upsert` or `session.batch`) before `session.launch` or `session.continue` answers.
 
 An op your plugin does not define answers `unknown_op`, which the hub treats as "capability absent". `defineProvider()` does this for you.
 

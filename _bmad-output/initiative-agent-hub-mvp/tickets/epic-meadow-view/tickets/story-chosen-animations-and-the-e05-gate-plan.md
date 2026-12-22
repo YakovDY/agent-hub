@@ -205,12 +205,12 @@ Task 0 is the orchestrator's, before the build. Tasks 1–5 are a tracer: every 
 ## Manual acceptance (requirement 10; the user, on the Mac, after the merge)
 
 Setup (orchestrator gives these commands whole):
-- Merge, build and restart the core: `cd /Users/someone/Projects/agent-hub && npm run build && launchctl kickstart -k gui/$(id -u)/local.agent-hub.core && node packages/cli/dist/main.js doctor` (0 failures).
-- A sandbox project inside this repo (`sandbox/` is git-ignored): `mkdir -p /Users/someone/Projects/agent-hub/sandbox/meadow-check`, then register it in the hub (Settings → Projects) as "meadow-check".
+- Merge, build and restart the core: `cd ~/Projects/agent-hub && npm run build && launchctl kickstart -k gui/$(id -u)/local.agent-hub.core && node packages/cli/dist/main.js doctor` (0 failures).
+- A sandbox project inside this repo (`sandbox/` is git-ignored): `mkdir -p ~/Projects/agent-hub/sandbox/meadow-check`, then register it in the hub (Settings → Projects) as "meadow-check".
 - Open the hub at `http://127.0.0.1:47800/` in a desktop window wider than 720 px.
 
 Checklist (mark each pass or fail; a fail becomes an FB item or a fix before the gate closes):
-1. **Showcase:** `cd /Users/someone/Projects/agent-hub && npm run meadow:showcase`, open the printed URL. For each of the four shapes, every row of the variant table plays as on its art page (think 1, 2; write 1, 2; search 1, 2; run; call; idle 1, 3; sleep 1, 2; end 1, 2, 3; appear puddle and cloud; the tool-error pick; walk hop and creep; lift 1–3; shake; slam; the subagent rows). Stop it with Ctrl+C.
+1. **Showcase:** `cd ~/Projects/agent-hub && npm run meadow:showcase`, open the printed URL. For each of the four shapes, every row of the variant table plays as on its art page (think 1, 2; write 1, 2; search 1, 2; run; call; idle 1, 3; sleep 1, 2; end 1, 2, 3; appear puddle and cloud; the tool-error pick; walk hop and creep; lift 1–3; shake; slam; the subagent rows). Stop it with Ctrl+C.
 2. **Showcase meadow:** slimes arrive from a puddle or a cloud, flinch briefly on a tool error and carry on, idle slimes switch idle animation every 10–20 s, subagents come and go. Nothing flickers or is cut off.
 3. **Main screen:** the meadow fills the window beside the sidebar; Settings and Metrics open in the sidebar and the meadow stays.
 4. **Arrival:** launch two agents in meadow-check ("Запустити"). Each slime arrives with an appear animation and then idles.

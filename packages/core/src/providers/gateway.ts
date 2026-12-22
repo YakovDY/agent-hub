@@ -8,7 +8,7 @@
 import { ErrorCodes, type ProviderCapabilities } from "@agent-hub/contract";
 import type { OpArgs, OpName, OpValue } from "@agent-hub/contract/provider/v2";
 import { ApiError } from "../api/errors.ts";
-import { ProviderCallError, type ProviderRuntime } from "./runtime/runtime.ts";
+import { MACHINE_COMMAND_OPS, ProviderCallError, type ProviderRuntime } from "./runtime/runtime.ts";
 
 /** What the roster knows of a session: its provider (a record, never content). */
 export interface GatewayRoster {
@@ -143,6 +143,26 @@ export function mapProviderError(provider: string, error: unknown): ApiError {
   }
 }
 
+/** Failures that leave open whether the command ran on the other computer. */
+const LOST_CODES = new Set(["timeout", "gone", "internal", "invalid_result", "too_large"]);
+
+/**
+ * FB-83 R5: a control op of a machine that failed without the other computer's verdict is
+ * `unknown_outcome`, never `channel_failed`, which reads as "not delivered". Null: any other
+ * failure.
+ */
+function mapMachineError(error: unknown): ApiError | null {
+  if (!(error instanceof ProviderCallError) || !LOST_CODES.has(error.code)) return null;
+  if (error.details?.sent === false) {
+    return new ApiError(
+      502,
+      ErrorCodes.machineUnreachable,
+      "The other computer cannot be reached.",
+    );
+  }
+  return new ApiError(502, ErrorCodes.unknownOutcome, "It is not known whether this command ran.");
+}
+
 export class ProviderGateway {
   private readonly runtime: ProviderRuntime;
   private readonly roster: GatewayRoster;
@@ -208,7 +228,11 @@ export class ProviderGateway {
     try {
       value = await this.runtime.call(provider, op, sent as OpArgs<O>);
     } catch (error) {
-      throw mapProviderError(provider, error);
+      const lost =
+        MACHINE_COMMAND_OPS.has(op) && this.runtime.isMachine?.(provider) === true
+          ? mapMachineError(error)
+          : null;
+      throw lost ?? mapProviderError(provider, error);
     }
     if (
       (op === "session.launch" || op === "session.continue") &&

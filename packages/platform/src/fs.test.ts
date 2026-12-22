@@ -141,8 +141,8 @@ describe("win32 access lists (injected, FB-82 X10)", () => {
 
   it("secureFile sets the list on the file; POSIX never calls the tool", () => {
     const acl = fakeAcl();
-    createFileGuard({ ...base, acl }).secureFileSync("C:\\Users\\Ірина\\a b\\host.token");
-    expect(acl.apply).toHaveBeenCalledWith("C:\\Users\\Ірина\\a b\\host.token", "file");
+    createFileGuard({ ...base, acl }).secureFileSync("C:\\Users\\Тарас\\a b\\host.token");
+    expect(acl.apply).toHaveBeenCalledWith("C:\\Users\\Тарас\\a b\\host.token", "file");
     const posix = fakeAcl();
     const chmod = vi.fn();
     const g = createFileGuard({

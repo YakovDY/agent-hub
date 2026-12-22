@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = int(os.environ.get("PROBE_PORT", "47811"))
 HOLD = int(os.environ.get("PROBE_HOLD", "15"))
-HUB = "/Users/someone/Projects/agent-hub"
+HUB = __file__.rsplit("/spikes/", 1)[0] if "/spikes/" in __file__ else "."
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOG = os.path.join(HERE, "events.jsonl")
 
