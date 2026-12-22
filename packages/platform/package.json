@@ -40,6 +40,11 @@
       "types": "./dist/update-fetch.d.ts",
       "default": "./dist/update-fetch.js"
     },
+    "./npm-package": {
+      "development": "./src/npm-package.ts",
+      "types": "./dist/npm-package.d.ts",
+      "default": "./dist/npm-package.js"
+    },
     "./update-run": {
       "development": "./src/update-run.ts",
       "types": "./dist/update-run.d.ts",

@@ -21,6 +21,8 @@ sh scripts/install/install.sh --from /tmp/agent-hub-release
 
 The second command installs it as your hub. It prints that the build is not signed.
 
+A bundle never holds the Agent SDK: the build leaves it out and pins its version and SHA-512 in `bundle.json`, and `release:publish` refuses an archive that holds it. The one file, `claude-agent-sdk-<version>.tgz`, comes from the npm registry during setup, unless it lies in the `--from` folder. So `smoke.mjs` needs a network.
+
 ## Test
 
 ```sh

@@ -12,6 +12,7 @@
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import {
+  CORE_BYTES_FEATURE,
   CORE_CONTROL_FEATURE,
   CORE_LINK_FEATURE,
   CORE_PROJECTS_FEATURE,
@@ -403,7 +404,7 @@ async function boot(): Promise<Running> {
     root: paths.uploads,
     ttlMs: config.uploads.ttlHours * 3_600_000,
     maxTotalBytes: config.uploads.maxTotalBytes,
-    // FB-83: uploads to a machine's session are not passed on yet (R6): nothing is kept here.
+    // FB-83: a machine's session takes uploads on its own computer: nothing is kept here.
     sessionExists: (sessionId) =>
       db.prepare("SELECT 1 AS x FROM sessions WHERE session_id = ?").get(sessionId) !== undefined &&
       owners.ofSession(sessionId) === null,
@@ -1023,7 +1024,7 @@ async function boot(): Promise<Running> {
     config: config.updates,
     platform: `${process.platform}-${process.arch}`,
     source: bundle
-      ? fetchSource(bundle.installRoot)
+      ? fetchSource(bundle.installRoot, config.updates.npmRegistry)
       : {
           fetchManifest: () => Promise.reject(new Error("off")),
           fetchBundle: () => Promise.resolve(),
@@ -1166,7 +1167,7 @@ async function boot(): Promise<Running> {
     coreVersion: info.coreVersion,
     epoch,
     remoteOrigin,
-    features: [CORE_LINK_FEATURE, CORE_CONTROL_FEATURE, CORE_PROJECTS_FEATURE],
+    features: [CORE_LINK_FEATURE, CORE_CONTROL_FEATURE, CORE_PROJECTS_FEATURE, CORE_BYTES_FEATURE],
     os: coreOs(),
   };
   const remoteAccess = new RemoteAccessService({

@@ -4,6 +4,8 @@ This repository carries copies of other people's software: the BMad planning and
 
 The libraries that the hub is built with are not copied here; npm installs them. A release bundle carries their licence texts in `THIRD-PARTY-LICENSES.txt`.
 
+One library is in no release bundle: Anthropic's Agent SDK (`@anthropic-ai/claude-agent-sdk`, © Anthropic PBC, all rights reserved). The installer and the updater fetch the version a release names from the npm registry to your computer and check its SHA-512.
+
 ## What is copied where
 
 | Source | Commit | Copied to |

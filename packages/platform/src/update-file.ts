@@ -80,6 +80,10 @@ export const UPDATE_REASONS = [
   "size",
   "hash",
   "unpack",
+  // npm-package.ts (FB-105); `update-run` never writes these, the page of 0.3.x has no words
+  "npm_network",
+  "npm_not_found",
+  "npm_hash",
   // update-store.ts
   "copy",
   "copy_timeout",

@@ -28,8 +28,15 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "GET /api/v1/attention/:attentionId": "core",
   // FB-83 R5: for its own commands only; the handler checks it.
   "POST /api/v1/command-outcomes": "core",
+  // FB-83 R6: files, always of a session that hub may see or its own upload (`core-files.ts`).
+  "GET /api/v1/sessions/:sessionId/artifacts": "core",
+  "GET /api/v1/artifacts/:artifactId/content": "core",
+  "GET /api/v1/sessions/:sessionId/file": "core",
+  "POST /api/v1/uploads": "core",
+  "DELETE /api/v1/uploads/:uploadId": "core",
+  "GET /api/v1/uploads/:uploadId/content": "core",
 
-  // The user's administration, and what later stories may open (files, uploads).
+  // The user's administration.
   "GET /api/v1/folders": "core:projects",
 
   "GET /api/v1/devices": "person",
@@ -43,12 +50,6 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
   "GET /api/v1/machines/discover": "person",
   "GET /api/v1/machines/:id/folders": "person",
   "GET /api/v1/sessions/:sessionId/watchdog": "person",
-  "GET /api/v1/sessions/:sessionId/artifacts": "person",
-  "GET /api/v1/artifacts/:artifactId/content": "person",
-  "GET /api/v1/sessions/:sessionId/file": "person",
-  "POST /api/v1/uploads": "person",
-  "DELETE /api/v1/uploads/:uploadId": "person",
-  "GET /api/v1/uploads/:uploadId/content": "person",
 };
 
 /** Routes that take no device token: pairing, sign-in, meta and the event socket (its own frame). */

@@ -5,6 +5,7 @@
  * would change, the plan; asks once; starts the detached run and follows its record to the end.
  * A killed run is finished first. In a checkout it only says how a checkout is updated.
  */
+import { npmWayOut } from "@agent-hub/platform/npm-package";
 import { compareVersions } from "@agent-hub/platform/release-manifest";
 import {
   DEFAULT_UPDATE_SOURCE,
@@ -17,6 +18,7 @@ import { resumeRun, type StartRunOptions, startUpdateRun } from "@agent-hub/plat
 import { type InstallContext, installPaths } from "../install/context.ts";
 import { installedSettings, readManifest } from "../install/manifest.ts";
 import { readRawConfig } from "../install/providers.ts";
+import { fetchLine, sdkFetchOptions } from "../install/sdk.ts";
 import {
   buildRunDeps,
   runWithEnv,
@@ -33,7 +35,8 @@ export const UPDATE_USAGE = `Usage: agent-hub update [--check] [--yes] [--accept
   --yes              answer the question about the update itself
   --accept-settings  also accept a change of the hook and Claude Code settings entries
                      (always asked separately; --yes does not answer it)
-  --from <folder>    use the release files in a folder (manifest.json, manifest.sig, archives)
+  --from <folder>    use the release files in a folder (manifest.json, manifest.sig, archives);
+                     the Agent SDK still comes from npm unless its .tgz is there
   --to <version>     install this version; a lower one only with this option
 `;
 
@@ -213,7 +216,11 @@ export async function updateCommand(
       : typeof configured === "string" && configured !== ""
         ? configured
         : DEFAULT_UPDATE_SOURCE;
-  const fetchOptions = { ...(parts.keys ? { keys: parts.keys } : {}), ...parts.fetch };
+  const fetchOptions = {
+    ...(parts.keys ? { keys: parts.keys } : {}),
+    ...sdkFetchOptions(ctx, paths),
+    onNpmFetch: fetchLine(io),
+  };
   let manifest: Awaited<ReturnType<typeof fetchManifest>>["manifest"];
   try {
     manifest = (await fetchManifest(source, fetchOptions)).manifest;
@@ -261,6 +268,9 @@ export async function updateCommand(
     io.err(
       `agent-hub update: the download failed (${code}): ${error instanceof Error ? error.message : String(error)}.\n`,
     );
+    const again = `agent-hub update${flags.from === "" ? "" : ` --from ${flags.from}`}`;
+    io.err(npmWayOut(error, again));
+    if (code.startsWith("npm_")) io.err(`agent-hub ${running} keeps running.\n`);
     return Exit.error;
   }
 
