@@ -204,15 +204,15 @@ export class HubClient {
   }
 
   /**
-   * Step 1 of the matching code (the commit): the request at the other hub and the six digits
-   * both sides show after `revealPairing`. The code itself is never sent.
+   * Step 1 of the matching code (the commits): the request at the other hub, not yet on its
+   * user's screen, and what binds the nonce it will reveal.
    */
   async requestPairing(
     origin: string,
     name: string,
     publicKey: PublicKeyJwk,
     clientNonce: string,
-  ): Promise<{ requestId: string; code: string }> {
+  ): Promise<{ requestId: string; nonceCommit: string }> {
     const created = await this.call(origin, "/api/v1/pair/requests", {
       body: { name, publicKey, role: "core", commit: await pairRequestCommit(clientNonce) },
     });
