@@ -1431,6 +1431,9 @@ export class ProviderRuntime {
         ...(data.projectRemoteId !== undefined ? { projectRemoteId: data.projectRemoteId } : {}),
         ...(data.relativeCwd !== undefined ? { relativeCwd: data.relativeCwd } : {}),
         ...(data.removedByUser !== undefined ? { removedByUser: data.removedByUser } : {}),
+        ...(data.seenTurnEndAt !== undefined
+          ? { seenTurnEndAt: Date.parse(data.seenTurnEndAt) }
+          : {}),
       };
     }
     return item;

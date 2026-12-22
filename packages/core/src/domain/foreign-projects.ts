@@ -63,17 +63,26 @@ export function forgetMachineProjects(deps: ForeignProjectsDeps, owner: string):
   for (const row of listProjectsOf(deps.db, owner)) drop(deps, row.id);
 }
 
+interface LocalLook {
+  row: ProjectRow;
+  folder: string;
+}
+
+/** The projects of this computer, read once per report. */
+function localLooks(db: Db): LocalLook[] {
+  return listProjects(db).flatMap((row) => {
+    const root = localRoot(row);
+    return root === null ? [] : [{ row, folder: baseNameAnyOs(root).toLowerCase() }];
+  });
+}
+
 /** At first sight: the colour and shape of a local project of the same folder or project name. */
 function lookOf(
-  db: Db,
+  locals: readonly LocalLook[],
   path: string,
   name: string,
 ): { color: string; paletteIndex: number | null; shape: SlimeShape } | null {
   const folder = foreignBaseName(path).toLowerCase();
-  const locals = listProjects(db).flatMap((row) => {
-    const root = localRoot(row);
-    return root === null ? [] : [{ row, folder: baseNameAnyOs(root).toLowerCase() }];
-  });
   const found =
     locals.find((local) => local.folder === folder) ??
     locals.find((local) => local.row.name.toLowerCase() === name.toLowerCase());
@@ -99,6 +108,7 @@ export function applyProjectsReport(
       if (row.root.kind === "foreign" && !reported.has(row.root.remoteId)) drop(deps, row.id);
     }
   }
+  let locals: LocalLook[] | null = null;
   for (const item of report.projects) {
     try {
       const now = deps.now();
@@ -125,7 +135,8 @@ export function applyProjectsReport(
         bus.publish(EventTypes.projectUpdated, { project: toWireProject(row) });
         continue;
       }
-      const look = lookOf(db, item.root, item.name) ?? {
+      locals ??= localLooks(db);
+      const look = lookOf(locals, item.root, item.name) ?? {
         color: item.color,
         paletteIndex: paletteIndexOf(item.color),
         shape: (SLIME_SHAPES as readonly string[]).includes(item.shape)

@@ -87,7 +87,12 @@ describe("store and migration runner", () => {
     const old = await openStore({ path: dbPath, backupDir, migrationsDir: before });
     old.exec(
       `INSERT INTO projects (id, name, root_path, color, palette_index, created_at, updated_at)
-       VALUES ('prj_1', 'shop', '/work/shop', '#FF8800', 1, 1, 1)`,
+       VALUES ('prj_1', 'shop', '/work/shop', '#FF8800', 1, 1, 1);
+       INSERT INTO sessions (session_id, provider, project_id, cwd, origin, state, state_since,
+         activity_kind, activity_since, live, holder, first_seen_at, last_activity_at, updated_at,
+         hub_title)
+       VALUES ('s1', 'claude', 'prj_1', '/work/shop', 'cli', 'idle', 1, 'idle', 1, 0, 'none',
+         1, 1, 1, 'mine')`,
     );
     old.close();
 
@@ -97,6 +102,11 @@ describe("store and migration runner", () => {
       expect(db.prepare("SELECT root_path, owner, remote_id FROM projects").all()).toEqual([
         { root_path: "/work/shop", owner: null, remote_id: null },
       ]);
+      expect(db.prepare("SELECT session_id, hub_title FROM sessions").all()).toEqual([
+        { session_id: "s1", hub_title: "mine" },
+      ]);
+      expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+      expect(db.prepare("PRAGMA integrity_check").get()).toEqual({ integrity_check: "ok" });
       const insert = db.prepare(
         `INSERT INTO projects
            (id, name, root_path, color, palette_index, created_at, updated_at, owner, remote_id)
