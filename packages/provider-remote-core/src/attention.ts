@@ -1,9 +1,11 @@
 /**
- * The open requests of a machine (FB-83 R4). They come `onDemand`: the key is the request's id
- * there, the `rev` that id with the time it opened there, so a `rev` never names other content,
- * also after a restart of this plugin. The content is read for one read or answer and kept
- * nowhere. An answer goes on as the other hub's command and is never queued; its command id is
- * made of the request and the answer, so a repeat after an unknown outcome is the same command.
+ * The open requests of a machine (FB-83 R4). They come `onDemand`: the key and the `rev` are the
+ * request's id there. A hub never puts other content under an id it gave out (its own web answers
+ * by id alone, and a request opens again under its id only with the same content), so the card
+ * here stays one card across restarts on both sides. The content is read for one read or answer
+ * and kept nowhere. An answer goes on as the other hub's command and is never queued; its command
+ * id is made of this opening of the request and the answer, so a repeat after an unknown outcome
+ * is the same command, and a request that opened again there takes a new one.
  *
  * While the machine cannot be reached its requests stay, not answerable (`machine_offline`); on
  * its return each is answerable again, or resolved as that computer says.
@@ -40,7 +42,8 @@ export const RECHECK_MS = 5000;
 /** Where a request is answered when not through this hub: a code of the manifest's texts. */
 export const ANSWER_THERE = ["phpstorm", "terminal", "background", "host"] as const;
 
-export function revOf(id: string, openedAtThere: number): string {
+/** One opening of a request: it may open again there under its id. */
+export function openingOf(id: string, openedAtThere: number): string {
   return `${id}:${openedAtThere}`;
 }
 
@@ -89,7 +92,7 @@ export function createAttention(
 ): MachineAttention {
   /** What the core holds, by key, as last told. */
   const held = new Map<string, Held>();
-  /** Requests answered from here (by `rev`), until the mirror forgets them: never sent again. */
+  /** Openings answered from here, until the mirror forgets them: not shown again. */
   const settled = new Map<string, string>();
   /** Definite refusals per answer, so that the next try of it is a new command there. */
   const attempts = new Map<string, number>();
@@ -126,8 +129,8 @@ export function createAttention(
   const show = (summary: AttentionSummary): void => {
     const sessionId = ownSessionId(summary.sessionId);
     if (sessionId === null || !sessions.delivered(sessionId)) return;
-    const rev = revOf(summary.id, openedThere(summary));
-    if (settled.get(summary.id) === rev) return;
+    const rev = summary.id;
+    if (settled.get(summary.id) === openingOf(summary.id, openedThere(summary))) return;
     const answerable = summary.answerable;
     const code =
       !answerable && ANSWER_THERE.some((where) => where === summary.answerAt)
@@ -235,25 +238,18 @@ export function createAttention(
     look();
   });
 
-  const settle = (key: string, rev: string): void => {
-    settled.set(key, rev);
+  const settle = (key: string, opening: string): void => {
+    settled.set(key, opening);
     held.delete(key);
   };
 
   return {
     async detail(args) {
       if (!isOnline(link)) throw offline();
-      // The mirror leaves out what it cannot read, so its absence there proves nothing.
-      const summary = current(args.key);
-      if (summary && revOf(summary.id, openedThere(summary)) !== args.rev) return { gone: true };
+      if (args.rev !== args.key) return { gone: true };
+      // Asked there also when the mirror lacks it: it leaves out what it cannot read.
       const found = await lookUp(args.key, DETAIL_MS);
-      // The other hub's own times, not shifted: this is the `rev` as it was made.
-      if (
-        found === null ||
-        found.summary.state !== "open" ||
-        found.detail === null ||
-        revOf(found.summary.id, Date.parse(found.summary.openedAt)) !== args.rev
-      ) {
+      if (found === null || found.summary.state !== "open" || found.detail === null) {
         return { gone: true };
       }
       return { detail: detailOfThere(found.detail) };
@@ -262,16 +258,17 @@ export function createAttention(
     async answer(args) {
       if (!isOnline(link)) return { failed: { why: CODE_OFFLINE } };
       const summary = current(args.key);
-      let rev: string;
-      if (summary) rev = revOf(summary.id, openedThere(summary));
+      let opening: string;
+      if (summary) opening = openingOf(summary.id, openedThere(summary));
       else {
         const found = await lookUp(args.key, DETAIL_MS / 2);
         if (found === null || found.summary.state !== "open") {
           return { gone: { code: "resolved_there", resolvedBy: "elsewhere" } };
         }
-        rev = revOf(found.summary.id, Date.parse(found.summary.openedAt));
+        // The other hub's own time, not shifted: as `openedThere` gives it.
+        opening = openingOf(found.summary.id, Date.parse(found.summary.openedAt));
       }
-      if (rev !== args.rev) throw new ProviderError("bad_request", "stale_rev");
+      if (args.rev !== args.key) throw new ProviderError("bad_request", "stale_rev");
       const answer = {
         behavior: args.behavior,
         ...(args.message === undefined ? {} : { message: args.message }),
@@ -279,7 +276,7 @@ export function createAttention(
         ...(args.suggestionId === undefined ? {} : { suggestionId: args.suggestionId }),
       };
       const same = createHash("sha256")
-        .update(JSON.stringify([rev, answer, Object.entries(args.answers ?? {}).sort()]))
+        .update(JSON.stringify([opening, answer, Object.entries(args.answers ?? {}).sort()]))
         .digest("hex");
       const attempt = attempts.get(same) ?? 0;
       const commandId = commandIdOf(createHash("sha256").update(`${same}:${attempt}`).digest());
@@ -297,7 +294,7 @@ export function createAttention(
         return { failed: { why: "unknown_outcome" } };
       }
       if (response.status === 200) {
-        settle(args.key, rev);
+        settle(args.key, opening);
         return {};
       }
       const body = response.body as {
@@ -308,7 +305,7 @@ export function createAttention(
       const code = errorCodeOf(response);
       const details = body.error.details;
       if (code === "already_resolved" || code === "attention_not_found") {
-        settle(args.key, rev);
+        settle(args.key, opening);
         const state = details?.state;
         // Said first: the core then keeps "answered elsewhere" and not merely "gone".
         if (state === "answered_elsewhere" || state === "answered_in_hub") {

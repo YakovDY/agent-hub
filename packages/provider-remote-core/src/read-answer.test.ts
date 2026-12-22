@@ -5,7 +5,7 @@
 import type { PluginToCore, ProviderChannel } from "@agent-hub/contract/provider/v2";
 import { EventSchemas, type OpName, OpSchemas } from "@agent-hub/contract/provider/v2";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { detailOfThere, revOf } from "./attention.ts";
+import { detailOfThere } from "./attention.ts";
 import { commandIdOf } from "./call.ts";
 import { createRemotePlugin } from "./plugin.ts";
 import { joinForeign } from "./reads.ts";
@@ -543,7 +543,7 @@ describe("requests", () => {
         toolName: "Bash",
         answerable: true,
         answerAtCode: null,
-        rev: `${ATT}:${Date.parse(AT)}`,
+        rev: ATT,
         onDemand: true,
       },
     ]);
@@ -566,16 +566,10 @@ describe("requests", () => {
     ]);
   });
 
-  it("keeps the rev under another computer's clock", async () => {
-    hub.skewMs = 3_600_000;
-    await openRequest();
-    expect(of("attention.open")[0].rev).toBe(revOf(ATT, Date.parse(AT)));
-  });
-
   it("reads the detail for that rev only, says it was cut, and keeps the title", async () => {
     await openRequest();
     hub.answer = detailRoute();
-    const rev = revOf(ATT, Date.parse(AT));
+    const rev = ATT;
     expect((await op("attention.detail", { key: ATT, rev })).value).toEqual({
       detail: {
         inputText: "rm -rf build",
@@ -589,7 +583,7 @@ describe("requests", () => {
     expect((await op("attention.detail", { key: ATT, rev: "other" })).value).toEqual({
       gone: true,
     });
-    hub.answer = detailRoute(request({ openedAt: "2026-12-22T09:59:30.000Z" }));
+    hub.answer = detailRoute(request({ state: "gone" }));
     expect((await op("attention.detail", { key: ATT, rev })).value).toEqual({ gone: true });
     hub.answer = () => apiError(503, "channel_failed");
     expect(await op("attention.detail", { key: ATT, rev })).toMatchObject({ ok: false });
@@ -598,7 +592,7 @@ describe("requests", () => {
 
   it("sends an answer as a command made of the request and the answer", async () => {
     await openRequest();
-    const rev = revOf(ATT, Date.parse(AT));
+    const rev = ATT;
     hub.answer = () => "lost";
     const args = { key: ATT, behavior: "deny", message: "no", rev };
     expect((await op("attention.answer", args)).value).toEqual({
@@ -622,9 +616,26 @@ describe("requests", () => {
     expect(commands("attention.answer").at(-1).commandId).toBe(sent[0].commandId);
   });
 
+  it("keeps one card when it opens again there, and answers that opening with a new command", async () => {
+    await openRequest();
+    clear();
+    const args = { key: ATT, behavior: "allow", rev: ATT };
+    hub.answer = () => "lost";
+    await op("attention.answer", args);
+    // The other hub restarted: the same request, opened anew under its id.
+    hub.event("attention.opened", {
+      attention: request({ openedAt: "2026-12-22T10:00:00.000Z" }),
+    });
+    await settle();
+    expect(of("attention.open")).toEqual([]);
+    await op("attention.answer", args);
+    const [first, second] = commands("attention.answer");
+    expect(second.commandId).not.toBe(first.commandId);
+  });
+
   it("makes a new command of the same answer after a definite refusal", async () => {
     await openRequest();
-    const args = { key: ATT, behavior: "allow", rev: revOf(ATT, Date.parse(AT)) };
+    const args = { key: ATT, behavior: "allow", rev: ATT };
     hub.answer = () => apiError(502, "channel_failed");
     expect((await op("attention.answer", args)).value).toEqual({
       failed: { why: "channel_failed" },
@@ -650,7 +661,7 @@ describe("requests", () => {
     const result = await op("attention.answer", {
       key: ATT,
       behavior: "allow",
-      rev: revOf(ATT, Date.parse(AT)),
+      rev: ATT,
     });
     expect(result.value).toEqual({ gone: { code: "already_resolved", resolvedBy: "elsewhere" } });
     expect(of("attention.resolved")).toEqual([{ key: ATT, by: "elsewhere" }]);
@@ -662,7 +673,7 @@ describe("requests", () => {
     const result = await op("attention.answer", {
       key: ATT,
       behavior: "allow",
-      rev: revOf(ATT, Date.parse(AT)),
+      rev: ATT,
     });
     expect(result).toMatchObject({
       ok: false,
@@ -678,7 +689,7 @@ describe("requests", () => {
   ])("an unknown outcome resolves later as %s", async (state, by) => {
     await openRequest();
     hub.answer = () => "lost";
-    await op("attention.answer", { key: ATT, behavior: "allow", rev: revOf(ATT, Date.parse(AT)) });
+    await op("attention.answer", { key: ATT, behavior: "allow", rev: ATT });
     clear();
     resolvedEvent(state, "elsewhere");
     await settle();
@@ -704,7 +715,7 @@ describe("requests", () => {
     clear();
     await back();
     expect(of("attention.open")).toMatchObject([
-      { key: ATT, answerable: true, answerAtCode: null, rev: revOf(ATT, Date.parse(AT)) },
+      { key: ATT, answerable: true, answerAtCode: null, rev: ATT },
     ]);
     expect(at("attention.open")).toBeGreaterThan(at("session.batch"));
   });
@@ -755,7 +766,7 @@ describe("requests", () => {
     await offline();
     await back();
     expect(of("attention.resolved")).toEqual([]);
-    const rev = revOf(ATT, Date.parse(AT));
+    const rev = ATT;
     expect((await op("attention.detail", { key: ATT, rev })).value).toMatchObject({
       detail: { inputText: "rm -rf build" },
     });
