@@ -275,7 +275,7 @@ describe.skipIf(process.platform === "win32")(
       );
       expect(await session(s1())).toMatchObject({ model: { value: "smart" }, effort: "high" });
       accepted(await command("sessions.stop", newCommandId(), { sessionId: s1() }));
-      await until("resting", async () => (await session(s1()))?.steer.continue === true);
+      await until("resting", async () => (await session(s1()))?.live === false);
       const result = accepted(
         await command("sessions.continue", newCommandId(), {
           sessionId: s1(),
