@@ -195,19 +195,20 @@ export function saveDraft(
   }
 }
 
-/** FB-83 R5: keeps `text` with the id of the command about to be sent with it. */
+/** FB-83 R5: keeps `text` and its files with the id of the command about to be sent. */
 export function holdDraft(
   sessionId: string,
   text: string,
   commandId: string,
   now: number = Date.now(),
   store: Store | null = defaultStore(),
+  uploads: readonly DraftUpload[] = [],
 ): void {
   if (store === null) return;
   try {
     writeDraft(
       sessionId,
-      { text, uploads: [], updatedAt: now, pending: { commandId } },
+      { text, uploads: [...uploads], updatedAt: now, pending: { commandId } },
       now,
       store,
     );

@@ -6,6 +6,7 @@
 import { UPLOAD_LIMITS } from "@agent-hub/contract";
 import { ApiError, NetworkError } from "../api/client.ts";
 import { t } from "../i18n/uk.ts";
+import { farFileText } from "./file-failure.ts";
 
 /** `expired`: a file restored from a draft that the core no longer holds (FB-79). */
 export type AttachmentStatus = "uploading" | "done" | "failed" | "expired";
@@ -157,8 +158,10 @@ export function checkFiles(
   });
 }
 
-/** What a failed upload means to the user. */
-export function uploadFailureText(error: unknown): string {
+/** What a failed upload means to the user; `machine`: the name of the computer it was for. */
+export function uploadFailureText(error: unknown, machine: string | null = null): string {
+  const far = machine === null ? null : farFileText(error, machine);
+  if (far !== null) return far;
   if (error instanceof ApiError) {
     switch (error.code) {
       case "upload_too_large":

@@ -15,10 +15,13 @@ export function OutcomeNotice({
   launch = false,
   onDrop,
   text: boxText,
+  hasFiles = false,
   onDismiss,
 }: {
   /** The box's text; once it is empty, `never` and `unknown` have nothing to be about. */
   text: string;
+  /** Files wait with the text: a message of files alone is not an emptied box. */
+  hasFiles?: boolean;
   onDismiss: () => void;
   /** Takes the pending mark off; offered in the line's menu once the wait is long. */
   onDrop: () => void;
@@ -28,7 +31,8 @@ export function OutcomeNotice({
   launch?: boolean;
 }) {
   const now = useNow(5_000);
-  const over = boxText.trim() === "" && (state?.phase === "never" || state?.phase === "unknown");
+  const over =
+    boxText.trim() === "" && !hasFiles && (state?.phase === "never" || state?.phase === "unknown");
   // biome-ignore lint/correctness/useExhaustiveDependencies: only the emptied box matters
   useEffect(() => {
     if (over) onDismiss();

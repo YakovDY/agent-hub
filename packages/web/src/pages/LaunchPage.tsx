@@ -34,8 +34,9 @@ import {
 } from "../components/AttachmentStrip.tsx";
 import { AttachmentsFailed } from "../components/attachments-model.ts";
 import { type CommandsSource, CommandTextarea } from "../components/CommandTextarea.tsx";
+import { sendFileText } from "../components/file-failure.ts";
 import { ModelEffortPicker } from "../components/ModelEffortPicker.tsx";
-import { useNoFiles } from "../components/no-files.ts";
+import { tooOldForFiles, useNoFiles } from "../components/no-files.ts";
 import { OptionField, optionInitial } from "../components/OptionField.tsx";
 import { OutcomeNotice } from "../components/OutcomeNotice.tsx";
 import { armAutoRetry } from "../components/project-models.ts";
@@ -63,7 +64,7 @@ import {
 } from "../providers/machines.ts";
 import { useProviders } from "../providers/use-providers.ts";
 import { linkTo, navigate, sessionPath } from "../router.ts";
-import { loadDraft } from "../state/drafts.ts";
+import { type DraftUpload, loadDraft } from "../state/drafts.ts";
 import { type OutcomeState, sessionIdOf } from "../state/outcomes.ts";
 import { useDraftSaver } from "../state/use-draft-saver.ts";
 import { outcomes, useOutcome } from "../state/use-outcome.ts";
@@ -425,6 +426,8 @@ export function LaunchForm({
     attachments: string[],
     provider: WebProvider,
     trustFolder: boolean,
+    /** The same files as a draft keeps them. */
+    uploads: readonly DraftUpload[],
   ) => void;
 }) {
   const [choiceId, setChoiceId] = useState(
@@ -515,18 +518,29 @@ export function LaunchForm({
   const imagesOnly = uploadsImagesOnly(provider);
   const promptId = useId();
   const agentId = useId();
-  // FB-62: files upload (staged) as soon as they are added; Send waits for them.
-  const attach = useAttachments(null);
-  const addFiles = (files: File[]) => attach.controller.add(imagesOnly ? onlyImages(files) : files);
+  // FB-62: files upload (staged) as soon as they are added; Send waits for them. FB-83 R6:
+  // those of another computer's project go there and stay with its draft.
+  const farName = tracked ? tracked.machine?.label || t("machines.unnamed") : null;
+  const [restored] = useState(() => (tracked ? loadDraft(tracked.draftKey)?.uploads : undefined));
+  const attach = useAttachments(null, restored, {
+    machine: farName,
+    projectId: tracked?.projectId,
+  });
+  const addFiles = (files: File[]) => {
+    if (!tracked?.held) attach.controller.add(imagesOnly ? onlyImages(files) : files);
+  };
   const drop = useFileDrop(addFiles, uploads);
   const [waiting, setWaiting] = useState(false);
   const [attachError, setAttachError] = useState<string | null>(null);
   const hasInput = values.prompt.trim().length > 0 || attach.items.length > 0;
   const set = (patch: Partial<LaunchFormValues>) => setValues((v) => ({ ...v, ...patch }));
+  function removeFiles() {
+    for (const item of attach.items) attach.controller.remove(item.localId);
+  }
   /** Another agent: its own fields start fresh (model, effort and options do not carry over). */
   function chooseAgent(next: LaunchChoice) {
     if (next.provider.id === shown.id) return;
-    for (const item of attach.items) attach.controller.remove(item.localId);
+    removeFiles();
     setChoiceId(next.provider.id);
     setValues((v) => ({ ...v, model: "", effort: "", options: initialOptions(next) }));
   }
@@ -583,7 +597,8 @@ export function LaunchForm({
             )
           : values.options;
         discard();
-        onSubmit({ ...values, options: sent }, ids, provider, trustFolder);
+        const kept = attach.controller.draftUploads();
+        onSubmit({ ...values, options: sent }, ids, provider, trustFolder, kept);
       },
       (failure) => {
         setWaiting(false);
@@ -605,7 +620,11 @@ export function LaunchForm({
   const pending = busy || waiting;
   const uploading = waiting || attach.items.some((item) => item.status === "uploading");
   const held = tracked?.held === true;
-  const discard = useDraftSaver(tracked?.draftKey, values.prompt, []);
+  const discard = useDraftSaver(
+    tracked?.draftKey,
+    values.prompt,
+    tracked ? attach.controller.draftUploads() : [],
+  );
   const noFiles = useNoFiles(uploads ? undefined : tracked?.machine);
   // Delivered: the text is done with, and the form must not bring the draft back.
   const delivered = tracked != null && tracked.delivered === values.prompt;
@@ -614,6 +633,7 @@ export function LaunchForm({
     if (!delivered) return;
     discard();
     set({ prompt: "" });
+    attach.controller.clear();
   }, [delivered]);
   // The options shown; with several agents on the other computer, the chosen one's.
   const options = tracked
@@ -647,6 +667,7 @@ export function LaunchForm({
         <h3 title={projectRoot ? `${projectName}\n${projectRoot}` : projectName}>
           <span className="launch-dot" aria-hidden="true" />
           {projectName}
+          {farName !== null && <span className="machine-label"> · {farName}</span>}
         </h3>
         {projectRoot && <p className="launch-root">{projectRoot}</p>}
       </header>
@@ -689,10 +710,13 @@ export function LaunchForm({
           <div className="prompt-foot">
             {uploads && (
               <AttachButton
-                disabled={busy}
+                disabled={busy || held}
                 onFiles={addFiles}
                 {...(imagesOnly ? { accept: "image/*" } : {})}
               />
+            )}
+            {!uploads && tooOldForFiles(tracked?.machine) && (
+              <AttachButton onFiles={addFiles} onRefused={noFiles.refuse} />
             )}
             <span className="prompt-hint muted small">
               {submitKeys ? t("launch.hint", { keys: submitKeys }) : t("launch.hintPhone")}
@@ -703,6 +727,8 @@ export function LaunchForm({
           <div className="attach-row">
             <AttachmentStripView
               items={attach.items}
+              machine={farName}
+              locked={held}
               onRemove={(id) => attach.controller.remove(id)}
             />
           </div>
@@ -742,13 +768,15 @@ export function LaunchForm({
               descriptor={descriptor}
               provider={provider}
               value={values.options[descriptor.id] ?? optionInitial(descriptor)}
-              onChange={(value) =>
+              onChange={(value) => {
+                const otherAgentChosen = tracked && descriptor.id === AGENT_OPTION;
+                if (otherAgentChosen) removeFiles();
                 set({
                   options: { ...values.options, [descriptor.id]: value },
-                  // As with an agent of this computer: a model does not carry over.
-                  ...(tracked && descriptor.id === AGENT_OPTION ? { model: "", effort: "" } : {}),
-                })
-              }
+                  // As with an agent of this computer: a model and files do not carry over.
+                  ...(otherAgentChosen ? { model: "", effort: "" } : {}),
+                });
+              }}
             />
           ))}
         </div>
@@ -774,6 +802,7 @@ export function LaunchForm({
             state={tracked.state}
             machine={tracked.machine}
             text={values.prompt}
+            hasFiles={attach.items.length > 0}
             onDrop={tracked.onDrop}
             onDismiss={tracked.onDismiss}
             launch
@@ -834,6 +863,8 @@ export function LaunchSkeleton() {
 /** FB-83 R5: what the launch form of a computer's project is told about its tracked launch. */
 export interface TrackedLaunch {
   draftKey: string;
+  /** FB-83 R6: the project the files are staged for, on its computer. */
+  projectId: string;
   machine: ProviderMachine | null | undefined;
   held: boolean;
   /** The prompt that was delivered: only that is cleared. */
@@ -1008,7 +1039,9 @@ export function LaunchPage({
       // Not a failure: the form asks the user (FB-95).
       setTrustDemand({ agentId });
     } else {
-      setError(launchFailureText(failure));
+      const name = machine?.status?.label;
+      const far = machine === null ? null : sendFileText(failure, name || t("machines.unnamed"));
+      setError(far ?? launchFailureText(failure));
     }
   }
 
@@ -1017,6 +1050,7 @@ export function LaunchPage({
     attachments: string[],
     provider: WebProvider,
     trustFolder: boolean,
+    uploads: readonly DraftUpload[],
   ) {
     setBusy(true);
     setError(null);
@@ -1027,8 +1061,11 @@ export function LaunchPage({
       if (draftKey === null) {
         ({ sessionId } = await session.authed((token) => launchSession(token, request)));
       } else {
-        const sent = await outcomes.send(draftKey, values.prompt, (id) =>
-          session.authed((token) => launchSession(token, request, id)),
+        const sent = await outcomes.send(
+          draftKey,
+          values.prompt,
+          (id) => session.authed((token) => launchSession(token, request, id)),
+          uploads,
         );
         if (!sent.delivered) return;
         sessionId = sent.value.sessionId;
@@ -1099,6 +1136,7 @@ export function LaunchPage({
                   ? undefined
                   : {
                       draftKey,
+                      projectId,
                       machine: machine?.status,
                       held: outcome.held,
                       delivered: outcome.state?.phase === "delivered" ? outcome.state.text : null,
@@ -1108,8 +1146,8 @@ export function LaunchPage({
                       stateLine,
                     }
               }
-              onSubmit={(values, attachments, provider, trust) =>
-                void launch(values, attachments, provider, trust)
+              onSubmit={(values, attachments, provider, trust, uploads) =>
+                void launch(values, attachments, provider, trust, uploads)
               }
             />
           );
