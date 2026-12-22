@@ -317,9 +317,14 @@ export async function executableOf(
     }
   }
   if (platform !== "darwin") return null;
-  const out = await runTool("lsof", ["-a", "-p", String(pid), "-d", "txt", "-Fn"], {
-    timeoutMs: 3000,
-  });
+  const out = await runTool(
+    // By full path: the update run may start with a PATH that has no /usr/sbin.
+    "/usr/sbin/lsof",
+    ["-a", "-p", String(pid), "-d", "txt", "-Fn"],
+    {
+      timeoutMs: 3000,
+    },
+  );
   if (!out.ok) return null;
   const line = out.stdout.split("\n").find((entry) => entry.startsWith("n/"));
   return line === undefined ? null : line.slice(1);
@@ -342,7 +347,7 @@ async function hostVersions(
   _hostsDir: string,
 ): Promise<ReadonlySet<string> | null> {
   if (process.platform === "win32") return null;
-  const listed = await runTool("ps", ["-axo", "pid=,args="], { timeoutMs: 5000 });
+  const listed = await runTool("/bin/ps", ["-axo", "pid=,args="], { timeoutMs: 5000 });
   if (!listed.ok) return null;
   const used = new Set<string>();
   const prefix = join(layout.installRoot, VERSIONS_NAME);
