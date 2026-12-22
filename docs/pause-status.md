@@ -18,7 +18,7 @@ Everything below is in `master` and runs on the user's hub; `main` equals `maste
 
 **Seen and confirmed by the user 2026-12-19:** FB-93 (the divider and the earlier part), one scrollbar in "Інструменти", no code in the reason line.
 
-**2026-12-21, evening: FB-95, FB-96 and FB-97 built, merged and running on the user's hub, not accepted yet** (in `master`, not in `main`; schema 27, the copy before it is `~/.agent-hub/backup/hub-pre-0027.db`). `npm test` 4612; the last full e2e, on FB-96/97 with FB-95 in it: gate 54/54, vitest e2e 36 files / 189. In the run for FB-95 alone one watchdog e2e got `parent_busy` instead of `daily_cap` while builds ran beside it; it passed alone and in the later full run.
+**2026-12-21, evening: FB-95, FB-96 and FB-97 built and merged (accepted 2026-12-22)** (in `master`, not in `main`; schema 27, the copy before it is `~/.agent-hub/backup/hub-pre-0027.db`). `npm test` 4612; the last full e2e, on FB-96/97 with FB-95 in it: gate 54/54, vitest e2e 36 files / 189. In the run for FB-95 alone one watchdog e2e got `parent_busy` instead of `daily_cap` while builds ran beside it; it passed alone and in the later full run.
 
 **To check (about 10 minutes):**
 1. Налаштування → Проєкти: "Вибрати теку", on the computer and on the phone; walk to a folder and register it. A path like `C:\Users\me\proj` on the Mac gets a reason in words.
@@ -28,7 +28,7 @@ Everything below is in `master` and runs on the user's hub; `main` equals `maste
 
 **Known limits:** an expired sign-in is known only after a turn fails; in a folder that is not trusted yet the launch form does not offer the project's own commands (reading them would run its hooks); network folders on Windows are not offered. The first e2e runs of FB-95 made about 5 small haiku turns on the user's account before the test profile was isolated properly.
 
-**2026-12-21 23:30: FB-98 and FB-64 built, merged and running on the user's Mac, not accepted yet.** The hub now runs from a released bundle (0.2.8 since 2026-12-22; GitHub releases v0.2.1 to v0.2.8 published; `~/.local/share/agent-hub/current`); releases are made on this Mac (`AGENTS.md`). Full verification on the joined code: `npm test` 4876, gate 54/54, vitest e2e 36 files / 189, rehearsal with a real systemd 13/13. A real update 0.2.0 to 0.2.1 on this Mac through launchd kept the live session and the data. Database copy before the move: `~/.agent-hub/backup/hub-pre-bundle-0.2.0.db`.
+**2026-12-22: FB-95, FB-96, FB-97, FB-98 and FB-64 accepted by the user.** (Built 2026-12-21.) The hub now runs from a released bundle (0.2.8 since 2026-12-22; GitHub releases v0.2.1 to v0.2.8 published; `~/.local/share/agent-hub/current`); releases are made on this Mac (`AGENTS.md`). Full verification on the joined code: `npm test` 4876, gate 54/54, vitest e2e 36 files / 189, rehearsal with a real systemd 13/13. A real update 0.2.0 to 0.2.1 on this Mac through launchd kept the live session and the data. Database copy before the move: `~/.agent-hub/backup/hub-pre-bundle-0.2.0.db`.
 
 **To check (about 10 minutes):**
 1. Settings → Оновлення on the computer and the phone: version 0.2.1, "Це остання версія" after "Перевірити".
@@ -40,7 +40,7 @@ Everything below is in `master` and runs on the user's hub; `main` equals `maste
 
 **Known limits:** a new version whose core exits at once is found after 150 s; `install.ps1` and the Windows switch have not run on Windows; publishing on GitHub needs `gh` signed in on this Mac (`brew install gh && gh auth login`).
 
-Order after it, confirmed 2026-12-21: FB-83 with FB-99, then FB-94.
+**Next, by the order confirmed 2026-12-21: FB-83 with FB-99, first stage only** (R1, R2 with the pairing from the hub's pages of FB-99, R3, R4, the label part of R7; the user answered to pause after it), then FB-94. Start only on the user's word; the prompt the user was given is in the conversation of 2026-12-22.
 
 **2026-12-21: FB-100 (command autocomplete anywhere in the message) and FB-101 (header of a chat from Історія) built, merged and accepted by the user** (`npm test` 4506, gate 54/54, vitest e2e 26 files / 125; in `master`, not in `main`).
 
