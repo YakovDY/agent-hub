@@ -190,7 +190,7 @@ describe("the launch form", () => {
 
   it("names the computer beside the project", () => {
     expect(launch(status(), pc())).toContain(
-      'Shop<span class="machine-label"> · <!-- -->Windows</span>',
+      'Shop<span class="machine-label"> · Windows</span>',
     );
   });
 
