@@ -4,13 +4,18 @@
  * (AD-125): nothing of another machine leaves towards a `core` device.
  */
 import {
+  CloseCodes,
+  COMMANDS,
   type CommandName,
   CommandNames,
   Device,
+  EVENTS,
   EventTypes,
   type Meta,
   PairResponse,
+  ROUTES,
   Snapshot,
+  SOCKET,
 } from "@agent-hub/contract";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -21,7 +26,9 @@ import {
   ROUTE_ACCESS,
   UNSERVED_COMMANDS,
 } from "../../src/api/access.ts";
+import { LARGE_BODY_LIMIT_BYTES, LARGE_BODY_PATHS } from "../../src/api/body-limits.ts";
 import { eventForCore, type Foreign, foreignFrom, snapshotForCore } from "../../src/api/depth.ts";
+import { DEFAULT_WS_TIMINGS, WS_MAX_PAYLOAD_BYTES } from "../../src/api/events-socket.ts";
 import { createTestApi, META, pairedDevice, TEST_EPOCH, type TestApi } from "../support/api.ts";
 import { DeviceClient, fetchHttp, newCommandId } from "../support/device-client.ts";
 import { authed, signedIn } from "../support/ws.ts";
@@ -211,6 +218,62 @@ describe("roles (AD-121)", () => {
     expect((await client.listDevicesRaw()).status).toBe(200);
     api.db.prepare("UPDATE devices SET role = 'core' WHERE id = ?").run(client.deviceId);
     expect((await client.listDevicesRaw()).status).toBe(403);
+  });
+});
+
+describe("the description in the contract (routes.ts)", () => {
+  it("lists every registered route and command, and no other", async () => {
+    const routes = new Set<string>();
+    const commands = new Map<string, { schema: unknown; bodyLimit: number | undefined }>();
+    const api = await createTestApi({
+      ...(PORTS as object),
+      onRoute: (method, url) => {
+        if (method !== "HEAD" && url.startsWith("/api/")) routes.add(`${method} ${url}`);
+      },
+      onCommand: (name, schema, bodyLimit) => commands.set(name, { schema, bodyLimit }),
+    });
+    const described = [
+      ...Object.keys(ROUTES),
+      ...Object.keys(COMMANDS).map((name) => `POST /api/v1/commands/${name}`),
+    ];
+    expect([...routes].sort()).toEqual(described.sort());
+    expect([...commands.keys()].sort()).toEqual(Object.keys(COMMANDS).sort());
+    for (const [name, command] of Object.entries(COMMANDS)) {
+      const registered = commands.get(name);
+      // The very schema the core parses with, so the two cannot drift apart.
+      expect([name, registered?.schema === command.body]).toEqual([name, true]);
+      const large = "largeBody" in command;
+      expect([name, LARGE_BODY_PATHS.has(`/api/v1/commands/${name}`)]).toEqual([name, large]);
+      expect([name, registered?.bodyLimit]).toEqual([
+        name,
+        large ? LARGE_BODY_LIMIT_BYTES : undefined,
+      ]);
+    }
+    await api.close();
+  });
+
+  it("says who may call as access.ts decides it", () => {
+    for (const [key, route] of Object.entries(ROUTES)) {
+      const enforced = PUBLIC_ROUTES.has(key) ? "public" : ROUTE_ACCESS[key];
+      expect([key, route.access]).toEqual([key, enforced]);
+      expect([key, route.auth]).toEqual([key, PUBLIC_ROUTES.has(key) ? "none" : "device"]);
+    }
+    for (const [name, command] of Object.entries(COMMANDS)) {
+      expect([name, command.access]).toEqual([name, COMMAND_ACCESS[name as CommandName]]);
+    }
+    expect(Object.keys(EVENTS).sort()).toEqual(Object.keys(EVENT_ACCESS).sort());
+    for (const [type, event] of Object.entries(EVENTS)) {
+      expect([type, event.access]).toEqual([type, EVENT_ACCESS[type as keyof typeof EVENTS]]);
+    }
+  });
+
+  it("states the limits and close codes of the socket as the core has them", () => {
+    const { maxSubscriptions: _, maxIncomingFrameBytes, ...timings } = SOCKET.limits;
+    expect(timings).toEqual(DEFAULT_WS_TIMINGS);
+    expect(maxIncomingFrameBytes).toBe(WS_MAX_PAYLOAD_BYTES);
+    for (const code of Object.values(CloseCodes)) {
+      expect(Object.keys(SOCKET.closeCodes)).toContain(String(code));
+    }
   });
 });
 

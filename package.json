@@ -28,6 +28,7 @@
     "test": "vitest run",
     "csp:scan": "node packages/web/scripts/csp-scan.ts",
     "contract:check": "node --conditions=development packages/contract/scripts/contract-check.ts",
+    "contract:routes": "node --conditions=development packages/contract/scripts/contract-routes.ts",
     "dev": "node scripts/dev.ts",
     "e2e": "cross-env AGENT_HUB_E2E=1 node --conditions=development e2e/src/run.ts",
     "e2e:changed": "node --conditions=development e2e/src/select.ts",

@@ -208,6 +208,7 @@ export function registerAsyncCommand<S extends z.ZodType<{ commandId: string }>>
 ): void {
   const { auth, db, log } = ctx;
   const inFlight = inFlightOf(app);
+  ctx.onCommand?.(spec.name, spec.schema, spec.bodyLimit);
   app.post(
     `/api/v1/commands/${spec.name}`,
     {
@@ -327,6 +328,7 @@ export function registerCommand<S extends z.ZodType<{ commandId: string }>>(
   spec: CommandSpec<S>,
 ): void {
   const { auth, bus, db, log } = ctx;
+  ctx.onCommand?.(spec.name, spec.schema, undefined);
   app.post(
     `/api/v1/commands/${spec.name}`,
     { onRequest: requireToken(ctx) },

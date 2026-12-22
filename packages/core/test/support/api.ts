@@ -71,6 +71,7 @@ import {
 } from "../../src/store/push.ts";
 import { projectSessionCwds } from "../../src/store/sessions.ts";
 import { claudeRoster, type ClaudeRoster as Roster } from "./claude-roster.ts";
+import { checkAnswer, checkEvent } from "./contract.ts";
 import { type Http, injectHttp } from "./device-client.ts";
 import { pluginGateway } from "./plugin-gateway.ts";
 import { FakeSend, FakeTimers } from "./push.ts";
@@ -244,6 +245,10 @@ export interface TestApiOptions {
   foreign?: NonNullable<ApiContext["foreign"]>;
   /** FB-83: called for every registered route. */
   onRoute?: NonNullable<ApiContext["onRoute"]>;
+  /** Called for every registered command with its schema and body limit. */
+  onCommand?: NonNullable<ApiContext["onCommand"]>;
+  /** The test publishes events of its own on the bus: do not compare them with the contract. */
+  syntheticEvents?: boolean;
   /** Replaces the sender-backed control port of the steer commands. */
   control?: ControlPort;
   /** FB-83 R5: the commands of another computer. */
@@ -299,6 +304,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
   const now = options.fakeClock ? () => clock.now : Date.now;
   const metrics = new Metrics({ db, log: capture, now });
   const bus = new EventBus({ epoch: TEST_EPOCH, now, onSample: metrics.onSample });
+  if (!options.syntheticEvents) bus.subscribe(checkEvent);
   const auth = new AuthState({
     db,
     bus,
@@ -686,6 +692,8 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     uploads,
     ...(options.foreign ? { foreign: options.foreign } : {}),
     ...(options.onRoute ? { onRoute: options.onRoute } : {}),
+    ...(options.onCommand ? { onCommand: options.onCommand } : {}),
+    onAnswer: checkAnswer,
     ...(options.remote ? { remote: options.remote } : {}),
     ...(options.machines ? { machines: options.machines } : {}),
     ...(options.machineProjects ? { machineProjects: options.machineProjects } : {}),
