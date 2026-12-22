@@ -188,6 +188,12 @@ describe("the launch form", () => {
       />,
     );
 
+  it("names the computer beside the project", () => {
+    expect(launch(status(), pc())).toContain(
+      'Shop<span class="machine-label"> · <!-- -->Windows</span>',
+    );
+  });
+
   it("restores its files from the draft, locked while the launch is unsettled", () => {
     holdDraft("launch:p", "привіт", "cmd_1", undefined, undefined, [FILE]);
     const html = launch(status(), pc(), true);

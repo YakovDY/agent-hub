@@ -667,6 +667,7 @@ export function LaunchForm({
         <h3 title={projectRoot ? `${projectName}\n${projectRoot}` : projectName}>
           <span className="launch-dot" aria-hidden="true" />
           {projectName}
+          {farName !== null && <span className="machine-label"> · {farName}</span>}
         </h3>
         {projectRoot && <p className="launch-root">{projectRoot}</p>}
       </header>
