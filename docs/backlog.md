@@ -106,6 +106,8 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-102 | Keyboard hints show Mac keys (⌘, ⌥) on Windows and Linux too | Web `launch.hint`, launch button tooltip, `chip.tooltip` / `SessionModelChip`; one platform helper (from `PairPage`) | From the user 2026-12-21; on the user's word |
 | FB-103 | Opening a chat shows the model's machine id ("claude-opus-5-5") in the chip; it turns into "Opus 5.5" only after a message is sent | Web `composer-chip-model.ts` (`chipView`), Claude plugin `wiring.ts` (session model display name from the models cache) | Diagnosed 2026-12-22; on the user's word |
 | FB-104 | From the Mac's hub, add a project that lives on another computer (choose the computer first) | With FB-83 R5: a computer picker in the project form, `projects.register` and the folder listing (FB-97) through the link, the `core` role's allowlist | From the user 2026-12-22, while checking the first stage; changes design section 4 ("register and remove a project on that machine"). Waits for the user's word together with R5 |
+| FB-105 | Prepare the project for the public: README with a comparison, guides where users build their own things, private data out of files and history, licence | `README.md`, `docs/`, READMEs of `packages/*` and `examples/*`, repository history | From the user 2026-12-22; tonight. The rewritten history is pushed and the repository opened only on the user's word; the licence is the user's choice |
+| FB-106 | Users can make their own variant of the meadow and other visuals for agents | Web `src/meadow` (`Meadow.tsx`, `engine.ts`, `render/renderer.ts`), appearance settings, a guide | Asked by the user 2026-12-22; answer: only by changing the web client's code today. The extension point is last in tonight's queue |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -831,3 +833,17 @@ From the user, checking the first stage of FB-83 with the PC paired: the project
 
 - **A new session on the other computer** is R5 of FB-83 (launch, messages, interrupt, stop, continue, model), not built yet.
 - **Adding a project there** is in no story: design section 4 keeps the project list with its machine ("read-only here"). To build with R5: a computer picker in the project form (shown when another computer is paired, this computer first), the folder listing of FB-97 and `projects.register` passed through the link, both on the allowlist of the `core` role there. The path is checked only on the computer that owns it; an offline computer cannot be chosen and says why. Decide while planning: the right to register folders widens what a paired hub may do, so the pairing dialog has to name it, and hubs paired before need a new consent.
+
+## FB-105 — Ready for the public (2026-12-22)
+
+From the user: a README that describes the project and its advantages over similar projects; READMEs in every part where users will build their own things, first of all a detailed guide to writing a plugin for another LLM, written for a person who does it by hand; the project ready to be opened. The repository was public for a short time on 2026-12-22 and is private again.
+
+Found in the first scan: a real screenshot with a client's name and code (`feedback/fb-77-launch-overflow.png`), clients' project names in docs, backlog and mock-ups, the author's work email in every commit, a Tailscale host name in one old revision, no licence. No keys or tokens by known patterns. Not looked at yet: the other raw screenshots, `spikes/*/out`.
+
+Order: files first, then a cleaned copy of the history prepared beside the repository (nothing pushed), a second scan of that copy, then the user's word for the push, the old branches and the releases.
+
+## FB-106 — Own visuals for agents (2026-12-22)
+
+Checked in the code 2026-12-22. In place: the meadow is one lazily loaded component; the engine takes the roster, the settings and the renderer from outside (`EngineDeps`); drawing is behind the `MeadowRenderer` interface; the state-to-animation map is one file (`model/status-map.ts`). Missing: a list of scenes to choose from, a contract for one (`Meadow.tsx` imports the hub's session, stores and API directly), art as files rather than code, a guide. A whole client of one's own is possible now through the documented API v1.
+
+To build: a `scenes` registry in the web client with one small typed contract (agents with their state, name and colour; the callbacks select, clear, nudge; mount and unmount), the meadow as the first scene through that same contract, a second very small example scene, the choice in Вигляд, a guide. Scenes are part of the build: no code is loaded from elsewhere (the CSP stays).
