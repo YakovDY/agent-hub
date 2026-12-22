@@ -1862,6 +1862,13 @@
                 "on",
                 "off"
               ]
+            },
+            "role": {
+              "type": "string",
+              "enum": [
+                "person",
+                "core"
+              ]
             }
           },
           "required": [
@@ -3931,6 +3938,13 @@
             "on",
             "off"
           ]
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "person",
+            "core"
+          ]
         }
       },
       "required": [
@@ -4006,6 +4020,13 @@
                 "on",
                 "off"
               ]
+            },
+            "role": {
+              "type": "string",
+              "enum": [
+                "person",
+                "core"
+              ]
             }
           },
           "required": [
@@ -4030,6 +4051,13 @@
       },
       "required": [
         "deviceId"
+      ]
+    },
+    "DeviceRole": {
+      "type": "string",
+      "enum": [
+        "person",
+        "core"
       ]
     },
     "DeviceUpdatedData": {
@@ -4093,6 +4121,13 @@
                 "on",
                 "off"
               ]
+            },
+            "role": {
+              "type": "string",
+              "enum": [
+                "person",
+                "core"
+              ]
             }
           },
           "required": [
@@ -4106,6 +4141,63 @@
       },
       "required": [
         "device"
+      ]
+    },
+    "DevicesAnswerPairRequest": {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string",
+          "pattern": "^cmd_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "requestId": {
+          "type": "string",
+          "pattern": "^pr_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "accept": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "commandId",
+        "requestId",
+        "accept"
+      ]
+    },
+    "DevicesAnswerPairRequestAccepted": {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "const": "accepted"
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "deviceId": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^dev_[0-9A-HJKMNP-TV-Z]{26}$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "deviceId"
+          ]
+        }
+      },
+      "required": [
+        "commandId",
+        "status",
+        "result"
       ]
     },
     "DevicesCreatePairingCode": {
@@ -4234,6 +4326,13 @@
                 "enum": [
                   "on",
                   "off"
+                ]
+              },
+              "role": {
+                "type": "string",
+                "enum": [
+                  "person",
+                  "core"
                 ]
               }
             },
@@ -4931,6 +5030,21 @@
             "string",
             "null"
           ]
+        },
+        "features": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "os": {
+          "type": "string",
+          "enum": [
+            "macos",
+            "windows",
+            "linux",
+            "wsl"
+          ]
         }
       },
       "required": [
@@ -5054,12 +5168,290 @@
             "desktop",
             "phone"
           ]
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "person",
+            "core"
+          ]
         }
       },
       "required": [
         "code",
         "name",
         "publicKey"
+      ]
+    },
+    "PairRequestAnswerResult": {
+      "type": "object",
+      "properties": {
+        "deviceId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^dev_[0-9A-HJKMNP-TV-Z]{26}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "deviceId"
+      ]
+    },
+    "PairRequestCreate": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "publicKey": {
+          "type": "object",
+          "properties": {
+            "kty": {
+              "type": "string",
+              "const": "EC"
+            },
+            "crv": {
+              "type": "string",
+              "const": "P-256"
+            },
+            "x": {
+              "type": "string"
+            },
+            "y": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kty",
+            "crv",
+            "x",
+            "y"
+          ]
+        },
+        "role": {
+          "type": "string",
+          "const": "core"
+        },
+        "commit": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        }
+      },
+      "required": [
+        "name",
+        "publicKey",
+        "role",
+        "commit"
+      ]
+    },
+    "PairRequestCreated": {
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "pattern": "^pr_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "nonce": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+        }
+      },
+      "required": [
+        "requestId",
+        "nonce",
+        "expiresAt"
+      ]
+    },
+    "PairRequestId": {
+      "type": "string",
+      "pattern": "^pr_[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "PairRequestList": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "requestId": {
+                "type": "string",
+                "pattern": "^pr_[0-9A-HJKMNP-TV-Z]{26}$"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "code": {
+                "type": "string",
+                "pattern": "^[0-9]{6}$"
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+              },
+              "expiresAt": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+              }
+            },
+            "required": [
+              "requestId",
+              "name",
+              "code",
+              "createdAt",
+              "expiresAt"
+            ]
+          }
+        }
+      },
+      "required": [
+        "items"
+      ]
+    },
+    "PairRequestProof": {
+      "type": "object",
+      "properties": {
+        "clientNonce": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        }
+      },
+      "required": [
+        "clientNonce"
+      ]
+    },
+    "PairRequestRevealed": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "accepted",
+            "declined",
+            "expired"
+          ]
+        }
+      },
+      "required": [
+        "status"
+      ]
+    },
+    "PairRequestState": {
+      "type": "string",
+      "enum": [
+        "pending",
+        "accepted",
+        "declined",
+        "expired"
+      ]
+    },
+    "PairRequestStatus": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "accepted",
+            "declined",
+            "expired"
+          ]
+        },
+        "device": {
+          "type": "object",
+          "properties": {
+            "deviceId": {
+              "type": "string",
+              "pattern": "^dev_[0-9A-HJKMNP-TV-Z]{26}$"
+            },
+            "name": {
+              "type": "string"
+            },
+            "createdAt": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+            },
+            "lastSeenAt": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "current": {
+              "type": "boolean"
+            },
+            "origin": {
+              "type": "string",
+              "enum": [
+                "local",
+                "remote"
+              ]
+            },
+            "formFactor": {
+              "type": "string",
+              "enum": [
+                "desktop",
+                "phone"
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "desk",
+                "remote",
+                "phone"
+              ]
+            },
+            "push": {
+              "type": "string",
+              "enum": [
+                "on",
+                "off"
+              ]
+            },
+            "role": {
+              "type": "string",
+              "enum": [
+                "person",
+                "core"
+              ]
+            }
+          },
+          "required": [
+            "deviceId",
+            "name",
+            "createdAt",
+            "lastSeenAt",
+            "current"
+          ]
+        }
+      },
+      "required": [
+        "status"
       ]
     },
     "PairResponse": {
@@ -5123,6 +5515,13 @@
                 "on",
                 "off"
               ]
+            },
+            "role": {
+              "type": "string",
+              "enum": [
+                "person",
+                "core"
+              ]
             }
           },
           "required": [
@@ -5157,6 +5556,41 @@
         "code",
         "expiresAt",
         "url"
+      ]
+    },
+    "PendingPairRequest": {
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "pattern": "^pr_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "code": {
+          "type": "string",
+          "pattern": "^[0-9]{6}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+        }
+      },
+      "required": [
+        "requestId",
+        "name",
+        "code",
+        "createdAt",
+        "expiresAt"
       ]
     },
     "PermissionMode": {
@@ -7477,6 +7911,152 @@
         "result"
       ]
     },
+    "RemoteAccess": {
+      "type": "object",
+      "properties": {
+        "origin": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "managed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "origin",
+        "managed"
+      ]
+    },
+    "RemoteAccessProblem": {
+      "type": "object",
+      "properties": {
+        "reason": {
+          "type": "string"
+        },
+        "fix": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "reason",
+        "fix"
+      ]
+    },
+    "RemoteDisable": {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string",
+          "pattern": "^cmd_[0-9A-HJKMNP-TV-Z]{26}$"
+        }
+      },
+      "required": [
+        "commandId"
+      ]
+    },
+    "RemoteDisableAccepted": {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "const": "accepted"
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "remote": {
+              "type": "object",
+              "properties": {
+                "origin": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "managed": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "origin",
+                "managed"
+              ]
+            }
+          },
+          "required": [
+            "remote"
+          ]
+        }
+      },
+      "required": [
+        "commandId",
+        "status",
+        "result"
+      ]
+    },
+    "RemoteEnable": {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string",
+          "pattern": "^cmd_[0-9A-HJKMNP-TV-Z]{26}$"
+        }
+      },
+      "required": [
+        "commandId"
+      ]
+    },
+    "RemoteEnableAccepted": {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "const": "accepted"
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "remote": {
+              "type": "object",
+              "properties": {
+                "origin": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "managed": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "origin",
+                "managed"
+              ]
+            }
+          },
+          "required": [
+            "remote"
+          ]
+        }
+      },
+      "required": [
+        "commandId",
+        "status",
+        "result"
+      ]
+    },
     "ResolvedBy": {
       "anyOf": [
         {
@@ -7795,6 +8375,18 @@
           ]
         },
         "unseenTurnEndAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lastTurnEndAt": {
           "anyOf": [
             {
               "type": "string",
@@ -8258,6 +8850,18 @@
               ]
             },
             "unseenTurnEndAt": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "lastTurnEndAt": {
               "anyOf": [
                 {
                   "type": "string",
@@ -9103,6 +9707,18 @@
                 }
               ]
             },
+            "lastTurnEndAt": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "toolErrorAt": {
               "anyOf": [
                 {
@@ -9641,6 +10257,18 @@
                   ]
                 },
                 "unseenTurnEndAt": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "lastTurnEndAt": {
                   "anyOf": [
                     {
                       "type": "string",
@@ -10260,6 +10888,18 @@
                   ]
                 },
                 "unseenTurnEndAt": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "lastTurnEndAt": {
                   "anyOf": [
                     {
                       "type": "string",
@@ -11121,6 +11761,18 @@
                     }
                   ]
                 },
+                "lastTurnEndAt": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "toolErrorAt": {
                   "anyOf": [
                     {
@@ -11395,6 +12047,10 @@
                 "linux",
                 "wsl"
               ]
+            },
+            "coreId": {
+              "type": "string",
+              "pattern": "^core_[0-9A-HJKMNP-TV-Z]{26}$"
             }
           },
           "required": [
@@ -11868,6 +12524,18 @@
                 ]
               },
               "unseenTurnEndAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "lastTurnEndAt": {
                 "anyOf": [
                   {
                     "type": "string",

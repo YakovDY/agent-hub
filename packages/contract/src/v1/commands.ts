@@ -2,10 +2,11 @@ import { z } from "zod";
 import { CommandId, Time } from "./common.ts";
 import { PairingCode } from "./devices.ts";
 import { ErrorBody } from "./errors.ts";
+import { PairRequestAnswerResult, PairRequestId } from "./pair-requests.ts";
 import { EffortLevel } from "./project-models.ts";
 import { Project, ProjectName, SlimeShape } from "./projects.ts";
 import { UsageSnapshot } from "./providers.ts";
-import { FormFactor, PairingTarget, PushSubscriptionIn } from "./remote.ts";
+import { FormFactor, PairingTarget, PushSubscriptionIn, RemoteAccess } from "./remote.ts";
 import { Session } from "./sessions.ts";
 import { MESSAGE_TEXT_MAX, PermissionMode, SendResult } from "./steer.ts";
 import { UpdateStatus } from "./updates.ts";
@@ -53,6 +54,9 @@ export type CommandRejected = z.infer<typeof CommandRejected>;
 export const CommandNames = {
   devicesCreatePairingCode: "devices.createPairingCode",
   devicesRevoke: "devices.revoke",
+  devicesAnswerPairRequest: "devices.answerPairRequest",
+  remoteEnable: "remote.enable",
+  remoteDisable: "remote.disable",
   pushSubscribe: "push.subscribe",
   pushUnsubscribe: "push.unsubscribe",
   pushTest: "push.test",
@@ -99,6 +103,36 @@ export const DevicesRevoke = CommandBase.extend({
 export type DevicesRevoke = z.infer<typeof DevicesRevoke>;
 export const DevicesRevokeAccepted = CommandAccepted(z.object({}));
 export type DevicesRevokeAccepted = z.infer<typeof DevicesRevokeAccepted>;
+
+/**
+ * `devices.answerPairRequest` (FB-99, a person's device): the user compared the codes. Accepting
+ * pairs the other hub with the role `core`; `deviceId` is null when declined. Rejections:
+ * `pair_request_not_found` 404 (unknown, expired or already answered), `key_already_paired` 409.
+ */
+export const DevicesAnswerPairRequest = CommandBase.extend({
+  requestId: PairRequestId,
+  accept: z.boolean(),
+});
+export type DevicesAnswerPairRequest = z.infer<typeof DevicesAnswerPairRequest>;
+export const DevicesAnswerPairRequestAccepted = CommandAccepted(PairRequestAnswerResult);
+export type DevicesAnswerPairRequestAccepted = z.infer<typeof DevicesAnswerPairRequestAccepted>;
+
+/**
+ * `remote.enable` (FB-99; a person's device, from a loopback origin only): serves the hub on a
+ * free port of this computer's Tailscale address, never Funnel, and applies it without a
+ * restart. An address that is already set is answered as it is. Rejections: `local_only` 403,
+ * `remote_unavailable` 409 with `details` a `RemoteAccessProblem`.
+ */
+export const RemoteEnable = CommandBase;
+export type RemoteEnable = z.infer<typeof RemoteEnable>;
+export const RemoteEnableAccepted = CommandAccepted(z.object({ remote: RemoteAccess }));
+export type RemoteEnableAccepted = z.infer<typeof RemoteEnableAccepted>;
+
+/** `remote.disable`: turns off the address `remote.enable` turned on; rejections as above. */
+export const RemoteDisable = CommandBase;
+export type RemoteDisable = z.infer<typeof RemoteDisable>;
+export const RemoteDisableAccepted = CommandAccepted(z.object({ remote: RemoteAccess }));
+export type RemoteDisableAccepted = z.infer<typeof RemoteDisableAccepted>;
 
 /** `push.subscribe`: stores this device's subscription, replacing any previous one (AD-75). */
 export const PushSubscribe = CommandBase.extend({

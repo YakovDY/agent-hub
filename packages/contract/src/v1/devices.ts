@@ -12,6 +12,13 @@ export const PublicKeyJwk = z.object({
 export type PublicKeyJwk = z.infer<typeof PublicKeyJwk>;
 
 /**
+ * FB-83 (AD-121): what a device may do. `person` is a browser or app of the user. `core` is
+ * another hub that shows this one's agents: an allowlist of reads and agent commands only.
+ */
+export const DeviceRole = z.enum(["person", "core"]);
+export type DeviceRole = z.infer<typeof DeviceRole>;
+
+/**
  * A paired device. `current` is true only in HTTP responses, for the calling device; it is
  * always false inside events (broadcast).
  */
@@ -29,6 +36,8 @@ export const Device = z.object({
   kind: DeviceKind.optional(),
   /** E06: `on` while the core holds a push subscription for this device (AD-75). */
   push: DevicePush.optional(),
+  /** FB-83: absent means `person` (an older core). */
+  role: DeviceRole.optional(),
 });
 export type Device = z.infer<typeof Device>;
 
@@ -51,6 +60,8 @@ export const PairRequest = z.object({
   publicKey: PublicKeyJwk,
   /** E06: the client's form factor (default `desktop`). */
   formFactor: FormFactor.optional(),
+  /** FB-83: default `person`. A client declares it itself: `core` only takes rights away. */
+  role: DeviceRole.optional(),
 });
 export type PairRequest = z.infer<typeof PairRequest>;
 

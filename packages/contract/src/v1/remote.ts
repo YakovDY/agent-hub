@@ -36,6 +36,31 @@ export function remoteHostOf(origin: string): string {
   return new URL(origin).host.toLowerCase();
 }
 
+/**
+ * FB-99: why the hub's own address could not be turned on or off. `fix` is what repairs it: a
+ * command to run or a link to open, null when there is none.
+ */
+export const RemoteAccessProblem = z.object({
+  /**
+   * Open: `cli_missing`, `not_running`, `not_signed_in`, `https_disabled`, `operator_required`,
+   * `no_free_port`, `funnel_on`, `not_managed`, `serve_failed`, `config_failed`.
+   */
+  reason: z.string(),
+  fix: z.string().nullable(),
+});
+export type RemoteAccessProblem = z.infer<typeof RemoteAccessProblem>;
+
+/**
+ * `GET /api/v1/remote` (a person's device): the hub's address for other computers. `managed`:
+ * the hub turned it on itself (`remote.enable`), so `remote.disable` can turn it off; an
+ * address the user wrote into the config is not managed.
+ */
+export const RemoteAccess = z.object({
+  origin: z.string().nullable(),
+  managed: z.boolean(),
+});
+export type RemoteAccess = z.infer<typeof RemoteAccess>;
+
 /** Where a pairing code may be redeemed (AD-72). */
 export const PairingTarget = z.enum(["local", "remote"]);
 export type PairingTarget = z.infer<typeof PairingTarget>;

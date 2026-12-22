@@ -20,6 +20,8 @@ export const EventTypes = {
   devicePaired: "device.paired",
   deviceRevoked: "device.revoked",
   deviceUpdated: "device.updated",
+  // FB-99: data `PairRequestList`, sent to a person's devices only.
+  pairRequestsChanged: "pairRequests.changed",
   projectRegistered: "project.registered",
   projectUpdated: "project.updated",
   projectRemoved: "project.removed",

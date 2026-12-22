@@ -86,6 +86,23 @@ export const ErrorCodes = {
   uploadBoundElsewhere: "upload_bound_elsewhere",
   uploadSent: "upload_sent",
   lengthRequired: "length_required",
+  // FB-83/FB-99 additions (pair-requests.ts, remote.ts).
+  /** The device's role does not allow the request (403). */
+  roleForbidden: "role_forbidden",
+  /** Allowed only from the computer itself (403). */
+  localOnly: "local_only",
+  /** No person's device was ever paired here, so nobody could confirm (409). */
+  pairingUnavailable: "pairing_unavailable",
+  /** Too many pair requests are open (429). */
+  pairRequestsFull: "pair_requests_full",
+  /** Unknown, expired or answered (404). */
+  pairRequestNotFound: "pair_request_not_found",
+  /** The nonce does not fit the request (403). */
+  pairRequestMismatch: "pair_request_mismatch",
+  /** The request was already revealed (409). */
+  pairRequestRevealed: "pair_request_revealed",
+  keyAlreadyPaired: "key_already_paired",
+  remoteUnavailable: "remote_unavailable",
 } as const;
 export type ErrorCode = (typeof ErrorCodes)[keyof typeof ErrorCodes];
 

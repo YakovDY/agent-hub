@@ -157,6 +157,11 @@ export const Session = z.object({
    */
   unseenTurnEndAt: Time.nullable().optional(),
   /**
+   * FB-83: when the main agent's latest turn ended, seen or not (null: none yet). Another hub
+   * needs it for a turn that ended while it was not connected. Absent from an older core.
+   */
+  lastTurnEndAt: Time.nullable().optional(),
+  /**
    * E05 story 5: when the main agent's latest failed tool call happened (a `PostToolUseFailure`
    * that is not an interrupt and not a subagent's). Memory only: null after a core restart and
    * for a session without one; `session.updated` carries the change. Absent from an older core:

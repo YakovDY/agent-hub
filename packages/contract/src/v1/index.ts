@@ -29,6 +29,8 @@ import {
   CommandAccepted,
   CommandBase,
   CommandRejected,
+  DevicesAnswerPairRequest,
+  DevicesAnswerPairRequestAccepted,
   DevicesCreatePairingCode,
   DevicesCreatePairingCodeAccepted,
   DevicesRevoke,
@@ -49,6 +51,10 @@ import {
   PushTestAccepted,
   PushUnsubscribe,
   PushUnsubscribeAccepted,
+  RemoteDisable,
+  RemoteDisableAccepted,
+  RemoteEnable,
+  RemoteEnableAccepted,
   SessionsContinue,
   SessionsContinueAccepted,
   SessionsInterrupt,
@@ -89,6 +95,7 @@ import {
   AuthTokenRequest,
   AuthTokenResponse,
   Device,
+  DeviceRole,
   DevicesList,
   PairingCode,
   PairRequest,
@@ -114,6 +121,18 @@ import {
 import { CoreOs, FolderEntry, FolderListing, FolderStatus } from "./folders.ts";
 import { Meta } from "./meta.ts";
 import { FreshnessRow, TrendMetrics, WeeklyMetrics } from "./metrics.ts";
+import {
+  PairRequestAnswerResult,
+  PairRequestCreate,
+  PairRequestCreated,
+  PairRequestId,
+  PairRequestList,
+  PairRequestProof,
+  PairRequestRevealed,
+  PairRequestState,
+  PairRequestStatus,
+  PendingPairRequest,
+} from "./pair-requests.ts";
 import { EffortLevel, ProjectModel, ProjectModels } from "./project-models.ts";
 import { Color, Project, ProjectId, SlimeShape } from "./projects.ts";
 import {
@@ -134,7 +153,13 @@ import {
   UsageRow,
   UsageSnapshot,
 } from "./providers.ts";
-import { PushKey, PushPayload, PushSubscriptionIn } from "./remote.ts";
+import {
+  PushKey,
+  PushPayload,
+  PushSubscriptionIn,
+  RemoteAccess,
+  RemoteAccessProblem,
+} from "./remote.ts";
 import {
   SessionCommand,
   SessionCommandKind,
@@ -240,6 +265,8 @@ export {
   type CommandName,
   CommandNames,
   CommandRejected,
+  DevicesAnswerPairRequest,
+  DevicesAnswerPairRequestAccepted,
   DevicesCreatePairingCode,
   DevicesCreatePairingCodeAccepted,
   DevicesRevoke,
@@ -261,6 +288,10 @@ export {
   PushTestAccepted,
   PushUnsubscribe,
   PushUnsubscribeAccepted,
+  RemoteDisable,
+  RemoteDisableAccepted,
+  RemoteEnable,
+  RemoteEnableAccepted,
   SessionsContinue,
   SessionsContinueAccepted,
   SessionsInterrupt,
@@ -304,6 +335,7 @@ export {
   authChallengeMessage,
   Device,
   DeviceName,
+  DeviceRole,
   DevicesList,
   PairingCode,
   PairRequest,
@@ -335,7 +367,7 @@ export {
 } from "./events.ts";
 export { CoreOs, FolderEntry, FolderListing, FolderStatus } from "./folders.ts";
 export { isIgnoredByAny, matchesIgnoredFolder } from "./ignored-folders.ts";
-export { Epoch, Meta } from "./meta.ts";
+export { CORE_LINK_FEATURE, Epoch, Meta } from "./meta.ts";
 export {
   AnswersByDay,
   AnswersByDeviceKind,
@@ -354,6 +386,20 @@ export {
   WaitsByWaitingFor,
   WeeklyMetrics,
 } from "./metrics.ts";
+export {
+  PairRequestAnswerResult,
+  PairRequestCreate,
+  PairRequestCreated,
+  PairRequestId,
+  PairRequestList,
+  PairRequestProof,
+  PairRequestRevealed,
+  PairRequestState,
+  PairRequestStatus,
+  PendingPairRequest,
+  pairRequestCode,
+  pairRequestCommit,
+} from "./pair-requests.ts";
 export { absolutePath, baseNameAnyOs, isAbsoluteAnyOs, isWindowsDrivePath } from "./paths.ts";
 export type {
   ReconcilePoll,
@@ -405,6 +451,8 @@ export {
   PushKey,
   PushPayload,
   PushSubscriptionIn,
+  RemoteAccess,
+  RemoteAccessProblem,
   RemoteOrigin,
   remoteHostOf,
   remoteOriginProblem,
@@ -701,6 +749,25 @@ export const v1Schemas = {
   UpdateState,
   UpdateStatus,
   UpdatesChangedData,
+  DeviceRole,
+  PairRequestId,
+  PairRequestCreate,
+  PairRequestCreated,
+  PairRequestState,
+  PairRequestProof,
+  PairRequestRevealed,
+  PairRequestStatus,
+  PendingPairRequest,
+  PairRequestList,
+  PairRequestAnswerResult,
+  RemoteAccess,
+  RemoteAccessProblem,
+  DevicesAnswerPairRequest,
+  DevicesAnswerPairRequestAccepted,
+  RemoteEnable,
+  RemoteEnableAccepted,
+  RemoteDisable,
+  RemoteDisableAccepted,
 };
 export { type ResolvedQuestion, resolveQuestion } from "./question-answers.ts";
 export {

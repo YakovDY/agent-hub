@@ -22,6 +22,11 @@ export const Snapshot = z.object({
     reconciledAt: Time,
     /** FB-96: absent from an older core. */
     os: CoreOs.optional(),
+    /** FB-83: `core_` + ULID, the same for the life of the database; absent from an older core. */
+    coreId: z
+      .string()
+      .regex(/^core_[0-9A-HJKMNP-TV-Z]{26}$/)
+      .optional(),
   }),
   health: Health,
   projects: z.array(Project),
