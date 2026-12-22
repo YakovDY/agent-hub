@@ -2,6 +2,7 @@ import { z } from "zod";
 import { CommandId, Time } from "./common.ts";
 import { PairingCode } from "./devices.ts";
 import { ErrorBody } from "./errors.ts";
+import { Machine, MachineId, MachineLabel, MachinePairing, MachinePairingId } from "./machines.ts";
 import { PairRequestAnswerResult, PairRequestId } from "./pair-requests.ts";
 import { EffortLevel } from "./project-models.ts";
 import { Project, ProjectName, SlimeShape } from "./projects.ts";
@@ -57,6 +58,11 @@ export const CommandNames = {
   devicesAnswerPairRequest: "devices.answerPairRequest",
   remoteEnable: "remote.enable",
   remoteDisable: "remote.disable",
+  machinesPair: "machines.pair",
+  machinesCancelPairing: "machines.cancelPairing",
+  machinesRename: "machines.rename",
+  machinesReconnect: "machines.reconnect",
+  machinesRemove: "machines.remove",
   pushSubscribe: "push.subscribe",
   pushUnsubscribe: "push.unsubscribe",
   pushTest: "push.test",
@@ -133,6 +139,48 @@ export const RemoteDisable = CommandBase;
 export type RemoteDisable = z.infer<typeof RemoteDisable>;
 export const RemoteDisableAccepted = CommandAccepted(z.object({ remote: RemoteAccess }));
 export type RemoteDisableAccepted = z.infer<typeof RemoteDisableAccepted>;
+
+/**
+ * `machines.pair` (FB-83, a person's device): connects another hub. Exactly one of `origin` (that
+ * hub shows the same code and its user confirms) or `link` (its "pair another device" link). With
+ * `origin` the answer carries `pairing`, followed through `machines.changed`; with `link` the
+ * machine is there at once. Rejections: the `machine_*` codes.
+ */
+export const MachinesPair = CommandBase.extend({
+  origin: z.string().min(1).max(512).optional(),
+  link: z.string().min(1).max(512).optional(),
+  label: MachineLabel.optional(),
+}).refine((body) => (body.origin === undefined) !== (body.link === undefined), {
+  message: "exactly one of origin or link",
+});
+export type MachinesPair = z.infer<typeof MachinesPair>;
+export const MachinesPairAccepted = CommandAccepted(
+  z.object({ machine: Machine.nullable(), pairing: MachinePairing.nullable() }),
+);
+export type MachinesPairAccepted = z.infer<typeof MachinesPairAccepted>;
+
+/** `machines.cancelPairing`: stops a pairing, or drops one that ended without a machine. */
+export const MachinesCancelPairing = CommandBase.extend({ pairingId: MachinePairingId });
+export type MachinesCancelPairing = z.infer<typeof MachinesCancelPairing>;
+export const MachinesCancelPairingAccepted = CommandAccepted(z.object({}));
+export type MachinesCancelPairingAccepted = z.infer<typeof MachinesCancelPairingAccepted>;
+
+export const MachinesRename = CommandBase.extend({ id: MachineId, label: MachineLabel });
+export type MachinesRename = z.infer<typeof MachinesRename>;
+export const MachinesRenameAccepted = CommandAccepted(z.object({ machine: Machine }));
+export type MachinesRenameAccepted = z.infer<typeof MachinesRenameAccepted>;
+
+/** `machines.reconnect`: try now; starts a link that was switched off again. */
+export const MachinesReconnect = CommandBase.extend({ id: MachineId });
+export type MachinesReconnect = z.infer<typeof MachinesReconnect>;
+export const MachinesReconnectAccepted = CommandAccepted(z.object({ machine: Machine }));
+export type MachinesReconnectAccepted = z.infer<typeof MachinesReconnectAccepted>;
+
+/** `machines.remove`. `revoked` false: revoke this hub's device on the other hub by hand. */
+export const MachinesRemove = CommandBase.extend({ id: MachineId });
+export type MachinesRemove = z.infer<typeof MachinesRemove>;
+export const MachinesRemoveAccepted = CommandAccepted(z.object({ revoked: z.boolean() }));
+export type MachinesRemoveAccepted = z.infer<typeof MachinesRemoveAccepted>;
 
 /** `push.subscribe`: stores this device's subscription, replacing any previous one (AD-75). */
 export const PushSubscribe = CommandBase.extend({

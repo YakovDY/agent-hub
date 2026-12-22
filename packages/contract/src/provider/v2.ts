@@ -15,6 +15,7 @@ import { absolutePath } from "../v1/paths.ts";
 import { EffortLevel, ProjectModels } from "../v1/project-models.ts";
 import {
   ContextCategory,
+  MachineLinkStatus,
   OptionDescriptor,
   ProviderCapabilities,
   ProviderNotice,
@@ -146,6 +147,12 @@ export const ProviderPackageMeta = z.object({
   unprefixedIds: z.boolean().optional(),
   /** Top-level config keys the plugin's options replace (AD-117). */
   legacyConfigKeys: z.array(z.string()).optional(),
+  /** FB-83: a first-party package that runs in a worker all the same. */
+  transport: z.literal("worker").optional(),
+  /** FB-83: each instance is another hub; its `link.changed` fills `ProviderInfo.machine`. */
+  machine: z.boolean().optional(),
+  /** FB-83: its projects are paths of another computer (R3). */
+  ownsProjects: z.boolean().optional(),
 });
 export type ProviderPackageMeta = z.infer<typeof ProviderPackageMeta>;
 
@@ -665,6 +672,8 @@ export const EventSchemas = {
   }),
   "usage.updated": UsageSnapshot,
   notice: ProviderNotice.extend({ active: z.boolean() }),
+  /** FB-83: accepted from a `machine` package only. */
+  "link.changed": MachineLinkStatus,
   "capabilities.changed": z.object({ capabilities: ProviderCapabilities }),
   /** Metadata only (AD-18, AD-105); JSON value at most `storageValueBytes`. */
   "storage.put": z.object({ key: z.string().min(1).max(200), value: z.unknown() }),

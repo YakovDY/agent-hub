@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { Time } from "./common.ts";
+import { CoreOs } from "./folders.ts";
 
 /**
  * FB-49 (additive): shapes the web sees about agent providers, and the ones the provider plugin
@@ -76,6 +77,36 @@ export type ProviderNotice = z.infer<typeof ProviderNotice>;
 export const ProviderState = z.enum(["starting", "on", "restarting", "off"]);
 export type ProviderState = z.infer<typeof ProviderState>;
 
+/**
+ * FB-83: the state of the link to another hub. `outdated`: that hub lacks a required feature;
+ * `main_outdated`: it needs a newer version of this one; `unpaired`: it no longer accepts our key.
+ */
+export const MachineLink = z.enum([
+  "online",
+  "connecting",
+  "offline",
+  "outdated",
+  "main_outdated",
+  "unpaired",
+]);
+export type MachineLink = z.infer<typeof MachineLink>;
+
+/** FB-83: what a link plugin reports (`link.changed`), in this hub's clock. */
+export const MachineLinkStatus = z.object({
+  link: MachineLink,
+  /** When the link got into this state; for `connecting` and `offline`, when it was lost. */
+  since: Time,
+  /** The last time the other hub was heard; null: not since this hub started. */
+  lastSeenAt: Time.nullable(),
+  version: z.string().max(64).nullable(),
+  os: CoreOs.nullable(),
+});
+export type MachineLinkStatus = z.infer<typeof MachineLinkStatus>;
+
+/** FB-83: `ProviderInfo.machine`: the provider is another hub, under the user's name for it. */
+export const ProviderMachine = MachineLinkStatus.extend({ label: z.string().min(1).max(64) });
+export type ProviderMachine = z.infer<typeof ProviderMachine>;
+
 /** `Snapshot.providers[]`: only what the web needs to decide and label (AD-111). */
 export const ProviderInfo = z.object({
   id: z.string(),
@@ -85,6 +116,8 @@ export const ProviderInfo = z.object({
   capabilities: ProviderCapabilities,
   texts: TextCatalogue,
   notices: z.array(ProviderNotice),
+  /** FB-83: present when the provider is another hub's agents; absent for a local provider. */
+  machine: ProviderMachine.optional(),
 });
 export type ProviderInfo = z.infer<typeof ProviderInfo>;
 

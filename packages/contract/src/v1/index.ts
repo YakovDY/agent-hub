@@ -35,6 +35,16 @@ import {
   DevicesCreatePairingCodeAccepted,
   DevicesRevoke,
   DevicesRevokeAccepted,
+  MachinesCancelPairing,
+  MachinesCancelPairingAccepted,
+  MachinesPair,
+  MachinesPairAccepted,
+  MachinesReconnect,
+  MachinesReconnectAccepted,
+  MachinesRemove,
+  MachinesRemoveAccepted,
+  MachinesRename,
+  MachinesRenameAccepted,
   ProjectsRegister,
   ProjectsRegisterAccepted,
   ProjectsRemove,
@@ -119,6 +129,17 @@ import {
   SessionUpdatedData,
 } from "./events.ts";
 import { CoreOs, FolderEntry, FolderListing, FolderStatus } from "./folders.ts";
+import {
+  DiscoveredHub,
+  Machine,
+  MachineDiscovery,
+  MachineId,
+  MachineLabel,
+  MachineList,
+  MachinePairing,
+  MachinePairingId,
+  MachinePairingState,
+} from "./machines.ts";
 import { Meta } from "./meta.ts";
 import { FreshnessRow, TrendMetrics, WeeklyMetrics } from "./metrics.ts";
 import {
@@ -138,10 +159,13 @@ import { Color, Project, ProjectId, SlimeShape } from "./projects.ts";
 import {
   ContextCategory,
   LaunchCandidate,
+  MachineLink,
+  MachineLinkStatus,
   OptionDescriptor,
   ProjectLaunch,
   ProviderCapabilities,
   ProviderInfo,
+  ProviderMachine,
   ProviderNotice,
   ProviderState,
   ProviderUpdatedData,
@@ -271,6 +295,16 @@ export {
   DevicesCreatePairingCodeAccepted,
   DevicesRevoke,
   DevicesRevokeAccepted,
+  MachinesCancelPairing,
+  MachinesCancelPairingAccepted,
+  MachinesPair,
+  MachinesPairAccepted,
+  MachinesReconnect,
+  MachinesReconnectAccepted,
+  MachinesRemove,
+  MachinesRemoveAccepted,
+  MachinesRename,
+  MachinesRenameAccepted,
   MessageAttachments,
   ProjectsRegister,
   ProjectsRegisterAccepted,
@@ -367,6 +401,17 @@ export {
 } from "./events.ts";
 export { CoreOs, FolderEntry, FolderListing, FolderStatus } from "./folders.ts";
 export { isIgnoredByAny, matchesIgnoredFolder } from "./ignored-folders.ts";
+export {
+  DiscoveredHub,
+  Machine,
+  MachineDiscovery,
+  MachineId,
+  MachineLabel,
+  MachineList,
+  MachinePairing,
+  MachinePairingId,
+  MachinePairingState,
+} from "./machines.ts";
 export { CORE_LINK_FEATURE, Epoch, Meta } from "./meta.ts";
 export {
   AnswersByDay,
@@ -425,11 +470,14 @@ export {
 export {
   ContextCategory,
   LaunchCandidate,
+  MachineLink,
+  MachineLinkStatus,
   OptionDescriptor,
   PROVIDER_TEXT_MAX,
   ProjectLaunch,
   ProviderCapabilities,
   ProviderInfo,
+  ProviderMachine,
   ProviderNotice,
   ProviderState,
   ProviderUpdatedData,
@@ -768,6 +816,28 @@ export const v1Schemas = {
   RemoteEnableAccepted,
   RemoteDisable,
   RemoteDisableAccepted,
+  MachineLink,
+  MachineLinkStatus,
+  ProviderMachine,
+  MachineId,
+  MachineLabel,
+  Machine,
+  MachinePairingId,
+  MachinePairingState,
+  MachinePairing,
+  MachineList,
+  DiscoveredHub,
+  MachineDiscovery,
+  MachinesPair,
+  MachinesPairAccepted,
+  MachinesCancelPairing,
+  MachinesCancelPairingAccepted,
+  MachinesRename,
+  MachinesRenameAccepted,
+  MachinesReconnect,
+  MachinesReconnectAccepted,
+  MachinesRemove,
+  MachinesRemoveAccepted,
 };
 export { type ResolvedQuestion, resolveQuestion } from "./question-answers.ts";
 export {
