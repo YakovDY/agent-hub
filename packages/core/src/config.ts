@@ -33,6 +33,8 @@ const UpdatesConfig = z.object({
   auto: z.boolean().default(true),
   /** An address (https) or a folder holding `manifest.json`, `manifest.sig` and the bundles. */
   source: z.string().min(1).max(2048).default(UPDATE_SOURCE),
+  /** FB-105: the registry of the package a release leaves out (default: npm's). */
+  npmRegistry: z.string().min(1).max(2048).optional(),
 });
 
 /** FB-49 (AD-117): a provider is an absolute module path or a package name. */

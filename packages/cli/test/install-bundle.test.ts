@@ -177,6 +177,8 @@ suite("agent-hub from a bundle", { timeout: 180_000 }, () => {
     // Something of the user's in versions/ is not ours: it and its folder stay.
     mkdirSync(join(installRoot, "versions", "mine"));
     writeFileSync(join(installRoot, "versions", "mine", "keep.txt"), "x");
+    mkdirSync(join(installRoot, "npm"));
+    writeFileSync(join(installRoot, "npm", "claude-agent-sdk-0.3.333.tgz"), "x");
     const unplan = await cli(bundleCtx, ["uninstall"]);
     expect(unplan.text).toContain(`Bundle version: ${bundle.dir} (remove)`);
     expect(unplan.text).not.toContain(join(installRoot, "versions", "mine"));
@@ -189,6 +191,7 @@ suite("agent-hub from a bundle", { timeout: 180_000 }, () => {
     expect(existsSync(bundle.dir)).toBe(false);
     expect(existsSync(other.dir)).toBe(false);
     expect(existsSync(join(installRoot, "versions", "mine", "keep.txt"))).toBe(true);
+    expect(existsSync(join(installRoot, "npm"))).toBe(false);
     expect(() => lstatSync(current)).toThrow();
   });
 

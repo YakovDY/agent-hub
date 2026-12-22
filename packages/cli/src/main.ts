@@ -19,6 +19,7 @@ import { uninstallCommand } from "./commands/uninstall.ts";
 import { updateCommand } from "./commands/update.ts";
 import { updateRunCommand } from "./commands/update-run.ts";
 import { defaultInstallContext, type InstallContext } from "./install/context.ts";
+import { PROXY_COMMANDS, useTerminalProxy } from "./install/proxy.ts";
 import { Exit, type Io, processIo } from "./io.ts";
 
 const USAGE = `Usage: agent-hub <command>
@@ -75,5 +76,6 @@ export async function run(
 }
 
 if (import.meta.main) {
+  if (PROXY_COMMANDS.includes(process.argv[2] ?? "")) useTerminalProxy();
   process.exitCode = await run(process.argv.slice(2));
 }

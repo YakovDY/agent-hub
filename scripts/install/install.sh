@@ -64,6 +64,14 @@ main() {
   fi
   MADE_ROOT=""
   check_node "$TARGET/node/bin/node"
+  # The package the release leaves out, when it lies beside the release; setup checks its hash.
+  if [ -n "$FROM" ]; then
+    for file in "$FROM"/claude-agent-sdk-[0-9]*.tgz; do
+      [ -f "$file" ] || continue
+      mkdir -p "$ROOT/npm"
+      cp "$file" "$ROOT/npm/"
+    done
+  fi
 
   NODE=$TARGET/node/bin/node
   CLI=$TARGET/node_modules/@agent-hub/cli/bin/agent-hub.mjs

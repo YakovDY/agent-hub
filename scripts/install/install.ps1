@@ -160,6 +160,15 @@ Supported: Windows x64 (macOS and Linux have install.sh).
     }
     $madeRoot = $false
     if (-not (Test-Path -LiteralPath $cli)) { throw "$target is incomplete; remove it and run this again" }
+    # The package the release leaves out, when it lies beside the release; setup checks its hash.
+    if ($From) {
+      $given = @(Get-ChildItem -LiteralPath $From -File -Filter "claude-agent-sdk-*.tgz" | Where-Object { $_.Name -match '^claude-agent-sdk-[0-9]' })
+      if ($given.Count -gt 0) {
+        $npm = Join-Path $root "npm"
+        New-Item -ItemType Directory -Force -Path $npm | Out-Null
+        foreach ($file in $given) { Copy-Item -LiteralPath $file.FullName -Destination $npm -Force }
+      }
+    }
 
     if ([Console]::IsInputRedirected -and -not $Yes) {
       throw "no terminal to ask questions in. Run this from a PowerShell window, or add -Yes"

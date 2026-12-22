@@ -5,11 +5,14 @@
  * dependencies beside them. Test shortcut: each dependency is a link to the checkout's copy and
  * `node` links to the running one. The helper copies only what the product reads at run time.
  */
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   cpSync,
   existsSync,
   mkdirSync,
   readdirSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -91,6 +94,45 @@ export function assembleBundle(
     contextFile: join(modules, "@agent-hub", "cli", "dist", "install", "context.js"),
   };
 }
+
+const SDK_PIN = "0.3.333";
+export const SDK_FILE = `claude-agent-sdk-${SDK_PIN}.tgz`;
+
+/**
+ * FB-105: makes the bundle one without the Agent SDK: the pin in `bundle.json`, and the package's
+ * file (a small stand-in) written to `into`. The `@anthropic-ai` scope becomes a real folder
+ * first: it is a link into the checkout, where nothing may be written.
+ */
+export function leaveOutSdk(bundle: AssembledBundle, into: string): void {
+  const scope = join(bundle.dir, "node_modules", "@anthropic-ai");
+  rmSync(scope, { force: true });
+  mkdirSync(scope);
+  const source = join(REPO_ROOT, "node_modules", "@anthropic-ai");
+  for (const entry of readdirSync(source)) {
+    if (entry.startsWith("claude-agent-sdk") || entry.startsWith(".")) continue;
+    symlinkSync(join(source, entry), join(scope, entry));
+  }
+  const packed = join(into, ".pack");
+  mkdirSync(join(packed, "package"), { recursive: true });
+  const name = "@anthropic-ai/claude-agent-sdk";
+  writeFileSync(
+    join(packed, "package", "package.json"),
+    JSON.stringify({ name, version: SDK_PIN }),
+  );
+  const file = join(into, SDK_FILE);
+  execFileSync("tar", ["--format", "ustar", "-czf", file, "-C", packed, "package/package.json"], {
+    env: { ...process.env, COPYFILE_DISABLE: "1" },
+  });
+  rmSync(packed, { recursive: true });
+  const integrity = `sha512-${createHash("sha512").update(readFileSync(file)).digest("base64")}`;
+  const path = join(bundle.dir, "bundle.json");
+  const json = JSON.parse(readFileSync(path, "utf8"));
+  writeFileSync(path, JSON.stringify({ ...json, npm: [{ name, version: SDK_PIN, integrity }] }));
+}
+
+/** Whether the bundle holds the package. */
+export const hasSdk = (dir: string): boolean =>
+  existsSync(join(dir, "node_modules", "@anthropic-ai", "claude-agent-sdk", "package.json"));
 
 export function bundleLayout(bundle: AssembledBundle): Layout {
   const layout = detectLayout(bundle.contextFile);

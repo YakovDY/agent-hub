@@ -4,7 +4,14 @@
  * back after a "no" or a failure, and the browser (a recorder; never a real one).
  */
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer as createHttpServer, type Server } from "node:http";
 import { join } from "node:path";
 import { readCurrent } from "@agent-hub/platform/layout";
@@ -26,7 +33,10 @@ import {
   assembleBundle,
   builtForBundle,
   bundleContext,
+  hasSdk,
+  leaveOutSdk,
   removeBundles,
+  SDK_FILE,
 } from "./bundle-support.ts";
 import {
   createTempHome,
@@ -340,5 +350,40 @@ suite("agent-hub setup", { timeout: 180_000 }, () => {
   it("refuses an unknown option", async () => {
     const result = await setup(["--now"]);
     expect(result.code).toBe(2);
+  });
+
+  it("FB-105: fetches the missing SDK before the sign-in check; without it nothing changes", async () => {
+    const from = join(t.root, "sdk");
+    mkdirSync(from);
+    leaveOutSdk(bundle, from);
+    let seen: boolean | null = null;
+    const context: InstallContext = {
+      ...ctx,
+      env: { ...ctx.env, AGENT_HUB_NPM_REGISTRY: "http://127.0.0.1:1" },
+      setupInputs: {
+        claude: {
+          signedOutCheck: async () => {
+            seen = hasSdk(bundle.dir);
+            return false;
+          },
+        },
+      },
+    };
+    const before = tree(t.home);
+    const failed = await setup(["--yes"], fakeIo(), context);
+    expect(failed.code).toBe(1);
+    expect(failed.text).toContain("nothing changed");
+    expect(failed.text).toContain(join(installRoot, "npm", SDK_FILE));
+    expect(seen).toBeNull();
+    expect(currentVersion()).toBeNull();
+    expect(tree(t.home)).toEqual(before);
+
+    mkdirSync(join(installRoot, "npm"));
+    copyFileSync(join(from, SDK_FILE), join(installRoot, "npm", SDK_FILE));
+    await startHubCore();
+    const done = await setup(["--yes"], fakeIo(), context);
+    expect(done.code, done.text).toBe(0);
+    expect(done.text).toContain("Anthropic's terms");
+    expect(seen).toBe(true);
   });
 });

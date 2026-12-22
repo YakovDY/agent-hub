@@ -1013,7 +1013,7 @@ async function boot(): Promise<Running> {
     config: config.updates,
     platform: `${process.platform}-${process.arch}`,
     source: bundle
-      ? fetchSource(bundle.installRoot)
+      ? fetchSource(bundle.installRoot, config.updates.npmRegistry)
       : {
           fetchManifest: () => Promise.reject(new Error("off")),
           fetchBundle: () => Promise.resolve(),

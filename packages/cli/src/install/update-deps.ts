@@ -27,7 +27,9 @@ import {
   VERSIONS_NAME,
 } from "@agent-hub/platform/layout";
 import { identify, isAlive, startTimeOf } from "@agent-hub/platform/lifecycle";
+import { completeVersion, npmWayOut, pruneNpmFiles } from "@agent-hub/platform/npm-package";
 import { runTool, type ToolResult } from "@agent-hub/platform/service";
+import { npmOptionsOf, UpdateFetchError } from "@agent-hub/platform/update-fetch";
 import { DEFAULT_RUN_TIMES, type RunDeps, type RunOptions } from "@agent-hub/platform/update-run";
 import {
   copyStore,
@@ -44,6 +46,7 @@ import {
 import { type InstallContext, installPaths, readInstallConfig } from "./context.ts";
 import { readManifest } from "./manifest.ts";
 import { fetchMeta } from "./preflight.ts";
+import { sdkFetchOptions } from "./sdk.ts";
 import { buildService } from "./service.ts";
 
 /** The CLI of a version folder: `agent-hub.mjs`, run by that folder's own node. */
@@ -136,6 +139,15 @@ export async function checkStoreOf(
   return { code: typeof parsed.code === "string" ? parsed.code : "migration" };
 }
 
+/** What the page of 0.3.x, which may have started the run, has words for. */
+const OLD_CODES: Partial<Record<string, string>> = {
+  npm_network: "network",
+  npm_not_found: "not_found",
+  npm_hash: "hash",
+  space: "space",
+  unpack: "unpack",
+};
+
 /** Free space the run wants beyond the new version itself: two copies of the store and some room. */
 const ROOM_BYTES = 50 * 1024 * 1024;
 
@@ -187,6 +199,15 @@ export async function buildRunDeps(ctx: InstallContext): Promise<RunDeps> {
     return true;
   };
 
+  const log = (line: string): void => {
+    try {
+      mkdirSync(paths.logsDir, { recursive: true, mode: 0o700 });
+      appendFileSync(logFile, `${now().toISOString()} ${line}\n`, { mode: 0o600 });
+    } catch {
+      // a log that cannot be written never stops a run
+    }
+  };
+
   const run = (command: string, args: string[], timeoutMs: number) =>
     runWithEnv(configCtx, command, args, timeoutMs);
 
@@ -207,6 +228,20 @@ export async function buildRunDeps(ctx: InstallContext): Promise<RunDeps> {
         if (!listVersions(root).includes(version)) return "files";
         const started = await run(versionCommand(layout, version).node, ["--version"], 10_000);
         if (!started.ok) return "node";
+      }
+      // FB-105: both get the package their release leaves out, while the core still runs. A
+      // version 0.3.x downloaded gets it here.
+      for (const version of [to, back]) {
+        try {
+          const options = sdkFetchOptions(ctx, paths);
+          await completeVersion(versionCommand(layout, version).dir, npmOptionsOf(options));
+        } catch (error) {
+          const way = npmWayOut(error, "agent-hub update").trim();
+          log(
+            `package of ${version}: ${error instanceof Error ? error.message : String(error)} ${way}`,
+          );
+          return (error instanceof UpdateFetchError && OLD_CODES[error.code]) || "prepare";
+        }
       }
       try {
         const stats = statfsSync(paths.stateDir);
@@ -269,14 +304,7 @@ export async function buildRunDeps(ctx: InstallContext): Promise<RunDeps> {
     prune(keep) {
       return pruneVersions(ctx, layout, paths.hostsDir, keep, parts.hostVersions);
     },
-    log(line) {
-      try {
-        mkdirSync(paths.logsDir, { recursive: true, mode: 0o700 });
-        appendFileSync(logFile, `${now().toISOString()} ${line}\n`, { mode: 0o600 });
-      } catch {
-        // a log that cannot be written never stops a run
-      }
-    },
+    log,
   };
   return deps;
 }
@@ -298,6 +326,7 @@ async function pruneVersions(
     if (keep.includes(version) || used.has(version)) continue;
     rmSync(join(layout.installRoot, VERSIONS_NAME, version), { recursive: true, force: true });
   }
+  pruneNpmFiles(layout.installRoot);
 }
 
 /**
