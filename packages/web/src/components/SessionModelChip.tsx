@@ -157,7 +157,8 @@ export function SessionModelChip({
   const resting = !session.steer.message;
   const { listing, retry, retryQuietly } = useModelList(
     session.projectId,
-    mode === "full" || mode === "model",
+    // A read-only chip needs the list too: it names the model (FB-103).
+    mode !== "hidden",
     loadModels,
     requestProviderId(provider),
   );

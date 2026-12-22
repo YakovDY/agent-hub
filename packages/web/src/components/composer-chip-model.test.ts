@@ -266,3 +266,39 @@ describe("performSwitch", () => {
     expect(out).toEqual({ ok: false, message: "Не вдалося змінити модель (network)" });
   });
 });
+
+// FB-103: a resting session after a core restart carries the id as its name.
+describe("the session model's name", () => {
+  const cold = (id: string) => ({ model: { value: id, displayName: id }, effort: null });
+  const view = (id: string, models = MODELS, listReady = true) =>
+    chipView(models, { model: "", effort: "" }, cold(id), false, listReady).name;
+
+  it("comes from the list once it is loaded", () => {
+    expect(view("claude-opus-5-5")).toBe("Opus 5.5");
+    expect(view("claude-sonnet-5-5-20261201")).toBe("Sonnet 5.5");
+    expect(view("claude-opus-5-5[1m]")).toBe("Opus 5.5");
+  });
+
+  it("stays as the session has it while the list loads or after it failed", () => {
+    const empty: ProjectModels = { ...MODELS, source: "none", models: [] };
+    expect(view("claude-opus-5-5", empty, false)).toBe("claude-opus-5-5");
+    const known = { model: { value: "claude-opus-5-5", displayName: "Opus 5.5" }, effort: null };
+    expect(chipView(empty, { model: "", effort: "" }, known, false, false).name).toBe("Opus 5.5");
+  });
+
+  it("keeps an id the list does not know, another version of an alias included", () => {
+    expect(view("mystery-1")).toBe("mystery-1");
+    expect(view("claude-opus-4-1-20250805")).toBe("claude-opus-4-1-20250805");
+    expect(modelName(MODELS, "claude-opus-4-1")).toBe("claude-opus-4-1");
+  });
+
+  it("does not read a context size in a name as a version", () => {
+    const long: ProjectModels = {
+      ...MODELS,
+      models: [
+        { value: "opus", displayName: "Opus (1M context)", isDefault: true, effortLevels: [] },
+      ],
+    };
+    expect(view("claude-opus-5-5", long)).toBe("Opus (1M context)");
+  });
+});
