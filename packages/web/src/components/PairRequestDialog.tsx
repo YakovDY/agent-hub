@@ -1,4 +1,4 @@
-import type { PendingPairRequest } from "@agent-hub/contract";
+import type { PendingPairRequest, PendingRightsRequest } from "@agent-hub/contract";
 import { type KeyboardEvent, useEffect, useId, useState } from "react";
 import { useRoster, useSession } from "../app-state.ts";
 import { t } from "../i18n/uk.ts";
@@ -57,7 +57,55 @@ export function PairRequestView({
       </p>
       <p>{t("pairRequest.compare")}</p>
       <CodeDigits code={request.code} />
-      <p className="muted small">{t("pairRequest.what")}</p>
+      <p className="muted small">
+        {t(request.rights?.includes("projects") ? "pairRequest.whatProjects" : "pairRequest.what")}
+      </p>
+      <AnswerButtons armed={armed} failed={failed} onAnswer={onAnswer} />
+      {waiting > 0 && <p className="muted small">{t("pairRequest.more", { n: waiting })}</p>}
+    </>
+  );
+}
+
+/** FB-104: a hub that is already paired asks for one more right. */
+export function RightsRequestView({
+  request,
+  armed,
+  failed,
+  titleId,
+  onAnswer,
+}: {
+  request: PendingRightsRequest;
+  armed: boolean;
+  failed: boolean;
+  titleId: string;
+  onAnswer: (accept: boolean) => void;
+}) {
+  return (
+    <>
+      <h2 id={titleId} className="hub-modal-title" tabIndex={-1}>
+        {t("rightsRequest.title")}
+      </h2>
+      {/* The other hub's name is its own words: its direction is isolated (U+2068, U+2069). */}
+      <p className="rights-who">
+        {t("rightsRequest.what", { name: `\u2068${request.name}\u2069` })}
+      </p>
+      <AnswerButtons armed={armed} failed={failed} onAnswer={onAnswer} />
+    </>
+  );
+}
+
+/** Dead until armed, never taken by Enter. */
+function AnswerButtons({
+  armed,
+  failed,
+  onAnswer,
+}: {
+  armed: boolean;
+  failed: boolean;
+  onAnswer: (accept: boolean) => void;
+}) {
+  return (
+    <>
       {failed && (
         <p className="error small" role="alert">
           {t("pairRequest.failed")}
@@ -82,13 +130,12 @@ export function PairRequestView({
           {t("pairRequest.allow")}
         </button>
       </div>
-      {waiting > 0 && <p className="muted small">{t("pairRequest.more", { n: waiting })}</p>}
     </>
   );
 }
 
-function PairRequestModal({ request, waiting }: { request: PendingPairRequest; waiting: number }) {
-  const titleId = useId();
+/** The arming delay and the state of one answer. */
+function useAnswer(send: (accept: boolean) => Promise<void>) {
   const [armed, setArmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -101,18 +148,44 @@ function PairRequestModal({ request, waiting }: { request: PendingPairRequest; w
   function answer(accept: boolean) {
     setBusy(true);
     setFailed(false);
-    pairRequestsStore.answer(request.requestId, accept).catch(() => {
+    send(accept).catch(() => {
       setFailed(true);
       setBusy(false);
     });
   }
 
+  return { armed: armed && !busy, failed, answer };
+}
+
+function PairRequestModal({ request, waiting }: { request: PendingPairRequest; waiting: number }) {
+  const titleId = useId();
+  const { armed, failed, answer } = useAnswer((accept) =>
+    pairRequestsStore.answer(request.requestId, accept),
+  );
   return (
     <Modal labelledBy={titleId} className="pair-request" initialFocus="h2">
       <PairRequestView
         request={request}
         waiting={waiting}
-        armed={armed && !busy}
+        armed={armed}
+        failed={failed}
+        titleId={titleId}
+        onAnswer={answer}
+      />
+    </Modal>
+  );
+}
+
+function RightsRequestModal({ request }: { request: PendingRightsRequest }) {
+  const titleId = useId();
+  const { armed, failed, answer } = useAnswer((accept) =>
+    pairRequestsStore.answerRights(request, accept),
+  );
+  return (
+    <Modal labelledBy={titleId} className="pair-request" initialFocus="h2">
+      <RightsRequestView
+        request={request}
+        armed={armed}
         failed={failed}
         titleId={titleId}
         onAnswer={answer}
@@ -122,20 +195,27 @@ function PairRequestModal({ request, waiting }: { request: PendingPairRequest; w
 }
 
 /**
- * FB-99: on every page of a signed-in device, another hub's request to connect. One at a time,
- * the oldest first; it leaves by itself when the core no longer lists the request (answered
- * elsewhere, or run out).
+ * FB-99/FB-104: on every page of a signed-in device, another hub's request to connect, or a paired
+ * one's request for a right. One at a time, pairing first, the oldest first; it leaves by itself
+ * when the core no longer lists the request (answered elsewhere, or run out).
  */
 export function PairRequestDialog() {
   const signedIn = useSession().status === "ready";
   const { epoch } = useRoster();
-  const { items } = usePairRequests();
+  const { items, rights } = usePairRequests();
   // Read at sign-in and again after a core restart or a resync.
   useEffect(() => {
     if (!signedIn) stopPairRequests();
     else if (epoch !== null) loadPairRequests();
   }, [signedIn, epoch]);
+  if (!signedIn) return null;
   const request = items[0];
-  if (!signedIn || request === undefined) return null;
-  return <PairRequestModal key={request.requestId} request={request} waiting={items.length - 1} />;
+  if (request !== undefined) {
+    return (
+      <PairRequestModal key={request.requestId} request={request} waiting={items.length - 1} />
+    );
+  }
+  const asked = rights[0];
+  if (asked === undefined) return null;
+  return <RightsRequestModal key={`${asked.deviceId} ${asked.createdAt}`} request={asked} />;
 }

@@ -2062,3 +2062,11 @@ Windows' `tar.exe` (libarchive) failed on the one non-ASCII name in the win32 zi
 - A plugin may open a request without its content (`onDemand` with `rev`). The core asks `attention.detail` for each read and each answer and keeps, stores and logs none of it, so another machine's content never reaches this disk (AD-123). The read is the only await before an answer's claim, and every check runs again after it. A detail that does not come refuses the answer with 503, a deny too.
 - A plugin whose agent has its own watchdog declares `subagents.reported` and sends verdicts (`subagent.report`). The core holds them in memory beside the two clocked watchdogs and never clocks, auto-asks, logs or counts them: a second clock would ask every silent subagent twice.
 - Both are additive to provider API v2 and API v1; no migration.
+
+## 2026-12-22: FB-104, projects of another computer (FB-83 R5, story S3)
+
+- **A right beyond the role.** `devices.rights` (migration 0031) holds `projects`: folders and `projects.register` for a `core` device (`core:projects` in `api/access.ts`), read from the store on every request. Only a person on that hub grants it: with a new pairing by code, or by answering `devices.requestRights`. A pairing by link never carries it.
+- **Added to the contract beyond the plan.** `machines.requestRights` (the plan had no command for A's page to ask); `MachineLinkStatus.features` (so the picker can disable an older hub); `devices.answerPairRequest.rights`, which echoes what the dialog named: only that is granted, so a page that does not show the right grants none.
+- **A refused request** cannot be put on the screen again for 60 s (`rate_limited`).
+- **Paths of another computer** go from the request to the link plugin as strings (`domain/machine-projects.ts`); they are never logged or given to a file call.
+

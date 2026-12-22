@@ -37,6 +37,11 @@ export interface ForwardHandle {
   resend(sessionIds: readonly string[]): void;
   /** `session.seen`: the user saw a turn end here. */
   seen(sessionId: string, turnEndAt: string): void;
+  /**
+   * Reports one project at once, so the core has it before the op that made it answers
+   * (FB-104). False when the protocol cannot carry it.
+   */
+  adoptProject(project: Project): boolean;
   /** Whether the core was last told of this session as a live one. */
   delivered(sessionId: string): boolean;
   /**
@@ -422,6 +427,14 @@ export function createForwarder(options: ForwardOptions = {}): Forwarder {
             },
           })
           .catch(() => {});
+      },
+      adoptProject(project) {
+        link.adoptProject(project);
+        // Not complete: it says nothing about the others.
+        const report = reportOf([project], false);
+        if (report.projects.length === 0) return false;
+        ctx.emit("projects.report", report);
+        return true;
       },
       delivered: (sessionId) => liveThere.has(sessionId),
       onLive(listener) {

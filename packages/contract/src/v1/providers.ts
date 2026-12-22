@@ -108,6 +108,8 @@ export const MachineLinkStatus = z.object({
   lastSeenAt: Time.nullable(),
   version: z.string().max(64).nullable(),
   os: CoreOs.nullable(),
+  /** FB-104: what the other core says it can do (`Meta.features`); absent: not known. */
+  features: z.array(z.string().max(64)).max(32).optional(),
 });
 export type MachineLinkStatus = z.infer<typeof MachineLinkStatus>;
 

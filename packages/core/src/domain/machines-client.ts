@@ -214,7 +214,14 @@ export class HubClient {
     clientNonce: string,
   ): Promise<{ requestId: string; nonceCommit: string }> {
     const created = await this.call(origin, "/api/v1/pair/requests", {
-      body: { name, publicKey, role: "core", commit: await pairRequestCommit(clientNonce) },
+      body: {
+        name,
+        publicKey,
+        role: "core",
+        commit: await pairRequestCommit(clientNonce),
+        // FB-104: the other hub's dialog names it; an older hub ignores it and grants none.
+        rights: ["projects"],
+      },
     });
     if (created.status === 404) {
       throw new MachineError(ErrorCodes.machineOutdated, 409, "Update the other hub.");

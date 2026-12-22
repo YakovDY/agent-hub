@@ -66,6 +66,7 @@ export const CommandNames = {
   machinesReconnect: "machines.reconnect",
   machinesRemove: "machines.remove",
   machinesRegisterProject: "machines.registerProject",
+  machinesRequestRights: "machines.requestRights",
   pushSubscribe: "push.subscribe",
   pushUnsubscribe: "push.unsubscribe",
   pushTest: "push.test",
@@ -142,6 +143,11 @@ export type DevicesSetRightsAccepted = z.infer<typeof DevicesSetRightsAccepted>;
 export const DevicesAnswerPairRequest = CommandBase.extend({
   requestId: PairRequestId,
   accept: z.boolean(),
+  /**
+   * FB-104: the rights the dialog that was answered named. Only these of the asked ones are
+   * granted, so a page that does not show them grants none.
+   */
+  rights: DeviceRights.optional(),
 });
 export type DevicesAnswerPairRequest = z.infer<typeof DevicesAnswerPairRequest>;
 export const DevicesAnswerPairRequestAccepted = CommandAccepted(PairRequestAnswerResult);
@@ -262,6 +268,19 @@ export const MachinesRegisterProject = CommandBase.extend({
 export type MachinesRegisterProject = z.infer<typeof MachinesRegisterProject>;
 export const MachinesRegisterProjectAccepted = CommandAccepted(z.object({ project: Project }));
 export type MachinesRegisterProjectAccepted = z.infer<typeof MachinesRegisterProjectAccepted>;
+
+/**
+ * `machines.requestRights` (FB-104, a person's device): asks the user of machine `id` for rights
+ * there. Nothing changes here. Rejections: `machine_not_found` 404, `machine_unreachable` 502,
+ * `machine_outdated` 409, `rate_limited` 429.
+ */
+export const MachinesRequestRights = CommandBase.extend({
+  id: MachineId,
+  rights: DeviceRights.min(1),
+});
+export type MachinesRequestRights = z.infer<typeof MachinesRequestRights>;
+export const MachinesRequestRightsAccepted = CommandAccepted(z.object({}));
+export type MachinesRequestRightsAccepted = z.infer<typeof MachinesRequestRightsAccepted>;
 
 /**
  * `projects.update`: rename, recolour (any upper-case `#RRGGBB`) and/or reshape (E05, AD-93);

@@ -21,6 +21,7 @@ import {
   REASON_READ_ONLY,
 } from "./forward.ts";
 import { type LinkDeps, type LinkRecord, RemoteLink } from "./link.ts";
+import { createProjects, type MachineProjectOps } from "./projects.ts";
 import { createReads, type Reads } from "./reads.ts";
 import { createSubagents, type MachineSubagents } from "./subagents.ts";
 import { createWatcher, type Watcher } from "./watch.ts";
@@ -61,6 +62,7 @@ export function createRemotePlugin(instance: string, deps: PluginDeps = {}): Pro
   let watcher: Watcher | null = null;
   let attention: MachineAttention | null = null;
   let subagents: MachineSubagents | null = null;
+  let projects: MachineProjectOps | null = null;
 
   /** A part that exists once the machine record came. */
   const part = <T>(value: T | null): T => {
@@ -127,6 +129,7 @@ export function createRemotePlugin(instance: string, deps: PluginDeps = {}): Pro
     subagents = createSubagents(made, ctx, forward);
     reads = createReads(made, ctx);
     watcher = createWatcher(made, ctx, reads);
+    projects = createProjects(made, forward);
     made.onStatus((status) => {
       if (status.link === "online") ctx.emit("link.changed", status);
     });
@@ -200,6 +203,9 @@ export function createRemotePlugin(instance: string, deps: PluginDeps = {}): Pro
       "session.contextDetail": (args) => part(reads).context(args),
       "attention.detail": (args) => part(attention).detail(args),
       "attention.answer": (args) => part(attention).answer(args),
+      "folders.list": (args) => part(projects).list(args),
+      "project.register": (args) => part(projects).register(args),
+      "rights.request": (args) => part(projects).requestRights(args),
       "subagent.ask": (args) => part(subagents).ask(args),
       "subagent.falseAlarm": (args) => part(subagents).falseAlarm(args),
       stop: () => {

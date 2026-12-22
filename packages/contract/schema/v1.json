@@ -4264,6 +4264,16 @@
         },
         "accept": {
           "type": "boolean"
+        },
+        "rights": {
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "projects"
+            ]
+          }
         }
       },
       "required": [
@@ -5407,6 +5417,14 @@
             }
           ]
         },
+        "features": {
+          "maxItems": 32,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 64
+          }
+        },
         "id": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9-]{0,31}$"
@@ -5600,6 +5618,14 @@
               "type": "null"
             }
           ]
+        },
+        "features": {
+          "maxItems": 32,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 64
+          }
         }
       },
       "required": [
@@ -5672,6 +5698,14 @@
                     "type": "null"
                   }
                 ]
+              },
+              "features": {
+                "maxItems": 32,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 64
+                }
               },
               "id": {
                 "type": "string",
@@ -5960,6 +5994,14 @@
                         }
                       ]
                     },
+                    "features": {
+                      "maxItems": 32,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 64
+                      }
+                    },
                     "id": {
                       "type": "string",
                       "pattern": "^[a-z][a-z0-9-]{0,31}$"
@@ -6150,6 +6192,14 @@
                       "type": "null"
                     }
                   ]
+                },
+                "features": {
+                  "maxItems": 32,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 64
+                  }
                 },
                 "id": {
                   "type": "string",
@@ -6475,6 +6525,14 @@
                     }
                   ]
                 },
+                "features": {
+                  "maxItems": 32,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 64
+                  }
+                },
                 "id": {
                   "type": "string",
                   "pattern": "^[a-z][a-z0-9-]{0,31}$"
@@ -6509,6 +6567,56 @@
           "required": [
             "machine"
           ]
+        }
+      },
+      "required": [
+        "commandId",
+        "status",
+        "result"
+      ]
+    },
+    "MachinesRequestRights": {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string",
+          "pattern": "^cmd_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
+        },
+        "rights": {
+          "minItems": 1,
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "projects"
+            ]
+          }
+        }
+      },
+      "required": [
+        "commandId",
+        "id",
+        "rights"
+      ]
+    },
+    "MachinesRequestRightsAccepted": {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "const": "accepted"
+        },
+        "result": {
+          "type": "object",
+          "properties": {}
         }
       },
       "required": [
@@ -8734,6 +8842,14 @@
                 }
               ]
             },
+            "features": {
+              "maxItems": 32,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 64
+              }
+            },
             "label": {
               "type": "string",
               "minLength": 1,
@@ -8817,6 +8933,14 @@
               "type": "null"
             }
           ]
+        },
+        "features": {
+          "maxItems": 32,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 64
+          }
         },
         "label": {
           "type": "string",
@@ -9148,6 +9272,14 @@
                       "type": "null"
                     }
                   ]
+                },
+                "features": {
+                  "maxItems": 32,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 64
+                  }
                 },
                 "label": {
                   "type": "string",
@@ -15369,6 +15501,14 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "features": {
+                    "maxItems": 32,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 64
+                    }
                   },
                   "label": {
                     "type": "string",
