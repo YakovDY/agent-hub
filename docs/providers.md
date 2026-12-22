@@ -154,7 +154,7 @@ An event the hub understands but may not apply (an undeclared capability, an unk
 
 **Content on demand.** `onDemand: true` instead of `detail` keeps the content on your side: the hub writes none of it to its database or log. `rev` is then required and is, under its `key`, the request's whole identity: change it whenever the content changes. When a client reads the request or answers it, the hub calls `attention.detail {key, rev}` (10 s). Answer `{detail}` (the shape of `attention.open`, and optionally `title`, `description` and `cut: true` for a text you already shortened), or `{gone: true}` when you no longer hold that key with that `rev` (the request ends `gone`). Nothing is cached between calls. When the detail does not come (an error or a timeout) a read answers 503 and an answer is refused with 503; the request stays open. The answer is only sent if the same request is still open once the detail has come, and it carries the `rev`: refuse a stale one as in rule 6.
 
-Limits: 100 open requests per plugin; `key`, ids 200 characters; `toolName` 256; 20 suggestions; 10 questions with 20 options. `inputText` is shown up to 64 KiB and marked as cut beyond it.
+Limits: 100 open requests per plugin; `key`, ids 200 characters; `toolName` 256; 20 suggestions, each `label` and `subject` up to 4000 characters (name everything the grant gives: leave a longer one out, never cut it); 10 questions with 20 options. `inputText` is shown up to 64 KiB and marked as cut beyond it.
 
 ### Files of a launch
 

@@ -3,8 +3,11 @@
  * 2026-12-01): only entries whose `destination` is `session`, each with an id and a label the
  * core builds. Every other destination (`localSettings`, `projectSettings`, `userSettings`,
  * `cliArg`, anything new) writes or names a rule outside the session and is never offered.
- * The chosen entry is sent back exactly as Claude Code sent it.
+ * The chosen entry is sent back exactly as Claude Code sent it, so it is offered only when its
+ * text names everything in it.
  */
+
+import { ATTENTION_SUGGESTION_TEXT_MAX } from "@agent-hub/contract";
 
 export type SuggestionScope = "edits" | "rules" | "dirs" | "mode" | "other";
 
@@ -21,9 +24,6 @@ export interface OfferedSuggestion {
   suggestion: unknown;
 }
 
-/** Labels are cut to this many characters (rule contents are agent-influenced text). */
-const LABEL_MAX = 300;
-
 type Json = Record<string, unknown>;
 
 function isObject(value: unknown): value is Json {
@@ -34,61 +34,69 @@ function text(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
 }
 
-function cut(label: string): string {
-  return label.length <= LABEL_MAX ? label : `${label.slice(0, LABEL_MAX - 1)}…`;
+function only(value: Json, keys: readonly string[]): boolean {
+  return Object.keys(value).every((key) => keys.includes(key));
 }
 
 function ruleText(rule: unknown): string | null {
-  if (!isObject(rule)) return null;
+  if (!isObject(rule) || !only(rule, ["toolName", "ruleContent"])) return null;
   const tool = text(rule.toolName);
   if (tool === null) return null;
+  if (rule.ruleContent === undefined) return tool;
   const content = text(rule.ruleContent);
-  return content === null ? tool : `${tool}(${content})`;
+  return content === null ? null : `${tool}(${content})`;
 }
 
-/** The English label of one session-scope suggestion (Design Notes of the story plan). */
-export function suggestionLabel(suggestion: Json): string {
-  return describeSuggestion(suggestion).label;
+/** All of `list` as text; null when it is empty or has an entry that cannot be named. */
+function named(list: unknown, name: (entry: unknown) => string | null): string | null {
+  if (!Array.isArray(list) || list.length === 0) return null;
+  const names = list.map(name);
+  return names.some((entry) => entry === null) ? null : names.join(", ");
 }
 
-/** The label plus the structured `scope` and `subject` the web words in its own language. */
-export function describeSuggestion(suggestion: Json): {
+interface Described {
   label: string;
   scope: SuggestionScope;
   subject: string | null;
-} {
-  const type = text(suggestion.type) ?? "unknown";
-  if (type === "setMode") {
-    const mode = text(suggestion.mode) ?? "unknown";
-    return mode === "acceptEdits"
-      ? { label: "Allow all edits for this session", scope: "edits", subject: null }
-      : {
-          label: cut(`Switch to ${mode} for this session`),
-          scope: "mode",
-          subject: cut(mode),
-        };
-  }
-  if (type === "addRules" && suggestion.behavior === "allow" && Array.isArray(suggestion.rules)) {
-    const rules = suggestion.rules.map(ruleText).filter((rule) => rule !== null);
-    if (rules.length > 0) {
-      return {
-        label: cut(`Allow ${rules.join(", ")} for this session`),
-        scope: "rules",
-        subject: cut(rules.join(", ")),
-      };
+}
+
+function describe(suggestion: Json): Described | null {
+  const known = (keys: readonly string[]) => only(suggestion, ["type", "destination", ...keys]);
+  switch (suggestion.type) {
+    case "setMode": {
+      const mode = text(suggestion.mode);
+      if (mode === null || !known(["mode"])) return null;
+      return mode === "acceptEdits"
+        ? { label: "Allow all edits for this session", scope: "edits", subject: null }
+        : { label: `Switch to ${mode} for this session`, scope: "mode", subject: mode };
     }
-  }
-  if (type === "addDirectories" && Array.isArray(suggestion.directories)) {
-    const dirs = suggestion.directories.map(text).filter((dir) => dir !== null);
-    if (dirs.length > 0) {
-      return {
-        label: cut(`Allow access to ${dirs.join(", ")} for this session`),
-        scope: "dirs",
-        subject: cut(dirs.join(", ")),
-      };
+    case "addRules": {
+      const rules = named(suggestion.rules, ruleText);
+      if (rules === null || suggestion.behavior !== "allow" || !known(["rules", "behavior"])) {
+        return null;
+      }
+      return { label: `Allow ${rules} for this session`, scope: "rules", subject: rules };
     }
+    case "addDirectories": {
+      const dirs = named(suggestion.directories, text);
+      if (dirs === null || !known(["directories"])) return null;
+      return { label: `Allow access to ${dirs} for this session`, scope: "dirs", subject: dirs };
+    }
+    default:
+      return null;
   }
-  return { label: cut(`Apply for this session: ${type}`), scope: "other", subject: cut(type) };
+}
+
+/**
+ * The label plus the structured `scope` and `subject` the web words in its own language. The
+ * text names everything the answer grants, or there is none (null): an entry of a type or shape
+ * the hub cannot word in full, or one longer than a label may be, is never offered.
+ */
+export function describeSuggestion(suggestion: Json): Described | null {
+  const described = describe(suggestion);
+  return described === null || described.label.length > ATTENTION_SUGGESTION_TEXT_MAX
+    ? null
+    : described;
 }
 
 /** The session-scope entries of a `permission.request`'s `suggestions`, in their order. */
@@ -97,7 +105,9 @@ export function sessionSuggestions(suggestions: readonly unknown[] | null): Offe
   const offered: OfferedSuggestion[] = [];
   suggestions.forEach((suggestion, index) => {
     if (!isObject(suggestion) || suggestion.destination !== "session") return;
-    offered.push({ suggestionId: `sug_${index}`, ...describeSuggestion(suggestion), suggestion });
+    const described = describeSuggestion(suggestion);
+    if (described === null) return;
+    offered.push({ suggestionId: `sug_${index}`, ...described, suggestion });
   });
   return offered;
 }

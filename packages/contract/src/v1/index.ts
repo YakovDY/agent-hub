@@ -277,6 +277,7 @@ export {
   AnswerResult,
   ATTENTION_INPUT_TEXT_BYTES,
   ATTENTION_LIST_LIMIT,
+  ATTENTION_SUGGESTION_TEXT_MAX,
   Attention,
   AttentionAnswer,
   AttentionAnswerAccepted,

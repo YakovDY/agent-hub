@@ -11,6 +11,7 @@
  */
 import { z } from "zod";
 import { Artifact, ArtifactId } from "../v1/artifacts.ts";
+import { ATTENTION_SUGGESTION_TEXT_MAX } from "../v1/attention.ts";
 import { CommandOutcomeResult } from "../v1/command-outcomes.ts";
 import { CommandId, Time } from "../v1/common.ts";
 import { DeviceRights } from "../v1/devices.ts";
@@ -293,9 +294,9 @@ const PluginAttentionDetail = z.object({
     .array(
       z.object({
         suggestionId: z.string().min(1).max(200),
-        label: z.string().max(300),
+        label: z.string().max(ATTENTION_SUGGESTION_TEXT_MAX),
         scope: z.string().max(64),
-        subject: z.string().max(1000).nullable(),
+        subject: z.string().max(ATTENTION_SUGGESTION_TEXT_MAX).nullable(),
       }),
     )
     .max(20),
