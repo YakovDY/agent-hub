@@ -523,6 +523,7 @@ export function registerDeviceCommands(app: FastifyInstance, ctx: ApiContext): v
         target: body.target,
         formFactor: body.formFactor,
         remoteOrigin,
+        madeBy: call.deviceId,
       });
       auth.rememberPairingCommand(body.commandId, {
         name: CommandNames.devicesCreatePairingCode,

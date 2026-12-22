@@ -3,7 +3,7 @@
  * the device was still paired and whose body ends afterwards. Requests go over a real socket.
  */
 import { type ClientRequest, request } from "node:http";
-import { CommandNames, PairResponse } from "@agent-hub/contract";
+import { CommandNames, DevicesCreatePairingCodeAccepted, PairResponse } from "@agent-hub/contract";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { REQUEST_TIMEOUT_MS } from "../../src/api/server.ts";
 import { createTestApi, pairedDevice, type TestApi } from "../support/api.ts";
@@ -116,5 +116,49 @@ describe("a request finished after its device was revoked", () => {
 
   it("limits how long a whole request may take to arrive", () => {
     expect(api.app.server.requestTimeout).toBe(REQUEST_TIMEOUT_MS);
+  });
+});
+
+describe("a pairing code made by a device that is then revoked (AD-76)", () => {
+  let api: TestApi;
+
+  beforeEach(async () => {
+    api = await createTestApi();
+  });
+  afterEach(async () => {
+    await api.close();
+  });
+
+  async function codeBy(who: DeviceClient): Promise<string> {
+    const made = await who.command(CommandNames.devicesCreatePairingCode, {
+      commandId: newCommandId(),
+    });
+    expect(made.status).toBe(200);
+    return DevicesCreatePairingCodeAccepted.parse(made.body).result.code;
+  }
+
+  const redeem = async (code: string) => {
+    const client = await DeviceClient.create(api.http);
+    return api.http({
+      method: "POST",
+      url: "/api/v1/pair",
+      body: { code, name: "New", publicKey: client.publicKey },
+    });
+  };
+
+  it("no longer pairs, while the others still do", async () => {
+    const lost = await pairedDevice(api, "Lost");
+    const kept = await pairedDevice(api, "Kept");
+    const fromLost = await codeBy(lost);
+    const fromKept = await codeBy(kept);
+    const fromTerminal = api.auth.createPairingCode(api.port()).code;
+
+    api.auth.revokeDevice(lost.deviceId);
+
+    const refused = await redeem(fromLost);
+    expect(refused.status).not.toBe(200);
+    expect(JSON.stringify(refused.body)).toContain("pairing_code_invalid");
+    expect((await redeem(fromKept)).status).toBe(200);
+    expect((await redeem(fromTerminal)).status).toBe(200);
   });
 });
