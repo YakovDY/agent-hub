@@ -15,6 +15,15 @@ export const RIGHT_WAIT_MS = 5 * 60_000;
 /** `ok` also while nothing is known: only a refusal says otherwise. */
 export type ProjectRight = "ok" | "missing" | "asked";
 
+/**
+ * What a failed look at the folders says; null: nothing about the right. A question that no longer
+ * waits there was refused or ran out, and can be asked again.
+ */
+export function rightFrom(error: unknown): ProjectRight | null {
+  if (!(error instanceof ApiError) || error.code !== "right_missing") return null;
+  return error.details?.pending === true ? "asked" : "missing";
+}
+
 export function useProjectRight(machineId: string | null) {
   const [state, setState] = useState<{ id: string | null; right: ProjectRight }>({
     id: null,
@@ -28,9 +37,8 @@ export function useProjectRight(machineId: string | null) {
     session
       .authed((token) => listMachineFolders(token, machineId, undefined, false))
       .catch((error: unknown) => {
-        if (live && error instanceof ApiError && error.code === "right_missing") {
-          setState({ id: machineId, right: "missing" });
-        }
+        const said = rightFrom(error);
+        if (live && said !== null) setState({ id: machineId, right: said });
       });
     return () => {
       live = false;
@@ -51,7 +59,11 @@ export function useProjectRight(machineId: string | null) {
         .then(() => {
           if (live) setState({ id: machineId, right: "ok" });
         })
-        .catch(() => {});
+        .catch((error: unknown) => {
+          if (live && rightFrom(error) === "missing") {
+            setState({ id: machineId, right: "missing" });
+          }
+        });
     }, RIGHT_POLL_MS);
     return () => {
       live = false;

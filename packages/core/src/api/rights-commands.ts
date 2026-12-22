@@ -4,6 +4,7 @@
  */
 import {
   CommandNames,
+  DeviceRight,
   DevicesRequestRights,
   DevicesSetRights,
   ErrorCodes,
@@ -93,9 +94,9 @@ export function registerRightsCommands(app: FastifyInstance, ctx: ApiContext): v
       return {
         ...accepted(body.commandId, { device: toWireDevice(row, false) }),
         afterCommit: () => {
-          const asked = auth.rightsRequests.list().find((entry) => entry.deviceId === device.id);
+          // Refused, refused again from a second page, or taken back: the hub may not ask at once.
           auth.rightsRequests.end(device.id, {
-            declined: asked?.rights.some((right) => !row.rights.includes(right)) ?? false,
+            declined: DeviceRight.options.some((right) => !row.rights.includes(right)),
           });
           log.info("device_rights_set", { deviceId: device.id, count: row.rights.length });
           bus.publish(EventTypes.deviceUpdated, { device: toWireDevice(row, false) });

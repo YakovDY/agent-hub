@@ -37,7 +37,7 @@ const unknownOutcome = () =>
 /** The runtime's own failures: the other computer may have done it all the same. */
 function lost(error: unknown): boolean {
   const code = error instanceof ApiError ? error.details?.code : undefined;
-  return code === "timeout" || code === "gone" || code === "internal" || code === "invalid_result";
+  return ["timeout", "gone", "internal", "invalid_result", "too_large"].includes(String(code));
 }
 
 export class MachineProjects {

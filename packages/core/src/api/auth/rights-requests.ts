@@ -51,6 +51,12 @@ export class RightsRequests {
     return this.entries.delete(deviceId);
   }
 
+  /** Whether the device's question still waits for an answer. */
+  waiting(deviceId: string): boolean {
+    const entry = this.entries.get(deviceId);
+    return entry !== undefined && this.now() < entry.expiresAt;
+  }
+
   /** The open requests, oldest first. */
   list(): RightsRequestEntry[] {
     const now = this.now();

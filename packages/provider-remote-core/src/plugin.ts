@@ -13,7 +13,7 @@ import {
 } from "@agent-hub/contract/provider/v2";
 import { ANSWER_THERE, CODE_OFFLINE, createAttention, type MachineAttention } from "./attention.ts";
 import { offline } from "./call.ts";
-import { type Control, createControl, notSent } from "./control.ts";
+import { type Control, createControl } from "./control.ts";
 import {
   createForwarder,
   type Forwarder,
@@ -25,6 +25,7 @@ import { type LinkDeps, type LinkRecord, RemoteLink } from "./link.ts";
 import { mirrorDescription } from "./mirrored.ts";
 import { createProjects, type MachineProjectOps } from "./projects.ts";
 import { createReads, type Reads } from "./reads.ts";
+import { notSent } from "./send.ts";
 import { createSubagents, type MachineSubagents } from "./subagents.ts";
 import { createWatcher, type Watcher } from "./watch.ts";
 

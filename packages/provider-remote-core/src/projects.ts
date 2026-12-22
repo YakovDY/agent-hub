@@ -10,12 +10,12 @@ import type { ForwardHandle } from "./forward.ts";
 import { errorCodeOf, type HttpResponse, LinkError } from "./http.ts";
 import type { LinkRequest, RemoteLink } from "./link.ts";
 import { tolerantParse } from "./parse.ts";
+import { createSender, record, refusal, unknownOutcome } from "./send.ts";
 
 /** Below the core's op limits (15 s and 10 s), so the plugin's answer arrives in time. */
 export const LIST_MS = 13_000;
 export const REGISTER_MS = 13_000;
 export const RIGHTS_MS = 8000;
-export const RETRY_MS = 500;
 
 /** The other hub's refusals this hub passes on; anything else is a plain failure. */
 const PASSED: Readonly<Record<string, number>> = {
@@ -32,14 +32,10 @@ const PASSED: Readonly<Record<string, number>> = {
   [ErrorCodes.rateLimited]: 429,
 };
 
-function refused(status: number, code: string): ProviderError {
-  return new ProviderError("refused", code, {
-    details: { status, code, message: "The other computer refused." },
-  });
-}
+const refused = (status: number, code: string, details?: Record<string, unknown>) =>
+  refusal(status, code, "The other computer refused.", details);
 
 const unreachable = () => refused(502, ErrorCodes.machineUnreachable);
-const unknownOutcome = () => refused(502, ErrorCodes.unknownOutcome);
 
 function refusedBy(response: HttpResponse): ProviderError {
   const code = errorCodeOf(response);
@@ -48,22 +44,32 @@ function refusedBy(response: HttpResponse): ProviderError {
   const status = [400, 404, 409, 429].includes(response.status)
     ? response.status
     : (PASSED[code] as number);
-  return refused(status, code);
+  // Whether the question still waits on that computer's screen (a declined one does not).
+  const pending = code === ErrorCodes.rightMissing ? pendingOf(response) : undefined;
+  return refused(status, code, pending === undefined ? undefined : { pending });
+}
+
+function pendingOf(response: HttpResponse): boolean | undefined {
+  const { pending } = record(record(record(response.body).error).details);
+  return typeof pending === "boolean" ? pending : undefined;
 }
 
 export interface MachineProjectOps {
   list(args: OpArgs<"folders.list">): Promise<OpValue<"folders.list">>;
   register(args: OpArgs<"project.register">): Promise<OpValue<"project.register">>;
   requestRights(args: OpArgs<"rights.request">): Promise<OpValue<"rights.request">>;
+  stop(): void;
 }
 
 export function createProjects(
   link: RemoteLink,
   forward: Pick<ForwardHandle, "adoptProject">,
-  timing: { registerMs?: number; retryMs?: number } = {},
+  timing: { registerMs?: number } = {},
 ): MachineProjectOps {
   const registerMs = timing.registerMs ?? REGISTER_MS;
-  const retryMs = timing.retryMs ?? RETRY_MS;
+  const tooOld = () =>
+    link.features.includes(CORE_PROJECTS_FEATURE) ? null : refused(409, ErrorCodes.machineOutdated);
+  const sender = createSender(link, tooOld);
 
   /** Online, and the other hub knows the right: an older one has neither route for us. */
   const usable = (): void => {
@@ -72,9 +78,8 @@ export function createProjects(
         ? refused(409, ErrorCodes.machineOutdated)
         : unreachable();
     }
-    if (!link.features.includes(CORE_PROJECTS_FEATURE)) {
-      throw refused(409, ErrorCodes.machineOutdated);
-    }
+    const old = tooOld();
+    if (old !== null) throw old;
   };
 
   const once = async (path: string, request: LinkRequest): Promise<HttpResponse | null> => {
@@ -103,31 +108,11 @@ export function createProjects(
 
     async register(args) {
       usable();
-      const until = Date.now() + registerMs;
-      let sent = false;
-      // The same id and body until an answer comes: the other hub registers it at most once.
-      for (;;) {
-        const left = until - Date.now();
-        if (left <= 0) break;
-        if (link.status.link === "online") {
-          sent = true;
-          const response = await once("/api/v1/commands/projects.register", {
-            method: "POST",
-            body: args,
-            timeoutMs: left,
-          });
-          // A 5xx is the tunnel's answer or a failed transaction: nothing was decided.
-          if (response !== null && response.status < 500) {
-            if (response.status !== 200) throw refusedBy(response);
-            const result = (response.body as { result?: { project?: unknown } } | null)?.result;
-            const project = tolerantParse(Project, result?.project);
-            if (project === null || !forward.adoptProject(project)) throw unknownOutcome();
-            return { remoteId: project.projectId };
-          }
-        }
-        await new Promise((resolve) => setTimeout(resolve, Math.min(retryMs, left)));
-      }
-      throw sent ? unknownOutcome() : unreachable();
+      const result = await sender.send("projects.register", { ...args }, registerMs);
+      const project = tolerantParse(Project, result.project);
+      // It is there, but it cannot be shown: never "it failed".
+      if (project === null || !forward.adoptProject(project)) throw unknownOutcome();
+      return { remoteId: project.projectId };
     },
 
     async requestRights(args) {
@@ -140,6 +125,10 @@ export function createProjects(
       if (response === null) throw unreachable();
       if (response.status !== 200) throw refusedBy(response);
       return {};
+    },
+
+    stop() {
+      sender.stop();
     },
   };
 }

@@ -15,6 +15,7 @@ import {
   pairRequestCommit,
 } from "@agent-hub/contract";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { type FolderRunner, folderRunner } from "../../src/domain/folders-child.ts";
 import { createTestApi, pairedDevice, type TestApi } from "../support/api.ts";
 import { DeviceClient, newCommandId } from "../support/device-client.ts";
 
@@ -23,8 +24,14 @@ const nonce = () => randomBytes(32).toString("base64url");
 describe("the projects right (FB-104)", () => {
   let api: TestApi;
   let person: DeviceClient;
+  /** Stands in for the real listing. */
+  let listing: FolderRunner["list"] | null;
   beforeEach(async () => {
-    api = await createTestApi({ fakeClock: true });
+    listing = null;
+    api = await createTestApi({
+      fakeClock: true,
+      folderRunner: { list: (query) => (listing ? listing(query) : folderRunner().list(query)) },
+    });
     person = await pairedDevice(api);
   });
   afterEach(() => api.close());
@@ -139,6 +146,75 @@ describe("the projects right (FB-104)", () => {
     // It runs out by itself.
     api.clock.now += 5 * 60_000;
     expect(await asked()).toEqual([]);
+  });
+
+  it("keeps the wait after a second page refuses too, and after the right is taken back", async () => {
+    const other = await core();
+    const limited = { status: 429, body: { error: { code: "rate_limited" } } };
+    await ask(other);
+    await set(person, other.deviceId ?? "", []);
+    await set(person, other.deviceId ?? "", []);
+    expect(await ask(other)).toMatchObject(limited);
+
+    await set(person, other.deviceId ?? "", ["projects"]);
+    await set(person, other.deviceId ?? "", []);
+    expect(await ask(other)).toMatchObject(limited);
+  });
+
+  it("tells the hub whether its question still waits", async () => {
+    const other = await core();
+    const pending = async () =>
+      ((await folders(other)).body as { error: { details: unknown } }).error.details;
+    expect(await pending()).toEqual({ pending: false });
+    await ask(other);
+    expect(await pending()).toEqual({ pending: true });
+    await set(person, other.deviceId ?? "", []);
+    expect(await pending()).toEqual({ pending: false });
+    api.clock.now += 61_000;
+    await ask(other);
+    api.clock.now += 5 * 60_000;
+    expect(await pending()).toEqual({ pending: false });
+  });
+
+  it("gives nothing of a folder that was being read when the right went away", async () => {
+    for (const end of ["taken back", "revoked"] as const) {
+      const other = await core();
+      await set(person, other.deviceId ?? "", ["projects"]);
+      let reading = () => {};
+      let release = () => {};
+      const started = new Promise<void>((resolve) => {
+        reading = resolve;
+      });
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      listing = async () => {
+        reading();
+        await held;
+        const found = { path: "/MARK", status: "ok" as const, crumbs: [], parent: null };
+        return { ok: true, listing: { ...found, folders: [], truncated: false } };
+      };
+      const answer = folders(other);
+      await started;
+      if (end === "revoked") api.auth.revokeDevice(other.deviceId ?? "");
+      else await set(person, other.deviceId ?? "", []);
+      release();
+      expect(await answer).toMatchObject(missing);
+      expect(JSON.stringify((await answer).body)).not.toContain("MARK");
+    }
+  });
+
+  it("does not grant again when an old answer is sent again", async () => {
+    const other = await core();
+    const grant = {
+      commandId: newCommandId(),
+      deviceId: other.deviceId ?? "",
+      rights: ["projects"],
+    };
+    expect((await person.command(CommandNames.devicesSetRights, grant)).status).toBe(200);
+    await set(person, other.deviceId ?? "", []);
+    expect((await person.command(CommandNames.devicesSetRights, grant)).status).toBe(200);
+    expect(await folders(other)).toMatchObject(missing);
   });
 
   it("is for another hub only, and a revoked one is no longer asked about", async () => {

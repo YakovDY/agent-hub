@@ -18,7 +18,7 @@ declare module "fastify" {
 const BEARER = /^Bearer\s+(\S+)\s*$/i;
 
 export interface TokenGate {
-  auth: Pick<AuthState, "tokens" | "roleOf" | "hasRight">;
+  auth: Pick<AuthState, "tokens" | "roleOf" | "hasRight" | "rightsRequests">;
   /** FB-83 (AD-125): what came from another machine; absent: nothing did. */
   foreign?: Foreign;
 }
@@ -27,11 +27,13 @@ function forbidden(): ApiError {
   return new ApiError(403, ErrorCodes.roleForbidden, "This device may not do that.");
 }
 
-export function rightMissing(): ApiError {
+/** `pending`: the question waits on this computer's screen; false: never asked, refused or over. */
+export function rightMissing(pending: boolean): ApiError {
   return new ApiError(
     403,
     ErrorCodes.rightMissing,
     "The user of this computer has not allowed that yet.",
+    { pending },
   );
 }
 
@@ -86,7 +88,7 @@ export function requireToken(gate: TokenGate) {
     if (needed === "person") throw forbidden();
     // FB-104: read from the store each time, so taking it back works at once.
     if (needed === "core:projects" && !auth.hasRight(check.deviceId, "projects")) {
-      throw rightMissing();
+      throw rightMissing(auth.rightsRequests.waiting(check.deviceId));
     }
     const refused = foreignNamed(gate.foreign ?? NOTHING_FOREIGN, {
       ...(request.query as Record<string, unknown>),

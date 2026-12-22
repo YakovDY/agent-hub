@@ -73,7 +73,7 @@ export function registerProjectCommands(app: FastifyInstance, ctx: ApiContext): 
       // FB-104: the right may have been taken back while the body was read.
       const caller = call.deviceId ?? "";
       if (auth.roleOf(caller) !== "person" && !auth.hasRight(caller, "projects")) {
-        const { statusCode, code, message } = rightMissing();
+        const { statusCode, code, message } = rightMissing(false);
         return rejected(body.commandId, statusCode, code, message);
       }
       if (body.color !== undefined && !isColor(body.color)) {

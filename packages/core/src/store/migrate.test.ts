@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { coreIdOf } from "./core-id.ts";
 import { getMeta, openStore, readUserVersion, StoreTooNewError, setMeta } from "./db.ts";
-import { deviceRole } from "./devices.ts";
+import { deviceRole, hasDeviceRight } from "./devices.ts";
 import { DEFAULT_MIGRATIONS_DIR, listMigrations, MigrationError } from "./migrate.ts";
 import { removePromptlessGhosts } from "./sessions.ts";
 
@@ -748,6 +748,36 @@ describe("store and migration runner", () => {
       // Anything but the two known roles gets the lesser one.
       db.exec("UPDATE devices SET role = 'admin' WHERE id = 'dev_a'");
       expect(deviceRole(db, "dev_a")).toBe("core");
+    } finally {
+      db.close();
+    }
+  });
+
+  it("0031 gives no hub that is already paired a right (FB-104)", async () => {
+    const upTo30 = join(dir, "migrations-30");
+    mkdirSync(upTo30);
+    for (const m of listMigrations()) {
+      if (m.version <= 30) writeFileSync(join(upTo30, m.name), m.sql);
+    }
+    const old = await openStore({ path: dbPath, backupDir, migrationsDir: upTo30 });
+    old.exec(
+      `INSERT INTO devices (id, name, public_key_jwk, key_thumbprint, created_at, last_seen_at, origin, form_factor, role)
+       VALUES ('dev_a', 'Mac', '{"kty":"EC"}', 'th_a', 1, 2, 'remote', 'desktop', 'core')`,
+    );
+    const before = old.prepare("SELECT * FROM devices").get();
+    old.close();
+    const db = await openStore({ path: dbPath, backupDir });
+    try {
+      expect(db.prepare("SELECT * FROM devices").get()).toEqual({ ...before, rights: "" });
+      expect(hasDeviceRight(db, "dev_a", "projects")).toBe(false);
+      // Only a right this version knows, as a whole word.
+      for (const [rights, has] of [
+        ["projects-all", false],
+        ["other projects", true],
+      ] as const) {
+        db.prepare("UPDATE devices SET rights = ?").run(rights);
+        expect(hasDeviceRight(db, "dev_a", "projects")).toBe(has);
+      }
     } finally {
       db.close();
     }

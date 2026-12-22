@@ -25,7 +25,10 @@ const created = {
   createdAt: "2026-12-22T10:00:00.000Z",
   updatedAt: "2026-12-22T10:00:00.000Z",
 };
-const registered = { status: 200, body: { commandId: COMMAND, result: { project: created } } };
+const registered = {
+  status: 200,
+  body: { commandId: COMMAND, status: "accepted", result: { project: created } },
+};
 const error = (status: number, code: string) => ({ status, body: { error: { code } } });
 
 let hub: FakeHub;
@@ -51,7 +54,7 @@ async function start(features = FEATURES): Promise<void> {
   forward = createForwarder()(link, ctx);
   link.start();
   await expect.poll(() => link.status.link).toBe("online");
-  projects = createProjects(link, forward, { registerMs: 600, retryMs: 20 });
+  projects = createProjects(link, forward, { registerMs: 1500 });
 }
 
 const posts = (path: string) => hub.requests.filter((one) => one.path === path);
@@ -71,6 +74,7 @@ beforeEach(() => {
   emitted = [];
 });
 afterEach(() => {
+  projects.stop();
   forward.stop();
   link.stop();
 });
@@ -168,6 +172,45 @@ describe("a machine's folders and projects", () => {
       status: 502,
       code: "unknown_outcome",
     });
+  });
+
+  it("does not take a refusal at the door for the answer to a request that got lost", async () => {
+    await start();
+    // The first one may have registered the project before the right was taken back.
+    const answers = ["lost", error(403, "right_missing")] as const;
+    let at = 0;
+    hub.answer = (url) => (url.pathname.endsWith("projects.register") ? answers[at++] : undefined);
+    expect(await failure(projects.register({ commandId: COMMAND, path: PATH }))).toMatchObject({
+      status: 502,
+      code: "unknown_outcome",
+    });
+    expect(at).toBe(2);
+  });
+
+  it("does not take a tunnel's own page for a refusal", async () => {
+    await start();
+    const answers = [{ status: 404, body: "no such host" }, registered] as const;
+    let at = 0;
+    hub.answer = (url) => (url.pathname.endsWith("projects.register") ? answers[at++] : undefined);
+    expect(await projects.register({ commandId: COMMAND, path: PATH })).toEqual({
+      remoteId: NEW_ID,
+    });
+  });
+
+  it("tells whether the question still waits there", async () => {
+    await start();
+    for (const pending of [true, false]) {
+      hub.answer = () => ({
+        status: 403,
+        body: { error: { code: "right_missing", details: { pending, path: PATH } } },
+      });
+      expect(await failure(projects.list({ path: PATH }))).toEqual({
+        status: 403,
+        code: "right_missing",
+        message: expect.any(String),
+        details: { pending },
+      });
+    }
   });
 
   it("asks for the right under a fresh command id", async () => {

@@ -10,6 +10,7 @@ import { machinesStore, PairRequestsStore } from "../state/machines.ts";
 import { ComputerPicker, computerBlockedText } from "./ComputerPicker.tsx";
 import { classifyFailure } from "./folder-browser-state.ts";
 import { PairRequestView, RightsRequestView } from "./PairRequestDialog.tsx";
+import { rightFrom } from "./use-project-right.ts";
 
 vi.mock("../app-state.ts", () => ({
   useRoster: () => ({ coreOs: "macos", epoch: "ep", providers: null }),
@@ -80,6 +81,16 @@ describe("the computer picker", () => {
     );
     expect(html).toContain("disabled");
     expect(html).toContain(t("machines.state.unpaired"));
+  });
+
+  it("offers to ask again once the question there was refused or ran out", () => {
+    const refusal = (details?: Record<string, unknown>) =>
+      new ApiError(403, "right_missing", "No.", undefined, details);
+    expect(rightFrom(refusal({ pending: true }))).toBe("asked");
+    expect(rightFrom(refusal({ pending: false }))).toBe("missing");
+    expect(rightFrom(refusal())).toBe("missing");
+    expect(rightFrom(new ApiError(502, "machine_unreachable", "No."))).toBeNull();
+    expect(rightFrom(new Error("no"))).toBeNull();
   });
 
   it("tells the failures of browsing another computer apart", () => {

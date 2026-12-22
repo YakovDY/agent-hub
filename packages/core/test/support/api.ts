@@ -260,6 +260,8 @@ export interface TestApiOptions {
   updates?: NonNullable<ApiContext["updates"]>;
   /** FB-49 P11: the session context route's reader. */
   sessionContext?: NonNullable<ApiContext["sessionContext"]>;
+  /** The folder listing (default: the real child process). */
+  folderRunner?: NonNullable<ApiContext["folderRunner"]>;
   /** Web Push config over the defaults: `enabled`, `endpointHosts`, `delayMs`. */
   push?: { enabled?: boolean; endpointHosts?: string[]; delayMs?: number };
   /**
@@ -687,6 +689,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     ...(options.launch ? { launch: options.launch } : {}),
     ...(options.usage ? { usage: options.usage } : {}),
     ...(options.updates ? { updates: options.updates } : {}),
+    ...(options.folderRunner ? { folderRunner: options.folderRunner } : {}),
     ...(options.sessionContext ? { sessionContext: options.sessionContext } : {}),
     push: {
       enabled: options.push?.enabled ?? true,
