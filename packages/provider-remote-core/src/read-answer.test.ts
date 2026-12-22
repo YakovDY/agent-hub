@@ -431,7 +431,7 @@ describe("the reads", () => {
     expect(hub.requests.at(-1)?.path).toBe(`/api/v1/projects/${PROJECT}/models`);
     expect((await op("launch.describe", { projectRoot: ROOT })).value).toEqual({
       available: false,
-      reasonCode: "machine_read_only",
+      reasonCode: "machine_outdated",
       options: [],
     });
   });

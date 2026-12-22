@@ -412,6 +412,24 @@ describe("Machines: link and records", () => {
     expect(runtime.added.size).toBe(0);
   });
 
+  it("does not take a later pairing under the same id for the one a command went to", async () => {
+    let now = Date.parse("2026-12-22T10:00:00.000Z");
+    const service = machines({ now: () => now });
+    const passedOn = now + 60_000;
+    expect(service.gone("pc", passedOn)).toBe(false);
+    service.load();
+    await service.pair({ link: LINK });
+    expect(service.gone("pc", passedOn)).toBe(false);
+    await service.remove("pc");
+    expect(service.gone("pc", passedOn)).toBe(true);
+    now += 120_000;
+    // Another computer that gets the free name would say `never` of a command it never saw.
+    const { machine } = await service.pair({ link: LINK });
+    expect(machine?.id).toBe("pc");
+    expect(service.gone("pc", passedOn)).toBe(true);
+    expect(service.gone("pc", now + 1000)).toBe(false);
+  });
+
   it("removes a machine that cannot be reached and says it was not revoked", async () => {
     const service = machines();
     await service.pair({ link: LINK });

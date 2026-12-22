@@ -22,7 +22,7 @@ import {
   ProviderError,
 } from "@agent-hub/contract/provider/v2";
 import { fetchThere, newCommandId, refusedThere, sendThere } from "./call.ts";
-import { ownSessionId, REASON_READ_ONLY, remoteSessionId } from "./forward.ts";
+import { ownSessionId, remoteSessionId } from "./forward.ts";
 import type { RemoteLink } from "./link.ts";
 import { shiftTimes, tolerantParse } from "./parse.ts";
 
@@ -77,7 +77,6 @@ export interface Reads {
   history(args: OpArgs<"history.list">): Promise<OpValue<"history.list">>;
   commands(args: OpArgs<"commands.list">): Promise<OpValue<"commands.list">>;
   models(args: OpArgs<"models.list">): Promise<OpValue<"models.list">>;
-  launch(): OpValue<"launch.describe">;
   usage(): Promise<OpValue<"usage.refresh">>;
   context(args: OpArgs<"session.contextDetail">): Promise<OpValue<"session.contextDetail">>;
   /** The head of the last page read, for a subscription that starts where the reader is. */
@@ -85,16 +84,18 @@ export interface Reads {
   stop(): void;
 }
 
+/** The other hub's own project of this root (depth one: never one it got from elsewhere). */
+export function projectThere(link: RemoteLink, root: string): string | null {
+  for (const project of link.state?.projects.values() ?? []) {
+    if (project.provider === undefined && project.rootPath === root) return project.projectId;
+  }
+  return null;
+}
+
 export function createReads(link: RemoteLink, ctx: ProviderContext): Reads {
   const heads = new Map<string, string>();
 
-  /** The other hub's own project of this root (depth one: never one it got from elsewhere). */
-  const projectOf = (root: string): string | null => {
-    for (const project of link.state?.projects.values() ?? []) {
-      if (project.provider === undefined && project.rootPath === root) return project.projectId;
-    }
-    return null;
-  };
+  const projectOf = (root: string) => projectThere(link, root);
 
   /** Claude's usage there, else of the first agent there that reports one. */
   const usageProvider = (): string | null => {
@@ -260,9 +261,6 @@ export function createReads(link: RemoteLink, ctx: ProviderContext): Reads {
       if (parsed === null) throw new ProviderError("internal", "bad_answer");
       return shifted(parsed);
     },
-
-    // Nothing is started on the other computer yet (R5).
-    launch: () => ({ available: false, reasonCode: REASON_READ_ONLY, options: [] }),
 
     async usage() {
       const provider = usageProvider();
