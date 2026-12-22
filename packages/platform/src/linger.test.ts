@@ -9,8 +9,8 @@ afterEach(() => {
   server?.close();
 });
 
-/** A server that refuses after the first piece; the client goes on sending `size` bytes. */
-async function refused(size: number, options: LingerOptions) {
+/** A server that refuses after the first piece; the client goes on until `sends` of `size` bytes. */
+async function refused(size: number, options: LingerOptions, sends = size) {
   let taken = 0;
   let incoming: IncomingMessage | undefined;
   const made = createServer(async (request, response) => {
@@ -39,7 +39,7 @@ async function refused(size: number, options: LingerOptions) {
   });
   let sent = 0;
   const more = () => {
-    while (sent < size && !client.destroyed) {
+    while (sent < sends && !client.destroyed) {
       sent += MB;
       if (!client.write(Buffer.alloc(MB))) {
         client.once("drain", more);
@@ -66,7 +66,7 @@ it("takes no more than the limit from a client that does not stop", async () => 
 });
 
 it("waits no longer than the limit for a client that stalls", async () => {
-  const { answer, closed, client } = await refused(MB + 1, { ms: 50 });
+  const { answer, closed, client } = await refused(4 * MB, { ms: 50 }, MB);
   expect(await answer).toBe("413 no");
   await closed;
   expect(client.destroyed).toBe(true);
