@@ -184,7 +184,9 @@ export function coreEnv(
     HOME: home,
     USERPROFILE: home,
     APPDATA: join(home, "AppData", "Roaming"),
-    LOCALAPPDATA: join(home, "AppData", "Local"),
+    // The user's own: PowerShell keeps its list of modules there and takes minutes without it. The
+    // hub looks there only for its install, which `AGENT_HUB_INSTALL_ROOT` names.
+    LOCALAPPDATA: given.get("localappdata") ?? join(home, "AppData", "Local"),
     PATH: platform === "win32" ? `${root}\\System32;${root}` : "/usr/bin:/bin",
     AGENT_HUB_HOME: join(tmp, "s"),
     AGENT_HUB_INSTALL_ROOT: join(tmp, "install"),
@@ -263,7 +265,7 @@ export async function tryInterface(
       mkdirSync(join(tmp, name), { recursive: true, mode: 0o700 });
     }
     const env = coreEnv(tmp, ctx.env);
-    for (const dir of [env.APPDATA, env.LOCALAPPDATA]) if (dir) mkdirSync(dir, { recursive: true });
+    if (env.APPDATA) mkdirSync(env.APPDATA, { recursive: true });
 
     const agent = spawn(
       process.execPath,
