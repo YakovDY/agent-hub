@@ -68,6 +68,7 @@ import { ensureHostToken } from "./host-link/token.ts";
 import { HostWatcher } from "./host-link/watch.ts";
 import { HostStore } from "./host-store.ts";
 import { claudeProvider } from "./index.ts";
+import type { ClaudeOptions } from "./options.ts";
 import { isAlive, ProcessProbe } from "./process-probe.ts";
 import type { ReadSide } from "./read-ops.ts";
 import { ClaudeReconcileSteps } from "./reconcile-steps.ts";
@@ -111,7 +112,7 @@ export class ClaudePrepareError extends Error {
 
 /** The phases the plugin's ops call; built once per connect, nothing is bound until `prepare`. */
 export interface ClaudePhases {
-  prepare(): Promise<void>;
+  prepare(options: ClaudeOptions): Promise<void>;
   /** The registered projects changed: the sessions of a project that is gone leave the store. */
   projectsSet(registered: readonly string[]): void;
   /** `sessions.resend` (P4b-3): sends these sessions whole again; a no-op before `prepare`. */
@@ -238,7 +239,8 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
     await server?.close();
   };
 
-  async function prepare(): Promise<void> {
+  /** `options`: the plugin's own settings; `config` holds the core's. */
+  async function prepare(options: ClaudeOptions): Promise<void> {
     const claude = new ClaudeSessions({
       roots,
       membership: roster.membership,
@@ -248,8 +250,8 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
         return undefined;
       },
       isAlive,
-      hookGraceMs: config.hookGraceMs,
-      endTombstoneMs: config.endTombstoneMs,
+      hookGraceMs: options.hookGraceMs,
+      endTombstoneMs: options.endTombstoneMs,
       log,
       // The attention domain is created below (AD-55 row P5′).
       hasOpenQuestion: (sessionId) => attentionRef?.hasOpenQuestion(sessionId) ?? false,
@@ -389,7 +391,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
     // Single instance, part 2: the exclusive hook port; the ingress applies hooks from here.
     try {
       ingress = await startHookChannel({
-        port: config.hookPort,
+        port: options.hookPort,
         socketPath: ipc.pipes ? null : join(paths.home, HOOK_SOCKET_NAME),
         token: hookToken,
         onHook: applyHook,
@@ -406,7 +408,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
           return { admitted, hold: verdict === "hold" };
         },
         held: heldHooks,
-        maxHeld: config.attentionMaxHeld,
+        maxHeld: options.attentionMaxHeld,
         onHeldClosed: (holdId) => attentionRef?.connectionClosed(holdId),
         log,
         dev: deps.dev,
@@ -414,10 +416,10 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
       });
     } catch (error) {
       if (errorCode(error) === "EADDRINUSE") {
-        log.warn("hook_port_in_use", { port: config.hookPort });
+        log.warn("hook_port_in_use", { port: options.hookPort });
         throw new ClaudePrepareError("lock_held");
       }
-      log.error("hook_bind_failed", { port: config.hookPort, code: errorCode(error) });
+      log.error("hook_bind_failed", { port: options.hookPort, code: errorCode(error) });
       throw new ClaudePrepareError("prepare_failed");
     }
     const hookPort = ingress.port;
@@ -462,7 +464,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
         },
         responder: new ApprovalResponder({
           link: (sessionId) => pairedHostLinks?.get(sessionId),
-          timeoutMs: config.hostCommandTimeoutMs,
+          timeoutMs: options.hostCommandTimeoutMs,
           held: heldHooks,
           plugin: {
             send: async (target, request) =>
@@ -475,10 +477,10 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
           },
         }),
         routeOf: (sessionId) => claude.pluginRoute(sessionId),
-        pluginAnswerFallback: config.pluginAnswerFallback,
+        pluginAnswerFallback: options.pluginAnswerFallback,
         held: heldHooks,
-        matchWaitMs: config.attentionMatchWaitMs,
-        hookGraceMs: config.hookGraceMs,
+        matchWaitMs: options.attentionMatchWaitMs,
+        hookGraceMs: options.hookGraceMs,
         pollSoon: () => poller?.requestSoon(),
         mono: () => performance.now(),
       });
@@ -520,7 +522,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
       const links = new HostLinks({
         token: hostToken,
         coreEpoch: epoch,
-        commandTimeoutMs: config.hostCommandTimeoutMs,
+        commandTimeoutMs: options.hostCommandTimeoutMs,
         log,
         onSignal: hostSignal,
         // After the observers of a `ready` read from the socket in the same chunk.
@@ -548,7 +550,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
         cwdOf: (sessionId) => claude.entry(sessionId)?.record.cwd ?? null,
         hostAlive: (sessionId) => links.get(sessionId) !== undefined,
         list: createSdkListing({
-          claudeBin: claudeExe(config.claudeBin),
+          claudeBin: claudeExe(options.claudeBin),
           onProject: (cwd, raw) => projectModelsRef?.record(cwd, raw),
         }),
         listing: listingSessions,
@@ -568,7 +570,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
       projectModelsRef = projectModels;
 
       // The Swttch registry (created before the launcher, which reads its pin).
-      const swttch = swttchConfigFor(config.swttch);
+      const swttch = swttchConfigFor(options.swttch);
       const registry = new SwttchRegistry({
         enabled: swttch.enabled,
         dir: swttch.registryDir,
@@ -612,7 +614,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
         roster: claude,
         links,
         log,
-        config,
+        config: options,
         paths: { hosts: paths.hosts, hostToken: paths.hostToken, logs: paths.logs },
         coreDev: deps.dev,
         uploads,
@@ -646,14 +648,14 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
         log,
       });
       const agentsPoller = new AgentsPoller({
-        run: (timeoutMs) => runAgentsJson(claudeExe(config.claudeBin), timeoutMs),
-        timeoutMs: config.pollTimeoutMs,
+        run: (timeoutMs) => runAgentsJson(claudeExe(options.claudeBin), timeoutMs),
+        timeoutMs: options.pollTimeoutMs,
         hasProjects: () => roots().length > 0,
         anyBusy: () => claude.anyBusy(),
-        busyMs: config.pollBusyMs,
-        idleMs: config.pollIdleMs,
-        debounceMs: config.pollDebounceMs,
-        minGapMs: config.pollMinGapMs,
+        busyMs: options.pollBusyMs,
+        idleMs: options.pollIdleMs,
+        debounceMs: options.pollDebounceMs,
+        minGapMs: options.pollMinGapMs,
         // FB-24: a listing run's own session never becomes a roster row.
         onSignal: (signal) => applyAndCommit(sink, withoutListingRows(signal, listingSessions)),
         onRun: (cpuMs) => metrics.pollRun(cpuMs),
@@ -767,7 +769,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
         clock: systemClock,
         sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
         log,
-        pollTimeoutMs: config.reconcilePollTimeoutMs,
+        pollTimeoutMs: options.reconcilePollTimeoutMs,
       });
 
       const wiring: ClaudeWiring = {
@@ -844,7 +846,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
           projectIdOf: (root) =>
             listProjects(db).find((row) => localRoot(row) === root)?.id ?? null,
           rosterHas: (sessionId) => roster.entry(sessionId) !== undefined,
-          claudeUsable: () => resolveClaudeExe(config.claudeBin) !== null,
+          claudeUsable: () => resolveClaudeExe(options.claudeBin) !== null,
         },
         readSide: {
           conversation,

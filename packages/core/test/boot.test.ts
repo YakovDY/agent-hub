@@ -137,6 +137,8 @@ function sha256(path: string): string {
   return createHash("sha256").update(readFileSync(path)).digest("hex");
 }
 
+const CLAUDE = "@agent-hub/provider-claude";
+
 describe("agent-hub-core boot (real process)", { timeout: 30_000 }, () => {
   let root: string;
   let home: string;
@@ -595,6 +597,29 @@ describe("agent-hub-core boot (real process)", { timeout: 30_000 }, () => {
     );
     expect(existsSync(join(home, "hub.db"))).toBe(false);
   });
+
+  it.each([
+    ["at the top level", { pollBusyMs: 0 }, "pollBusyMs"],
+    [
+      "under providerOptions",
+      { configVersion: 2, providers: [CLAUDE], providerOptions: { claude: { pollBusyMs: 0 } } },
+      "providerOptions.claude.pollBusyMs",
+    ],
+  ])(
+    "FB-94: a wrong setting of the plugin, %s, stops the core with its key",
+    async (_at, config, key) => {
+      mkdirSync(home, { recursive: true });
+      writeFileSync(join(home, "config.json"), JSON.stringify(config));
+      const core = launch();
+      expect(await withTimeout(core.exit, 10_000, "core exit")).toBe(1);
+      expect(readLogLines(home)).toContainEqual(
+        expect.objectContaining({ event: "config_invalid", key }),
+      );
+      expect(existsSync(join(home, "hook.url"))).toBe(false);
+      expect(existsSync(join(home, "core.lock"))).toBe(false);
+      expect(await canBind(BASE_HOOK + offset)).toBe(true);
+    },
+  );
 
   it("exits non-zero when admin.sock is a regular file, keeping the file and removing the lock", async () => {
     mkdirSync(home, { recursive: true });

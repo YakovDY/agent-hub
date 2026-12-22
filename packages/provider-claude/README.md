@@ -9,6 +9,7 @@ The Claude Code plugin. It finds Claude Code sessions, reads conversations, and 
 | `src/agents-poller/`                     | asks Claude Code for its running sessions                           |
 | `src/conversation.ts`, `src/transcript/` | reads conversations                                                 |
 | `src/host-link/`                         | talks to the [session processes](../session-host/README.md)         |
+| `src/options.ts`                         | the plugin's settings of `config.json` with their defaults          |
 | `src/swttch/`                            | the Swttch plugin for JetBrains editors                             |
 | `src/setup/`                             | installs and checks the hooks, for `agent-hub install` and `doctor` |
 | `src/supported-versions.json`            | the oldest supported and the newest tested versions                 |

@@ -36,6 +36,12 @@ import { createControlOps } from "./control-ops.ts";
 import { ConversationWatcher } from "./conversation-watch.ts";
 import { folderTrustOf } from "./folder-trust.ts";
 import { createHookGapNotice } from "./hook-gap.ts";
+import {
+  type ClaudeOptions,
+  ClaudeOptionsError,
+  defaultClaudeBin,
+  parseClaudeOptions,
+} from "./options.ts";
 import { createReadOps } from "./read-ops.ts";
 import { MapStorage } from "./storage.ts";
 import { CLAUDE_TEXTS } from "./texts.ts";
@@ -141,8 +147,11 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
     artifactShared: ({ note, ...share }) =>
       context?.emit("artifact.shared", note === null ? share : { ...share, note }),
   });
+  // `welcome.options`, parsed by `prepare`.
+  let given: Record<string, unknown> = {};
+  let options: ClaudeOptions | null = null;
   const noTurn = {
-    claudeBin: claudeExe(deps.config.claudeBin),
+    claudeBin: () => claudeExe(options?.claudeBin ?? defaultClaudeBin()),
     cwd: deps.paths.home,
     listing: phases.listing,
   };
@@ -181,8 +190,14 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
       prepare: async (_args, ctx) => {
         context = ctx;
         try {
-          await phases.prepare();
+          const parsed = parseClaudeOptions(given, deps.portOffset);
+          for (const key of parsed.unknownKeys) deps.log.warn("config_unknown_key", { key });
+          options = parsed.options;
+          await phases.prepare(options);
         } catch (error) {
+          if (error instanceof ClaudeOptionsError) {
+            throw new ProviderError("bad_options", error.message, { details: { key: error.key } });
+          }
           if (error instanceof ClaudePrepareError) throw new ProviderError(error.code);
           throw error;
         }
@@ -242,6 +257,7 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
       },
       welcome: (args, ctx) => {
         context = ctx;
+        given = args.options;
         storage.load(args.storage);
         usage?.setLocale(args.locale);
         restored = usage?.restore(args.storage.usage) ?? null;

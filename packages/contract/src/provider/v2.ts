@@ -129,6 +129,8 @@ export const ProviderErrorCodes = [
   "refused",
   "lock_held",
   "prepare_failed",
+  /** `prepare` (FB-94): a value of `welcome.options` is wrong; `details.key` is its dotted path. */
+  "bad_options",
   "internal",
 ] as const;
 export type ProviderErrorCode = (typeof ProviderErrorCodes)[number];

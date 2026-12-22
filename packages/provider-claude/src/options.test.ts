@@ -5,14 +5,33 @@
  */
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { ConfigError, parseConfig } from "@agent-hub/core/internal/config";
+import { ConfigError, optionKeyPath, parseConfig } from "@agent-hub/core/internal/config";
 import { describe, expect, it } from "vitest";
+import pkg from "../package.json" with { type: "json" };
+import {
+  ClaudeOptionsError,
+  ClaudeOptionsFile,
+  defaultClaudeBin,
+  parseClaudeOptions,
+} from "./options.ts";
 
 const CLAUDE = "@agent-hub/provider-claude";
 const OFFSET = 10;
 
+/**
+ * What the hub runs with: the core's parse, then the plugin's parse of what it is handed. Before
+ * the move this was `parseConfig(raw, OFFSET).config`.
+ */
 function effective(raw: Record<string, unknown>): Record<string, unknown> {
-  return parseConfig(raw, OFFSET).config as unknown as Record<string, unknown>;
+  const loaded = parseConfig(raw, OFFSET);
+  const handed = loaded.config.providerOptions.claude ?? {};
+  try {
+    return { ...parseClaudeOptions(handed, OFFSET).options };
+  } catch (error) {
+    if (!(error instanceof ClaudeOptionsError)) throw error;
+    // The path `main.ts` logs as `config_invalid`.
+    throw new ConfigError(optionKeyPath(loaded.writtenOptions, "claude", error.key), error.message);
+  }
 }
 
 function failingKey(raw: Record<string, unknown>): string | null {
@@ -164,13 +183,62 @@ describe("Claude's options through every form of config.json", () => {
     });
   });
 
-  it("without configVersion 2, providerOptions did not reach these keys", () => {
-    expect(effective(own("pollBusyMs", 1234)).pollBusyMs).toBe(4000);
-    expect(effective({ pollBusyMs: 7, ...own("pollBusyMs", 1234) }).pollBusyMs).toBe(7);
+  // Two changes on purpose against the recorded values, both of settings the old parser read
+  // past: `providerOptions` without `configVersion: 2` (the gateway already used it for its
+  // timeouts), and the key path of a port the offset takes past 65535.
+  it("without configVersion 2, providerOptions wins too", () => {
+    expect(effective(own("pollBusyMs", 1234)).pollBusyMs).toBe(1234);
+    expect(effective({ pollBusyMs: 7, ...own("pollBusyMs", 1234) }).pollBusyMs).toBe(1234);
   });
 
   it("a port that the offset takes past 65535 is refused at its key", () => {
     expect(failingKey({ hookPort: 65530 })).toBe("hookPort");
-    expect(failingKey(v2(own("hookPort", 65530)))).toBe("hookPort");
+    expect(failingKey(v2(own("hookPort", 65530)))).toBe("providerOptions.claude.hookPort");
+  });
+
+  it("the package names exactly the schema's keys, and the core keeps none of them", () => {
+    const keys = Object.keys(ClaudeOptionsFile.shape).sort();
+    expect([...pkg.agentHub.legacyConfigKeys].sort()).toEqual(keys);
+    const { config, unknownKeys } = parseConfig(
+      Object.fromEntries(TABLE.map((row) => [row.key, row.one[0]])),
+      OFFSET,
+    );
+    expect(keys.filter((key) => key in config)).toEqual([]);
+    expect(unknownKeys).toEqual([]);
+  });
+
+  it("names an unknown key inside swttch", () => {
+    expect(parseClaudeOptions({ swttch: { extra: true } }, 0).unknownKeys).toEqual([
+      "swttch.extra",
+    ]);
+  });
+});
+
+describe("X7: defaultClaudeBin", () => {
+  it("POSIX: ~/.local/bin/claude when it exists, else the bare name", () => {
+    expect(defaultClaudeBin({ platform: "darwin", home: "/h", exists: () => true })).toBe(
+      "/h/.local/bin/claude",
+    );
+    expect(defaultClaudeBin({ platform: "darwin", home: "/h", exists: () => false })).toBe(
+      "claude",
+    );
+  });
+  it("win32: claude.exe in ~/.local/bin, else what resolveProgram finds, else the bare name", () => {
+    const home = "C:\\Users\\u";
+    expect(defaultClaudeBin({ platform: "win32", home, exists: () => true })).toBe(
+      "C:\\Users\\u\\.local\\bin\\claude.exe",
+    );
+    const resolveProgram = (name: string) => (name === "claude" ? "C:\\npm\\claude.exe" : null);
+    expect(defaultClaudeBin({ platform: "win32", home, exists: () => false, resolveProgram })).toBe(
+      "C:\\npm\\claude.exe",
+    );
+    expect(
+      defaultClaudeBin({
+        platform: "win32",
+        home,
+        exists: () => false,
+        resolveProgram: () => null,
+      }),
+    ).toBe("claude");
   });
 });

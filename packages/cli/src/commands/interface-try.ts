@@ -287,12 +287,10 @@ export async function tryInterface(
         providers: [files.plugin],
         providerOptions: { reference: { agentSocket: socket } },
         apiPort: port,
-        hookPort: 0,
         interfaceDir: check.root,
         updates: { auto: false, source: join(tmp, "no-updates") },
         pushEnabled: false,
         loginShellPath: false,
-        swttch: { enabled: false },
       }),
     );
     const local = `http://localhost:${port}`;

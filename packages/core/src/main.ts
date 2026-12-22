@@ -43,7 +43,7 @@ import { ensureVapid } from "./api/push/vapid.ts";
 import { buildApi } from "./api/server.ts";
 import { type ControlPort, gatewayControl } from "./api/steer-control.ts";
 import { checkStore } from "./check-store.ts";
-import { type Config, ConfigError, loadConfig } from "./config.ts";
+import { type Config, ConfigError, loadConfig, optionKeyPath } from "./config.ts";
 import { REMOTE_PACKAGE } from "./config-defaults.ts";
 import { coreOs, readCoreInfo } from "./core-info.ts";
 import { ArtifactService } from "./domain/artifacts.ts";
@@ -259,10 +259,12 @@ async function boot(): Promise<Running> {
   // Step: config (after the lock check, before any port is bound).
   let config: Config;
   let unknownKeys: string[];
+  let writtenOptions: Record<string, Record<string, unknown>>;
   try {
     const loaded = loadConfig(paths.config, settings.portOffset);
     config = loaded.config;
     unknownKeys = loaded.unknownKeys;
+    writtenOptions = loaded.writtenOptions;
     if (loaded.interfaceDirProblem !== undefined) {
       log.warn("interface_dir_invalid", { reason: loaded.interfaceDirProblem });
     }
@@ -610,6 +612,7 @@ async function boot(): Promise<Running> {
   };
   const bridge = firstPartyBridge({
     config,
+    portOffset: settings.portOffset,
     paths,
     dev: settings.dev,
     hookRecordDir: settings.hookRecordDir,
@@ -877,6 +880,12 @@ async function boot(): Promise<Running> {
       .closeIngress()
       .catch(() => undefined);
     db.close();
+    if (error instanceof RuntimeBootError && error.badOptions !== null) {
+      // The plugin refused a setting: named as the core names its own, where the user wrote it.
+      const { provider, key } = error.badOptions;
+      log.error("config_invalid", { key: optionKeyPath(writtenOptions, provider, key) });
+      throw new BootExit(ExitCode.fatal);
+    }
     if (error instanceof RuntimeBootError) {
       log.error("provider_boot_failed", { kind: error.kind });
       throw new BootExit(error.kind === "lock_held" ? ExitCode.anotherCore : ExitCode.fatal);
