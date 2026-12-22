@@ -73,6 +73,43 @@ describe("store and migration runner", () => {
     return path;
   }
 
+  it("moves a store with projects and sessions forwards to foreign projects (0029)", async () => {
+    const before = join(dir, "migrations-28");
+    mkdirSync(before);
+    for (const migration of listMigrations()) {
+      if (migration.version <= 28) {
+        writeFileSync(
+          join(before, `${String(migration.version).padStart(4, "0")}-m.sql`),
+          migration.sql,
+        );
+      }
+    }
+    const old = await openStore({ path: dbPath, backupDir, migrationsDir: before });
+    old.exec(
+      `INSERT INTO projects (id, name, root_path, color, palette_index, created_at, updated_at)
+       VALUES ('prj_1', 'shop', '/work/shop', '#FF8800', 1, 1, 1)`,
+    );
+    old.close();
+
+    const db = await openStore({ path: dbPath, backupDir });
+    try {
+      expect(readUserVersion(db)).toBe(29);
+      expect(db.prepare("SELECT root_path, owner, remote_id FROM projects").all()).toEqual([
+        { root_path: "/work/shop", owner: null, remote_id: null },
+      ]);
+      const insert = db.prepare(
+        `INSERT INTO projects
+           (id, name, root_path, color, palette_index, created_at, updated_at, owner, remote_id)
+         VALUES (?, 'x', ?, '#FF8800', 1, 1, 1, 'pc', ?)`,
+      );
+      insert.run("prj_2", "@pc:/work/shop", "r1");
+      // One project of a machine per remote id.
+      expect(() => insert.run("prj_3", "@pc:/work/other", "r1")).toThrow(/UNIQUE/);
+    } finally {
+      db.close();
+    }
+  });
+
   it("creates a fresh store at the latest user_version with every table STRICT, in WAL", async () => {
     const db = await openStore({ path: dbPath, backupDir });
     try {
@@ -638,7 +675,7 @@ describe("store and migration runner", () => {
     old.close();
     const db = await openStore({ path: dbPath, backupDir });
     try {
-      expect(readUserVersion(db)).toBe(28);
+      expect(readUserVersion(db)).toBe(29);
       expect(db.prepare("SELECT * FROM devices ORDER BY id").all()).toEqual(
         before.map((row) => ({ ...row, role: "person" })),
       );
