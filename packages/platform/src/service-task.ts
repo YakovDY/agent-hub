@@ -389,7 +389,21 @@ export async function taskManager(
       onStep("schtasks");
       const stopped = await stop();
       if (!stopped.ok) return stopped;
-      const created = await call("/Create", "/TN", label, "/XML", await winPath(path), "/F");
+      const xml = await winPath(path);
+      let created = await call("/Create", "/TN", label, "/XML", xml, "/F");
+      // A task made earlier from an elevated prompt cannot be replaced by the user: "Access is
+      // denied". Removing it first sometimes works; when it does not, an administrator has to.
+      if (!created.ok && /access is denied/i.test(created.stderr)) {
+        const deleted = await call("/Delete", "/TN", label, "/F");
+        if (deleted.ok) created = await call("/Create", "/TN", label, "/XML", xml, "/F");
+        if (!created.ok) {
+          return failed(
+            "/Create",
+            created,
+            `The existing task was made with administrator rights. Remove it once in a PowerShell opened as administrator: schtasks /Delete /TN ${label} /F — then run the same command again as yourself.`,
+          );
+        }
+      }
       if (!created.ok) {
         return failed(
           "/Create",

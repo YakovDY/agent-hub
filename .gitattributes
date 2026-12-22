@@ -1,0 +1,6 @@
+# Shell scripts must keep LF endings on every checkout, also where git converts to CRLF
+# (core.autocrlf on Windows or in WSL): `sh` stops at the first CR.
+*.sh text eol=lf
+packages/cli/bin/agent-hub text eol=lf
+packages/cli/bin/agent-hub-bundle text eol=lf
+packages/hook-shim/agent-hub-hook text eol=lf

@@ -121,13 +121,37 @@ describe("native Task Scheduler", () => {
     );
     const manager = await serviceManager("task-scheduler", winDeps(dir, rec));
     mkdirSync(`${dir}/.agent-hub`, { recursive: true });
-    expect(await manager.install(specOf(dir), () => undefined)).toEqual({
+    expect(await manager.install(specOf(dir), () => undefined)).toMatchObject({
       ok: false,
       action: "schtasks /Create",
       code: "1",
       stderr: "Access is denied.",
     });
+    const result = await manager.install(specOf(dir), () => undefined);
+    expect(result.ok === false && result.hint).toContain(
+      `schtasks /Delete /TN ${manager.label} /F`,
+    );
     expect(rec.calls.some((c) => c.includes("/Run"))).toBe(false);
+  });
+
+  it("an old task that refuses /Create is removed and made again", async () => {
+    const dir = tempDir();
+    let creates = 0;
+    const rec = native((_f, args) =>
+      args[0] === "/Create" && ++creates === 1
+        ? failure("1", "ERROR: Access is denied.")
+        : undefined,
+    );
+    const manager = await serviceManager("task-scheduler", winDeps(dir, rec));
+    mkdirSync(`${dir}/.agent-hub`, { recursive: true });
+    expect((await manager.install(specOf(dir), () => undefined)).ok).toBe(true);
+    const tasks = rec.calls.filter((c) => /\/(Create|Delete|Run) /.test(c));
+    expect(tasks).toEqual([
+      `schtasks.exe /Create /TN ${manager.label} /XML ${manager.path} /F`,
+      `schtasks.exe /Delete /TN ${manager.label} /F`,
+      `schtasks.exe /Create /TN ${manager.label} /XML ${manager.path} /F`,
+      `schtasks.exe /Run /TN ${manager.label}`,
+    ]);
   });
 
   it("stop: shutdown answered, then /End and wait until idle", async () => {
