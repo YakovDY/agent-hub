@@ -1,8 +1,10 @@
 // What an agent waits for you to decide: a card with what it wants to do, Allow and Deny.
 // Only what this page fully understands is answered here; the rest links to the standard page.
 import { age, el, keyed } from "./dom.js";
-import { askOutcome, whatBecameOf } from "./errors.js";
+import { explain } from "./errors.js";
+import { newCommandId, providerOf, providerText, visibleText } from "./hub-client.js";
 
+/** `answerAt` in our words, for an agent whose plugin brings none. */
 const WHERE = {
   phpstorm: "in PhpStorm",
   terminal: "in the terminal",
@@ -13,7 +15,7 @@ const WHERE = {
 export function createRequests(hub, changed) {
   /** By request id: what the agent asks to do. Read on demand: lists carry no content. */
   const details = new Map();
-  /** By request id: `{ busy, note, commandId }` of the answer on its way. */
+  /** By request id: `{ busy, note, commandId }` of the answer; `commandId`: no end is known. */
   const answers = new Map();
 
   function detailOf(request) {
@@ -30,27 +32,38 @@ export function createRequests(hub, changed) {
     return entry;
   }
 
-  function settle(id, result) {
+  /** `what`: an `Attempt` of the library. */
+  function settle(id, what) {
     const note = {
       done: "Answered.",
-      failed: `Not answered: ${result.why}.`,
+      failed: `Not answered: ${explain(what.error)}.`,
       unknown: "Nobody can tell whether the answer arrived. Look at the request again.",
       open: "No answer from the hub yet.",
-    }[result.state];
-    answers.set(id, { note, commandId: result.commandId });
+    }[what.state];
+    // After `done` the card leaves by itself; until then nothing is to be pressed twice.
+    answers.set(id, { busy: what.state === "done", note, commandId: what.commandId });
     changed();
+  }
+
+  /** Where to answer what the hub cannot: the words of the agent's plugin first. */
+  function whereOf(request) {
+    const { providers, sessions } = hub.roster.state;
+    const agent = sessions.find((session) => session.sessionId === request.sessionId);
+    const provider = providerOf(providers, agent);
+    return (
+      (request.answerAtCode && providerText(provider, request.answerAtCode)) ||
+      providerText(provider, `answer_at.${request.answerAt}`) ||
+      WHERE[request.answerAt] ||
+      "where the agent runs"
+    );
   }
 
   /** Only ever called by a press of the person. */
   async function answer(request, behavior) {
     answers.set(request.id, { busy: true, note: "Sending…" });
     changed();
-    try {
-      await hub.command("attention.answer", { attentionId: request.id, behavior });
-      settle(request.id, { state: "done" });
-    } catch (error) {
-      settle(request.id, await whatBecameOf(hub, error));
-    }
+    const input = { attentionId: request.id, behavior };
+    settle(request.id, await hub.attempt("attention.answer", input, { commandId: newCommandId() }));
   }
 
   function card(request) {
@@ -94,12 +107,7 @@ export function createRequests(hub, changed) {
               decide("allow", "Allow", "primary"),
               decide("deny", "Deny", ""),
             )
-          : el(
-              "p",
-              { class: "quiet" },
-              `Answer it ${WHERE[request.answerAt] ?? "where the agent runs"}. `,
-              link("Details"),
-            ),
+          : el("p", { class: "quiet" }, `Answer it here: ${whereOf(request)}. `, link("Details")),
       ];
     }
     return el(
@@ -111,7 +119,9 @@ export function createRequests(hub, changed) {
         el(
           "strong",
           {},
-          request.kind === "question" ? "Asks a question" : `Wants to use ${request.toolName}`,
+          request.kind === "question"
+            ? "Asks a question"
+            : `Wants to use ${visibleText(request.toolName)}`,
         ),
         el("span", { class: "quiet" }, age(request.openedAt)),
       ),
@@ -122,7 +132,8 @@ export function createRequests(hub, changed) {
             "button",
             {
               type: "button",
-              onclick: async () => settle(request.id, await askOutcome(hub, commandId)),
+              onclick: async () =>
+                settle(request.id, await hub.settle("attention.answer", commandId)),
             },
             "Ask the hub again",
           )

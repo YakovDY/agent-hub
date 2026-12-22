@@ -1,10 +1,13 @@
 // One agent: what was said, live, and a field to answer. The hub can do different things for
 // different agents, so every control here asks what is possible and never which agent it is.
 import { $, el, keyed } from "./dom.js";
-import { askOutcome, whatBecameOf } from "./errors.js";
-import { can, newCommandId, providerOf } from "./hub-client.js";
+import { explain } from "./errors.js";
+import { can, newCommandId, providerOf, providerText } from "./hub-client.js";
 
-/** Why no message can be sent now (`session.steer.reason`); a newer hub may have other reasons. */
+/**
+ * Why no message can be sent now (`session.steer.reason`), for an agent whose plugin brings no
+ * words of its own. A newer hub may have other reasons.
+ */
 const WHY_NOT = {
   not_live: "The agent is not running.",
   terminal_session: "This agent runs in a terminal: write to it there.",
@@ -13,6 +16,8 @@ const WHY_NOT = {
   plugin_route_failing: "PhpStorm does not answer now.",
   host_unreachable: "The process of this agent does not answer.",
   watch_only: "The hub can only watch this agent.",
+  machine_offline: "The computer of this agent is not connected.",
+  machine_outdated: "The hub on that agent's computer is too old for this.",
 };
 
 /**
@@ -69,10 +74,11 @@ export function createSessionView(hub, changed) {
     conversation.start();
   }
 
-  function settle(sessionId, result) {
+  /** `what`: an `Attempt` of the library, the end of a message or that there is none yet. */
+  function settle(sessionId, what) {
     const text = unsent.get(sessionId)?.text;
-    if (result.state !== "open") unsent.set(sessionId, null);
-    if (result.state === "done") {
+    if (what.state !== "open") unsent.set(sessionId, null);
+    if (what.state === "done") {
       drafts.delete(sessionId);
       if (sessionId === id && $("#text").value === text) $("#text").value = "";
     }
@@ -80,10 +86,10 @@ export function createSessionView(hub, changed) {
       sessionId,
       {
         done: "Sent.",
-        failed: `Not sent: ${result.why}.`,
+        failed: `Not sent: ${explain(what.error)}.`,
         unknown: "Nobody can tell whether it arrived. Read the conversation before you send again.",
         open: "No answer from the hub yet, so it may have arrived. The text is kept.",
-      }[result.state],
+      }[what.state],
     );
     changed();
   }
@@ -99,23 +105,18 @@ export function createSessionView(hub, changed) {
     sending.add(sessionId);
     notes.set(sessionId, "Sending…");
     changed();
-    let result = { state: "done" };
-    try {
-      await hub.command("sessions.sendMessage", { sessionId, text }, { commandId });
-    } catch (error) {
-      result = await whatBecameOf(hub, error);
-    }
+    const what = await hub.attempt("sessions.sendMessage", { sessionId, text }, { commandId });
     sending.delete(sessionId);
-    settle(sessionId, result);
+    settle(sessionId, what);
   }
 
   async function check(sessionId) {
     const pending = unsent.get(sessionId);
     if (!pending || sending.has(sessionId)) return;
     sending.add(sessionId);
-    const result = await askOutcome(hub, pending.commandId);
+    const what = await hub.settle("sessions.sendMessage", pending.commandId);
     sending.delete(sessionId);
-    settle(sessionId, result);
+    settle(sessionId, what);
   }
 
   /** One part of the conversation. Unknown kinds are named, not guessed. */
@@ -185,7 +186,8 @@ export function createSessionView(hub, changed) {
     $("#session-title").textContent = session ? (session.title ?? "Untitled agent") : "Not listed";
     const { providers } = hub.roster.state;
     // An older hub names no providers: then assume it can.
-    const readable = session && (!providers || can(providerOf(providers, session), "conversation"));
+    const provider = providerOf(providers, session);
+    const readable = session && (!providers || can(provider, "conversation"));
     if (readable) {
       follow();
       renderConversation(conversation.state);
@@ -213,7 +215,9 @@ export function createSessionView(hub, changed) {
         : away
           ? "No connection to the hub. Send when it is back."
           : session && !canWrite
-            ? (WHY_NOT[session.steer.reason] ?? "This agent takes no messages now.")
+            ? (providerText(provider, `steer_reason.${session.steer.reason}`) ??
+              WHY_NOT[session.steer.reason] ??
+              "This agent takes no messages now.")
             : "");
     // A message from before a reload: ask once by itself. Asking is always safe.
     if (pending && !busy && !asked.has(pending.commandId)) {
@@ -226,7 +230,8 @@ export function createSessionView(hub, changed) {
     const shown = document.visibilityState === "visible" && conversation?.state.phase === "ready";
     if (turn && shown && seen.get(id) !== turn) {
       seen.set(id, turn);
-      hub.command("sessions.markSeen", { sessionId: id }).catch(() => seen.delete(id));
+      // A refusal is left alone; after a lost connection `reconnected` tries again.
+      hub.command("sessions.markSeen", { sessionId: id, turnEndAt: turn }).catch(() => {});
     }
   }
 
@@ -251,7 +256,10 @@ export function createSessionView(hub, changed) {
     open,
     close,
     render,
-    /** The connection is back: ask about the message still in the air. */
-    reconnected: () => id !== null && void check(id),
+    /** The connection is back: ask about the message still in the air, tell again what was read. */
+    reconnected() {
+      seen.clear();
+      if (id !== null) void check(id);
+    },
   };
 }

@@ -58,6 +58,7 @@ describe("public surface", () => {
       "newCommandId",
       "providerOf",
       "providerText",
+      "visibleText",
     ]);
   });
 });

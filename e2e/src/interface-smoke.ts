@@ -177,6 +177,19 @@ async function main(chrome: string): Promise<void> {
     writeFileSync(join(home, "config.json"), JSON.stringify(config));
     core = await startDevCore({}, { reuse: { home, offset } });
   };
+  const pairingCode = async () =>
+    AdminPairingCode.parse(
+      (await adminRequest(core.adminSock, "POST", "/admin/v1/pairing-codes")).body,
+    ).code;
+  /** The code block of the kit's guide that holds `words`. */
+  const guide = (words: string) => {
+    const blocks = readFileSync(join(kit, "README.md"), "utf8").matchAll(
+      /^```\w+\n([\s\S]*?)^```$/gm,
+    );
+    const found = [...blocks].map((match) => match[1] ?? "").find((code) => code.includes(words));
+    if (!found) throw new Error(`the guide has no code with ${words}`);
+    return found;
+  };
   const step = (name: string) => console.log(`ok  ${name}`);
 
   try {
@@ -192,11 +205,9 @@ async function main(chrome: string): Promise<void> {
     await type("#pair-form input", "WRONG-CODE");
     await press("Pair", "#pair-form");
     await says("#pair-error", "Not paired");
-    const { code } = AdminPairingCode.parse(
-      (await adminRequest(core.adminSock, "POST", "/admin/v1/pairing-codes")).body,
-    );
-    await type("#pair-form input", code);
-    await press("Pair", "#pair-form");
+    // The same page, opened with a link that holds the code: it pairs by itself.
+    await js(`location.hash = "code=${await pairingCode()}"`);
+    await sees("no code in the address", `!location.href.includes("code=")`);
     await says("#connection", "live");
     await says("#empty", "No projects yet");
     await picture("2-empty");
@@ -270,6 +281,18 @@ async function main(chrome: string): Promise<void> {
     await says("#items", "Yes, run them.");
     step("the conversation and a message");
 
+    // A finished turn is marked as read by the page that shows it, for every device.
+    await agent.emit({ ev: "session", id: "search", status: "idle" });
+    await says("#waiting", "finished, not read");
+    await press("Search by ingredient", "#waiting");
+    await until("read in the hub", async () => {
+      const { sessions: all } = await admin.snapshot();
+      return all.find((s) => s.title === "Search by ingredient")?.unseenTurnEndAt === null;
+    });
+    await press("Fix the cart total");
+    await says("#items", "discount is applied after rounding");
+    step("a finished turn is marked as read");
+
     // The message reaches the hub, but every answer is lost, and the hub cannot be asked either.
     await agent.emit({ ev: "session", id: "cart", status: "idle" });
     // The library calls the page's `fetch` on every request, so this is what it gets now.
@@ -307,6 +330,36 @@ async function main(chrome: string): Promise<void> {
     core = await startDevCore({}, { reuse: { home, offset } });
     await says("#connection", "live", 45_000);
     step("offline and back");
+
+    // The code of the guide, exactly as it is printed there.
+    writeFileSync(join(site, "first.html"), guide("<!doctype html>"));
+    writeFileSync(join(site, "first.js"), guide("replaceChildren"));
+    await agent.emit({ ev: "session", id: "cart", status: "idle" });
+    await go("/own/first.html");
+    await says("#status", "4 agents (live)");
+    await says("#agents", "garden-shop: Fix the cart total, idle");
+    await noErrors("the guide's first page");
+    writeFileSync(join(kit, "device.js"), guide("export function fileStore"));
+    writeFileSync(join(kit, "watch.js"), guide("process.argv"));
+    for (const args of [[await pairingCode()], []]) {
+      const watch = spawn(process.execPath, ["watch.js", ...args], {
+        cwd: kit,
+        env: { ...process.env, HUB_URL: core.baseUrl },
+        stdio: ["ignore", "pipe", "inherit"],
+      });
+      try {
+        let printed = "";
+        watch.stdout.on("data", (chunk) => {
+          printed += String(chunk);
+        });
+        await until("the program without a browser", () =>
+          printed.includes("Fix the cart total: idle"),
+        );
+      } finally {
+        watch.kill();
+      }
+    }
+    step("the guide's first page, and its program without a browser");
 
     // A changed file shows with a reload, although the standard interface has a service worker.
     await go("/?ui=standard");

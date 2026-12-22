@@ -101,6 +101,12 @@ export const FIELD_NOTES: Readonly<Record<string, string>> = {
   "ConversationPage.session": "The session's project and title, also when it is not on the list.",
   "ConversationPage.reset": "With `after`: the items are the newest page, not a continuation.",
 
+  CommandOutcomeResult:
+    "`done`: the command answered. `running`: ask again. `never`: it did not run and never will. `unknown`: nobody can tell.",
+  "CommandOutcomeResult.response":
+    'The command\'s own answer: `{commandId, status: "accepted", result}`, or the refusal `{commandId, status: "rejected", error}`.',
+  "CommandOutcomeResult.httpStatus": "The status the command itself was answered with.",
+
   AttentionSummary: "A permission request or question, without its content.",
   "AttentionSummary.state": "`open` until answered or gone.",
   "AttentionSummary.channel": "How an answer from the hub would travel; `none`: it cannot.",

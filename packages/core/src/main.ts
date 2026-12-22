@@ -23,7 +23,7 @@ import {
   toTime,
 } from "@agent-hub/contract";
 import { fileGuard } from "@agent-hub/platform/fs";
-import { installDirOf } from "@agent-hub/platform/interface-folder";
+import { installGuardsOf } from "@agent-hub/platform/interface-folder";
 import { ipc } from "@agent-hub/platform/ipc";
 import { detectLayout } from "@agent-hub/platform/layout";
 import { startTimeOf } from "@agent-hub/platform/lifecycle";
@@ -1234,7 +1234,7 @@ async function boot(): Promise<Running> {
       : new InterfaceReader(config.interfaceDir, {
           homeDir: homedir(),
           stateDir: paths.home,
-          installDir: installDirOf(detectLayout(import.meta.url)),
+          ...installGuardsOf(detectLayout(import.meta.url)),
         });
   void ownInterface?.ask({ op: "check" }).then(({ problem }) => {
     if (problem !== undefined) log.warn("interface_folder_unusable", { reason: problem });

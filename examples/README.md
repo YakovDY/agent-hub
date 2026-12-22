@@ -1,6 +1,6 @@
 # Examples
 
-Example plugins in this folder that connect an agent to the hub. Both use invented agents: they call no model and cost nothing.
+Two example plugins that connect an agent to the hub, and one [example interface](#an-interface-of-your-own). The plugins use invented agents: they call no model and cost nothing.
 
 | Folder                                               | For                                                                                              |
 | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
@@ -11,7 +11,7 @@ Your own plugin does not have to live here. The guide shows how to [keep it in i
 
 ## An interface of your own
 
-[`interface-minimal`](interface-minimal/) is a "duty board": who is waiting for you, who is working. It is one page of plain HTML, CSS and JavaScript over the client library, with no build step and nothing of our web client. `app.js` says which file does what.
+[`interface-minimal`](interface-minimal/) is a "duty board": who is waiting for you, who is working. It is one page of plain HTML, CSS and JavaScript over the client library, with no build step and nothing of our web client. [`app.js`](interface-minimal/app.js) says which file does what. The [guide](../docs/interface/README.md) explains each piece, and `agent-hub interface create <folder>` gives you a copy to change.
 
 It imports `./hub-client.js`, the library, which exists only in the built start kit. So try the kit, not this folder:
 

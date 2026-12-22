@@ -16,6 +16,8 @@ import { createSessionView } from "./session.js";
 const hub = createHub(); // the hub that served this page; the device key stays in the browser
 const requests = createRequests(hub, schedule);
 const session = createSessionView(hub, schedule);
+/** The pairing code of the link this page was opened with, until it is used. */
+let linkCode = null;
 
 /** The words for states, kinds of activity and alerts. A newer hub may send ones not listed. */
 const STATES = {
@@ -149,23 +151,29 @@ function renderBoard() {
 
 /** The whole page from the current state. Cheap, so every change simply calls it. */
 function render() {
-  const { state: auth } = hub.auth;
-  const { connection, coreStartedAt, sessions, attention } = hub.roster.state;
-  // Data is there once a snapshot was read. It stays on the page while the connection is down.
-  const loaded = coreStartedAt !== null && auth.status !== "unpaired";
+  // One word for what to show. The data stays on the page while the connection is down.
+  const { view } = hub;
+  const { connection, sessions, attention } = hub.roster.state;
+  const loaded = view === "data";
+  // A link with a code pairs a browser that is not paired yet, once.
+  if (linkCode && view !== "loading") {
+    const code = linkCode;
+    linkCode = null;
+    if (view === "pair") void pair(code);
+  }
 
   $("#connection").textContent = loaded ? (CONNECTION[connection] ?? connection) : "";
   $("#connection").dataset.live = connection === "live";
   $("#outdated").hidden = hub.compatibility !== "client_too_old";
-  $("#pair").hidden = auth.status !== "unpaired";
-  $("#starting").hidden = loaded || auth.status === "unpaired";
+  $("#pair").hidden = view !== "pair";
+  $("#starting").hidden = loaded || view === "pair";
   $("#starting-text").textContent =
-    auth.status === "offline"
+    view === "offline"
       ? "The hub cannot be reached. Trying again…"
-      : auth.status === "failed"
-        ? `Signing in failed (${auth.code}).`
+      : view === "failed"
+        ? `Signing in failed: ${explain(hub.auth.state)}.`
         : "Loading…";
-  $("#retry").hidden = auth.status !== "offline" && auth.status !== "failed";
+  $("#retry").hidden = view !== "offline" && view !== "failed";
   $("#main").hidden = !loaded;
 
   const id = loaded ? selected() : null;
@@ -201,7 +209,7 @@ function schedule() {
 }
 
 let wasLive = false;
-hub.roster.subscribe(() => {
+hub.subscribe(() => {
   const live = hub.roster.state.connection === "live";
   if (live && !wasLive) {
     requests.reconnected();
@@ -210,9 +218,10 @@ hub.roster.subscribe(() => {
   wasLive = live;
   schedule();
 });
-hub.auth.subscribe(schedule);
-hub.subscribe(schedule); // `compatibility`
-addEventListener("hashchange", schedule);
+addEventListener("hashchange", () => {
+  takeCode();
+  schedule();
+});
 document.addEventListener("visibilitychange", schedule);
 setInterval(schedule, 30_000); // the ages
 
@@ -226,16 +235,18 @@ async function pair(code) {
 }
 $("#pair-form").onsubmit = (event) => {
   event.preventDefault();
-  void pair(new FormData(event.target).get("code").trim());
+  void pair(String(new FormData(event.target).get("code")).trim());
 };
 $("#retry").onclick = () => void hub.auth.retry();
 
+/** Takes the code of a link with `#code=…` out of the address: it works once. */
+function takeCode() {
+  const code = new URLSearchParams(location.hash.slice(1)).get("code");
+  if (!code) return;
+  linkCode = code;
+  history.replaceState(null, "", location.pathname);
+}
+
+takeCode();
 hub.start();
 schedule();
-
-// A link with `#code=…` pairs right away. The code works once, so take it out of the address.
-const code = new URLSearchParams(location.hash.slice(1)).get("code");
-if (code) {
-  history.replaceState(null, "", location.pathname);
-  void pair(code);
-}
