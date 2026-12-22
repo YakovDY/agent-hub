@@ -10,7 +10,7 @@ Read the file that matches your task before acting on it. Keep this index curren
 | [environment.md](environment.md) | You run, install or integrate anything on this Mac (Claude Code version, IDE plugin, toolchain) |
 | [providers.md](providers.md) | You write or configure a provider plugin for another kind of agent (API v2 guide, v1 watch-only; reference plugin in `examples/provider-reference/`) |
 | [plugins/](plugins/README.md) | You write a provider plugin by hand, or change the step-by-step guide (its code: `examples/provider-tutorial/`; keep both the same) |
-| [examples.md](examples.md) | You look for an example plugin |
+| [../examples/README.md](../examples/README.md) | You look for an example plugin |
 | [../README.md](../README.md), [../SECURITY.md](../SECURITY.md), [../CONTRIBUTING.md](../CONTRIBUTING.md) | You change what the public reads: the project page with the dated comparison, the security model, how to contribute. Pictures in `images/` show invented data only |
 | [backlog.md](backlog.md) | You plan the next stories or touch the web client: user feedback waiting to be scheduled (FB-n) |
 | [pause-status.md](pause-status.md) | Temporary: work is paused; read first to see where it stopped and how to resume (delete once resumed) |

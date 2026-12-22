@@ -149,6 +149,19 @@ describe("planFor", () => {
     });
   });
 
+  it("selects nothing for the tutorial plugin and for READMEs, the reference plugin's too", () => {
+    for (const path of [
+      "examples/README.md",
+      "examples/provider-tutorial/plugin.ts",
+      "examples/provider-tutorial/harness.ts",
+      "examples/provider-tutorial/package.json",
+      "examples/provider-reference/README.md",
+      "packages/core/README.md",
+    ]) {
+      expect(planFor([path]), path).toMatchObject({ gate: [], files: [], all: false });
+    }
+  });
+
   it("maps a changed e2e file to itself", () => {
     expect(planFor(["e2e/src/hooks.e2e.test.ts"])).toMatchObject({ gate: [], files: ["hooks"] });
     expect(planFor(["e2e/src/run-e04.ts"])).toMatchObject({ gate: ["E04"], files: [] });

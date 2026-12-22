@@ -221,7 +221,7 @@ Checked on 22 December 2026 on each project's own page. These projects change qu
 | [`packages/hook-shim`](packages/hook-shim/README.md) | the small script Claude Code's hooks run |
 | [`packages/mcp-share`](packages/mcp-share/README.md) | lets an agent share a file with you |
 | [`packages/platform`](packages/platform/README.md) | the differences between operating systems |
-| [`examples`](docs/examples.md) | example plugins |
+| [`examples`](examples/README.md) | example plugins |
 | [`e2e`](e2e/README.md), [`scripts`](scripts/README.md) | end-to-end tests; installers, releases, tools |
 
 ## Extend it
@@ -234,7 +234,7 @@ One TypeScript file connects another agent, from "just show its sessions" to a f
 
 - [Step-by-step guide](docs/plugins/README.md), for writing it by hand
 - [Reference](docs/providers.md) of every field, operation and event
-- [Example plugins](docs/examples.md) with an invented agent, so trying costs nothing
+- [Example plugins](examples/README.md) with an invented agent, so trying costs nothing
 
 ### 2. An interface of your own: possible, the tools are being built
 
