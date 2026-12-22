@@ -1,6 +1,14 @@
 import { execFileSync } from "node:child_process";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -33,12 +41,15 @@ afterEach(async () => {
 function release(
   version: string,
   top = version,
-  options: { corrupt?: boolean; zip?: boolean } = {},
+  options: { corrupt?: boolean; zip?: boolean; npm?: unknown } = {},
 ): void {
   const build = join(dir, "build");
   rmSync(build, { recursive: true, force: true });
   mkdirSync(join(build, top), { recursive: true });
-  writeFileSync(join(build, top, "bundle.json"), JSON.stringify({ schema: 1, version }));
+  writeFileSync(
+    join(build, top, "bundle.json"),
+    JSON.stringify({ schema: 1, version, npm: options.npm }),
+  );
   const platform = options.zip ? "win32-x64" : PLATFORM;
   const name = `agent-hub-${version}-${platform}.${options.zip ? "zip" : "tar.gz"}`;
   if (options.zip) {
@@ -156,6 +167,34 @@ describe("fetchManifest and fetchVersion", () => {
     expect(await code(fetchVersion(source, wrong, root(), options()))).toBe("unpack");
     expect(leftovers()).toEqual([]);
     expect(readdirSync(join(root(), "versions"))).toEqual([]);
+  });
+
+  it("FB-105: an unpacked version stays when its package cannot be had, and is completed later", async () => {
+    const name = "@anthropic-ai/claude-agent-sdk";
+    const packed = join(dir, "pkg", "package");
+    mkdirSync(packed, { recursive: true });
+    writeFileSync(join(packed, "package.json"), JSON.stringify({ name, version: "0.3.333" }));
+    const tarball = join(dir, "sdk.tgz");
+    execFileSync(
+      "tar",
+      ["--format", "ustar", "-czf", tarball, "-C", join(dir, "pkg"), "package/package.json"],
+      {
+        env: { ...process.env, COPYFILE_DISABLE: "1" },
+      },
+    );
+    const bytes = execFileSync("cat", [tarball]);
+    const integrity = `sha512-${createHash("sha512").update(bytes).digest("base64")}`;
+    release("1.2.3", "1.2.3", { npm: [{ name, version: "0.3.333", integrity }] });
+    const { manifest } = await fetchManifest(source, options());
+    const offline = { ...options(), npmRegistry: "http://127.0.0.1:1" };
+    expect(await code(fetchVersion(source, manifest, root(), offline))).toBe("npm_network");
+    const folder = join(root(), "versions", "1.2.3");
+    expect(existsSync(join(folder, "bundle.json"))).toBe(true);
+    expect(leftovers()).toEqual([]);
+    // The file beside the release is used, without npm.
+    copyFileSync(tarball, join(source, "claude-agent-sdk-0.3.333.tgz"));
+    expect((await fetchVersion(source, manifest, root(), offline)).fresh).toBe(false);
+    expect(existsSync(join(folder, "node_modules", name, "package.json"))).toBe(true);
   });
 
   it("times the headers, then an idle body, then the whole download", async () => {

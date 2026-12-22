@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>My agent-hub interface</title>
+    <link rel="stylesheet" href="./style.css" />
+    <script type="module" src="./app.js"></script>
+  </head>
+  <body>
+    <h1>Agents</h1>
+    <p><output id="status">loading</output></p>
+    <form id="pair" hidden>
+      <label>Code from <code>agent-hub pair</code> <input name="code" required /></label>
+      <button type="submit">Pair this browser</button>
+    </form>
+    <ul id="sessions"></ul>
+    <p><a href="/?ui=standard">The standard interface</a></p>
+  </body>
+</html>

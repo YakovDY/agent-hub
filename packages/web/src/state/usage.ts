@@ -4,6 +4,7 @@
  * `provider.usage` events replace it, a socket `ready`/`resync` reads the ensured ones again, and
  * `refresh` posts `providers.refreshUsage` and adopts its answer.
  */
+import { readEventData } from "@agent-hub/client/internal";
 import {
   type EventEnvelope,
   EventTypes,
@@ -47,11 +48,11 @@ export class UsageStore {
     this.options = options;
     options.socket.onEvent((event) => {
       if (event.type !== EventTypes.providerUsage) return;
-      const parsed = ProviderUsageData.safeParse(event.data);
-      if (!parsed.success) return;
-      this.ensured.add(parsed.data.provider);
-      this.versions.set(parsed.data.provider, (this.versions.get(parsed.data.provider) ?? 0) + 1);
-      this.set(parsed.data.provider, { snapshot: parsed.data.usage });
+      const data = readEventData(ProviderUsageData, event.data);
+      if (!data) return;
+      this.ensured.add(data.provider);
+      this.versions.set(data.provider, (this.versions.get(data.provider) ?? 0) + 1);
+      this.set(data.provider, { snapshot: data.usage });
     });
     options.socket.onControl(() => {
       for (const provider of this.ensured) void this.load(provider);

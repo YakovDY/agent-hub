@@ -17,7 +17,7 @@
  * `[[perm-all]]` offers one suggestion per destination (session, localSettings,
  * projectSettings, userSettings, cliArg); `[[perm-nosession]]` offers none of destination
  * session; `[[perm-agent]]` asks for a subagent (`agentId` `agent_sub_1`); `[[perm-ask]]` asks
- * for `AskUserQuestion`; `[[perm-noack]]` leaves the next `permission.answer` unacked (the
+ * for `AskUserQuestion`; `[[marks]]` puts unseen characters into the command and reason; `[[perm-noack]]` leaves the next `permission.answer` unacked (the
  * request stays pending). Every `permission.answer` is appended to
  * `<hostsDir>/<sessionId>.answers.jsonl`; an answered request closes with
  * `permission.closed {answered, core}` before its ack (as the real host), an interrupt closes
@@ -105,7 +105,7 @@ if (spec.model === "never-ready") {
     const ask = text.includes("[[perm-ask]]");
     const input = ask
       ? { questions: [{ question: "Pick one?", options: [{ label: "A" }, { label: "B" }] }] }
-      : { command: "touch fake-perm.txt" };
+      : { command: text.includes("[[marks]]") ? "echo \u202e ok" : "touch fake-perm.txt" };
     const request = {
       t: "permission.request",
       requestId: `req_${requestSeq}_${process.pid}`,
@@ -119,7 +119,9 @@ if (spec.model === "never-ready") {
         : text.includes("[[perm-nosession]]")
           ? SUGGESTIONS.none
           : SUGGESTIONS.session,
-      decisionReason: "The agent wants to run a command",
+      decisionReason: text.includes("[[marks]]")
+        ? "Runs \u200b it"
+        : "The agent wants to run a command",
       at: now(),
     };
     pending.set(request.requestId, request);

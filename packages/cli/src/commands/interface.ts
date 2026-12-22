@@ -1,16 +1,19 @@
 /**
- * `agent-hub interface show | set <folder> | reset` (FB-106): the folder of one's own interface,
- * which the core serves at `/own/` without sign-in. Only `interfaceDir` of `config.json` is
- * written, atomically, keeping every other key; the core reads it at start. There is no API for
- * it on purpose: setting it needs the computer itself.
+ * `agent-hub interface show | set <folder> | reset | create <folder>` (FB-106): the folder of
+ * one's own interface, which the core serves at `/own/` without sign-in. Only `interfaceDir` of
+ * `config.json` is written, atomically, keeping every other key; the core reads it at start. There
+ * is no API for it on purpose: setting it needs the computer itself. `create` only copies the start
+ * kit that was built with this install; it needs no network and writes over nothing.
  */
-import { mkdirSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { constants, copyFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import {
   checkInterfaceFolder,
+  checkNewInterfaceFolder,
   INTERFACE_DIR_KEY,
   parseInterfaceDir,
 } from "@agent-hub/platform/interface-folder";
+import type { Layout } from "@agent-hub/platform/layout";
 import { createPaths } from "@agent-hub/platform/paths";
 import { editAtomically } from "../install/atomic.ts";
 import {
@@ -26,7 +29,7 @@ import { readManifest } from "../install/manifest.ts";
 import { restartCommands } from "../install/service.ts";
 import { Exit, type Io } from "../io.ts";
 
-const USAGE = "usage: agent-hub interface [show] | set <folder> | reset\n";
+const USAGE = "usage: agent-hub interface [show] | set <folder> | reset | create <folder>\n";
 
 export const INTERFACE_WARNING =
   "Whoever can write to this folder, agents included, acts in the hub with your rights.";
@@ -44,6 +47,9 @@ export async function interfaceCommand(
       return await set(folder, io, ctx, paths);
     }
     if (sub === "reset" && folder === undefined) return await reset(io, ctx, paths);
+    if (sub === "create" && folder !== undefined && folder !== "" && extra.length === 0) {
+      return create(folder, io, ctx);
+    }
   } catch (error) {
     io.err(`agent-hub interface ${sub}: ${error instanceof Error ? error.message : error}\n`);
     return Exit.error;
@@ -80,7 +86,8 @@ function show(io: Io, ctx: InstallContext, paths: InstallPaths): Exit {
       problem !== null
         ? `State:   not usable: ${problem}. The standard interface is shown.`
         : value.dir === null
-          ? "State:   not set. To set one: agent-hub interface set <folder>"
+          ? "State:   not set. To set one: agent-hub interface set <folder> (create <folder> " +
+            "writes a start)"
           : "State:   usable (a change of the setting needs a restart of the core)",
       ...origins.map((origin) => `Address: ${origin}/own/`),
       ...origins.map((origin) => `Back:    ${origin}/?ui=standard (the standard interface)`),
@@ -120,6 +127,54 @@ async function restartSteps(ctx: InstallContext): Promise<string[]> {
     "The core reads its config at start. Restart it to apply the change (agents keep running):",
     ...(await restartCommands(ctx)).map((command) => `  ${command}`),
   ];
+}
+
+/** Where the start kit is: beside `node_modules` in a bundle, in the client's build otherwise. */
+export function kitFolder(layout: Layout): string {
+  return layout.kind === "bundle"
+    ? join(layout.root, "interface-kit")
+    : join(layout.root, "packages", "client", "dist", "kit");
+}
+
+/** Copies a tree of plain files; a file that is there already is an error, never written over. */
+function copyNew(from: string, to: string): void {
+  mkdirSync(to, { recursive: true });
+  for (const entry of readdirSync(from, { withFileTypes: true })) {
+    const source = join(from, entry.name);
+    if (entry.isDirectory()) copyNew(source, join(to, entry.name));
+    else copyFileSync(source, join(to, entry.name), constants.COPYFILE_EXCL);
+  }
+}
+
+function create(folder: string, io: Io, ctx: InstallContext): Exit {
+  const dir = resolve(createPaths({ env: ctx.env }).expandHome(folder));
+  const check = checkNewInterfaceFolder(dir, interfaceGuards(ctx));
+  if (!check.ok) {
+    io.err(
+      `agent-hub interface create: ${dir}: ${check.problem}.\n` +
+        "Give a new or empty folder of its own. Nothing was written.\n",
+    );
+    return Exit.error;
+  }
+  const kit = kitFolder(ctx.layout);
+  if (!existsSync(join(kit, "site", "index.html"))) {
+    const how =
+      ctx.layout.kind === "bundle"
+        ? "Reinstall or update the hub."
+        : "Build it first: npm run build.";
+    io.err(`agent-hub interface create: there is no start kit at ${kit}. ${how}\n`);
+    return Exit.error;
+  }
+  copyNew(kit, check.root);
+  io.out(
+    [
+      `The start of your own interface is in ${dir}; read its README.md.`,
+      "To show it, run:",
+      `  agent-hub interface set "${join(dir, "site")}"`,
+      "",
+    ].join("\n"),
+  );
+  return Exit.ok;
 }
 
 async function set(

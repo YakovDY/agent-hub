@@ -1,0 +1,31 @@
+{
+  "name": "@agent-hub/client",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Client library of an agent-hub core: sign-in, requests, commands and live data, without React, DOM or texts.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "development": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./internal": {
+      "development": "./src/internal.ts",
+      "types": "./dist/internal.d.ts",
+      "default": "./dist/internal.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@agent-hub/contract": "0.1.0",
+    "ulid": "3.0.2",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "vite": "8.4.0"
+  }
+}

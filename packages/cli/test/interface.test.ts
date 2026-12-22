@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { interfaceChecks } from "../src/doctor/checks.ts";
@@ -34,7 +34,6 @@ describe("agent-hub interface", () => {
       expect(out).toContain("none (the standard interface)");
       expect(out).toContain("http://localhost:47800/own/");
       expect(out).toContain("http://localhost:47800/?ui=standard");
-      expect(out).not.toContain("interface create");
     }
     expect(existsSync(config)).toBe(false);
   });
@@ -90,9 +89,83 @@ describe("agent-hub interface", () => {
       expect(err, dir).toContain("Nothing was changed");
       expect(readFileSync(config, "utf8"), dir).toBe('{"apiPort":47800}\n');
     }
-    for (const args of [["set"], ["set", ui, "more"], ["create", ui], ["reset", "x"]]) {
+    for (const args of [
+      ["set"],
+      ["set", ui, "more"],
+      ["create"],
+      ["create", ui, "more"],
+      ["reset", "x"],
+    ]) {
       expect((await cli(...args)).status, args.join(" ")).toBe(2);
     }
+  });
+
+  /** A checkout whose kit is a few files, so the test needs no build. */
+  function kitContext() {
+    const root = join(t.home, "checkout");
+    const kit = join(root, "packages", "client", "dist", "kit");
+    mkdirSync(join(kit, "site"), { recursive: true });
+    writeFileSync(join(kit, "site", "index.html"), "<!doctype html>");
+    writeFileSync(join(kit, "README.md"), "guide");
+    return testContext(t, 0, {
+      layout: {
+        kind: "checkout",
+        root,
+        packagesDir: join(root, "packages"),
+        version: null,
+      },
+    });
+  }
+  async function create(dir: string, ctx = kitContext()) {
+    const io = fakeIo();
+    const status = await run(["interface", "create", dir], io.io, ctx);
+    return { status, out: io.out.join(""), err: io.err.join("") };
+  }
+
+  it("create copies the kit into a new or empty folder, and set takes its site", async () => {
+    mkdirSync(join(t.home, "empty"));
+    for (const name of ["empty", "new/deeper"]) {
+      const dir = join(t.home, name);
+      const { status, out } = await create(dir);
+      expect(status, name).toBe(0);
+      expect(out).toContain(`agent-hub interface set "${join(dir, "site")}"`);
+      expect(readFileSync(join(dir, "README.md"), "utf8")).toBe("guide");
+      expect((await cli("set", join(dir, "site"))).status, name).toBe(0);
+    }
+    // It writes no setting of its own.
+    expect((await create(join(t.home, "third"))).status).toBe(0);
+    expect(saved().interfaceDir).toBe(join(t.home, "new/deeper", "site"));
+  });
+
+  it("create refuses what is taken or forbidden and writes nothing", async () => {
+    const ctx = kitContext();
+    const taken = join(t.home, "taken");
+    mkdirSync(taken);
+    writeFileSync(join(taken, "README.md"), "mine");
+    for (const [dir, why] of [
+      [taken, "not empty"],
+      [join(taken, "README.md"), "not a folder"],
+      [t.home, "home folder"],
+      [join(t.stateDir, "kit"), "hub's own state"],
+      [join(t.home, "checkout", ".."), "home folder"],
+    ] as const) {
+      const { status, err } = await create(dir, ctx);
+      expect(status, dir).toBe(1);
+      expect(err, dir).toContain(why);
+      expect(err, dir).toContain("Nothing was written");
+    }
+    expect(readFileSync(join(taken, "README.md"), "utf8")).toBe("mine");
+    expect(existsSync(join(taken, "site"))).toBe(false);
+    expect(existsSync(join(t.stateDir, "kit"))).toBe(false);
+  });
+
+  it("create says so when the install has no kit", async () => {
+    const ctx = kitContext();
+    rmSync(join(t.home, "checkout", "packages"), { recursive: true });
+    const { status, err } = await create(join(t.home, "new"), ctx);
+    expect(status).toBe(1);
+    expect(err).toContain("npm run build");
+    expect(existsSync(join(t.home, "new"))).toBe(false);
   });
 
   it("reset removes only the key, and says so when there is none", async () => {

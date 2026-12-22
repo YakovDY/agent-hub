@@ -12,8 +12,10 @@ import { createServer } from "node:net";
 import { delimiter, join } from "node:path";
 import { AdminPairingCode } from "@agent-hub/contract";
 import { readCurrent, removeCurrent, switchCurrent } from "@agent-hub/platform/layout";
+import { completeVersion, npmWayOut } from "@agent-hub/platform/npm-package";
 import { system32 } from "@agent-hub/platform/os";
 import { inWsl } from "@agent-hub/platform/tailscale";
+import { npmOptionsOf } from "@agent-hub/platform/update-fetch";
 import { copyStore } from "@agent-hub/platform/update-store";
 import { adminRequest, adminSocketPath } from "../admin-client.ts";
 import { readStatus } from "../doctor/sources.ts";
@@ -28,6 +30,7 @@ import {
 } from "../install/context.ts";
 import { readManifest } from "../install/manifest.ts";
 import { connectedSetups, setupContext } from "../install/providers.ts";
+import { fetchLine, sdkFetchOptions } from "../install/sdk.ts";
 import { buildService } from "../install/service.ts";
 import { checkStoreOf } from "../install/update-deps.ts";
 import { Exit, type Io } from "../io.ts";
@@ -312,6 +315,18 @@ export async function setupCommand(
   const root = layout.installRoot;
   io.out(`Setting up agent-hub ${layout.version}.\n`);
 
+  // 0. The package a release leaves out (FB-105): first, because the sign-in check uses it.
+  let fetched: string[];
+  try {
+    const options = { ...sdkFetchOptions(ctx, paths), onNpmFetch: fetchLine(io) };
+    fetched = (await completeVersion(layout.root, npmOptionsOf(options))).fetched;
+  } catch (error) {
+    io.err(`agent-hub setup: ${error instanceof Error ? error.message : String(error)}.\n`);
+    io.err(npmWayOut(error, "the same install command (or agent-hub setup)"));
+    io.err("agent-hub setup: nothing changed.\n");
+    return Exit.error;
+  }
+
   // 1. Checks before any change.
   const manifest = readManifest(paths.manifest);
   const connected = await connectedSetups(paths, ctx.setupLoader);
@@ -338,8 +353,11 @@ export async function setupCommand(
   const running = await readStatus(adminSocketPath(ctx.env));
   if (before?.version === layout.version && running?.coreVersion === layout.version) {
     io.out(
-      `agent-hub ${layout.version} is already installed and running at http://localhost:${running.ports.api}. Nothing to change.\n`,
+      `agent-hub ${layout.version} is already installed and running at http://localhost:${running.ports.api}. Nothing ${fetched.length === 0 ? "" : "else "}to change.\n`,
     );
+    if (fetched.length > 0) {
+      io.out(`A missing package was put back; run ${command} restart so the core sees it.\n`);
+    }
     await openHub(io, ctx, host, paths, flags.noOpen, command);
     return Exit.ok;
   }

@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
-import { MEADOW_PIXI_GROUP, PRELOAD_HELPER_GROUP } from "./meadow-chunks.ts";
+import { MEADOW_PIXI_GROUP, PRELOAD_HELPER_GROUP, SCHEMAS_GROUP } from "./meadow-chunks.ts";
 
 // Dev only: the dev core (`npm run dev`) listens on 47800 + offset 100.
 const DEV_CORE = "http://127.0.0.1:47900";
@@ -22,7 +22,7 @@ export default defineConfig({
       },
       output: {
         // PixiJS and its dependencies in `meadow-pixi*` chunks only (AD-83, AD-84).
-        codeSplitting: { groups: [PRELOAD_HELPER_GROUP, MEADOW_PIXI_GROUP] },
+        codeSplitting: { groups: [PRELOAD_HELPER_GROUP, MEADOW_PIXI_GROUP, SCHEMAS_GROUP] },
       },
     },
   },

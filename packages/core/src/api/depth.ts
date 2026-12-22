@@ -3,7 +3,12 @@
  * do, never what came from another machine. So the Mac may show the PC and the PC the Mac, and
  * nothing circulates. Filtering never renumbers events: the other side expects the holes.
  */
-import { type EventEnvelope, EventTypes, type Snapshot } from "@agent-hub/contract";
+import {
+  type AttentionSummary,
+  type EventEnvelope,
+  EventTypes,
+  type Snapshot,
+} from "@agent-hub/contract";
 import { EVENT_ACCESS } from "./access.ts";
 
 /** What belongs to another machine. */
@@ -25,6 +30,8 @@ export interface ForeignSources {
   /** A session's provider: the roster's, else the one its id's prefix names; null unknown. */
   providerOfSession: (sessionId: string) => string | null;
   project?: (projectId: string) => boolean;
+  /** Whether what is stored gives the session to a machine, whatever its link does. */
+  ownedSession?: (sessionId: string) => boolean;
   /**
    * Ids of every machine started since the core began, filled as each one starts: a machine
    * that came and went while no `core` device was connected still has events to replay.
@@ -43,6 +50,7 @@ export function foreignFrom(sources: ForeignSources): Foreign {
   return {
     provider,
     session(sessionId) {
+      if (sources.ownedSession?.(sessionId)) return true;
       const own = sources.providerOfSession(sessionId);
       if (own !== null) return provider(own);
       const prefix = sessionId.indexOf(":");
@@ -60,7 +68,8 @@ interface Owned {
   id?: unknown;
 }
 
-function foreignRecord(foreign: Foreign, record: unknown): boolean {
+/** Whether a record names a session, project or provider of another machine. */
+export function foreignRecord(foreign: Foreign, record: unknown): boolean {
   if (typeof record !== "object" || record === null) return false;
   const { sessionId, projectId, provider } = record as Owned;
   return (
@@ -68,6 +77,24 @@ function foreignRecord(foreign: Foreign, record: unknown): boolean {
     (typeof projectId === "string" && foreign.project(projectId)) ||
     (typeof provider === "string" && foreign.provider(provider))
   );
+}
+
+/**
+ * A request as another hub gets it: which of this hub's own devices answered is not named
+ * (another hub may not read the device list either).
+ */
+export function requestForCore(summary: AttentionSummary): AttentionSummary {
+  return summary.deviceName ? { ...summary, deviceName: null } : summary;
+}
+
+/** An event `eventForCore` lets through, as another hub gets it. */
+export function eventAsCore(event: EventEnvelope): EventEnvelope {
+  const { attention } = event.data;
+  if (typeof attention !== "object" || attention === null) return event;
+  return {
+    ...event,
+    data: { ...event.data, attention: requestForCore(attention as AttentionSummary) },
+  };
 }
 
 /** Whether a `core` device's socket carries this event (live or replayed). */
@@ -91,7 +118,7 @@ export function snapshotForCore(foreign: Foreign, snapshot: Snapshot): Snapshot 
     ...snapshot,
     projects: snapshot.projects.filter(own),
     sessions: snapshot.sessions.filter(own),
-    attention: snapshot.attention.filter(own),
+    attention: snapshot.attention.filter(own).map(requestForCore),
     subagents: snapshot.subagents.filter(own),
     ...(snapshot.providers
       ? { providers: snapshot.providers.filter((info) => !foreign.provider(info.id)) }

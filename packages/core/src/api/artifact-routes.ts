@@ -1,10 +1,11 @@
 import { basename } from "node:path";
-import type { Readable } from "node:stream";
+import { Readable } from "node:stream";
 import { type ArtifactList, ErrorCodes } from "@agent-hub/contract";
-import type { FastifyInstance, FastifyReply } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { ArtifactError, type ServedFile } from "../domain/artifacts.ts";
 import { TranscriptUnavailable } from "../domain/conversation.ts";
+import type { FarFile } from "../domain/machine-bytes.ts";
 import { coreSees, cutWhenRevoked, revoked, stillPaired } from "./core-files.ts";
 import { ApiError } from "./errors.ts";
 import { requireToken } from "./request-auth.ts";
@@ -70,7 +71,10 @@ function parseQuery<T>(schema: z.ZodType<T>, query: unknown): T {
  */
 export function serveFile(
   reply: FastifyReply,
-  file: Omit<ServedFile, "bytes"> & { bytes: Buffer | Readable; size?: number },
+  file: Omit<ServedFile, "bytes" | "path"> & {
+    bytes: Buffer | Readable;
+    size?: number;
+  } & ({ path: string } | { name: string }),
   options: { download: boolean; still?: (() => boolean) | undefined },
 ): FastifyReply {
   const { still } = options;
@@ -96,10 +100,36 @@ export function serveFile(
   if (options.download || !file.mime.inline) {
     reply.header(
       "content-disposition",
-      `attachment; filename*=UTF-8''${encodeURIComponent(basename(file.path))}`,
+      `attachment; filename*=UTF-8''${encodeURIComponent("name" in file ? file.name : basename(file.path))}`,
     );
   }
   return reply.send(body);
+}
+
+/** Ends when the client leaves before its answer is complete. */
+export function leaving(reply: FastifyReply): AbortSignal {
+  const gone = new AbortController();
+  const left = () => {
+    if (!reply.raw.writableFinished) gone.abort();
+  };
+  if (reply.raw.destroyed) left();
+  else reply.raw.once("close", left);
+  return gone.signal;
+}
+
+/** A file of another computer: the same headers as a local one, the bytes as they come. */
+export function serveFar(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  file: FarFile,
+  download: boolean,
+): FastifyReply {
+  // `HEAD`: Fastify would read the whole body to throw it away.
+  if (request.method === "HEAD") {
+    file.bytes.destroy();
+    return serveFile(reply, { ...file, bytes: Readable.from([]) }, { download });
+  }
+  return serveFile(reply, file, { download });
 }
 
 /**
@@ -108,7 +138,8 @@ export function serveFile(
  * file's current bytes) and `GET /api/v1/sessions/:sessionId/file?path=` (a file the
  * conversation mentions, nothing recorded). Bytes are read on request, confined to the
  * session's project root, and never kept. Another hub (FB-83 R6) reaches them for the sessions
- * it may see only (`core-files.ts`).
+ * it may see only (`core-files.ts`); a session of another computer is read from there
+ * (`domain/machine-bytes.ts`).
  */
 export function registerArtifactRoutes(app: FastifyInstance, ctx: ApiContext): void {
   app.get<{ Params: { sessionId: string } }>(
@@ -119,6 +150,8 @@ export function registerArtifactRoutes(app: FastifyInstance, ctx: ApiContext): v
       if (request.deviceRole === "core" && !(await coreSees(ctx, sessionId))) {
         throw toApiError(new ArtifactError("session_not_found"));
       }
+      const far = ctx.machineFiles?.owner({ sessionId });
+      if (far) return { items: (await ctx.machineFiles?.artifacts(far)) ?? [] };
       try {
         return { items: await ctx.artifacts.list(sessionId) };
       } catch (error) {
@@ -139,6 +172,12 @@ export function registerArtifactRoutes(app: FastifyInstance, ctx: ApiContext): v
         if (sessionId === null || !(await coreSees(ctx, sessionId))) {
           throw toApiError(new ArtifactError("artifact_not_found"));
         }
+      }
+      // The other computer's ids say nothing about whose they are: the query does.
+      const far = ctx.machineFiles?.owner({ sessionId: request.query.sessionId });
+      if (far && ctx.machineFiles) {
+        const file = await ctx.machineFiles.artifact(far, artifactId, leaving(reply));
+        return serveFar(request, reply, file, query.download === "1");
       }
       let file: ServedFile;
       try {
@@ -162,6 +201,11 @@ export function registerArtifactRoutes(app: FastifyInstance, ctx: ApiContext): v
       const core = request.deviceRole === "core";
       if (core && !(await coreSees(ctx, sessionId))) {
         throw toApiError(new ArtifactError("session_not_found"));
+      }
+      const far = ctx.machineFiles?.owner({ sessionId });
+      if (far && ctx.machineFiles) {
+        const file = await ctx.machineFiles.file(far, query.path, leaving(reply));
+        return serveFar(request, reply, file, query.download === "1");
       }
       let file: ServedFile;
       try {

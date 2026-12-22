@@ -17,6 +17,8 @@ interface CodeEntry {
   state: CodeState;
   /** Where the code may be redeemed (AD-72). */
   target: PairingTarget;
+  /** The device that asked for it; null: this computer's command line. */
+  madeBy: string | null;
 }
 
 export interface IssuedCode {
@@ -59,14 +61,14 @@ export class PairingCodes {
     this.ttlMs = options.ttlMs ?? PAIRING_CODE_TTL_MS;
   }
 
-  create(target: PairingTarget = "local"): IssuedCode {
+  create(target: PairingTarget = "local", madeBy: string | null = null): IssuedCode {
     this.prune();
     let code: string;
     do {
       code = Array.from(randomBytes(8), (byte) => ALPHABET[byte & 31]).join("");
     } while (this.entries.has(code));
     const expiresAt = this.now() + this.ttlMs;
-    this.entries.set(code, { expiresAt, state: "open", target });
+    this.entries.set(code, { expiresAt, state: "open", target, madeBy });
     this.wrongTries = 0;
     return { code: displayCode(code), expiresAt };
   }
@@ -99,6 +101,13 @@ export class PairingCodes {
   consume(code: string): void {
     const entry = this.entries.get(code);
     if (entry) entry.state = "used";
+  }
+
+  /** A revoked device leaves no code behind (AD-76). */
+  dropDevice(deviceId: string): void {
+    for (const entry of this.entries.values()) {
+      if (entry.madeBy === deviceId && entry.state === "open") entry.state = "used";
+    }
   }
 
   /** Outstanding (open, unexpired) codes; for tests and status. */

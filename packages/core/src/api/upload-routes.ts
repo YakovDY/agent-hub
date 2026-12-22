@@ -1,9 +1,16 @@
-import { ErrorCodes, UPLOAD_NAME_HEADER, type Upload } from "@agent-hub/contract";
+import {
+  ErrorCodes,
+  UPLOAD_LIMITS,
+  UPLOAD_NAME_HEADER,
+  type Upload,
+  UploadId,
+} from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { uploadRefusal } from "../domain/attachments.ts";
 import { UploadError } from "../domain/uploads.ts";
-import { serveFile } from "./artifact-routes.ts";
+import { getProject } from "../store/projects.ts";
+import { leaving, serveFar, serveFile } from "./artifact-routes.ts";
 import { UPLOAD_PATH } from "./body-limits.ts";
 import { coreSees, revoked, stillPaired, whilePaired } from "./core-files.ts";
 import { ApiError } from "./errors.ts";
@@ -18,7 +25,11 @@ function toApiError(error: unknown): unknown {
   return error;
 }
 
-const UploadQuery = z.object({ sessionId: z.string().min(1).max(128).optional() });
+const UploadQuery = z.object({
+  sessionId: z.string().min(1).max(128).optional(),
+  /** FB-83 R6: the launch form's project, so that the file is staged on its computer. */
+  projectId: z.string().min(1).max(128).optional(),
+});
 
 function unknownUpload(): unknown {
   return toApiError(new UploadError("upload_not_found"));
@@ -45,6 +56,9 @@ function nameOf(header: string | string[] | undefined): string {
  *
  * Another hub (FB-83 R6) uploads to the sessions it may see or stages a file, drops only its own
  * uploads, and reads an image of such a session or one it staged itself.
+ *
+ * A session or project of another computer (`?sessionId=`, `?projectId=`): the call is passed
+ * to that computer and nothing is kept here (`domain/machine-bytes.ts`).
  */
 export function registerUploadRoutes(app: FastifyInstance, ctx: ApiContext): void {
   app.register(async (scope) => {
@@ -67,6 +81,31 @@ export function registerUploadRoutes(app: FastifyInstance, ctx: ApiContext): voi
         if (!query.success) throw new ApiError(400, ErrorCodes.badRequest, "Invalid query.");
         const declared = request.headers["content-length"];
         const sessionId = query.data.sessionId ?? null;
+        const { projectId } = query.data;
+        const far = ctx.machineFiles?.owner(query.data);
+        if (!far && sessionId === null && projectId !== undefined) {
+          if (!getProject(ctx.db, projectId)) {
+            throw new ApiError(404, ErrorCodes.projectNotFound, "Unknown project.");
+          }
+        }
+        if (far && ctx.machineFiles) {
+          // Refused before anything is dialled; the rest is for that computer to decide.
+          if (declared === undefined) throw toApiError(new UploadError("length_required"));
+          const length = Number(declared);
+          if (!Number.isSafeInteger(length) || length < 0) {
+            throw toApiError(new UploadError("bad_request"));
+          }
+          if (length > UPLOAD_LIMITS.videoBytes) {
+            throw toApiError(new UploadError("upload_too_large"));
+          }
+          const upload = await ctx.machineFiles.upload(
+            far,
+            { name: nameOf(request.headers[UPLOAD_NAME_HEADER]), length },
+            request.raw,
+            leaving(reply),
+          );
+          return reply.code(201).send(upload);
+        }
         const still = stillPaired(ctx, request);
         if (still !== undefined && sessionId !== null && !(await coreSees(ctx, sessionId))) {
           throw toApiError(new UploadError("session_not_found"));
@@ -81,7 +120,8 @@ export function registerUploadRoutes(app: FastifyInstance, ctx: ApiContext): voi
             body: still ? whilePaired(raw, still, () => request.raw.destroy()) : raw,
             abort: () => request.raw.destroy(),
           });
-          if (still !== undefined && !still()) {
+          // Any device may have been revoked while its bytes arrived: nothing of it is kept.
+          if (ctx.auth.roleOf(request.deviceId ?? "") === null) {
             await ctx.uploads.remove(upload.uploadId);
             throw revoked();
           }
@@ -92,7 +132,7 @@ export function registerUploadRoutes(app: FastifyInstance, ctx: ApiContext): voi
       },
     );
 
-    scope.delete<{ Params: { uploadId: string } }>(
+    scope.delete<{ Params: { uploadId: string }; Querystring: Record<string, unknown> }>(
       `${UPLOAD_PATH}/:uploadId`,
       { onRequest: guards },
       async (request, reply) => {
@@ -103,6 +143,12 @@ export function registerUploadRoutes(app: FastifyInstance, ctx: ApiContext): voi
         ) {
           throw unknownUpload();
         }
+        const far = ctx.machineFiles?.owner(request.query);
+        if (far && ctx.machineFiles) {
+          if (!UploadId.safeParse(uploadId).success) throw unknownUpload();
+          await ctx.machineFiles.remove(far, uploadId);
+          return reply.code(204).send();
+        }
         try {
           await ctx.uploads.remove(uploadId);
         } catch (error) {
@@ -112,16 +158,25 @@ export function registerUploadRoutes(app: FastifyInstance, ctx: ApiContext): voi
       },
     );
 
-    scope.get<{ Params: { uploadId: string } }>(
+    scope.get<{ Params: { uploadId: string }; Querystring: Record<string, unknown> }>(
       `${UPLOAD_PATH}/:uploadId/content`,
-      { onRequest: guards },
+      { onRequest: [requireToken(ctx), rateLimited(ctx.auth.limits.uploadRead)] },
       async (request, reply) => {
         const { uploadId } = request.params;
+        const far = ctx.machineFiles?.owner(request.query);
+        if (far && ctx.machineFiles) {
+          if (!UploadId.safeParse(uploadId).success) throw unknownUpload();
+          const file = await ctx.machineFiles.thumbnail(far, uploadId, leaving(reply));
+          return serveFar(request, reply, file, false);
+        }
         if (request.deviceRole === "core") {
           // Decided before anything else about the upload is told, its expiry included.
           const row = ctx.uploads.get(uploadId);
+          const { sessionId } = request.query;
           const seen =
             row !== null &&
+            // Asked for as a part of one conversation, it is not served out of another.
+            (sessionId === undefined || row.sessionId === null || row.sessionId === sessionId) &&
             row.deletedAt === null &&
             row.kind === "image" &&
             (row.sessionId === null

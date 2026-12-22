@@ -4,7 +4,7 @@
  * outside the folder may leave through it, and a source folder or a folder that holds the home,
  * the hub's state or its install is never accepted. The problem texts name no path.
  */
-import { accessSync, constants, lstatSync, realpathSync, statSync } from "node:fs";
+import { accessSync, constants, lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { posix, win32 } from "node:path";
 import type { Layout } from "./layout.ts";
 import { osKind } from "./os.ts";
@@ -111,6 +111,54 @@ export function interfaceFile(root: string, segments: readonly string[]): string
   }
 }
 
+/** Why the folder at `root` (a real path) is in a place no interface may be; null when it is not. */
+function placeProblem(root: string, guards: InterfaceGuards): string | null {
+  if (p.dirname(root) === root) return "it is the disk root";
+  if (contains(root, guards.homeDir)) return "it is the home folder or contains it";
+  if (contains(root, guards.stateDir) || contains(guards.stateDir, root)) {
+    return "it holds the hub's own state or lies inside it";
+  }
+  if (contains(root, guards.installDir)) return "it is the hub's install or contains it";
+  return null;
+}
+
+/**
+ * Whether the start kit can be written into `dir` (absolute): a folder that is empty or not there
+ * yet, in a place where an interface may be. `root` is its real path.
+ */
+export function checkNewInterfaceFolder(dir: string, guards: InterfaceGuards): InterfaceCheck {
+  const no = (problem: string): InterfaceCheck => ({ ok: false, problem });
+  // The real path of what exists of it; the rest is made later.
+  const missing: string[] = [];
+  let at = p.resolve(dir);
+  while (!exists(at)) {
+    missing.unshift(p.basename(at));
+    const up = p.dirname(at);
+    if (up === at) return no("the disk or share does not exist");
+    at = up;
+  }
+  let root: string;
+  try {
+    const real = realpathSync.native(at);
+    if (!statSync(real).isDirectory()) {
+      return no(missing.length === 0 ? "it is not a folder" : "a part of the path is not a folder");
+    }
+    root = p.join(real, ...missing);
+  } catch {
+    return no("a part of the path cannot be read or is a link to nothing");
+  }
+  const place = placeProblem(root, guards);
+  if (place !== null) return no(place);
+  if (missing.length === 0) {
+    try {
+      if (readdirSync(root).length > 0) return no("it is not empty");
+    } catch {
+      return no("the folder cannot be read");
+    }
+  }
+  return { ok: true, root };
+}
+
 /** Whether `dir` (absolute) can be served as an interface now. */
 export function checkInterfaceFolder(dir: string, guards: InterfaceGuards): InterfaceCheck {
   const no = (problem: string): InterfaceCheck => ({ ok: false, problem });
@@ -121,12 +169,8 @@ export function checkInterfaceFolder(dir: string, guards: InterfaceGuards): Inte
   } catch {
     return no("the folder does not exist or cannot be read");
   }
-  if (p.dirname(root) === root) return no("it is the disk root");
-  if (contains(root, guards.homeDir)) return no("it is the home folder or contains it");
-  if (contains(root, guards.stateDir) || contains(guards.stateDir, root)) {
-    return no("it holds the hub's own state or lies inside it");
-  }
-  if (contains(root, guards.installDir)) return no("it is the hub's install or contains it");
+  const place = placeProblem(root, guards);
+  if (place !== null) return no(place);
   if (["package.json", ".git", "node_modules"].some((name) => exists(p.join(root, name)))) {
     return no(
       "it holds package.json, .git or node_modules: this is the source; " +

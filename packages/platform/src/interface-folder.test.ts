@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { posixOnly } from "../../../test-support/platform.ts";
 import {
   checkInterfaceFolder,
+  checkNewInterfaceFolder,
   type InterfaceGuards,
   installDirOf,
   interfaceFile,
@@ -124,6 +125,46 @@ describe("the interface folder", () => {
     symlinkSync(join(base, "outside.html"), join(ui, "index.html"));
     expect(problem(ui)).toBe("it has no readable index.html");
   });
+
+  it("takes a new or empty folder for the start kit, nothing else", () => {
+    const fresh = (dir: string): string => {
+      const check = checkNewInterfaceFolder(dir, guards);
+      return check.ok ? "" : check.problem;
+    };
+    mkdirSync(join(base, "empty"));
+    expect(fresh(join(base, "empty"))).toBe("");
+    expect(fresh(join(base, "new", "deeper"))).toBe("");
+    expect(fresh(join(guards.homeDir, "kit"))).toBe("");
+    expect(fresh(ui)).toBe("it is not empty");
+    expect(fresh(join(ui, "index.html"))).toBe("it is not a folder");
+    expect(fresh(join(ui, "index.html", "kit"))).toBe("a part of the path is not a folder");
+    expect(fresh(parse(base).root)).toBe("it is the disk root");
+    expect(fresh(guards.homeDir)).toContain("home folder");
+    expect(fresh(join(guards.stateDir, "kit", "new"))).toContain("hub's own state");
+    mkdirSync(join(base, "install2"));
+    expect(
+      checkNewInterfaceFolder(join(base, "install2"), {
+        ...guards,
+        installDir: join(base, "install2", "root"),
+      }),
+    ).toMatchObject({ ok: false, problem: expect.stringContaining("hub's install") });
+  });
+
+  posixOnly("symlinks need rights on Windows").it(
+    "judges the kit's folder by its real path",
+    () => {
+      symlinkSync(guards.stateDir, join(base, "link-state"));
+      symlinkSync(join(base, "gone"), join(base, "dangling"));
+      expect(checkNewInterfaceFolder(join(base, "link-state", "kit"), guards)).toMatchObject({
+        ok: false,
+        problem: expect.stringContaining("hub's own state"),
+      });
+      expect(checkNewInterfaceFolder(join(base, "dangling"), guards)).toMatchObject({
+        ok: false,
+        problem: expect.stringContaining("link to nothing"),
+      });
+    },
+  );
 
   it("gives out only regular files inside, none starting with a dot", () => {
     const check = checkInterfaceFolder(ui, guards);

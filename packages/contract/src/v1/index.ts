@@ -237,6 +237,9 @@ import {
 } from "./steer.ts";
 import { UpdateOffer, UpdateState, UpdateStatus, UpdatesChangedData } from "./updates.ts";
 import { Upload, UploadId, UploadKind } from "./uploads.ts";
+
+export { visibleText } from "./visible-text.ts";
+
 import {
   AskReason,
   FlagReason,
@@ -277,6 +280,7 @@ export {
   AnswerResult,
   ATTENTION_INPUT_TEXT_BYTES,
   ATTENTION_LIST_LIMIT,
+  ATTENTION_SUGGESTION_TEXT_MAX,
   Attention,
   AttentionAnswer,
   AttentionAnswerAccepted,

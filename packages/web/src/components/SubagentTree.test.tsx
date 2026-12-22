@@ -333,7 +333,7 @@ describe("status ask on the subagent row (E04 story 3)", () => {
 
   it("names the reasons and the failure texts with the core's code", () => {
     expect(askReasonText("daily_cap")).toBe("досягнуто денного ліміту");
-    expect(askReasonText("future_reason")).toBe("future_reason");
+    expect(askReasonText("future_reason")).toBe("невідомо");
     expect(
       askFailureText(
         new ApiError(422, "ask_not_possible", "no", undefined, { reason: "parent_busy" }),

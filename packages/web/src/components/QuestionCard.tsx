@@ -4,10 +4,19 @@ import {
   type ResolvedQuestion,
   resolveQuestion,
 } from "@agent-hub/contract";
-import { t } from "../i18n/uk.ts";
+import { type PlainKey, t } from "../i18n/uk.ts";
 import type { QuestionOutcome } from "../state/conversation-groups.ts";
 
 type CardState = "waiting" | "answered" | "declined" | "stale";
+
+const CHIP_TEXT = {
+  waiting: "conversation.question.waiting",
+  answered: "conversation.question.answered",
+  declined: "conversation.question.declined",
+  stale: "conversation.question.stale",
+  more: "conversation.question.more",
+  noResponse: "conversation.question.noResponse",
+} as const satisfies Record<CardState | "more" | "noResponse", PlainKey>;
 
 /**
  * FB-85: a question the agent asked and its answer, one compact card. The question and the chosen
@@ -49,11 +58,11 @@ export function QuestionCard({
       <div className="item-head">
         <strong>{t("conversation.question")}</strong>{" "}
         <span className={`state-chip question-chip-${chipClass}`}>
-          {t(`conversation.question.${chip}`)}
+          {t(Object.hasOwn(CHIP_TEXT, chip) ? CHIP_TEXT[chip] : "state.other")}
         </span>{" "}
         {time}
         {cut && <span className="tag">{t("conversation.cut")}</span>}
-        {answeredAt !== null && state === "answered" && (
+        {(answeredAt === "hub" || answeredAt === "elsewhere") && state === "answered" && (
           <span className="muted small"> · {t(`conversation.question.at.${answeredAt}`)}</span>
         )}
       </div>

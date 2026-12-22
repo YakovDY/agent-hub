@@ -63,13 +63,12 @@ export function foreignNamed(
  * 404 for a path or query that names something of another machine (FB-83).
  */
 export function requireToken(gate: TokenGate) {
-  const { auth } = gate;
   return async (request: FastifyRequest): Promise<void> => {
     const match = BEARER.exec(String(request.headers.authorization ?? ""));
     if (!match?.[1]) {
       throw new ApiError(401, ErrorCodes.unauthenticated, "A device token is required.");
     }
-    const check = auth.tokens.check(match[1]);
+    const check = gate.auth.tokens.check(match[1]);
     if (!check.ok) {
       throw new ApiError(
         401,
@@ -77,25 +76,42 @@ export function requireToken(gate: TokenGate) {
         check.error === ErrorCodes.tokenExpired ? "Token expired." : "Unknown token.",
       );
     }
-    const role = auth.roleOf(check.deviceId);
-    if (role === null) {
-      throw new ApiError(401, ErrorCodes.deviceUnknown, "Unknown device.");
-    }
-    request.deviceId = check.deviceId;
-    request.deviceRole = role;
-    if (role !== "core") return;
-    const needed = coreAccess(request.method, request.routeOptions.url ?? "");
-    if (needed === "person") throw forbidden();
-    // FB-104: read from the store each time, so taking it back works at once.
-    if (needed === "core:projects" && !auth.hasRight(check.deviceId, "projects")) {
-      throw rightMissing(auth.rightsRequests.waiting(check.deviceId));
-    }
-    const refused = foreignNamed(gate.foreign ?? NOTHING_FOREIGN, {
-      ...(request.query as Record<string, unknown>),
-      ...(request.params as Record<string, unknown>),
-    });
-    if (refused) throw refused;
+    authorize(gate, request, check.deviceId);
   };
+}
+
+/**
+ * `preHandler` for every route (AD-76): a body may arrive long after the token was checked, so
+ * the device, its role and its right are read again once the body is there, before anything
+ * runs. A route without a token is left alone.
+ */
+export function recheckDevice(gate: TokenGate) {
+  return async (request: FastifyRequest): Promise<void> => {
+    if (request.deviceId !== null) authorize(gate, request, request.deviceId);
+  };
+}
+
+/** What a known device may do with this request, as the store has it now. */
+function authorize(gate: TokenGate, request: FastifyRequest, deviceId: string): void {
+  const { auth } = gate;
+  const role = auth.roleOf(deviceId);
+  if (role === null) {
+    throw new ApiError(401, ErrorCodes.deviceUnknown, "Unknown device.");
+  }
+  request.deviceId = deviceId;
+  request.deviceRole = role;
+  if (role !== "core") return;
+  const needed = coreAccess(request.method, request.routeOptions.url ?? "");
+  if (needed === "person") throw forbidden();
+  // FB-104: read from the store each time, so taking it back works at once.
+  if (needed === "core:projects" && !auth.hasRight(deviceId, "projects")) {
+    throw rightMissing(auth.rightsRequests.waiting(deviceId));
+  }
+  const refused = foreignNamed(gate.foreign ?? NOTHING_FOREIGN, {
+    ...(request.query as Record<string, unknown>),
+    ...(request.params as Record<string, unknown>),
+  });
+  if (refused) throw refused;
 }
 
 /** Route-level `onRequest`: one token from the bucket per request, else 429 `rate_limited`. */

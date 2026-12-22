@@ -60,6 +60,7 @@ import {
 } from "./domain/foreign-projects.ts";
 import { ProjectHistory } from "./domain/history.ts";
 import { InterfaceReader } from "./domain/interface-child.ts";
+import { MachineFiles } from "./domain/machine-bytes.ts";
 import { MachineProjects } from "./domain/machine-projects.ts";
 import { Machines } from "./domain/machines.ts";
 import { FLUSH_INTERVAL_MS, type MeasuredSignal, Metrics } from "./domain/metrics/index.ts";
@@ -398,7 +399,11 @@ async function boot(): Promise<Running> {
     },
     maxBytes: config.artifactMaxBytes,
   });
-  roster.setArtifactCounter((sessionId) => artifacts.count(sessionId));
+  // Set once the runtime exists; a machine's count is what that computer reported.
+  let farArtifactCount: (sessionId: string) => number | undefined = () => undefined;
+  roster.setArtifactCounter(
+    (sessionId) => farArtifactCount(sessionId) ?? artifacts.count(sessionId),
+  );
   // FB-62 uploads: files kept 12 h under `<home>/uploads`; a live host keeps its folder.
   const uploads = new UploadService({
     db,
@@ -739,6 +744,7 @@ async function boot(): Promise<Running> {
     },
   });
   awayMachine = machineAway;
+  farArtifactCount = (sessionId) => runtime.artifactCountOf(sessionId);
   // FB-83: the machines; each is one instance of the link plugin, started with the workers.
   const coreId = coreIdOf(db);
   const snapshotCore = (): Snapshot["core"] => ({
@@ -1026,7 +1032,7 @@ async function boot(): Promise<Running> {
     config: config.updates,
     platform: `${process.platform}-${process.arch}`,
     source: bundle
-      ? fetchSource(bundle.installRoot)
+      ? fetchSource(bundle.installRoot, config.updates.npmRegistry)
       : {
           fetchManifest: () => Promise.reject(new Error("off")),
           fetchBundle: () => Promise.resolve(),
@@ -1224,6 +1230,8 @@ async function boot(): Promise<Running> {
     machineIds,
     providerOfSession: (sessionId) =>
       gateway.providerOf(sessionId) ?? gateway.providerByPrefix(sessionId),
+    // A stored session of a machine's project stays that machine's also while its link is not up.
+    ownedSession: (sessionId) => owners.ofSession(sessionId) !== null,
     project: (projectId) => owners.isForeignProject(projectId),
   });
   // FB-106: the folder of one's own interface. Judged now for the log only, without waiting for
@@ -1297,6 +1305,14 @@ async function boot(): Promise<Running> {
       models: gatewayModelsPort(readsOptions),
       artifacts,
       uploads,
+      machineFiles: new MachineFiles({
+        gateway,
+        ownerOfSession: (sessionId) => owners.ofSession(sessionId),
+        ownerOfProject: (projectId) => owners.ofProject(projectId),
+        projectOfSession: (sessionId) => roster.entry(sessionId)?.record.projectId ?? null,
+        maxBytes: config.artifactMaxBytes,
+        log,
+      }),
       // FB-49 runtime: `Snapshot.providers`.
       providers: () => runtime.info(),
       launch: launchService,

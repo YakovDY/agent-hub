@@ -136,6 +136,8 @@ export class AuthState {
     pair: TokenBucket;
     auth: TokenBucket;
     upload: TokenBucket;
+    /** Thumbnails: a conversation with many pictures asks for all of them at once. */
+    uploadRead: TokenBucket;
     /**
      * FB-99: new pair requests; reveal and the status poll share the other pair. Through the
      * tunnel each computer also has its own, so one that floods cannot shut another one out.
@@ -176,6 +178,7 @@ export class AuthState {
       auth: new TokenBucket({ capacity: 30, now }),
       // FB-62: uploads per minute (a message carries at most 10 files).
       upload: new TokenBucket({ capacity: 120, now }),
+      uploadRead: new TokenBucket({ capacity: 1200, now }),
       pairRequest: new TokenBucket({ capacity: 10, now }),
       // Also the bound on how many codes a computer in the middle can try (a request may be
       // dropped before its reveal once its code is known not to fit).
@@ -206,6 +209,8 @@ export class AuthState {
       target?: PairingTarget | undefined;
       formFactor?: FormFactor | undefined;
       remoteOrigin?: string | null | undefined;
+      /** The asking device, whose revocation ends the code; absent: the command line. */
+      madeBy?: string | null | undefined;
     } = {},
   ): PairingCode {
     const target = options.target ?? "local";
@@ -216,7 +221,7 @@ export class AuthState {
         "No remoteOrigin is configured; run `agent-hub remote set-origin <https-url>`.",
       );
     }
-    const issued = this.codes.create(target);
+    const issued = this.codes.create(target, options.madeBy ?? null);
     this.log.info("pairing_code_created", { expiresAt: toTime(issued.expiresAt), target });
     const path = options.formFactor === "phone" ? "/m/pair" : "/pair";
     return {
@@ -248,6 +253,7 @@ export class AuthState {
    */
   afterDeviceDeleted(deviceId: string): void {
     this.tokens.dropDevice(deviceId);
+    this.codes.dropDevice(deviceId);
     this.rightsRequests.end(deviceId);
     this.nonces.dropDevice(deviceId);
     const closed = this.sockets.closeDevice(deviceId, CloseCodes.revoked, "device revoked");

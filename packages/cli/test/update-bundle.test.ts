@@ -7,7 +7,14 @@
  */
 import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { listVersions, readCurrent } from "@agent-hub/platform/layout";
@@ -27,7 +34,10 @@ import {
   assembleBundle,
   builtForBundle,
   bundleContext,
+  hasSdk,
+  leaveOutSdk,
   removeBundles,
+  SDK_FILE,
 } from "./bundle-support.ts";
 import {
   createTempHome,
@@ -116,10 +126,11 @@ suite("agent-hub update, rollback and the run", { timeout: 180_000 }, () => {
   /** A release folder for `version`: archive, signed manifest. `broken`: its core exits at once. */
   function makeRelease(
     version: string,
-    options: { broken?: boolean; key?: typeof privateKey } = {},
+    options: { broken?: boolean; key?: typeof privateKey; noSdk?: string } = {},
   ) {
     const build = join(t.root, `build-${version}`);
     const bundle = assembleBundle(build, version);
+    if (options.noSdk !== undefined) leaveOutSdk(bundle, options.noSdk);
     if (options.broken) writeFileSync(coreMainOf(bundle.dir), "process.exit(1);\n");
     mkdirSync(release, { recursive: true });
     const name = `agent-hub-${version}-${PLATFORM}.tar.gz`;
@@ -569,6 +580,82 @@ suite("agent-hub update, rollback and the run", { timeout: 180_000 }, () => {
     expect(marker()).toEqual(["before"]);
     expect(readCurrent(installRoot)?.version).toBe("9.9.1");
     expect(readUpdateFile(t.stateDir).run).toBeNull();
+  });
+
+  describe("FB-105: a release without the Agent SDK", () => {
+    const sdkDir = () => join(t.root, "sdk");
+    const versionDir = (version: string) => join(installRoot, "versions", version);
+    const npm = () => join(installRoot, "npm");
+    beforeEach(() => {
+      mkdirSync(sdkDir());
+      // No test reaches the real registry.
+      ctx.env.AGENT_HUB_NPM_REGISTRY = "http://127.0.0.1:1";
+    });
+    const release99 = () => makeRelease("9.9.2", { noSdk: sdkDir() });
+    /** What a finished download of 0.3.x leaves: the version unpacked, without the package. */
+    async function unpackedBy03x(): Promise<void> {
+      release99();
+      const fetched = await fetchManifest(release, { keys: [publicKey] });
+      await expect(
+        fetchVersion(release, fetched.manifest, installRoot, {
+          keys: [publicKey],
+          npmRegistry: "http://127.0.0.1:1",
+        }),
+      ).rejects.toMatchObject({ code: "npm_network" });
+    }
+
+    it("update takes the file from the --from folder; rollback needs none", async () => {
+      release99();
+      copyFileSync(join(sdkDir(), SDK_FILE), join(release, SDK_FILE));
+      const result = await cli(["update", "--from", release, "--yes"]);
+      expect(result.code, result.text).toBe(0);
+      expect(result.text).toContain("Getting @anthropic-ai/claude-agent-sdk 0.3.333 from");
+      expect(hasSdk(versionDir("9.9.2"))).toBe(true);
+      expect(existsSync(join(npm(), SDK_FILE))).toBe(true);
+      const back = await cli(["rollback", "--yes"]);
+      expect(back.code, back.text).toBe(0);
+      expect(back.text).not.toContain("Getting ");
+      expect((await meta())?.coreVersion).toBe("9.9.1");
+    });
+
+    it("without npm, update changes nothing and says where to put the file", async () => {
+      release99();
+      const epoch = (await meta())?.epoch;
+      const result = await cli(["update", "--from", release, "--yes"]);
+      expect(result.code).toBe(1);
+      expect(result.text).toContain("the download failed (npm_network)");
+      expect(result.text).toContain(join(npm(), SDK_FILE));
+      expect(result.text).toContain("agent-hub 9.9.1 keeps running.");
+      expect((await meta())?.epoch).toBe(epoch);
+      expect(readCurrent(installRoot)?.version).toBe("9.9.1");
+      expect(readUpdateFile(t.stateDir).last).toBeNull();
+    });
+
+    it("a run 0.3.x starts never stops the core without the package, and records an old code", async () => {
+      await unpackedBy03x();
+      const epoch = (await meta())?.epoch;
+      const result = await cli(["update-run", "--from", "9.9.1", "--to", "9.9.2"]);
+      expect(result.code).toBe(1);
+      expect(readUpdateFile(t.stateDir).last).toMatchObject({
+        result: "failed",
+        reason: "network",
+      });
+      expect((await meta())?.epoch).toBe(epoch);
+      expect(readCurrent(installRoot)?.version).toBe("9.9.1");
+      expect(readFileSync(join(t.stateDir, "logs", "update-run.log"), "utf8")).toContain(
+        join(npm(), SDK_FILE),
+      );
+      // The hand-placed file is the way out, and the same run then goes through.
+      mkdirSync(npm(), { recursive: true });
+      writeFileSync(join(npm(), SDK_FILE), "not it");
+      await cli(["update-run", "--from", "9.9.1", "--to", "9.9.2"]);
+      expect(readUpdateFile(t.stateDir).last).toMatchObject({ reason: "hash" });
+      copyFileSync(join(sdkDir(), SDK_FILE), join(npm(), SDK_FILE));
+      const done = await cli(["update-run", "--from", "9.9.1", "--to", "9.9.2"]);
+      expect(done.code, done.text).toBe(0);
+      expect(hasSdk(versionDir("9.9.2"))).toBe(true);
+      expect((await meta())?.coreVersion).toBe("9.9.2");
+    });
   });
 
   it("a second run is refused while one holds the lock", async () => {

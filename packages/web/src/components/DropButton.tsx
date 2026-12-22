@@ -59,6 +59,7 @@ export function placeMenu(
   preferred: "down" | "up" = "down",
   gap = 4,
   margin = 8,
+  menuWidth = 0,
 ): MenuPlacement {
   const below = viewport.height - anchor.bottom - gap - margin;
   const above = anchor.top - gap - margin;
@@ -70,7 +71,9 @@ export function placeMenu(
   }
   const raw = up ? anchor.top - gap - menuHeight : anchor.bottom + gap;
   const top = Math.max(margin, Math.min(raw, viewport.height - menuHeight - margin));
-  return { up, top, right: Math.max(0, viewport.width - anchor.right) };
+  // A wide menu moves right rather than past the left edge.
+  const right = Math.min(viewport.width - anchor.right, viewport.width - menuWidth - margin);
+  return { up, top, right: Math.max(0, right) };
 }
 
 /** What a key does in the open menu: focus an item, close it, or nothing (left to the browser). */
@@ -212,6 +215,9 @@ export function DropButton({
         box.height,
         { width: window.innerWidth, height: window.innerHeight },
         placement,
+        undefined,
+        undefined,
+        box.width,
       ),
     );
   }, [open, placement]);

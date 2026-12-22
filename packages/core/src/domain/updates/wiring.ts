@@ -6,6 +6,7 @@ import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type BundleLayout, bundleNodeRelative, listVersions } from "@agent-hub/platform/layout";
+import { npmRegistry } from "@agent-hub/platform/npm-package";
 import { fetchManifest, fetchVersion, UpdateFetchError } from "@agent-hub/platform/update-fetch";
 import {
   editUpdateFile,
@@ -78,14 +79,15 @@ export function versionEntry(
 }
 
 /** The platform's download, check and unpack code behind the service's port; codes only. */
-export function fetchSource(installRoot: string): UpdateSourcePort {
+export function fetchSource(installRoot: string, registry?: string): UpdateSourcePort {
+  const options = { npmRegistry: npmRegistry(registry) };
   const mapped = (error: unknown): never => {
     throw new UpdateFailure(error instanceof UpdateFetchError ? error.code : "network");
   };
   return {
     fetchManifest: async (source) => (await fetchManifest(source).catch(mapped)).manifest,
     fetchBundle: async (source, manifest) => {
-      await fetchVersion(source, manifest, installRoot).catch(mapped);
+      await fetchVersion(source, manifest, installRoot, options).catch(mapped);
     },
   };
 }

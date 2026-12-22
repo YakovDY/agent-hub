@@ -93,8 +93,8 @@ const ASK_REASON_TEXT = {
 } as const satisfies Record<AskReason, PlainKey>;
 
 export function askReasonText(reason: string | null): string {
-  if (reason === null) return t("subagents.askReason.unknown");
-  return Object.hasOwn(ASK_REASON_TEXT, reason) ? t(ASK_REASON_TEXT[reason as AskReason]) : reason;
+  const known = reason !== null && Object.hasOwn(ASK_REASON_TEXT, reason);
+  return t(known ? ASK_REASON_TEXT[reason as AskReason] : "subagents.askReason.unknown");
 }
 
 /** What a failed ask means to the user; the core's code is always shown. */

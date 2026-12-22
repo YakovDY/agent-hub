@@ -1,11 +1,13 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { makeTarGz, makeZip } from "../lib/archive.mjs";
 import { loadSigningKey, makeKeys, signBytes } from "../lib/keys.mjs";
 import { manifestText } from "../lib/manifest-text.mjs";
 import { publish, REQUIRED_PLATFORMS } from "../publish.mjs";
-import { tmp } from "./support/fake-repo.mjs";
+import { put, tmp } from "./support/fake-repo.mjs";
 
 const COMMIT = "c".repeat(40);
 const dirs = [];
@@ -25,13 +27,36 @@ const home = join(base, "keys");
 const keys = makeKeys({ home, keysFile });
 const signKey = loadSigningKey(home);
 
+/** One small real archive of each kind, once; `sdk` puts a file of the SDK into it. */
+async function archive(kind, sdk) {
+  const root = tmp("rel-arc-");
+  dirs.push(root);
+  put(join(root, "1", "bundle.json"), "{}");
+  if (sdk)
+    put(join(root, "1", "node_modules", "@anthropic-ai", "claude-agent-sdk", "sdk.mjs"), "x");
+  const file = join(root, `a.${kind}`);
+  if (kind === "zip") makeZip(root, "1", file, 0);
+  else await makeTarGz(root, "1", file);
+  return readFileSync(file);
+}
+const ARCHIVES = {
+  clean: { zip: await archive("zip", false), "tar.gz": await archive("tar.gz", false) },
+  sdk: { zip: await archive("zip", true), "tar.gz": await archive("tar.gz", true) },
+};
+
 /** A signed release folder; `platforms` and `version` can be changed. */
-function release({ platforms = REQUIRED_PLATFORMS, version = "1.0.0", sign = true } = {}) {
+function release({
+  platforms = REQUIRED_PLATFORMS,
+  version = "1.0.0",
+  sign = true,
+  withSdk = null,
+} = {}) {
   const out = tmp("rel-pub-");
   dirs.push(out);
   const files = platforms.map((platform) => {
-    const name = `agent-hub-${version}-${platform}.${platform.startsWith("win32") ? "zip" : "tar.gz"}`;
-    const data = `data ${platform}`;
+    const kind = platform.startsWith("win32") ? "zip" : "tar.gz";
+    const name = `agent-hub-${version}-${platform}.${kind}`;
+    const data = ARCHIVES[platform === withSdk ? "sdk" : "clean"][kind];
     writeFileSync(join(out, name), data);
     return {
       platform,
@@ -92,6 +117,9 @@ describe.skipIf(process.platform === "win32")("release:publish", () => {
     const out = release();
     const empty = tmp();
     dirs.push(empty);
+    // `tar` lists the archives before `gh` is asked for; only `gh` is missing here.
+    const tar = execFileSync("/bin/sh", ["-c", "command -v tar"], { encoding: "utf8" }).trim();
+    symlinkSync(tar, join(empty, "tar"));
     vi.stubEnv("PATH", empty);
     const say = quiet();
     expect(await publish({ out, yes: true, keys })).toBe(1);
@@ -155,6 +183,15 @@ describe.skipIf(process.platform === "win32")("release:publish", () => {
     const three = REQUIRED_PLATFORMS.filter((p) => p !== "linux-arm64");
     expect(await publish({ out: release({ platforms: three }), yes: true, keys })).toBe(1);
     expect(say.mock.calls.flat().join("\n")).toMatch(/no file for linux-arm64/);
+  });
+  it("refuses an archive that holds the Agent SDK, zip and tar.gz alike", async () => {
+    const calls = fakeGh();
+    for (const withSdk of ["win32-x64", "linux-arm64"]) {
+      const say = quiet();
+      expect(await publish({ out: release({ withSdk }), yes: true, keys })).toBe(1);
+      expect(say.mock.calls.flat().join("\n")).toContain("claude-agent-sdk/sdk.mjs");
+    }
+    expect(creates(calls)).toEqual([]);
   });
   it("leaves an existing release or a tag on another commit alone", async () => {
     quiet();

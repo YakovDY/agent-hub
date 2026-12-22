@@ -1,3 +1,4 @@
+import { readEventData } from "@agent-hub/client/internal";
 import { DeviceUpdatedData, EventTypes } from "@agent-hub/contract";
 import { useSyncExternalStore } from "react";
 import { listDevices } from "./api/devices.ts";
@@ -66,8 +67,8 @@ events.onEvent((event) => {
   void desktopNotifier.handle(event);
   // `device.updated` carries the device's new push state (E06 AD-75).
   if (event.type === EventTypes.deviceUpdated) {
-    const parsed = DeviceUpdatedData.safeParse(event.data);
-    if (parsed.success) session.applyDeviceUpdate(parsed.data.device);
+    const data = readEventData(DeviceUpdatedData, event.data);
+    if (data) session.applyDeviceUpdate(data.device);
   }
 });
 

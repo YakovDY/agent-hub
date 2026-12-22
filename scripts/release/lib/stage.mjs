@@ -6,15 +6,20 @@ import {
   lstatSync,
   mkdirSync,
   readdirSync,
+  readFileSync,
   rmSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { collectLicenses, licensesText, listPackages } from "./licenses.mjs";
+import { SDK_NAME, sdkPin } from "./sdk.mjs";
 import { walk } from "./util.mjs";
 
-/** The hub's packages in the bundle and the non-`dist` files each needs at run time. */
+/**
+ * The hub's packages in the bundle and the non-`dist` files each needs at run time. `client` is not
+ * one: nothing in the bundle runs it (the web client has it compiled in).
+ */
 export const BUNDLE_PACKAGES = [
   { name: "platform" },
   { name: "contract" },
@@ -32,6 +37,42 @@ export const BUNDLE_PACKAGES = [
   { name: "web" },
 ];
 
+/** The start kit of an own interface (FB-106), and the only declaration files a bundle carries. */
+export const KIT_DIR = "interface-kit";
+const KIT_TYPES = `${KIT_DIR}/client/types/`;
+const KIT_FILES = [
+  "README.md",
+  "AGENTS.md",
+  "CLAUDE.md",
+  "LICENSES.txt",
+  "reference/reference.md",
+  "reference/openapi.json",
+  "site/index.html",
+  "site/hub-client.js",
+  "client/package.json",
+  "client/hub-client.js",
+  "client/types/client/index.d.ts",
+];
+
+/** Copies the built kit as it is, after a check that it is whole and of this version. */
+function copyKit(from, to, version) {
+  for (const file of KIT_FILES) {
+    if (!existsSync(join(from, file))) throw new Error(`the start kit has no ${file}`);
+  }
+  const built = JSON.parse(readFileSync(join(from, "client/package.json"), "utf8")).version;
+  if (built !== version) throw new Error(`the start kit is of ${built}, the release of ${version}`);
+  for (const item of walk(from)) {
+    const target = join(to, item.rel);
+    if (item.stat.isDirectory()) mkdirSync(target, { recursive: true });
+    else if (!item.stat.isFile()) throw new Error(`a link inside the kit: ${item.rel}`);
+    else {
+      mkdirSync(dirname(target), { recursive: true });
+      copyFileSync(item.abs, target);
+      chmodSync(target, 0o644);
+    }
+  }
+}
+
 const SKIP = /\.(map|d\.ts|d\.mts|d\.cts|tsbuildinfo)$|(^|\/)\.DS_Store$/;
 
 /** Folders of a dependency that hold only its own tests and fixtures (some with non-ASCII names). */
@@ -40,8 +81,10 @@ const TEST_DIRS = new Set(["test", "tests", "__tests__"]);
 /**
  * Copies `src` (a file or a folder) to `dst`; refuses links; leaves out maps, types and build
  * info. With `skipTests`, folders named `test`, `tests` or `__tests__` below `src` stay behind.
+ * `without` is one folder or file below `src` that stays behind as a whole.
  */
-export function copyTree(src, dst, { skipTests = false } = {}) {
+export function copyTree(src, dst, { skipTests = false, without } = {}) {
+  if (src === without) return;
   const stat = lstatSync(src);
   if (stat.isSymbolicLink()) throw new Error(`a link inside the bundle: ${src}`);
   if (stat.isDirectory()) {
@@ -50,7 +93,7 @@ export function copyTree(src, dst, { skipTests = false } = {}) {
       if (SKIP.test(name)) continue;
       const from = join(src, name);
       if (skipTests && TEST_DIRS.has(name) && lstatSync(from).isDirectory()) continue;
-      copyTree(from, join(dst, name), { skipTests });
+      copyTree(from, join(dst, name), { skipTests, without });
     }
   } else if (!SKIP.test(src)) {
     mkdirSync(dirname(dst), { recursive: true });
@@ -87,6 +130,9 @@ function allLicenses(dirs) {
  * Builds `<root>/<version>/` for `platform`. `depsDir` holds `node_modules` with the
  * production dependencies; `node` is `{binary, license, version}`; `licenseDirs` are further
  * `node_modules` folders whose packages are compiled in (the web client's), licences only.
+ * `kitDir` holds the built start kit of this version, copied to `interface-kit/`. The Agent SDK is
+ * left out (FB-105): `bundle.json` pins the version and hash that the user's computer fetches from
+ * npm.
  */
 export function stageVersion({
   repo,
@@ -100,6 +146,7 @@ export function stageVersion({
   packages = BUNDLE_PACKAGES,
   licenseDirs = [],
   settings,
+  kitDir,
 }) {
   const out = join(root, version);
   rmSync(out, { recursive: true, force: true });
@@ -111,10 +158,12 @@ export function stageVersion({
   chmodSync(join(nodeDir, exe), 0o755);
   copyFileSync(node.license, join(out, "node", "LICENSE"));
 
+  const pin = sdkPin(repo);
   const sourceModules = join(depsDir, "node_modules");
+  const without = join(sourceModules, ...pin.name.split("/"));
   for (const name of readdirSync(sourceModules)) {
     if (name.startsWith(".") || name === "@agent-hub") continue;
-    copyTree(join(sourceModules, name), join(modules, name), { skipTests: true });
+    copyTree(join(sourceModules, name), join(modules, name), { skipTests: true, without });
   }
   for (const { name, dist = true, extra = [] } of packages) {
     const from = join(repo, "packages", name);
@@ -126,14 +175,32 @@ export function stageVersion({
     }
   }
 
+  if (!kitDir) throw new Error("no start kit to put in the bundle");
+  copyKit(kitDir, join(out, KIT_DIR), version);
+
   writeFileSync(
     join(out, "bundle.json"),
-    `${JSON.stringify({ schema: 1, version, platform, commit, node: node.version, settings }, null, 2)}\n`,
+    `${JSON.stringify({ schema: 1, version, platform, commit, node: node.version, settings, npm: [pin] }, null, 2)}\n`,
   );
   writeFileSync(
     join(out, "THIRD-PARTY-LICENSES.txt"),
-    licensesText(allLicenses([modules, ...licenseDirs]), node.license, node.version),
+    licensesText(
+      allLicenses([modules, ...licenseDirs]).filter((p) => !SDK_NAME.test(p.name)),
+      node.license,
+      node.version,
+      [pin],
+    ),
   );
+
+  const carried = walk(out).filter((i) => SDK_NAME.test(i.rel));
+  if (carried.length > 0) {
+    throw new Error(
+      `the Agent SDK must not be in a bundle: ${carried
+        .slice(0, 5)
+        .map((i) => i.rel)
+        .join(", ")}`,
+    );
+  }
 
   const odd = walk(out).filter((i) => !/^[\x20-\x7e]+$/.test(i.rel));
   if (odd.length > 0) {
@@ -148,7 +215,10 @@ export function stageVersion({
     utimesSync(item.abs, mtimeMs / 1000, mtimeMs / 1000);
   }
   const bad = walk(out).filter(
-    (i) => i.stat.isSymbolicLink() || /\.(map|d\.ts|tsbuildinfo)$/.test(i.rel),
+    (i) =>
+      i.stat.isSymbolicLink() ||
+      (/\.(map|d\.ts|tsbuildinfo)$/.test(i.rel) &&
+        !(i.rel.startsWith(KIT_TYPES) && i.rel.endsWith(".d.ts"))),
   );
   if (bad.length > 0)
     throw new Error(`unwanted files in the bundle: ${bad.map((b) => b.rel).join(", ")}`);

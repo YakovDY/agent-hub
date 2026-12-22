@@ -12,6 +12,7 @@ import {
   type ProviderModule,
 } from "@agent-hub/contract/provider/v2";
 import { ANSWER_THERE, CODE_OFFLINE, createAttention, type MachineAttention } from "./attention.ts";
+import { type Bytes, createBytes } from "./bytes.ts";
 import { offline } from "./call.ts";
 import { type Control, createControl } from "./control.ts";
 import {
@@ -67,6 +68,7 @@ export function createRemotePlugin(instance: string, deps: PluginDeps = {}): Pro
   let subagents: MachineSubagents | null = null;
   let projects: MachineProjectOps | null = null;
   let control: Control | null = null;
+  let bytes: Bytes | null = null;
 
   /** A part that exists once the machine record came. */
   const part = <T>(value: T | null): T => {
@@ -86,8 +88,8 @@ export function createRemotePlugin(instance: string, deps: PluginDeps = {}): Pro
     version: "0.1.0",
     api: 2,
     agent: { name: "agent-hub" },
-    // Everything the other hub offers for its sessions (each session's `steer` says it); no
-    // files (R6).
+    // Everything the other hub offers for its sessions (each session's `steer` says it). Its
+    // files are added once it is known that it serves them (`mirrored.ts`).
     capabilities: {
       sessions: true,
       subagents: { reported: true },
@@ -146,6 +148,7 @@ export function createRemotePlugin(instance: string, deps: PluginDeps = {}): Pro
     watcher = createWatcher(made, ctx, reads);
     projects = createProjects(made, forward);
     control = createControl(made, instance, forward);
+    bytes = createBytes(made);
     // Before the link is told `online` to the core, so it is offered nothing it would refuse.
     mirrorDescription(made, ctx, {
       texts: manifest.texts,
@@ -227,7 +230,10 @@ export function createRemotePlugin(instance: string, deps: PluginDeps = {}): Pro
       "session.launch": (args) => steer().launch(args),
       "session.continue": (args) => steer().continue(args),
       "command.outcome": (args) => part(control).outcome(args),
+      "upload.remove": (args) => part(control).removeUpload(args),
       "usage.refresh": () => part(reads).usage(),
+      "bytes.open": (args) => part(bytes).open(args),
+      "artifacts.list": (args) => part(reads).artifacts(args),
       "session.contextDetail": (args) => part(reads).context(args),
       "attention.detail": (args) => part(attention).detail(args),
       "attention.answer": (args) => part(attention).answer(args),
@@ -240,6 +246,7 @@ export function createRemotePlugin(instance: string, deps: PluginDeps = {}): Pro
         if (cursorTimer) clearTimeout(cursorTimer);
         cursorTimer = null;
         watcher?.stop();
+        bytes?.stop();
         control?.stop();
         attention?.stop();
         subagents?.stop();

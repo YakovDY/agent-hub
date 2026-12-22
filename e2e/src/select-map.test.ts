@@ -5,6 +5,7 @@ describe("planFor", () => {
   it("selects nothing for web, docs and unit tests", () => {
     const plan = planFor([
       "packages/web/src/meadow/art/atlas.ts",
+      "packages/client/src/events.ts",
       "e2e/src/memory/run.ts",
       "docs/backlog.md",
       "packages/provider-claude/src/roster.test.ts",
@@ -181,7 +182,7 @@ describe("planFor", () => {
       "packages/core/src/api/machines-routes.ts",
     ]);
     expect(plan.all).toBe(false);
-    expect(plan.files).toEqual(["machines", "machines-control", "providers"]);
+    expect(plan.files).toEqual(["machines", "machines-control", "machines-files", "providers"]);
     expect(plan.gate).toEqual([]);
   });
 });

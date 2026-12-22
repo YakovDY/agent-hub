@@ -35,22 +35,29 @@ export function listPackages(modulesDir) {
   return found;
 }
 
+/** Name, version, licence field and licence texts of the package in `dir`. */
+export function packageLicense(dir, pkg) {
+  const manifest = pkg ?? JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+  return {
+    name: manifest.name,
+    version: manifest.version ?? "?",
+    license: licenseField(manifest),
+    texts: readdirSync(dir)
+      .filter((f) => LICENSE_FILE.test(f))
+      .sort()
+      .map((f) => readFileSync(join(dir, f), "utf8").trim()),
+  };
+}
+
 /** Name, version, licence field and licence texts of each package, sorted by name then version. */
 export function collectLicenses(modulesDir) {
   return listPackages(modulesDir)
-    .map(({ dir, pkg }) => ({
-      name: pkg.name,
-      version: pkg.version ?? "?",
-      license: licenseField(pkg),
-      texts: readdirSync(dir)
-        .filter((f) => LICENSE_FILE.test(f))
-        .sort()
-        .map((f) => readFileSync(join(dir, f), "utf8").trim()),
-    }))
+    .map(({ dir, pkg }) => packageLicense(dir, pkg))
     .sort((a, b) => (a.name + a.version < b.name + b.version ? -1 : 1));
 }
 
-export function licensesText(packages, nodeLicensePath, nodeVersion) {
+/** `notIncluded` lists the pins of what the bundle leaves out (FB-105). */
+export function licensesText(packages, nodeLicensePath, nodeVersion, notIncluded = []) {
   const bar = "=".repeat(78);
   const parts = ["Third-party software in this bundle.", ""];
   if (nodeLicensePath && existsSync(nodeLicensePath)) {
@@ -60,6 +67,21 @@ export function licensesText(packages, nodeLicensePath, nodeVersion) {
   for (const p of packages) {
     parts.push(bar, `${p.name} ${p.version}`, `License: ${p.license}`, bar);
     parts.push(p.texts.length > 0 ? p.texts.join("\n\n") : "(no licence file in the package)", "");
+  }
+  for (const { name, version } of notIncluded) {
+    parts.push(bar, "Not in this archive", bar);
+    parts.push(
+      `${name} ${version}`,
+      `https://www.npmjs.com/package/${name}/v/${version}`,
+      "Copyright (c) Anthropic PBC. All rights reserved.",
+      "",
+      "The hub's installer and updater fetch this package from the npm registry to your computer",
+      "and check its SHA-512. It comes with its own licence file, and your use of it is under",
+      "Anthropic's terms:",
+      "https://code.claude.com/docs/en/legal-and-compliance",
+      "https://www.anthropic.com/legal/commercial-terms",
+      "",
+    );
   }
   return `${parts.join("\n")}\n`;
 }

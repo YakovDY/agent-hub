@@ -36,6 +36,9 @@ describe("which failures leave the end unknown", () => {
     for (const code of ["unknown_outcome", "internal", "unknown"]) {
       expect(isUnsettled(refusal(code, 502))).toBe(true);
     }
+    // A server's failure in words this client does not know proves nothing; a refusal does.
+    expect(isUnsettled(refusal("brand_new", 503))).toBe(true);
+    expect(isUnsettled(refusal("brand_new", 409))).toBe(false);
     for (const code of ["channel_busy", "session_not_live", "launch_failed", "command_closed"]) {
       expect(isUnsettled(refusal(code))).toBe(false);
     }

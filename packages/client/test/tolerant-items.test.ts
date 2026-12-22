@@ -1,6 +1,6 @@
 import { ConversationPage } from "@agent-hub/contract";
 import { describe, expect, it } from "vitest";
-import { tolerantItems } from "./tolerant-items.ts";
+import { tolerantItems } from "../src/tolerant-items.ts";
 
 const base = { at: null, agentId: null, parentToolUseId: null, cut: false };
 

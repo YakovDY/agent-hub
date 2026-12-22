@@ -15,13 +15,15 @@ import {
   type AttentionSummary,
   CommandRejected,
   type EventEnvelope,
+  PairResponse,
   ProjectsRegisterAccepted,
   SessionsLaunchAccepted,
   Snapshot,
 } from "@agent-hub/contract";
 import { afterEach, describe, expect, it } from "vitest";
+import type { Foreign } from "../../src/api/depth.ts";
 import { createTestApi, pairedDevice, type TestApi } from "../support/api.ts";
-import { type DeviceClient, newCommandId } from "../support/device-client.ts";
+import { DeviceClient, newCommandId } from "../support/device-client.ts";
 import { createSandbox, type Sandbox } from "../support/sandbox.ts";
 
 const FAKE_HOST = fileURLToPath(new URL("../support/fake-host.mjs", import.meta.url));
@@ -39,11 +41,12 @@ interface Ctx {
 
 const open: Ctx[] = [];
 
-async function setup(): Promise<Ctx> {
+async function setup(foreign?: Foreign): Promise<Ctx> {
   const sandbox = createSandbox("api-attention");
   const api = await createTestApi({
     homeDir: sandbox.dir("home"),
     launcher: { sessionHostEntry: FAKE_HOST, launchTimeoutMs: 5000 },
+    ...(foreign === undefined ? {} : { foreign }),
   });
   const client = await pairedDevice(api, "Desk Mac");
   const registered = await client.command("projects.register", {
@@ -176,6 +179,62 @@ function storeBytes(ctx: Ctx): string {
 }
 
 describe("attention requests of hub-launched agents", { timeout: 30_000 }, () => {
+  it("shows unseen characters of the input as escapes and sends the agent its own input", async () => {
+    const ctx = await setup();
+    const sessionId = await launch(ctx, "do it [[perm]] [[marks]]");
+    const summary = await openedFor(ctx, sessionId);
+    const read = Attention.parse((await detail(ctx, summary.id)).body);
+    expect(read.detail?.inputText).toBe("echo \\u202e ok");
+    expect(read.detail?.description).toBe("Runs \\u200b it");
+    // The producer's own copy is untouched: it is what the answer releases.
+    expect(ctx.api.attention.get(summary.id)?.detail?.inputText).toBe("echo \u202e ok");
+  });
+
+  it("keeps a request of another machine's project from a hub while that link is not up", async () => {
+    let owned = "";
+    // The link is not started, so nothing tells the session apart; the stored project does.
+    const ctx = await setup({
+      provider: () => false,
+      session: () => false,
+      project: (id) => id === owned,
+    });
+    const summary = await openedFor(ctx, await launch(ctx, "do it [[perm]]"));
+    const http = ctx.client.http;
+    const hub = await DeviceClient.create(http);
+    const paired = await http({
+      method: "POST",
+      url: "/api/v1/pair",
+      body: {
+        code: ctx.api.auth.createPairingCode(ctx.api.port()).code,
+        name: "Other hub",
+        publicKey: hub.publicKey,
+        role: "core",
+      },
+    });
+    hub.deviceId = PairResponse.parse(paired.body).device.deviceId;
+    await hub.signIn();
+    const read = (url: string) => http({ method: "GET", url, token: hub.token ?? "" });
+    expect(AttentionList.parse((await read("/api/v1/attention")).body).items).toEqual([summary]);
+
+    owned = ctx.projectId;
+    expect(AttentionList.parse((await read("/api/v1/attention")).body).items).toEqual([]);
+    expect((await read(`/api/v1/attention/${summary.id}`)).status).toBe(404);
+    const refused = await answer(hub, { attentionId: summary.id, behavior: "allow" });
+    expect(refused.status).toBe(404);
+
+    owned = "";
+    // Who of this hub answered is this hub's own matter.
+    expect((await answer(ctx.client, { attentionId: summary.id, behavior: "allow" })).status).toBe(
+      200,
+    );
+    const recent = await read("/api/v1/attention?state=recent");
+    expect(AttentionList.parse(recent.body).items).toMatchObject([
+      { id: summary.id, decision: "allow", deviceName: null },
+    ]);
+    const byId = Attention.parse((await read(`/api/v1/attention/${summary.id}`)).body);
+    expect(byId.summary).toMatchObject({ id: summary.id, deviceName: null });
+  });
+
   it("opens a request: snapshot, event without input, attentionCount 1, detail by GET (criterion 1)", async () => {
     const ctx = await setup();
     const started = Date.now();

@@ -78,7 +78,7 @@ describe("sessions store", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it("keeps the folder trust answer once, and a stored session (removed too) ends the question (FB-95)", () => {
+  it("keeps the folder trust answer once; a stored session never stands in for it (FB-95)", () => {
     expect(folderTrustedAt(db, "prj_A")).toBeNull();
     expect(folderTrustKnown(db, "prj_A")).toBe(false);
     markFolderTrusted(db, "prj_A", 100);
@@ -87,7 +87,11 @@ describe("sessions store", () => {
     expect(folderTrustKnown(db, "prj_A")).toBe(true);
     db.prepare("UPDATE projects SET folder_trusted_at = NULL").run();
     upsertSession(db, record({ removedAt: T + 5 }));
-    expect(folderTrustKnown(db, "prj_A")).toBe(true);
+    upsertSession(
+      db,
+      record({ sessionId: "reference:s1", provider: "reference", cwd: "/w/a/docs" }),
+    );
+    expect(folderTrustKnown(db, "prj_A")).toBe(false);
   });
 
   it("writes exactly the arch-epic's metadata columns", () => {

@@ -60,7 +60,11 @@ export function addStep(
   if (pairing.state === "failed") {
     return { kind: "failed", pairing, text: machineErrorText(pairing.reason ?? "") };
   }
-  return { kind: pairing.state, pairing };
+  if (pairing.state === "declined" || pairing.state === "expired") {
+    return { kind: pairing.state, pairing };
+  }
+  // A state a newer core added.
+  return { kind: "failed", pairing, text: machineErrorText("") };
 }
 
 const PROBLEMS: Record<string, PlainKey> = {

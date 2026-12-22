@@ -1448,7 +1448,13 @@ export class ProviderRuntime {
       }
     }
     placed?.add(coreId);
-    const item = upsertItemOf(entry.sessions, coreId, data, () => this.now());
+    const item = upsertItemOf(
+      entry.sessions,
+      coreId,
+      // Only another computer says how many files it has; here the core counts them itself.
+      entry.machine ? data : { ...data, artifactCount: undefined },
+      () => this.now(),
+    );
     // FB-83: only such a package may say where a session belongs, and all of its sessions are
     // another computer's, whatever an event leaves out.
     if (entry.ownsProjects) {
@@ -1818,6 +1824,16 @@ export class ProviderRuntime {
 
   private find(provider: string): Entry | undefined {
     return this.entries.find((entry) => entry.id === provider && !entry.resolveFailed);
+  }
+
+  /** FB-83 R6: the files another computer reports for this session; undefined: none reported. */
+  artifactCountOf(coreSessionId: string): number | undefined {
+    for (const entry of this.entries) {
+      if (!entry.machine) continue;
+      const count = entry.sessions.get(coreSessionId)?.artifactCount;
+      if (count !== undefined) return count;
+    }
+    return undefined;
   }
 
   /** FB-83: a first-party `machine` package: its ops go to another computer. */

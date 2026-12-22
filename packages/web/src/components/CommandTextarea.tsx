@@ -1,3 +1,4 @@
+import { readEventData } from "@agent-hub/client/internal";
 import {
   type EventEnvelope,
   EventTypes,
@@ -28,8 +29,7 @@ export interface CommandsSource {
 /** Whether `event` says this session's command list changed. */
 export function isCommandsChanged(event: EventEnvelope, sessionId: string): boolean {
   if (event.type !== EventTypes.sessionCommandsChanged) return false;
-  const parsed = SessionCommandsChangedEventData.safeParse(event.data);
-  return parsed.success && parsed.data.sessionId === sessionId;
+  return readEventData(SessionCommandsChangedEventData, event.data)?.sessionId === sessionId;
 }
 
 /**

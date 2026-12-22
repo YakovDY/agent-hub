@@ -441,6 +441,24 @@ describe("compact permission card (FB-23)", () => {
     expect(html).toContain(`title="${label}" aria-label="${label}"`);
   });
 
+  it("says what Allow (All) grants in the card's own text, in full", () => {
+    const long = `Read(//home/dummy/${"x".repeat(600)}/**)`;
+    const rule = {
+      suggestionId: "sug_0",
+      label: "l",
+      scope: "rules" as const,
+      subject: long,
+    };
+    for (const suggestions of [[rule], [rule, ...DETAIL.suggestions]]) {
+      for (const variant of ["full", "pinned"] as const) {
+        const html = card({ variant, detail: { ...DETAIL, suggestions } });
+        // Text between tags, not an attribute.
+        expect(html).toContain(`>На сесію: ${long}</p>`);
+      }
+    }
+    expect(card({ detail: { ...DETAIL, suggestions: [] } })).not.toContain("attention-scope");
+  });
+
   it("makes Allow (All) a split button when several suggestions are offered", () => {
     const html = card({ detail: { ...DETAIL, suggestions: [...DETAIL.suggestions, rules, dirs] } });
     expect(html).toContain('class="dropbutton attention-suggestion"');
@@ -586,5 +604,30 @@ describe("the agent's name on a request card (several agents)", () => {
     expect(card({ agentName: "Reference", variant: "pinned" })).toContain(tag);
     expect(card()).not.toContain("agent-tag");
     expect(card({ agentName: "" })).not.toContain("agent-tag");
+  });
+});
+
+describe("unseen characters in what a person reads", () => {
+  it("shows them as escapes in the tool name and a question's texts", () => {
+    const html = card({
+      summary: summary({ kind: "question", toolName: "Ask\u202eUser" }),
+      detail: {
+        ...DETAIL,
+        questions: [
+          {
+            question: "Delete \u202eit?",
+            header: "H\u200b",
+            multiSelect: false,
+            options: [{ label: "Y\u2066es", description: "d\u200f" }],
+          },
+        ],
+        suggestions: [],
+      },
+    });
+    for (const mark of ["\u202e", "\u200b", "\u2066", "\u200f"]) {
+      expect(html).not.toContain(mark);
+    }
+    expect(html).toContain("Ask\\u202eUser");
+    expect(html).toContain("Delete \\u202eit?");
   });
 });

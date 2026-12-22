@@ -64,6 +64,14 @@ main() {
   fi
   MADE_ROOT=""
   check_node "$TARGET/node/bin/node"
+  # The package the release leaves out, when it lies beside the release; setup checks its hash.
+  if [ -n "$FROM" ]; then
+    for file in "$FROM"/claude-agent-sdk-[0-9]*.tgz; do
+      [ -f "$file" ] || continue
+      mkdir -p "$ROOT/npm"
+      cp "$file" "$ROOT/npm/"
+    done
+  fi
 
   NODE=$TARGET/node/bin/node
   CLI=$TARGET/node_modules/@agent-hub/cli/bin/agent-hub.mjs
@@ -100,7 +108,8 @@ usage() {
 Usage: install.sh [--version x.y.z] [--from <folder>] [--yes] [--no-open] [--help]
 
   --version x.y.z  install this release instead of the latest
-  --from <folder>  use manifest.json and the archive from this folder; no network
+  --from <folder>  use manifest.json and the archive from this folder. One package
+                   (the Agent SDK) still comes from npm, unless its .tgz is in the folder
   --yes            do not ask; apply the plan
   --no-open        do not open the browser
   --help           this text

@@ -590,12 +590,14 @@ export function hostProtocolCheck(reported: number | undefined): Check {
 /**
  * `sdk.version`: the installed Agent SDK against `supported-versions.json`. Live, an unreadable
  * or unsupported one fails (the mapping was recorded against listed versions only); in a
- * fixture it is the version the fixture was recorded with, and only warns.
+ * fixture it is the version the fixture was recorded with, and only warns. `pin` is the version
+ * a bundle's `bundle.json` names (FB-105): the installed one must be it, and `setup` puts it back.
  */
 export function sdkVersionCheck(
   found: string | null,
   supported: VersionRange,
   mode: "live" | "fixture",
+  pin: string | null = null,
 ): Check {
   const title = TITLES["sdk.version"];
   const problems: string[] = [];
@@ -606,6 +608,9 @@ export function sdkVersionCheck(
     problems.push(`sdk ${censusValue(found)} is not a comparable version`);
   } else if (verdict === "unusable") problems.push(unusableText("sdk", found, supported));
   const live = mode === "live";
+  if (live && pin !== null && found !== pin) {
+    problems.push(`this release needs sdk ${pin}; run "agent-hub setup"`);
+  }
   return checkFrom("sdk.version", title, {
     fails: live ? problems : [],
     warns: live ? [] : problems,

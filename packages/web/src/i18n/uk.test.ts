@@ -78,10 +78,11 @@ describe("t", () => {
 });
 
 describe("openLabel", () => {
-  it("labels a known value and shows an unknown one as it is", () => {
+  it("labels a known value, and one of a newer core in general words", () => {
     expect(openLabel("state", "working")).toBe("працює");
-    expect(openLabel("state", "foo")).toBe("foo");
-    expect(openLabel("state", "constructor")).toBe("constructor");
+    expect(openLabel("state", "foo")).toBe("інший стан");
+    expect(openLabel("state", "constructor")).toBe("інший стан");
+    expect(openLabel("notify.kind", "foo")).toBe("foo");
   });
 });
 

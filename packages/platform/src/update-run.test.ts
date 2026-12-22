@@ -631,6 +631,23 @@ describe("resumeRun", () => {
     expect(readUpdateFile(dir).run).toBeNull();
   });
 
+  it("from `prepare` closes the record and leaves the running core alone", async () => {
+    const { deps, state, calls } = machine();
+    record("prepare");
+    expect(await resumeRun(deps)).toMatchObject({ status: "failed", reason: "interrupted" });
+    expect(calls).toEqual([]);
+    expect(state.running?.epoch).toBe("e1");
+    expect(readUpdateFile(dir).run).toBeNull();
+  });
+
+  it("from `prepare` starts the old core when it does not answer", async () => {
+    const { deps, state } = machine();
+    state.running = null;
+    record("prepare");
+    expect(await resumeRun(deps)).toMatchObject({ reason: "interrupted" });
+    expect(state.running).toMatchObject({ version: "1.0.0" });
+  });
+
   it("from `backup` returns to the old version", async () => {
     const { deps, state } = machine();
     state.running = null;

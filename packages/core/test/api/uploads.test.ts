@@ -18,6 +18,7 @@ import { request } from "node:http";
 import { basename, join } from "node:path";
 import { ErrorEnvelope, UPLOAD_LIMITS, Upload } from "@agent-hub/contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { REQUEST_TIMEOUT_MS } from "../../src/api/server.ts";
 import { UploadError } from "../../src/domain/uploads.ts";
 import { createTestApi, pairedDevice, type TestApi } from "../support/api.ts";
 import type { DeviceClient } from "../support/device-client.ts";
@@ -323,7 +324,7 @@ describe("uploads", () => {
 
     it("does not cut a slow body", async () => {
       await start();
-      expect(api.app.server.requestTimeout).toBe(0);
+      expect(api.app.server.requestTimeout).toBe(REQUEST_TIMEOUT_MS);
       expect(api.app.server.timeout).toBe(0);
       const parts = [Buffer.alloc(3000, 0x61), Buffer.alloc(3000, 0x62), Buffer.alloc(3000, 0x63)];
       const reply = await send("POST", "/api/v1/uploads", {
@@ -489,6 +490,11 @@ describe("uploads", () => {
         if (reply.status === 429) refused = i;
       }
       expect(refused).toBeGreaterThan(100);
+      // Thumbnails are counted apart: many pictures neither use up the uploads nor wait for them.
+      for (let i = 0; i < 200; i += 1) {
+        const reply = await send("GET", "/api/v1/uploads/upl_01J9Z3K5V7X8Y9Z0A1B2C3D4E5/content");
+        expect(reply.status).toBe(404);
+      }
     });
 
     it("tightens a loose folder mode to 0700 when it is used", async () => {

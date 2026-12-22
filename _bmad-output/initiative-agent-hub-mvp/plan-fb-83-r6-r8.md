@@ -41,7 +41,8 @@ It answers `{port, ticket}`, never an address: the core always calls `127.0.0.1`
 | Length does not match | more or fewer bytes than declared: the connection is destroyed, never a "complete" cut file |
 | At once, per computer | 3 uploads (B's limit per device), 4 downloads, apart from the 6 request slots, so a video never holds back a message. The next 20 wait unread in the worker; more is 429 |
 | Silence | browser sends nothing for 2 min: 408, as here. B takes or gives nothing for 60 s, or no answer 30 s after the last byte: `transfer_interrupted`. Waiting for a slot does not count |
-| Cancel | the browser's abort destroys all hops; B removes its partial file as today. A closed page aborts its download (new: `AbortSignal` in `fetchContent`) |
+| Slow reader | a browser that takes nothing of a download for 2 min loses it, so that four of them cannot hold all the slots |
+| Cancel | the browser's abort destroys all hops; B removes its partial file as today. The slot of a cut upload is free 1 s later: until B has noticed, it would refuse the next one with 429 | A closed page aborts its download (new: `AbortSignal` in `fetchContent`) |
 | Link lost | transfers end when the link becomes `offline` or `unpaired`, or the plugin stops. Not at `connecting`: a large upload can delay the link's ping without being dead |
 | 401 | download: sign in again once. Upload: `transfer_interrupted` |
 
@@ -173,7 +174,9 @@ Sizes are changed lines with tests, as merged, without generated files. The R5 s
 - **Plugin:** upload in `bytes.ts`, `uploadIds` and `upload.remove` in `control.ts`.
 - **Core:** `api/upload-routes.ts` (`projectId`, by owner), `api/steer-control.ts` (finding 3; `noFilesForMachines` goes).
 - **Accept:** message, continue and launch with files reach B's agent with B's paths, exactly once.
-- **E2e:** 200 MB through both cores, with A's memory at most 64 MB above its start and no file under A's home; cancel and cut in the middle leave no partial file on B; a non-video over 50 MiB is refused early with its code; an answer lost with a file attached gives one message with one file; four uploads at once all arrive; a source that stays silent; an upload slower than 5 min (fake clock).
+- **E2e:** 200 MB through both cores, with A's memory at most 256 MB above its start whatever the size (corrected after measuring, see below) and no file under A's home; cancel and cut in the middle leave no partial file on B; a non-video over 50 MiB is refused early with its code; an answer lost with a file attached gives one message with one file; four uploads at once all arrive; a source that stays silent; an upload slower than 5 min (fake clock).
+
+**Measured (2026-12-22, review of U2 and U3).** The 64 MB of the first plan was wrong: resident size rose by up to 170 MB. It does not grow with the file (200 MB down: +115, 600 MB down: +59) and is freed pieces that wait for the garbage collector of two threads. Back-pressure holds on every hop: with B frozen in the middle of a 200 MB upload, 6 MB were on the way, socket buffers and the test's proxy included. Thumbnails have their own limit on each hub, 1 200 a minute, apart from the 120 uploads and removals.
 
 ### U4: web and phone (~1 500, medium risk, after U1's first commit, on fixtures)
 

@@ -282,7 +282,7 @@ export function SubagentTree({
       <ul className="subagent-list">
         {subagents.map((subagent) => {
           const finished = subagent.state === "finished";
-          const shape = SHAPE_MARK[subagent.shape];
+          const shape = SHAPE_MARK[subagent.shape] ?? SHAPE_MARK.unknown;
           const path = subagentPath(subagent.sessionId, subagent.agentId);
           const mark = subagentMark(subagent, now);
           return (

@@ -20,6 +20,7 @@ import type { ConversationHub } from "../domain/conversation-hub.ts";
 import type { FolderRunner } from "../domain/folders-child.ts";
 import type { ProjectHistory } from "../domain/history.ts";
 import type { OwnInterface } from "../domain/interface-child.ts";
+import type { MachineFiles } from "../domain/machine-bytes.ts";
 import type { Metrics } from "../domain/metrics/index.ts";
 import type { Roster } from "../domain/roster.ts";
 import type { UploadService } from "../domain/uploads.ts";
@@ -64,6 +65,7 @@ import {
 import type { PushSender } from "./push/sender.ts";
 import { registerPushRoutes } from "./push-routes.ts";
 import { type RemoteAccessPort, registerRemoteRoutes } from "./remote-routes.ts";
+import { recheckDevice } from "./request-auth.ts";
 import { registerRightsCommands } from "./rights-commands.ts";
 import { registerSessionCommands } from "./session-commands.ts";
 import { registerSessionCommandsRoute } from "./session-commands-route.ts";
@@ -162,6 +164,8 @@ export interface ApiContext {
   artifacts: ArtifactService;
   /** FB-62: uploaded files, kept 12 h in the state dir (the upload routes). */
   uploads: UploadService;
+  /** FB-83 R6: files of other computers' sessions; absent: there are none. */
+  machineFiles?: MachineFiles;
   /** Web Push (E06 story 3, AD-74): the key, the subscription checks and the sender. */
   push: PushContext;
   /** FB-49 (AD-111): `Snapshot.providers`, from the provider runtime; absent leaves the field out. */
@@ -244,14 +248,27 @@ function looksLikeFile(url: string): boolean {
   return /\.[A-Za-z0-9]+$/.test(last) && !/:|%3a/i.test(last);
 }
 
+/**
+ * How long a whole request (headers and body) may take to arrive. The largest upload (100 MB)
+ * fits at about 0.5 Mbit/s; a body that never ends is cut off.
+ */
+export const REQUEST_TIMEOUT_MS = 30 * 60_000;
+
 /** The interface API on the API port: `/api/meta`, the error envelope and the web client. */
 export async function buildApi(ctx: ApiContext): Promise<FastifyInstance> {
   // `return503OnClosing` would answer with Fastify's own body, outside the error envelope;
   // requests that still arrive while closing are served normally instead.
-  const app = Fastify({ logger: false, bodyLimit: BODY_LIMIT_BYTES, return503OnClosing: false });
+  const app = Fastify({
+    logger: false,
+    bodyLimit: BODY_LIMIT_BYTES,
+    return503OnClosing: false,
+    requestTimeout: REQUEST_TIMEOUT_MS,
+  });
   installErrorHandling(app, ctx.log);
   app.decorateRequest("deviceId", null);
   app.decorateRequest("deviceRole", null);
+  // Before any route is registered, so every one gets it.
+  app.addHook("preHandler", recheckDevice(ctx));
   const { onRoute } = ctx;
   if (onRoute) {
     app.addHook("onRoute", (route) => {

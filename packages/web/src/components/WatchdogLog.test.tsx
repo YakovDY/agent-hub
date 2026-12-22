@@ -14,12 +14,12 @@ describe("WatchdogLog", () => {
     expect(html).not.toContain(t("watchdog.older"));
   });
 
-  it("names every log kind in words and passes an unknown one through as its code", () => {
+  it("names every log kind in words and an unknown one in general words", () => {
     expect(kindText("silence_start")).toBe(t("watchdog.kind.silence_start"));
     expect(kindText("flagged")).toBe(t("watchdog.kind.flagged"));
     expect(kindText("false_alarm")).toBe(t("watchdog.kind.false_alarm"));
     expect(kindText("false_alarm_undone")).toBe(t("watchdog.kind.false_alarm_undone"));
-    expect(kindText("future_kind")).toBe("future_kind");
+    expect(kindText("future_kind")).toBe("інша подія");
   });
 });
 

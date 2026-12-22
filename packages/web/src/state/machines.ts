@@ -1,3 +1,4 @@
+import { readEventData } from "@agent-hub/client/internal";
 import {
   type EventEnvelope,
   EventTypes,
@@ -84,10 +85,10 @@ export class MachinesStore extends Store<MachinesState> {
     const offControl = onResync(deps.socket, () => void this.load());
     const offEvent = deps.socket.onEvent((event) => {
       if (event.type !== EventTypes.machinesChanged) return;
-      const parsed = MachineList.safeParse(event.data);
-      if (!parsed.success) return;
+      const data = readEventData(MachineList, event.data);
+      if (!data) return;
       this.version += 1;
-      this.set({ ...parsed.data, support: "yes", failed: false });
+      this.set({ ...data, support: "yes", failed: false });
     });
     this.off = () => {
       offControl();
@@ -186,8 +187,8 @@ export class PairRequestsStore extends Store<PairRequestsState> {
     const offControl = onResync(deps.socket, () => void this.load());
     const offEvent = deps.socket.onEvent((event) => {
       if (event.type !== EventTypes.pairRequestsChanged) return;
-      const parsed = PairRequestList.safeParse(event.data);
-      if (parsed.success) this.take(parsed.data);
+      const data = readEventData(PairRequestList, event.data);
+      if (data) this.take(data);
     });
     this.off = () => {
       offControl();

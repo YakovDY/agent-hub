@@ -1,7 +1,8 @@
 import { DevicesList, Meta } from "@agent-hub/contract";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, NetworkError, requestJson, sendCommand } from "./client.ts";
-import { fetchMeta } from "./meta.ts";
+import { ApiError, NetworkError, requestJson, sendCommand } from "../src/client.ts";
+
+const fetchMeta = () => requestJson("/api/meta", { schema: Meta });
 
 const META = {
   apiVersion: 1,
@@ -40,8 +41,8 @@ describe("requestJson", () => {
     expect(await fetchMeta()).toEqual(META);
   });
 
-  it("rejects an answer that does not match the contract", async () => {
-    stubFetch(jsonResponse(200, { ...META, apiVersion: 2 }));
+  it("rejects an answer that does not match the contract (an unknown value alone would pass)", async () => {
+    stubFetch(jsonResponse(200, { ...META, coreVersion: 2 }));
     await expect(requestJson("/api/meta", { schema: Meta })).rejects.toThrow();
   });
 

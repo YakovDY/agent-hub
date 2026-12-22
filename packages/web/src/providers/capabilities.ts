@@ -1,4 +1,10 @@
-import type { ProviderCapabilities, ProviderInfo } from "@agent-hub/contract";
+import {
+  can,
+  providerOf as libProviderOf,
+  providerText as libProviderText,
+} from "@agent-hub/client";
+import { BARE_PROVIDER as LIB_BARE_PROVIDER } from "@agent-hub/client/internal";
+import type { ProviderInfo } from "@agent-hub/contract";
 import { LEGACY_CLAUDE, LEGACY_PROVIDER_ID } from "./legacy-claude.ts";
 
 /**
@@ -7,52 +13,15 @@ import { LEGACY_CLAUDE, LEGACY_PROVIDER_ID } from "./legacy-claude.ts";
  * provider declares the capability and labels agent-specific things from the provider's texts.
  */
 
+export { type CapabilityPath, can } from "@agent-hub/client";
+
 /** A provider as the web holds it; `legacy` marks the one synthesised for a core without providers. */
 export type WebProvider = ProviderInfo & { legacy: boolean };
 
-type Keys<T> = Exclude<keyof T, symbol | number>;
-type Nested<K extends keyof ProviderCapabilities> =
-  NonNullable<ProviderCapabilities[K]> extends {
-    [key: string]: unknown;
-  }
-    ? `${K}.${Keys<NonNullable<ProviderCapabilities[K]>>}`
-    : never;
-
-/** Every capability key and every nested key (`uploads`, `uploads.images`, ...). */
-export type CapabilityPath =
-  | Keys<ProviderCapabilities>
-  | Nested<"subagents">
-  | Nested<"conversation">
-  | Nested<"attention">
-  | Nested<"models">
-  | Nested<"uploads">
-  | Nested<"context">
-  | Nested<"activity">;
-
-/** A provider with no capability but `sessions` and no texts: what an unknown provider id gets. */
-export const BARE_PROVIDER: WebProvider = {
-  id: "",
-  name: "",
-  version: "",
-  state: "on",
-  capabilities: { sessions: true },
-  texts: {},
-  notices: [],
-  legacy: false,
-};
+/** The library's bare provider as the web holds one. */
+export const BARE_PROVIDER: WebProvider = { ...LIB_BARE_PROVIDER, legacy: false };
 
 export const LEGACY_PROVIDER: WebProvider = { ...LEGACY_CLAUDE, legacy: true };
-
-/** Whether the provider declares the capability: a `true` flag, or a present object. */
-export function can(provider: ProviderInfo | undefined, path: CapabilityPath): boolean {
-  if (provider === undefined) return false;
-  let value: unknown = provider.capabilities;
-  for (const part of path.split(".")) {
-    if (typeof value !== "object" || value === null || !Object.hasOwn(value, part)) return false;
-    value = (value as Record<string, unknown>)[part];
-  }
-  return value === true || (typeof value === "object" && value !== null);
-}
 
 const wrapped = new WeakMap<readonly ProviderInfo[], readonly WebProvider[]>();
 const LEGACY_LIST: readonly WebProvider[] = [LEGACY_PROVIDER];
@@ -70,17 +39,12 @@ export function effectiveProviders(
   return list;
 }
 
-/**
- * The provider of a session (or anything with a `provider` field): an absent field is the default
- * (Claude) provider, never merely the first of the list; an id not in the list is the bare
- * provider (FB-49 P14).
- */
+/** `providerOf` of the library, with the web's bare provider for an unknown id. */
 export function providerOf(
   providers: readonly WebProvider[],
   target: { provider?: string | undefined } | null | undefined,
 ): WebProvider {
-  const id = target?.provider ?? LEGACY_PROVIDER_ID;
-  return providers.find((provider) => provider.id === id) ?? BARE_PROVIDER;
+  return libProviderOf(providers, target, BARE_PROVIDER);
 }
 
 /**
@@ -127,23 +91,13 @@ export function providerById(
   return providers.find((provider) => provider.id === id);
 }
 
-/**
- * A text of the provider's catalogue: `uk`, then `en`; `{name}` placeholders are filled from
- * `args`. Null when the provider has no text under the code.
- */
+/** A text of the provider's catalogue in the web's language: `uk`, then `en`. */
 export function providerText(
   provider: ProviderInfo | undefined,
   code: string,
   args?: Readonly<Record<string, string>>,
 ): string | null {
-  if (provider === undefined || !Object.hasOwn(provider.texts, code)) return null;
-  const entry = provider.texts[code];
-  const text = entry?.uk ?? entry?.en;
-  if (text === undefined) return null;
-  if (args === undefined) return text;
-  return text.replace(/\{(\w+)\}/g, (whole, key: string) =>
-    Object.hasOwn(args, key) ? (args[key] as string) : whole,
-  );
+  return libProviderText(provider, code, { locale: "uk", args });
 }
 
 /** Providers a project could be launched with: connected and able to launch. */

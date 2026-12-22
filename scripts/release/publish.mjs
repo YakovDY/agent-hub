@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 // npm run release:publish -- [--out dir] [--yes]: the tag and the GitHub release with the archives,
 // manifest.json, manifest.sig and the installer scripts when they exist. Needs `gh`, signed in.
-// Nothing is published before the signature, the manifest and every file check out.
+// Nothing is published before the signature, the manifest and every file check out, and an archive
+// that carries the Agent SDK is never published (FB-105).
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import { sdkPaths } from "./lib/sdk.mjs";
 
 const REPO = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 export const REQUIRED_PLATFORMS = ["darwin-arm64", "win32-x64", "linux-x64", "linux-arm64"];
@@ -52,6 +54,18 @@ export async function publish({
     const problem = await api.checkFile(path, file);
     if (problem !== null) {
       say(`Refusing to publish: ${file.name}: ${problem}`);
+      return 1;
+    }
+    let carried;
+    try {
+      carried = sdkPaths(path);
+    } catch (error) {
+      say(`Refusing to publish: ${error.message}`);
+      return 1;
+    }
+    say(`${file.name}: ${carried.length === 0 ? "no Agent SDK inside" : "holds the Agent SDK"}`);
+    if (carried.length > 0) {
+      say(`Refusing to publish: ${file.name} holds ${carried[0]} (${carried.length} such paths)`);
       return 1;
     }
     assets.push(path);

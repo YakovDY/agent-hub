@@ -5,9 +5,13 @@
  * (or `http://`, tests) address that holds `manifest.json`, `manifest.sig` and the archives, or a
  * folder with the same files. Nothing about the user or the hub is sent; no token is ever used.
  *
+ * FB-105: a version is only complete with the package its `bundle.json` pins (`npm-package.ts`),
+ * so `fetchVersion` puts that in place too, also for a folder that was unpacked before.
+ *
  * Every failure is an `UpdateFetchError` with a code the status shows: `network`, `not_found`,
- * `manifest`, `signature`, `platform`, `size`, `hash`, `space`, `unpack`. Temp names start with
- * a dot (never taken for a version) and are removed on every exit.
+ * `manifest`, `signature`, `platform`, `size`, `hash`, `space`, `unpack`, `npm_network`,
+ * `npm_not_found`, `npm_hash`. Temp names start with a dot (never taken for a version) and are
+ * removed on every exit.
  */
 import { randomBytes } from "node:crypto";
 import {
@@ -25,6 +29,7 @@ import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { listVersions, VERSIONS_NAME } from "./layout.ts";
+import { completeVersion, type NpmFetchOptions } from "./npm-package.ts";
 import { RELEASE_PUBLIC_KEYS } from "./release-keys.ts";
 import {
   checkFile,
@@ -33,31 +38,14 @@ import {
   type ReleaseManifest,
 } from "./release-manifest.ts";
 import { runTool, type ToolRunner } from "./service.ts";
+import { UpdateFetchError } from "./update-error.ts";
 import { extractZip, ZipError } from "./zip-extract.ts";
 
 /** Where releases come from when `updates.source` is not set (the latest GitHub release). */
 export const DEFAULT_UPDATE_SOURCE =
   "https://github.com/YakovDY/agent-hub/releases/latest/download";
 
-export type UpdateFetchCode =
-  | "network"
-  | "not_found"
-  | "manifest"
-  | "signature"
-  | "platform"
-  | "size"
-  | "hash"
-  | "space"
-  | "unpack";
-
-export class UpdateFetchError extends Error {
-  readonly code: UpdateFetchCode;
-  constructor(code: UpdateFetchCode, message: string) {
-    super(message);
-    this.name = "UpdateFetchError";
-    this.code = code;
-  }
-}
+export { type UpdateFetchCode, UpdateFetchError } from "./update-error.ts";
 
 export interface UpdateFetchOptions {
   /** Public keys the signature must match (default: the release keys). */
@@ -80,7 +68,25 @@ export interface UpdateFetchOptions {
     idleMs: number;
     totalMs: number;
     unpackMs: number;
+    npmTotalMs: number;
+    npmBytes: number;
   }>;
+  /** FB-105: the registry of the pinned package (default: npm's). */
+  npmRegistry?: string;
+  /** FB-105: called when the pinned package has to be put in place. */
+  onNpmFetch?: NpmFetchOptions["onFetch"];
+}
+
+/** What `completeVersion` takes from these options; `folder` is searched for the file first. */
+export function npmOptionsOf(options: UpdateFetchOptions, folder?: string): NpmFetchOptions {
+  return {
+    folder,
+    registry: options.npmRegistry,
+    fetch: options.fetch,
+    freeBytes: options.freeBytes,
+    limits: options.limits,
+    onFetch: options.onNpmFetch,
+  };
 }
 
 export interface FetchedManifest {
@@ -205,7 +211,8 @@ export interface FetchedVersion {
  * Downloads (or copies) the platform's archive of `manifest`, checks its size and SHA-256,
  * unpacks it beside the versions and renames it to `versions/<version>`. A valid folder of that
  * version that is already there is kept. Checks the free space first (archive plus unpacked, at
- * least four times the archive).
+ * least four times the archive). Then the version's pinned package is put in place; when that
+ * fails the unpacked folder stays, and the next call only does this step.
  */
 export async function fetchVersion(
   source: string,
@@ -215,7 +222,11 @@ export async function fetchVersion(
 ): Promise<FetchedVersion> {
   const version = manifest.version;
   const dir = join(installRoot, VERSIONS_NAME, version);
-  if (listVersions(installRoot).includes(version)) return { version, dir, fresh: false };
+  const npm = npmOptionsOf(options, isUrl(source) ? undefined : source);
+  if (listVersions(installRoot).includes(version)) {
+    await completeVersion(dir, npm);
+    return { version, dir, fresh: false };
+  }
   const entry = fileForPlatform(manifest, platformOf(options));
   if (entry === null) {
     throw new UpdateFetchError("platform", `this release has no file for ${platformOf(options)}`);
@@ -266,11 +277,12 @@ export async function fetchVersion(
     if (existsSync(dir))
       throw new UpdateFetchError("unpack", `${dir} exists and is not a valid version`);
     renameSync(inner, dir);
-    return { version, dir, fresh: true };
   } finally {
     rmSync(part, { force: true });
     rmSync(unpack, { recursive: true, force: true });
   }
+  await completeVersion(dir, npm);
+  return { version, dir, fresh: true };
 }
 
 function readBundleName(dir: string): string | null {

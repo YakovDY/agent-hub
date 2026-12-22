@@ -139,6 +139,7 @@ can(provider, "launch"); providerOf(…); providerText(provider, code, { locale 
 - **Conversation:** page, then subscription; again after a reconnect; repeated items dropped by `itemId`.
 - **Safe repeats:** a lost connection repeats twice under the same `commandId`. After that the error carries the `commandId` and `isUnsettled(error)` says whether it may have run; the caller asks `hub.outcome`. The library never sends a text again under a new id by itself.
 - **Newer core:** unknown fields are ignored. When an answer fails its schema *only* because of unknown values (zod codes `invalid_value`, `invalid_union`), the raw answer is passed on and `onUnknown` is told; any other mismatch is an error. The same holds for event data. The probe shows both codes, also for nested values. The author's rule: always have a branch for "something else".
+- **What is promised:** the names of `src/index.ts` only (a test holds the list). The pieces our web client wires itself come from `@agent-hub/client/internal`, outside the promise and outside the kit.
 - **Older library:** `hub.compatibility` is `client_too_old` when the library's version is below `Meta.minClientVersion`.
 
 ### What moves

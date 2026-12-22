@@ -1,3 +1,4 @@
+import { readEventData } from "@agent-hub/client/internal";
 import { AttentionEventData, type EventEnvelope, EventTypes } from "@agent-hub/contract";
 import { t } from "../i18n/uk.ts";
 import { attentionPath, parseAttentionPath } from "../router.ts";
@@ -129,9 +130,9 @@ export class DesktopNotifier {
   }
 
   private async opened(event: EventEnvelope): Promise<void> {
-    const parsed = AttentionEventData.safeParse(event.data);
-    if (!parsed.success) return;
-    const { attention } = parsed.data;
+    const data = readEventData(AttentionEventData, event.data);
+    if (!data) return;
+    const { attention } = data;
     if (!this.remember(attention.id)) return;
     if (this.deps.projectActive?.(attention.projectId) === false) return;
     if (!(await this.allowed())) return;
@@ -180,9 +181,9 @@ export class DesktopNotifier {
   }
 
   private async resolved(event: EventEnvelope): Promise<void> {
-    const parsed = AttentionEventData.safeParse(event.data);
-    if (!parsed.success) return;
-    const { id } = parsed.data.attention;
+    const data = readEventData(AttentionEventData, event.data);
+    if (!data) return;
+    const { id } = data.attention;
     const own = this.fallback.get(id);
     if (own) {
       this.fallback.delete(id);

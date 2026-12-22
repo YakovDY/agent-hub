@@ -11,8 +11,8 @@ import type {
   ReadyFrame,
   ResyncFrame,
 } from "@agent-hub/contract";
-import { describe, expect, it } from "vitest";
-import { appendNew, type ConversationSocket, ConversationStore } from "./conversation.ts";
+import { describe, expect, it, vi } from "vitest";
+import { appendNew, type ConversationSocket, ConversationStore } from "../src/conversation.ts";
 
 const SESSION = "s-1";
 
@@ -475,5 +475,53 @@ describe("refreshStatus (FB-90)", () => {
     await flush();
     await store.refreshStatus();
     expect(limits).toEqual([undefined, 1]);
+  });
+});
+
+describe("a read that fails", () => {
+  it("at the start: the reload that works also subscribes", async () => {
+    const socket = new FakeStreamSocket();
+    const loadPage = vi
+      .fn<(before: string | null) => Promise<ConversationPage>>()
+      .mockRejectedValueOnce(new Error("down"))
+      .mockResolvedValue(page(range(1, 2)));
+    const store = new ConversationStore({ sessionId: SESSION, loadPage, socket });
+    store.start();
+    await vi.waitFor(() => expect(store.getState().phase).toBe("failed"));
+    expect(socket.sent).toEqual([]);
+    await store.reload();
+    expect(store.getState().phase).toBe("ready");
+    expect(socket.sent).toEqual([{ op: "subscribe", sessionId: SESSION, after: "m2:0" }]);
+    store.stop();
+  });
+
+  it("in a reload: live items that came meanwhile stay", async () => {
+    const socket = new FakeStreamSocket();
+    let fail = () => {};
+    const loadPage = vi
+      .fn<(before: string | null) => Promise<ConversationPage>>()
+      .mockResolvedValueOnce(page(range(1, 2)))
+      .mockImplementationOnce(
+        () =>
+          new Promise((_, reject) => {
+            fail = () => reject(new Error("down"));
+          }),
+      );
+    const store = new ConversationStore({ sessionId: SESSION, loadPage, socket });
+    store.start();
+    await vi.waitFor(() => expect(store.getState().phase).toBe("ready"));
+    const reload = store.reload();
+    socket.frame({
+      op: "conversation",
+      sessionId: SESSION,
+      items: range(3, 3),
+      headItemId: "m3:0",
+      reset: false,
+    });
+    fail();
+    await reload;
+    expect(store.getState().error).not.toBeNull();
+    expect(store.getState().items.map((i) => i.itemId)).toEqual(["m1:0", "m2:0", "m3:0"]);
+    store.stop();
   });
 });

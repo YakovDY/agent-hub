@@ -13,7 +13,7 @@ import {
 import { buildRelease } from "../build.mjs";
 import { loadSigningKey, makeKeys } from "../lib/keys.mjs";
 import { readZip } from "../lib/zip.mjs";
-import { fakeDeps, fakeNode, fakeRepo, put, tmp } from "./support/fake-repo.mjs";
+import { fakeDeps, fakeKit, fakeNode, fakeRepo, put, tmp } from "./support/fake-repo.mjs";
 
 const platformRoot = fileURLToPath(new URL("../../..", import.meta.url));
 const made = [];
@@ -43,6 +43,7 @@ async function build(extra = {}) {
     out,
     platformRoot,
     prepare: async () => {},
+    kit: (_src, version, to) => fakeKit(to, version),
     depsDir: track(fakeDeps().deps),
     platforms: ["darwin-arm64", "win32-x64"],
     nodeProvider: async (p, o) => fakeNode(p, o),
@@ -87,6 +88,7 @@ describe("signed build from a clean worktree of the commit", () => {
         out,
         platformRoot,
         prepare: async () => {},
+        kit: (_src, version, to) => fakeKit(to, version),
         depsDir: track(fakeDeps().deps),
         platforms: ["darwin-arm64"],
         nodeProvider: async (p, o) => fakeNode(p, o),
@@ -156,6 +158,7 @@ describe("signed build from a clean worktree of the commit", () => {
         out,
         platformRoot,
         prepare: async () => {},
+        kit: (_src, version, to) => fakeKit(to, version),
         depsDir: track(fakeDeps().deps),
         platforms: ["darwin-arm64"],
         nodeProvider: async (p, o) => fakeNode(p, o),

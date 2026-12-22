@@ -61,7 +61,9 @@ export function deviceKind(device: Device): DeviceKind {
 
 /** The kind chip text of a device. */
 export function deviceKindLabel(device: Device): string {
-  return t(KIND_LABEL[deviceKind(device)]);
+  const kind = deviceKind(device);
+  // A kind a newer core added.
+  return t(Object.hasOwn(KIND_LABEL, kind) ? KIND_LABEL[kind] : "settings.kind.other");
 }
 
 const mayAddProjects = (device: Device): boolean => device.rights?.includes("projects") === true;

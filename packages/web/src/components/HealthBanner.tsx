@@ -70,7 +70,7 @@ export function remoteToast(remote: RemoteHealth | undefined): Toast | null {
     title: t("banner.remoteDown.title"),
     body: (
       <>
-        {REASON_TEXT[remote.reason]()}
+        {(REASON_TEXT[remote.reason] ?? REASON_TEXT.unreadable)()}
         {remote.fix !== null && (
           <>
             {" "}

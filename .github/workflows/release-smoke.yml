@@ -1,4 +1,6 @@
 # FB-98 D2: the release bundles built once on Linux, then started on macOS, Windows and Linux.
+# The bundles leave the Agent SDK out (FB-105): each runner fetches the pinned version from the
+# npm registry, the only step of CI that needs it.
 # By hand only. No secrets and no signing key (the manifest is unsigned here; the key stays on the
 # Mac), no real `claude`. Each runner unpacks its own archive and runs scripts/release/smoke.mjs.
 name: Release smoke
@@ -27,6 +29,16 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run release:build -- --no-sign
+      - name: No archive holds the Agent SDK
+        run: |
+          node --input-type=module -e '
+            import { readdirSync } from "node:fs";
+            import { sdkPaths } from "./scripts/release/lib/sdk.mjs";
+            for (const name of readdirSync("dist/release").filter((n) => /\.(zip|tar\.gz)$/.test(n))) {
+              const found = sdkPaths(`dist/release/${name}`);
+              console.log(name, "paths of the Agent SDK:", found.length);
+              if (found.length > 0) process.exitCode = 1;
+            }'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: release

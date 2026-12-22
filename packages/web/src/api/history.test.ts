@@ -41,7 +41,8 @@ describe("history and session API", () => {
     const headers = (calls[1]?.init.headers ?? {}) as Record<string, string>;
     expect(headers.authorization).toBe("Bearer tok");
 
-    stubFetch(200, { items: [{ ...ITEM, state: "working" }], nextCursor: null });
+    // FB-106: a state of a newer core would pass; a wrong type is still refused.
+    stubFetch(200, { items: [{ ...ITEM, state: 7 }], nextCursor: null });
     await expect(fetchHistory("tok", ITEM.projectId)).rejects.toThrow();
   });
 
