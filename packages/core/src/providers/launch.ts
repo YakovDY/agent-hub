@@ -75,7 +75,9 @@ export class LaunchService {
           options: described.options,
           ...(described.warningCode !== undefined ? { warningCode: described.warningCode } : {}),
           // FB-95: the question is only for a folder the agent does not trust and the hub never saw.
-          ...(described.folderTrust === "ask" && this.options.trustKnown?.(projectId) !== true
+          // FB-83 R5: for a machine's project that computer's answer stands alone.
+          ...(described.folderTrust === "ask" &&
+          (info.machine !== undefined || this.options.trustKnown?.(projectId) !== true)
             ? { trustRequired: true }
             : {}),
         });

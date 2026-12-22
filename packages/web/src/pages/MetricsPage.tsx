@@ -16,7 +16,7 @@ import {
   formatNumber,
   formatWeekday,
 } from "../i18n/format.ts";
-import { openLabel, t } from "../i18n/uk.ts";
+import { openLabel, t, waitingForLabel } from "../i18n/uk.ts";
 import { linkTo, navigate, useSearch } from "../router.ts";
 import { absoluteTime } from "./HistoryPage.tsx";
 import { formatWeekRange, isoWeekOf, shiftWeek } from "./metrics-week.ts";
@@ -452,7 +452,7 @@ function waitsChart(waits: WeeklyMetrics["waits"]): ReactNode {
     .filter((row) => row.medianMs !== null)
     .sort((a, b) => (b.medianMs ?? 0) - (a.medianMs ?? 0))
     .map((row) => {
-      const label = openLabel("waitingFor", row.waitingFor);
+      const label = waitingForLabel(row.waitingFor);
       const median = minutesSeconds(row.medianMs);
       return {
         key: row.waitingFor,
@@ -894,7 +894,7 @@ export function MetricsView({
               </tr>
               {waits.byWaitingFor.map((row) => (
                 <tr key={row.waitingFor}>
-                  <td>{openLabel("waitingFor", row.waitingFor)}</td>
+                  <td>{waitingForLabel(row.waitingFor)}</td>
                   <td>{row.count}</td>
                   <td>{num(row.medianMs)}</td>
                   <td>{num(row.p90Ms ?? null)}</td>

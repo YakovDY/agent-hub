@@ -21,6 +21,7 @@ export const E2E_FILES = [
   "hooks",
   "launch",
   "machines",
+  "machines-control",
   "metrics",
   "outlive",
   "providers",
@@ -75,6 +76,14 @@ export const RULES: readonly Rule[] = [
     gate: NONE,
     files: [],
   },
+  // The tutorial plugin is loaded by no e2e suite: its own tests and `typecheck` cover it. Prose
+  // about an example or a package is read by nothing that runs.
+  {
+    name: "tutorial plugin and READMEs",
+    match: /^examples\/provider-tutorial\/|(^|\/)README\.md$/,
+    gate: NONE,
+    files: [],
+  },
   // FB-49 P10: Claude's setup module runs only inside the CLI (install, uninstall, doctor); the
   // core never loads it and no real `claude` session notices a change there.
   {
@@ -113,7 +122,7 @@ export const RULES: readonly Rule[] = [
       `^(packages/provider-remote-core/|${CORE}(domain/(machines[^/]*|foreign-[^/]*|owners)|api/(machines-routes|depth))\\.ts$)`,
     ),
     gate: NONE,
-    files: ["machines", "providers"],
+    files: ["machines", "machines-control", "providers"],
   },
   // FB-95: the sign-in state, the folder-trust answer and what reads them.
   {

@@ -160,7 +160,7 @@ describe("forwarder", () => {
         interrupt: false,
         continue: false,
         stop: false,
-        reason: "machine_read_only",
+        reason: "machine_outdated",
       },
     });
     // Every flag, also the optional ones the contract may hold.

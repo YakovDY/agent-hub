@@ -6,7 +6,7 @@ import { readdirSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-const REPO = '/Users/someone/Projects/agent-hub';
+const REPO = new URL('../..', import.meta.url).pathname.replace(/\/$/, '');
 const REG = join(homedir(), '.claude-code-gui', 'cli-registry');
 const OUT = new URL('./out/', import.meta.url).pathname;
 const TEXT = 'agent-hub spike: reply with the single word PONG. Do not use tools.';

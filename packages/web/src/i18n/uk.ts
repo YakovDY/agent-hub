@@ -162,9 +162,11 @@ export const messages = {
   "background.wakeAt": (p: { time: string }) => `о ${p.time}`,
   "activity.sleeping": "спить",
   "waitingFor.permission_prompt": "дозвіл",
+  "waitingFor.permission": "дозвіл",
   "waitingFor.idle_prompt": "очікує введення",
   "waitingFor.question": "питання",
   "waitingFor.input_needed": "потрібне введення",
+  "waitingFor.other": "інша причина",
 
   "subagents.shape.foreground.mark": "перед",
   "subagents.shape.background.mark": "фон",
@@ -385,7 +387,8 @@ export const messages = {
   "picker.loading": "Завантаження списку моделей…",
   "picker.nameOf": (p: { value: string }) => `Модель і зусилля: ${p.value}`,
   "picker.readOnly": "лише перегляд",
-  "chip.tooltip": (p: { value: string }) => `Модель і зусилля (⌥M): ${p.value}`,
+  "chip.tooltip": (p: { value: string; keys: string }) =>
+    `Модель і зусилля (${p.keys}): ${p.value}`,
   "chip.tooltipPhone": (p: { value: string }) => `Модель і зусилля: ${p.value}`,
   "chip.defaultTooltip": (p: { value: string }) => `Типово для проєкту: ${p.value}`,
   "chip.continueHint": "Для продовження: вибір піде разом із повідомленням.",
@@ -431,7 +434,8 @@ export const messages = {
   "launch.backToSessions": "До сесій",
   "launch.unknownProject": "Хаб не знає цього проєкту.",
   "launch.promptPlaceholder": "Що має зробити агент?",
-  "launch.hint": "/ — команди · ⌘↵ — запустити",
+  "launch.hint": (p: { keys: string }) => `/ — команди · ${p.keys} — запустити`,
+  "launch.hintPhone": "/ — команди",
   "launch.attachFiles": "Файли",
   "launch.warning.signedOut":
     "Агент не ввійшов в акаунт, тому хід, найімовірніше, завершиться помилкою. Увійдіть в акаунт на комп’ютері з хабом. Якщо ви вже ввійшли, просто запускайте.",
@@ -1321,4 +1325,13 @@ export function openLabel(group: string, value: string): string {
     ? (messages as Record<string, unknown>)[key]
     : undefined;
   return typeof message === "string" ? message : value;
+}
+
+/**
+ * Why a session waits. The value is open: a plugin may send any code, and a code without words
+ * here is not shown to the user as it is.
+ */
+export function waitingForLabel(value: string): string {
+  const label = openLabel("waitingFor", value);
+  return label === value ? t("waitingFor.other") : label;
 }

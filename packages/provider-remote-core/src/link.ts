@@ -23,6 +23,7 @@ import {
   EventEnvelope,
   type MachineLink,
   type MachineLinkStatus,
+  Session,
 } from "@agent-hub/contract";
 import {
   errorCodeOf,
@@ -36,6 +37,7 @@ import {
 } from "./http.ts";
 import { Limiter } from "./limiter.ts";
 import { Mirror, type MirrorChange, type RemoteState } from "./mirror.ts";
+import { shiftTimes, tolerantParse } from "./parse.ts";
 
 export const PING_MS = 15_000;
 export const PONG_MS = 10_000;
@@ -94,6 +96,11 @@ export interface LinkRequest {
   urgent?: boolean;
   /** The whole time from the call on: a request that waited this long is never sent. */
   timeoutMs?: number;
+  /**
+   * Called right before this request's bytes leave. A request that failed without it was never
+   * sent; after it, nobody knows whether the other hub got it.
+   */
+  onSend?: () => void;
 }
 
 type Lane = "interactive" | "background" | null;
@@ -174,6 +181,7 @@ export class RemoteLink {
   private signing: Promise<string> | null = null;
   private key: Promise<CryptoKey> | null = null;
   private metaEpoch: string | null = null;
+  private remoteFeatures: readonly string[] = [];
   private lastSeen: number | null = null;
   private lastReauthAt: number | null = null;
   /** Events that arrive while a new snapshot is read; null: none is being read. */
@@ -216,6 +224,22 @@ export class RemoteLink {
   /** The mirror; null until the first snapshot. It stays, unchanged, while the link is down. */
   get state(): RemoteState | null {
     return this.mirror.state;
+  }
+
+  /** What the other hub said it can do, at the last connection that read it. */
+  get features(): readonly string[] {
+    return this.remoteFeatures;
+  }
+
+  /**
+   * A session the other hub just answered a command with (FB-83 R5): in the mirror before its
+   * event, so it is not taken for a session that is gone. An older state than the mirror's own
+   * is not kept. Null: it cannot be read, or nothing was read from there yet.
+   */
+  adoptSession(raw: unknown): Session | null {
+    const parsed = tolerantParse(Session, raw);
+    if (parsed === null) return null;
+    return this.mirror.adoptSession(shiftTimes(parsed, this.offsetMs));
   }
 
   /** How far the other hub's clock runs ahead; 0 within the tolerance. */
@@ -311,11 +335,13 @@ export class RemoteLink {
     request: HttpRequest,
     lane: Lane,
     until = Number.POSITIVE_INFINITY,
+    onSend?: () => void,
   ): Promise<HttpResponse> {
     const send = async () => {
       if (request.signal?.aborted) throw new LinkError("stopped");
       const left = until - this.now();
       if (left <= 0) throw new LinkError("timeout");
+      onSend?.();
       const response = await httpRequest(this.fetchFn, this.timers, this.url(path), {
         ...request,
         timeoutMs: Math.min(request.timeoutMs, left),
@@ -352,6 +378,7 @@ export class RemoteLink {
         },
         lane,
         until,
+        request.onSend,
       );
       if (response.status !== 401 || attempt > 0) return response;
       // Expired, or the other core restarted and forgot it.
@@ -442,6 +469,7 @@ export class RemoteLink {
         return;
       }
       this.current = { ...this.current, ...facts };
+      this.remoteFeatures = meta.features;
       // A restarted core forgot its tokens.
       if (this.metaEpoch !== meta.epoch) this.token = null;
       this.metaEpoch = meta.epoch;

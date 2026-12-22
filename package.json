@@ -22,7 +22,7 @@
   },
   "scripts": {
     "build": "tsc -b packages/platform packages/contract packages/core packages/provider-claude packages/provider-remote-core packages/cli packages/session-host packages/mcp-share && npm run build -w @agent-hub/web && npm run csp:scan",
-    "typecheck": "tsc -b packages/platform packages/contract packages/core packages/provider-claude packages/provider-remote-core packages/cli packages/session-host packages/mcp-share e2e examples/provider-reference && tsc -p packages/web",
+    "typecheck": "tsc -b packages/platform packages/contract packages/core packages/provider-claude packages/provider-remote-core packages/cli packages/session-host packages/mcp-share e2e examples/provider-reference examples/provider-tutorial && tsc -p packages/web",
     "lint": "biome check .",
     "format": "biome format --write .",
     "test": "vitest run",

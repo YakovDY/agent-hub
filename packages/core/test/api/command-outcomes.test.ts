@@ -368,6 +368,54 @@ describe("a command of another computer", () => {
     expect([offline.status, codeOf(offline.body)]).toEqual([502, ErrorCodes.machineUnreachable]);
   });
 
+  it("gets this hub's own form of the session the other computer names", async () => {
+    const { client, there } = await machine(async () => unknown);
+    api.db.exec(
+      `INSERT INTO projects (id, name, root_path, color, palette_index, created_at, updated_at)
+       VALUES ('prj_1', 'shop', '/work/shop', '#FF8800', 1, 1, 1)`,
+    );
+    api.apply({
+      kind: "poll",
+      rows: [
+        {
+          sessionId: "s1",
+          cwd: "/work/shop",
+          kind: "interactive",
+          startedAt: Date.now(),
+          pid: process.pid,
+          status: "idle",
+        },
+      ],
+      startedAt: { wall: Date.now(), mono: performance.now() },
+      endedAt: { wall: Date.now(), mono: performance.now() },
+    });
+    const named = (sessionId: string): CommandOutcomeResult => ({
+      state: "done",
+      httpStatus: 200,
+      response: { status: "accepted", result: { model: null, session: { sessionId } } },
+    });
+    const id = newCommandId();
+    await send(client, id);
+    there.answer = async () => named("s1");
+    const known = await outcome(client, id);
+    expect(known.state === "done" && known.response.result).toMatchObject({
+      session: { sessionId: "s1", cwd: "/work/shop" },
+    });
+    // One the roster lacks is left out rather than relayed half.
+    there.answer = async () => named("nobody");
+    const unknownOne = await outcome(client, id);
+    expect(unknownOne.state === "done" && unknownOne.response.result).toEqual({ model: null });
+  });
+
+  it("is unknown for a stored unknown answer with nobody left to ask", async () => {
+    const { client, asked } = await machine(async () => unknown);
+    const id = newCommandId();
+    await send(client, id);
+    api.db.exec("DELETE FROM command_starts");
+    expect(await outcome(client, id)).toEqual({ state: "unknown" });
+    expect(asked).toEqual([]);
+  });
+
   it("is asked there when only the start row is left, and not while it runs", async () => {
     const gate = held();
     const { client, sent, asked } = await machine(() => gate.promise);

@@ -4,7 +4,7 @@
 import { getSessionMessages } from '@anthropic-ai/claude-agent-sdk';
 
 const id = process.argv[2];
-const msgs = await getSessionMessages(id, { dir: '/Users/someone/Projects/agent-hub' });
+const msgs = await getSessionMessages(id, { dir: new URL('../..', import.meta.url).pathname.replace(/\/$/, '') });
 const text = (m) => {
   const c = m.message?.content;
   if (typeof c === 'string') return c;

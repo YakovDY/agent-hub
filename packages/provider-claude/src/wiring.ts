@@ -769,8 +769,10 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
         memoryTitle: (sessionId) => claude.memoryTitle(sessionId),
         sessionsCommitted: (changes) => sessionsCommitted(sink, changes),
         modelName: (sessionId, modelId) => {
-          const cwd = claude.entry(sessionId)?.record.cwd ?? null;
-          return cwd === null ? modelId : (projectModelsRef?.displayName(cwd, modelId) ?? modelId);
+          const record = claude.entry(sessionId)?.record;
+          if (!record?.cwd) return modelId;
+          const root = roots().find((r) => r.projectId === record.projectId)?.rootPath;
+          return projectModelsRef?.displayName(record.cwd, modelId, root) ?? modelId;
         },
         setContinueLocate: (locate) =>
           launcher.setContinueSources({

@@ -172,6 +172,24 @@ describe("gatewayControl: launch and continue", () => {
       expect(marked).toEqual([]);
     });
 
+    it("leaves the question to the computer that owns the project, and passes the answer on", async () => {
+      const call = vi.fn(async () => ({ sessionId: "x" }));
+      const marked: string[] = [];
+      const port = gatewayControl({
+        ...launchOptions,
+        gateway: { call } as never,
+        machineOf: { project: () => "pc", session: () => "pc" },
+        trust: { known: () => true, markTrusted: (id) => marked.push(id) },
+      });
+      await port.launch({ projectId: "p1", prompt: "go" });
+      await port.launch({ projectId: "p1", prompt: "go", trustFolder: true });
+      expect(marked).toEqual([]);
+      expect(ops(call)).toEqual(["session.launch", "session.launch"]);
+      const sent = call.mock.calls.map((c) => (c as unknown as [unknown, unknown, object])[2]);
+      expect(sent[0]).not.toHaveProperty("trustFolder");
+      expect(sent[1]).toMatchObject({ trustFolder: true });
+    });
+
     it("stores the answer before launching with trustFolder, and asks nobody", async () => {
       const call = vi.fn(async () => ({ sessionId: "x" }));
       const { port, marked } = trusting(call);
@@ -332,6 +350,31 @@ describe("gatewayControl: continuing a session only a history knows (FB-49 P14)"
     });
     await port.continue({ sessionId: "ref:h1", text: "t" });
     expect(order).toEqual(["locate", "ledger", "call"]);
+  });
+
+  it("leaves the look for a machine's session to that computer (FB-83 R5)", async () => {
+    const locate = vi.fn(async () => {
+      throw new TranscriptUnavailable();
+    });
+    const port = gatewayControl({
+      ...launchOptions,
+      gateway: {
+        call: async () => {
+          throw new ApiError(502, ErrorCodes.machineUnreachable, "away");
+        },
+        providerOf: () => null,
+        providerByPrefix: () => "pc",
+      } as never,
+      machineOf: { project: () => "pc", session: () => "pc" },
+      locate,
+    });
+    // Away: "unreachable", not a history that could not be read.
+    await expect(port.continue({ sessionId: "pc:h1", text: "t" })).resolves.toMatchObject({
+      ok: false,
+      status: 502,
+      code: ErrorCodes.machineUnreachable,
+    });
+    expect(locate).not.toHaveBeenCalled();
   });
 
   it("falls back to Claude for an id no other provider owns, and refuses a provider without continue", async () => {

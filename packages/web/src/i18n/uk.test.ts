@@ -10,7 +10,7 @@ import {
   formatTime,
   formatTimeSeconds,
 } from "./format.ts";
-import { messages, openLabel, plural, t } from "./uk.ts";
+import { messages, openLabel, plural, t, waitingForLabel } from "./uk.ts";
 
 const FORMS = { one: "сесія", few: "сесії", many: "сесій" };
 
@@ -109,5 +109,19 @@ describe("format", () => {
     expect(formatDuration(125_000)).toBe("2 хв 5 с");
     expect(formatDuration(45_000)).toBe("45 с");
     expect(formatDuration(3_780_000)).toBe("1 год 3 хв");
+  });
+});
+
+describe("waitingForLabel", () => {
+  it("has words for what a plugin may naturally send", () => {
+    expect(waitingForLabel("permission_prompt")).toBe("дозвіл");
+    expect(waitingForLabel("permission")).toBe("дозвіл");
+    expect(waitingForLabel("question")).toBe("питання");
+  });
+
+  it("never shows a code it has no words for", () => {
+    for (const code of ["sandbox_request", "constructor", "other"]) {
+      expect(waitingForLabel(code)).toBe("інша причина");
+    }
   });
 });

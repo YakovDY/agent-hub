@@ -16,7 +16,7 @@ const ENV = { SystemRoot: "D:\\Win" };
  * Samples. `whoami /user /fo csv /nh` and `(Get-Acl).Sddl` are written from knowledge of the
  * formats (docs and common output), not recorded on a Windows PC (none was available).
  */
-const WHOAMI = `"DESKTOP-4F2K\\Ірина","${SID}"\r\n`;
+const WHOAMI = `"DESKTOP-4F2K\\Тарас","${SID}"\r\n`;
 const SDDL_OK = `O:${SID}G:DUD:PAI(A;OICI;FA;;;${SID})(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)`;
 const SDDL_PROFILE_DEFAULT = `O:${SID}G:${SID}D:(A;OICIID;FA;;;SY)(A;OICIID;FA;;;BA)(A;OICIID;FA;;;${SID})`;
 const SDDL_USERS = `O:${SID}G:DUD:AI(A;OICIID;FA;;;SY)(A;OICIID;FA;;;BA)(A;OICIID;0x1200a9;;;BU)(A;ID;FR;;;AU)`;
@@ -123,7 +123,7 @@ describe("apply", () => {
   it("reads first, then sets ONE protected list through PowerShell; no icacls, no /reset", () => {
     const { run, calls } = reading(SDDL_USERS);
     const acl = createWinAcl({ run, env: ENV });
-    const dir = "C:\\Users\\Ірина Коваль\\My Hub\\.agent-hub";
+    const dir = "C:\\Users\\Тарас Приклад\\My Hub\\.agent-hub";
     expect(acl.apply(dir, "dir")).toEqual({ ok: true });
     expect(calls.map((c) => c.file)).toEqual([
       "D:\\Win\\System32\\whoami.exe",
@@ -138,7 +138,7 @@ describe("apply", () => {
       AGENT_HUB_ACL_SDDL: privateSddl("dir", SID),
     });
     expect(write?.args.join(" ")).toContain("SetSecurityDescriptorSddlForm");
-    expect(write?.args.join(" ")).not.toContain("Ірина");
+    expect(write?.args.join(" ")).not.toContain("Тарас");
     expect(calls.some((c) => c.file.includes("icacls") || c.args.includes("/reset"))).toBe(false);
   });
 
@@ -219,7 +219,7 @@ describe("inspect", () => {
   it("reads the SDDL through PowerShell with the path in the environment", () => {
     const { run, calls } = sddl(SDDL_OK);
     const acl = createWinAcl({ run, env: ENV });
-    const path = "C:\\Users\\Ірина Z\\.agent-hub\\config.json";
+    const path = "C:\\Users\\Тарас Z\\.agent-hub\\config.json";
     expect(acl.inspect(path)).toEqual({ ok: true, protectedDacl: true });
     const ps = calls.find((c) => c.file.endsWith("powershell.exe"));
     expect(ps?.file).toBe("D:\\Win\\System32\\WindowsPowerShell\\v1.0\\powershell.exe");
@@ -227,7 +227,7 @@ describe("inspect", () => {
     expect(ps?.env).toStrictEqual({ PSModulePath: undefined, AGENT_HUB_ACL_PATH: path });
     expect(ps?.args.join(" ")).toContain("GetAccessControl().GetSecurityDescriptorSddlForm");
     expect(ps?.args.join(" ")).not.toMatch(/Get-Acl|Set-Acl/);
-    expect(ps?.args.join(" ")).not.toContain("Ірина");
+    expect(ps?.args.join(" ")).not.toContain("Тарас");
   });
 
   it("the profile's default list (user, SYSTEM, Administrators, inherited) is open to nobody else", () => {

@@ -1099,7 +1099,7 @@ export default defineProvider({
       };
     },
 
-    // --- capability diagnose (doctor, FB-64 drift checks) ------------------------------------
+    // --- capability diagnose (in the protocol; the hub does not call it yet) -----------------
     diagnose: async () => {
       const reply = await link.ask("doctor");
       return {

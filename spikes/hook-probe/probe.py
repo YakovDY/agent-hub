@@ -14,7 +14,7 @@ import os
 import sys
 import time
 
-HUB = "/Users/someone/Projects/agent-hub"
+HUB = __file__.rsplit("/spikes/", 1)[0] if "/spikes/" in __file__ else "."
 LOG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "events.jsonl")
 PROBE_DELAY = 20
 

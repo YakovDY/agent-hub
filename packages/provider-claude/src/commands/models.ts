@@ -118,14 +118,16 @@ export class ProjectModelsService {
 
   /**
    * FB-72: the display name of a model id at `cwd` from the cached list (no listing run): a row
-   * whose resolved id or alias is `id`, else `id` itself.
+   * whose resolved id or alias is `id`, else `id` itself. FB-103: a name the list of `cwd` lacks
+   * may come from the cached list of the project's `root`.
    */
-  displayName(cwd: string, id: string): string {
+  displayName(cwd: string, id: string, root?: string): string {
+    return this.heldName(cwd, id) ?? (root ? this.heldName(root, id) : undefined) ?? id;
+  }
+
+  private heldName(cwd: string, id: string): string | undefined {
     const held = this.cache.get(cwd);
-    if (held === undefined) return id;
-    return (
-      held.resolvedNames[id] ?? held.models.find((model) => model.value === id)?.displayName ?? id
-    );
+    return held?.resolvedNames[id] ?? held?.models.find((model) => model.value === id)?.displayName;
   }
 
   /** `refresh` (FB-84, a user's retry): list again now, whatever the cache or back-off hold. */

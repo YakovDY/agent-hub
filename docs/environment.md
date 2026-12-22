@@ -53,6 +53,7 @@ Needs `npm run build` first (the dev core serves the built web client and the se
 | metrics domain and route | none | metrics |
 | provider runtime, gateway and worker entry (`providers/runtime/`, `gateway`, `usage`, `api/usage-routes`, `plugin-worker`), `provider-claude/src/usage/`, `packages/contract/src/provider/`, `examples/provider-reference/` | none | providers (no real `claude`: a fake agent), providers-mixed (real `claude`, haiku: Claude and the reference plugin on one core), signed-out |
 | generic attention domain (`domain/attention`) | E03 | providers, attention, held-hook, question, restart-attention, tty-hold |
+| `examples/provider-tutorial/` (no e2e suite loads it) and any `README.md` | none | none |
 | a changed `e2e/src/<name>.e2e.test.ts`, `run-eNN.ts`, `run.ts` or `gate/` | the group it belongs to | that file |
 | anything else (contract, core wiring, store, `package.json`, harness) | all | all |
 

@@ -52,6 +52,22 @@ describe("LaunchService: sign-in warning and folder trust (FB-95)", () => {
     expect(trusted).not.toHaveProperty("trustRequired");
     expect(trusted).not.toHaveProperty("warningCode");
   });
+
+  it("does not overrule a machine's answer with its own records (FB-83)", async () => {
+    const machine = { ...info("pc"), machine: {} as never };
+    const service = new LaunchService({
+      gateway: {
+        call: (async () => ({ available: true, options: [], folderTrust: "ask" })) as never,
+      },
+      providers: () => [machine],
+      markersMatch: () => false,
+      rootOf: () => "C:\\work",
+      ownerOf: () => "pc",
+      trustKnown: () => true,
+    });
+    const [only] = (await service.candidates("p1")).providers;
+    expect(only).toMatchObject({ trustRequired: true });
+  });
 });
 
 describe("LaunchService", () => {

@@ -207,6 +207,39 @@ export default define({
     expect(lines.some((line) => line.fields.reason === "bad_hello")).toBe(true);
   });
 
+  const TEXTS = `
+const id = workerData.instance;
+export default define({
+  manifest: manifest(id, { texts: { old: { en: "Old" } } }),
+  notes: { welcome: (_, ctx) => ctx.emit("texts.changed", { texts: { fresh: { en: "Fresh" } } }) },
+  ops: { start: () => ({}), stop: () => ({}), "session.message": () => new Promise(() => {}) },
+});`;
+
+  it("takes a machine's texts in place of its hello's, and no other package's", async () => {
+    const machine = { firstParty: true, transport: "worker", machine: true };
+    const path = packageAt("texts", machine, TEXTS);
+    const plain = packageAt("plain-texts", { firstParty: true, transport: "worker" }, TEXTS);
+    make().startWorkers();
+    add(path, "pc");
+    add(plain, "other");
+    await until("replaced", () => info("pc")?.texts.fresh !== undefined);
+    expect(info("pc")?.texts).toEqual({ fresh: { en: "Fresh" } });
+    await until("refused", () => lines.some((line) => line.event === "provider_event_invalid"));
+    expect(info("other")?.texts).not.toHaveProperty("fresh");
+    expect(current.isMachine("pc")).toBe(true);
+    expect(current.isMachine("other")).toBe(false);
+  });
+
+  it("says that nothing was sent to an instance that is off", async () => {
+    const path = packageAt("link", { firstParty: true, transport: "worker", machine: true }, LINK);
+    make().startWorkers();
+    add(path, "pc", { crash: true });
+    await until("off", () => info("pc")?.state === "off");
+    await expect(
+      current.call("pc", "session.stop", { sessionId: "s", interrupt: true }),
+    ).rejects.toMatchObject({ code: "gone", details: { sent: false } });
+  });
+
   it("drops link.changed of a package that is no machine", async () => {
     const path = packageAt("plain", { firstParty: true, transport: "worker" }, LINK);
     make().startWorkers();

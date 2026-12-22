@@ -94,6 +94,7 @@ import { UsageIndicator } from "../components/UsageIndicator.tsx";
 import { WatchdogLog } from "../components/WatchdogLog.tsx";
 import { formatShortDateTime, formatTime } from "../i18n/format.ts";
 import { openLabel, type PlainKey, t } from "../i18n/uk.ts";
+import { opensModelPicker } from "../keyboard.ts";
 import {
   can,
   LEGACY_PROVIDER,
@@ -913,8 +914,8 @@ export function SteerControls({
       onSubmit={submit}
       aria-label={continuing ? t("composer.continueForm") : t("composer.messageForm")}
       onKeyDown={(event) => {
-        // Option+M ("µ" on a Mac keyboard, so by `code`).
-        if (chipSession && !phone && event.altKey && !event.metaKey && event.code === "KeyM") {
+        // Option+M / Alt+M.
+        if (chipSession && !phone && opensModelPicker(event)) {
           event.preventDefault();
           setOpenRequest((n) => n + 1);
         }
