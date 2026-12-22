@@ -5,6 +5,7 @@
  */
 import { defineSetup } from "@agent-hub/contract/provider/setup";
 import { claudeDiagnose, REPORT_LAYOUT } from "./setup/diagnose.ts";
+import { claudeRunningAgents, claudeStopAgents } from "./setup/hosts.ts";
 import { claudeInstall, claudePlan } from "./setup/install.ts";
 import { claudePreflight } from "./setup/preflight.ts";
 import { claudeReadiness } from "./setup/readiness.ts";
@@ -18,6 +19,8 @@ export default defineSetup({
   install: claudeInstall,
   uninstallPlan: claudeUninstallPlan,
   uninstall: claudeUninstall,
+  runningAgents: claudeRunningAgents,
+  stopAgents: claudeStopAgents,
   servicePathBin: (_ctx, state) => state.claudeBin,
   diagnose: claudeDiagnose,
   reportLayout: REPORT_LAYOUT,

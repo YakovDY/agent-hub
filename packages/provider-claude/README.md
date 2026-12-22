@@ -10,7 +10,7 @@ The Claude Code plugin. It finds Claude Code sessions, reads conversations, and 
 | `src/conversation.ts`, `src/transcript/` | reads conversations                                                 |
 | `src/host-link/`                         | talks to the [session processes](../session-host/README.md)         |
 | `src/swttch/`                            | the Swttch plugin for JetBrains editors                             |
-| `src/setup/`                             | installs and checks the hooks, for `agent-hub install` and `doctor` |
+| `src/setup/`                             | installs and checks the hooks, for `agent-hub install` and `doctor`; finds and stops the running session processes, for `uninstall` |
 | `src/supported-versions.json`            | the oldest supported and the newest tested versions                 |
 
 **This is not the best example for your own plugin.** It is part of the hub, runs inside the core and still uses a few inner parts that others cannot use. Moving them out is planned. Take the [tutorial plugin](../../examples/provider-tutorial/README.md) instead.

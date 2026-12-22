@@ -1,17 +1,25 @@
 /**
- * Live session hosts for `agent-hub uninstall` (E02 AD-47, story 3): finds the hosts under
- * `<stateDir>/hosts/`, reads each one's `ready` (connect + `hello` with `host.token`; `busy`
- * is retried up to 3 s, e.g. while a core still holds the link) and, with `--stop-hosts`,
- * stops it: `stop {interrupt: true}`, then SIGTERM to its pid after 10 s if still alive.
- * Stale sockets (refused, absent) are ignored. Nothing is sent but `hello` and `stop`.
+ * Live session hosts for `agent-hub uninstall` (E02 AD-47, story 3; the setup module's
+ * `runningAgents` and `stopAgents` since FB-94 A3): finds the hosts under `<stateDir>/hosts/`,
+ * reads each one's `ready` (connect + `hello` with `host.token`; `busy` is retried up to 3 s,
+ * e.g. while a core still holds the link) and, for `stopAgents`, stops it:
+ * `stop {interrupt: true}`, then SIGTERM to its pid after 10 s if still alive. Stale sockets
+ * (refused, absent) are ignored. Nothing is sent but `hello` and `stop`.
  *
  * FB-82 X8, win32: there is no `*.sock` listing; the addresses are the `host/*` records of
  * `provider_state` in `hub.db` (read-only), and every connection first proves the host token.
+ *
+ * Runs in the CLI process only.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import type { Socket } from "node:net";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import type {
+  RunningAgents,
+  SetupContext,
+  StoppedAgents,
+} from "@agent-hub/contract/provider/setup";
 import { ipc as defaultIpc, type Ipc } from "@agent-hub/platform/ipc";
 import { createProcessLifecycle, type ProcessLifecycle } from "@agent-hub/platform/lifecycle";
 import {
@@ -361,4 +369,77 @@ export async function stopHost(
     }
   }
   return (await waitGone(pid, TERM_WAIT_MS, alive)) ? "terminated" : "still_running";
+}
+
+// --- the setup module's part --------------------------------------------------------------
+
+const STOP_WORDS: Record<StopOutcome, string> = {
+  stopped: "stopped",
+  terminated: "terminated (SIGTERM after the stop timed out)",
+  still_running: "still running after SIGTERM",
+  unreachable: "unreachable: not stopped",
+};
+
+/** One host as printed: session id, pid and project root (or why it could not be read). */
+function hostLine(host: HostEntry): string {
+  if (host.unreachable === null) return `${host.sessionId} pid ${host.pid} ${host.projectRoot}`;
+  if (host.unreachable === "busy") {
+    return `${host.sessionId} (busy: another connection holds it)`;
+  }
+  return `${host.sessionId} (unreachable: ${host.unreachable})`;
+}
+
+function places(ctx: SetupContext) {
+  const ipc = (ctx.ipc as Ipc | undefined) ?? defaultIpc;
+  return {
+    ipc,
+    hostsDir: join(ctx.stateDir, "hosts"),
+    tokenPath: join(ctx.stateDir, "host.token"),
+    // win32 hosts are found by their records in `hub.db`, not by socket files.
+    source: { ipc, hubDb: join(ctx.stateDir, "hub.db") } satisfies HostSource,
+    // What running hosts need in the state dir; on pipes their names live in `hub.db`.
+    keep: ["hosts/", "host.token", "logs/", ...(ipc.pipes ? ["hub.db*"] : [])],
+  };
+}
+
+export async function claudeRunningAgents(
+  ctx: SetupContext,
+  options: { hubRuns: boolean },
+): Promise<RunningAgents> {
+  const at = places(ctx);
+  // No busy retry while the core runs: it holds every host's one connection.
+  const hosts = await listHosts(
+    at.hostsDir,
+    at.tokenPath,
+    options.hubRuns ? 0 : HOST_BUSY_WINDOW_MS,
+    at.source,
+  );
+  return { agents: hosts.map(hostLine), keep: at.keep };
+}
+
+export async function claudeStopAgents(ctx: SetupContext): Promise<StoppedAgents> {
+  const at = places(ctx);
+  const hosts = await listHosts(at.hostsDir, at.tokenPath, HOST_BUSY_WINDOW_MS, at.source);
+  const agents = await Promise.all(
+    hosts.map(async (host) => {
+      const outcome: StopOutcome =
+        host.unreachable === null
+          ? await stopHost(
+              at.hostsDir,
+              at.tokenPath,
+              host,
+              ctx.agentStopGraceMs,
+              undefined,
+              undefined,
+              at.ipc,
+            )
+          : "unreachable";
+      return {
+        line: hostLine(host),
+        outcome: STOP_WORDS[outcome],
+        running: outcome === "still_running" || outcome === "unreachable",
+      };
+    }),
+  );
+  return { agents, keep: at.keep };
 }

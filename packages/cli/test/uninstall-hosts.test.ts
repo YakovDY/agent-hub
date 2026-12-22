@@ -20,11 +20,11 @@ import { createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Ipc } from "@agent-hub/platform/ipc";
+import { stopHost } from "@agent-hub/provider-claude/setup/hosts";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { pipeIpc } from "../../../test-support/pipe-ipc.ts";
 import { posixOnly } from "../../../test-support/platform.ts";
 import type { InstallContext } from "../src/install/context.ts";
-import { stopHost } from "../src/install/hosts.ts";
 import { run } from "../src/main.ts";
 import { createTempHome, fakeIo, type TempHome, testContext } from "./install-support.ts";
 
@@ -286,6 +286,18 @@ gated.describe("agent-hub uninstall and live hub agents", { timeout: 30_000 }, (
     expect(text).toContain("unreachable: not stopped");
     expect(alive(busy.pid)).toBe(true);
     expect(readdirSync(stateDir).sort()).toEqual(["host.token", "hosts", "logs"]);
+  });
+
+  it("hosts started before Claude was taken out of `providers` are still found", async () => {
+    writeFileSync(
+      join(stateDir, "config.json"),
+      JSON.stringify({ configVersion: 2, providers: [] }),
+    );
+    const a = await fake(A, "obey");
+    const { code, text } = await cli(["uninstall", "--yes", "--stop-hosts"]);
+    expect(code, text).toBe(0);
+    expect(text).toContain(`${A} pid ${a.pid} ${ROOT}: stopped`);
+    expect(existsSync(stateDir)).toBe(false);
   });
 
   it("with no live host: nothing about hosts is kept", async () => {
