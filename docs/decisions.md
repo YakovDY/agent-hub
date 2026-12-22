@@ -2,6 +2,16 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-22 — FB-106 S2 and S3: one's own interface at `/own/`
+
+Plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-106-own-interface.md`. The user: a client must be able to build a completely different interface through the core's API, with no tie to the meadow or the sidebar.
+
+- **AD-21 amended:** the core serves one optional interface from a local folder at `/own/`, without sign-in, as it serves the standard shell. The standard one keeps all its addresses and is always reachable at `/?ui=standard`; `/` opened as a page leads to `/own/` only while the folder is usable. `/m/` is not redirected.
+- **AD-12 amended:** interfaces of one origin share the browser's device key, so an own interface has all the user's rights.
+- **`interfaceDir` is set only on the computer** (`agent-hub interface set|reset`), never through or shown by the API: a script could otherwise name a folder an agent writes to. A bad value or folder never stops the core.
+- **The core never touches the folder itself.** A child process does every file call and is killed after 3 s of silence: a dead network disk would otherwise freeze the hub (found in review).
+- **Only the top level is checked for source files** (`package.json`, `.git`, `node_modules`); dot files are refused at every depth.
+
 ## 2026-12-22 — FB-83 R4 review: one id, one content
 
 - **A request id stands for one content, now for every producer.** The R4 entry below assumed it, but Claude's own producer reopened any resolved row of the same tool call, whatever it asked now. Only a session host's replay of the same request (`hostRequestId`) reopens an id; another request of that tool call gets a new one and takes over the tool-use id. For plugins the title, the description and `cut` count as content too.
