@@ -32,6 +32,13 @@ import { type MachineRecord, MachineStore } from "./machines-store.ts";
 
 const POLL_MS = 2000;
 const MAX_PENDING = 3;
+/**
+ * How long a pair request lives, counted here from its creation. The other side's `expiresAt` is
+ * not used: a computer in the middle could keep the code on the screen, and a clock may be wrong.
+ */
+const REQUEST_MS = 5 * 60_000;
+/** When to try again to revoke a device that a failed pairing left on the other hub. */
+const CLEANUP_MS: readonly number[] = [5000, 30_000, 120_000, 600_000];
 
 /** What the machines need of the provider runtime (the domain does not import it). */
 export interface MachineRuntime {
@@ -64,13 +71,13 @@ export interface MachinesOptions {
   fetch?: typeof fetch;
   now?: () => number;
   pollMs?: number;
+  cleanupMs?: readonly number[];
   /** Is version `a` newer than `b`. */
   newer?: (a: string, b: string) => boolean;
 }
 
 interface Keys {
   publicKey: PublicKeyJwk;
-  privateKey: CryptoKey;
   privateKeyJwk: MachineRecord["privateKeyJwk"];
 }
 
@@ -79,6 +86,10 @@ interface Pending {
   keys: Keys;
   requestId: string;
   clientNonce: string;
+  /** From then on nothing is accepted any more. */
+  deadline: number;
+  /** Our device there, once accepted. */
+  deviceId: string | null;
   /** Cancelled by the user: an acceptance that still comes is revoked. */
   cancelled: boolean;
   timer: NodeJS.Timeout | null;
@@ -93,7 +104,6 @@ async function newKeys(): Promise<Keys> {
   const jwk = await crypto.subtle.exportKey("jwk", pair.privateKey);
   return {
     publicKey: { kty: "EC", crv: "P-256", x: x ?? "", y: y ?? "" },
-    privateKey: pair.privateKey,
     privateKeyJwk: jwk as MachineRecord["privateKeyJwk"],
   };
 }
@@ -139,6 +149,11 @@ export class Machines {
   private readonly newer: (a: string, b: string) => boolean;
   private readonly records = new Map<string, MachineRecord>();
   private readonly pending = new Map<string, Pending>();
+  /** Pairings on their way to `pending`, by origin. */
+  private readonly opening = new Map<string, Promise<MachinePairing>>();
+  private readonly removing = new Map<string, Promise<{ revoked: boolean }>>();
+  private readonly cleanups = new Set<NodeJS.Timeout>();
+  private discovering: Promise<MachineDiscovery> | null = null;
   private published = "";
   private stopped = false;
 
@@ -154,11 +169,22 @@ export class Machines {
   load(): void {
     for (const record of this.store.load()) {
       const double = [...this.records.values()].some((other) => other.coreId === record.coreId);
-      if (double || !this.options.runtime.add(record)) {
+      const self = record.coreId === this.options.ownCoreId();
+      if (self || double || !this.start(record)) {
         this.options.log.warn("machine_file_skipped", { machine: record.id });
         continue;
       }
       this.records.set(record.id, record);
+    }
+    this.changed();
+  }
+
+  /** False when the runtime does not take the link. */
+  private start(record: MachineRecord): boolean {
+    try {
+      return this.options.runtime.add(record);
+    } catch {
+      return false;
     }
   }
 
@@ -167,6 +193,8 @@ export class Machines {
     for (const pairing of this.pending.values()) {
       if (pairing.timer) clearTimeout(pairing.timer);
     }
+    for (const timer of this.cleanups) clearTimeout(timer);
+    this.cleanups.clear();
   }
 
   // --- reads ------------------------------------------------------------------------------
@@ -204,15 +232,19 @@ export class Machines {
     this.options.publish(list);
   }
 
+  /** Two dialogs share one search. */
   discover(): Promise<MachineDiscovery> {
-    return discover({
+    this.discovering ??= discover({
       exec: this.options.tailscale(),
       client: this.client,
       epoch: this.options.epoch,
       knownOrigins: new Set([...this.records.values()].map((record) => record.origin)),
       clientVersion: this.options.clientVersion,
       newer: this.newer,
+    }).finally(() => {
+      this.discovering = null;
     });
+    return this.discovering;
   }
 
   // --- pairing ----------------------------------------------------------------------------
@@ -259,9 +291,14 @@ export class Machines {
         this.options.deviceName,
         keys.publicKey,
       );
-      const machine = await this.finish(link.origin, input.label, keys, deviceId);
-      this.changed();
-      return { machine, pairing: null };
+      try {
+        const machine = await this.finish(link.origin, input.label, keys, deviceId);
+        this.changed();
+        return { machine, pairing: null };
+      } catch (error) {
+        await this.abandon(link.origin, deviceId, keys.privateKeyJwk);
+        throw error;
+      }
     }
     const origin = machineOrigin(input.origin ?? "");
     if (!origin) {
@@ -272,14 +309,24 @@ export class Machines {
     );
     const same = open.find((pairing) => pairing.view.origin === origin);
     if (same) return { machine: null, pairing: same.view };
-    if (open.length >= MAX_PENDING) {
-      throw new MachineError(ErrorCodes.pairRequestsFull, 429, "Too many pairings are open.");
+    let opening = this.opening.get(origin);
+    if (!opening) {
+      if (open.length + this.opening.size >= MAX_PENDING) {
+        throw new MachineError(ErrorCodes.pairRequestsFull, 429, "Too many pairings are open.");
+      }
+      opening = this.open(origin, input.label).finally(() => this.opening.delete(origin));
+      this.opening.set(origin, opening);
     }
+    return { machine: null, pairing: await opening };
+  }
+
+  private async open(origin: string, label: string | undefined): Promise<MachinePairing> {
     await this.check(origin);
     const keys = await newKeys();
     const clientNonce = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString(
       "base64url",
     );
+    const startedAt = this.now();
     const request = await this.client.requestPairing(
       origin,
       this.options.deviceName,
@@ -290,18 +337,31 @@ export class Machines {
       view: {
         pairingId: `mp_${ulid()}`,
         origin,
-        label: input.label ?? hostLabel(origin),
+        label: label ?? hostLabel(origin),
         code: request.code,
         state: "pending",
         reason: null,
-        expiresAt: request.expiresAt,
+        expiresAt: toTime(startedAt + REQUEST_MS),
       },
       keys,
       requestId: request.requestId,
       clientNonce,
+      deadline: startedAt + REQUEST_MS,
+      deviceId: null,
       cancelled: false,
       timer: null,
     };
+    try {
+      await this.client.revealPairing(origin, request.requestId, clientNonce);
+    } catch (error) {
+      if (error instanceof MachineError && error.code === ErrorCodes.machineUnreachable) {
+        // It may have arrived all the same: an acceptance is watched for and revoked.
+        pairing.cancelled = true;
+        this.pending.set(pairing.view.pairingId, pairing);
+        this.schedule(pairing);
+      }
+      throw error;
+    }
     // An ended pairing of the same address is replaced.
     for (const [id, other] of this.pending) {
       if (other.view.origin === origin && other.view.state !== "pending") this.pending.delete(id);
@@ -310,7 +370,7 @@ export class Machines {
     this.options.log.info("machine_pairing", { pairing: pairing.view.pairingId });
     this.schedule(pairing);
     this.changed();
-    return { machine: null, pairing: pairing.view };
+    return pairing.view;
   }
 
   private schedule(pairing: Pending): void {
@@ -339,9 +399,24 @@ export class Machines {
   private async poll(pairing: Pending): Promise<void> {
     if (this.stopped) return;
     const { origin } = pairing.view;
-    const answer = await this.client.pairingStatus(origin, pairing.requestId, pairing.clientNonce);
+    const answer =
+      pairing.deviceId === null
+        ? await this.client.pairingStatus(
+            origin,
+            pairing.requestId,
+            pairing.clientNonce,
+            Math.max(1000, Math.min(10_000, pairing.deadline - this.now())),
+          )
+        : { deviceId: pairing.deviceId };
     if (this.stopped) return;
+    const over = this.now() >= pairing.deadline;
+    if (over && answer && "deviceId" in answer) {
+      await this.abandon(origin, answer.deviceId, pairing.keys.privateKeyJwk);
+      this.end(pairing, "expired", null);
+      return;
+    }
     if (answer && "deviceId" in answer) {
+      pairing.deviceId = answer.deviceId;
       try {
         await this.finish(
           origin,
@@ -353,11 +428,14 @@ export class Machines {
         this.pending.delete(pairing.view.pairingId);
         this.changed();
       } catch (error) {
-        this.end(
-          pairing,
-          "failed",
-          error instanceof MachineError ? error.code : ErrorCodes.internal,
-        );
+        const code = error instanceof MachineError ? error.code : ErrorCodes.internal;
+        if (code === ErrorCodes.machineUnreachable) {
+          // Accepted in time, but the hub went away: asked again until the request is over.
+          this.schedule(pairing);
+          return;
+        }
+        await this.abandon(origin, answer.deviceId, pairing.keys.privateKeyJwk);
+        this.end(pairing, "failed", code);
       }
       return;
     }
@@ -365,7 +443,7 @@ export class Machines {
       this.end(pairing, answer.status, null);
       return;
     }
-    if (this.now() >= Date.parse(pairing.view.expiresAt)) {
+    if (over) {
       this.end(pairing, "expired", null);
       return;
     }
@@ -373,8 +451,8 @@ export class Machines {
   }
 
   /**
-   * The other hub accepted the device: check who it is, write the record, start the link. On any
-   * failure our device there is revoked.
+   * The other hub accepted the device: check who it is, write the record, start the link. A
+   * failure leaves nothing here; the caller then abandons the device over there.
    */
   private async finish(
     origin: string,
@@ -383,52 +461,65 @@ export class Machines {
     deviceId: string,
     cancelled: () => boolean = () => false,
   ): Promise<Machine> {
-    let token: string | null = null;
-    try {
-      token = await this.client.signIn(origin, deviceId, keys.privateKey);
-      const coreId = await this.client.coreId(origin, token);
-      if (coreId === null) {
-        throw new MachineError(ErrorCodes.machineOutdated, 409, "Update the other hub.");
-      }
-      if (coreId === this.options.ownCoreId()) {
-        throw new MachineError(ErrorCodes.machineIsSelf, 409, "This address is this hub.");
-      }
-      if (
-        this.known(origin) ||
-        [...this.records.values()].some((record) => record.coreId === coreId)
-      ) {
-        throw new MachineError(ErrorCodes.machineKnown, 409, "This hub is already connected.");
-      }
-      // The user may have cancelled while the hub was answering.
-      if (cancelled()) {
-        throw new MachineError(ErrorCodes.machinePairingNotFound, 404, "Cancelled.");
-      }
-      const name = label ?? hostLabel(origin);
-      const record: MachineRecord = {
-        version: 1,
-        id: this.freeId(name, origin),
-        label: name,
-        origin,
-        deviceId,
-        privateKeyJwk: keys.privateKeyJwk,
-        coreId,
-        addedAt: toTime(this.now()),
-      };
-      this.store.write(record);
-      this.records.set(record.id, record);
-      if (!this.options.runtime.add(record)) {
-        this.records.delete(record.id);
-        this.store.remove(record.id);
-        throw new MachineError(ErrorCodes.internal, 500, "The link could not be started.");
-      }
-      this.options.log.info("machine_added", { machine: record.id });
-      return this.machine(record);
-    } catch (error) {
-      if (token !== null) {
-        await this.client.revoke(origin, token, deviceId).catch(() => false);
-      }
-      throw error;
+    const token = await this.signIn(origin, deviceId, keys.privateKeyJwk);
+    const coreId = await this.client.coreId(origin, token);
+    if (coreId === null) {
+      throw new MachineError(ErrorCodes.machineOutdated, 409, "Update the other hub.");
     }
+    if (coreId === this.options.ownCoreId()) {
+      throw new MachineError(ErrorCodes.machineIsSelf, 409, "This address is this hub.");
+    }
+    if (
+      this.known(origin) ||
+      [...this.records.values()].some((record) => record.coreId === coreId)
+    ) {
+      throw new MachineError(ErrorCodes.machineKnown, 409, "This hub is already connected.");
+    }
+    // The user may have cancelled while the hub was answering.
+    if (cancelled()) {
+      throw new MachineError(ErrorCodes.machinePairingNotFound, 404, "Cancelled.");
+    }
+    const name = label ?? hostLabel(origin);
+    const record: MachineRecord = {
+      version: 1,
+      id: this.freeId(name, origin),
+      label: name,
+      origin,
+      deviceId,
+      privateKeyJwk: keys.privateKeyJwk,
+      coreId,
+      addedAt: toTime(this.now()),
+    };
+    this.store.write(record);
+    this.records.set(record.id, record);
+    if (!this.start(record)) {
+      this.records.delete(record.id);
+      this.store.remove(record.id);
+      throw new MachineError(ErrorCodes.internal, 500, "The link could not be started.");
+    }
+    this.options.log.info("machine_added", { machine: record.id });
+    return this.machine(record);
+  }
+
+  /** Revokes our device after a failed pairing: now, and later when the hub cannot be reached. */
+  private async abandon(
+    origin: string,
+    deviceId: string,
+    key: MachineRecord["privateKeyJwk"],
+    tries = 0,
+  ): Promise<void> {
+    if (await this.revoke(origin, deviceId, key)) return;
+    const delay = (this.options.cleanupMs ?? CLEANUP_MS)[tries];
+    if (this.stopped || delay === undefined) {
+      this.options.log.warn("machine_device_left", {});
+      return;
+    }
+    const timer = setTimeout(() => {
+      this.cleanups.delete(timer);
+      void this.abandon(origin, deviceId, key, tries + 1);
+    }, delay);
+    timer.unref();
+    this.cleanups.add(timer);
   }
 
   /** A slug of the label, else of the host name, that no provider and no file holds. */
@@ -478,27 +569,50 @@ export class Machines {
   /** `revoked` false: the other hub could not be told; its user revokes the device. */
   async remove(id: string): Promise<{ revoked: boolean }> {
     const record = this.record(id);
-    const revoked = await this.revoke(record);
-    this.records.delete(id);
-    this.store.remove(id);
+    let removal = this.removing.get(id);
+    if (!removal) {
+      removal = this.removeRecord(record).finally(() => this.removing.delete(id));
+      this.removing.set(id, removal);
+    }
+    return removal;
+  }
+
+  private async removeRecord(record: MachineRecord): Promise<{ revoked: boolean }> {
+    const { id } = record;
+    const revoked = await this.revoke(record.origin, record.deviceId, record.privateKeyJwk);
     await this.options.runtime.remove(id);
     this.options.forgetState(id);
+    // Last: until here no new machine can get this id.
+    this.store.remove(id);
+    this.records.delete(id);
     this.options.log.info("machine_removed", { machine: id, revoked });
     this.changed();
     return { revoked };
   }
 
-  private async revoke(record: MachineRecord): Promise<boolean> {
+  private async signIn(
+    origin: string,
+    deviceId: string,
+    jwk: MachineRecord["privateKeyJwk"],
+  ): Promise<string> {
+    const key = await crypto.subtle.importKey(
+      "jwk",
+      jwk,
+      { name: "ECDSA", namedCurve: "P-256" },
+      false,
+      ["sign"],
+    );
+    return this.client.signIn(origin, deviceId, key);
+  }
+
+  private async revoke(
+    origin: string,
+    deviceId: string,
+    jwk: MachineRecord["privateKeyJwk"],
+  ): Promise<boolean> {
     try {
-      const key = await crypto.subtle.importKey(
-        "jwk",
-        record.privateKeyJwk,
-        { name: "ECDSA", namedCurve: "P-256" },
-        false,
-        ["sign"],
-      );
-      const token = await this.client.signIn(record.origin, record.deviceId, key);
-      return await this.client.revoke(record.origin, token, record.deviceId);
+      const token = await this.signIn(origin, deviceId, jwk);
+      return await this.client.revoke(origin, token, deviceId);
     } catch (error) {
       // Already revoked over there.
       return error instanceof MachineError && error.details?.code === "device_unknown";

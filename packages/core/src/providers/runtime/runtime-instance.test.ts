@@ -135,6 +135,66 @@ export default define({
     expect(await current.reconnectInstance("nobody")).toBe(false);
   });
 
+  /** Answers `stop` late and goes on talking meanwhile. */
+  const CHATTY = `
+const id = workerData.instance;
+const status = (n) => ({ link: n % 2 ? "online" : "connecting", since: "2026-12-22T10:00:00.000Z", lastSeenAt: null, version: null, os: null });
+export default define({
+  manifest: manifest(id),
+  ops: {
+    start: () => ({}),
+    stop: (_, ctx) => new Promise((resolve) => {
+      let n = 0;
+      const timer = setInterval(() => { ctx.emit("link.changed", status(n += 1)); }, 10);
+      setTimeout(() => { clearInterval(timer); resolve({}); }, 300);
+    }),
+  },
+});`;
+
+  it("hears nothing more from an instance that is being removed", async () => {
+    const path = packageAt(
+      "chatty",
+      { firstParty: true, transport: "worker", machine: true },
+      CHATTY,
+    );
+    make().startWorkers();
+    add(path, "pc");
+    await until("on", () => info("pc")?.state === "on");
+    const before = updates.length;
+    const removed = current.removeInstance("pc");
+    // Its sessions went asleep at once: a new instance of this name is not hit by it later.
+    expect(offs).toEqual(["pc"]);
+    expect(add(path, "pc")).toBe(true);
+    await removed;
+    expect(offs).toEqual(["pc"]);
+    expect(updates.slice(before).every((item) => item.machine?.link === "connecting")).toBe(true);
+    await until("on again", () => info("pc")?.state === "on");
+  });
+
+  it("removes an instance while it starts and while it waits to restart", async () => {
+    const path = packageAt("link", { firstParty: true, transport: "worker", machine: true }, LINK);
+    make().startWorkers();
+    add(path, "pc");
+    expect(await current.removeInstance("pc")).toBe(true);
+    add(path, "pc", { crash: true });
+    await until("restarting", () => info("pc")?.state === "restarting");
+    expect(await current.removeInstance("pc")).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(current.info()).toEqual([]);
+    expect(updates.at(-1)?.state).toBe("restarting");
+  });
+
+  it("does not bring an instance back when it is removed during a reconnect", async () => {
+    const path = packageAt("link", { firstParty: true, transport: "worker", machine: true }, LINK);
+    make().startWorkers();
+    add(path, "pc", { crash: true });
+    await until("off", () => info("pc")?.state === "off");
+    const again = current.reconnectInstance("pc");
+    expect(await current.removeInstance("pc")).toBe(true);
+    await again;
+    expect(info("pc")).toBeUndefined();
+  });
+
   it("switches off an instance that says hello under another name", async () => {
     const path = packageAt(
       "other",

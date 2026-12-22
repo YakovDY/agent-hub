@@ -151,6 +151,26 @@ describe.skipIf(!BUILT || process.platform === "win32")(
           swttch: { registryDir: join(tmp, "no-registry") },
         }),
       );
+      // A machine where nothing listens (the discard port).
+      mkdirSync(join(home, "machines"), { mode: 0o700 });
+      const key = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, [
+        "sign",
+        "verify",
+      ]);
+      writeFileSync(
+        join(home, "machines", "pc.json"),
+        JSON.stringify({
+          version: 1,
+          id: "pc",
+          label: "PC",
+          origin: "http://127.0.0.1:9",
+          deviceId: "dev_01ARZ3NDEKTSV4RRFFQ69G5FAV",
+          privateKeyJwk: await crypto.subtle.exportKey("jwk", key.privateKey),
+          coreId: "core_01ARZ3NDEKTSV4RRFFQ69G5FAV",
+          addedAt: "2026-12-22T10:00:00.000Z",
+        }),
+        { mode: 0o600 },
+      );
     });
 
     afterAll(async () => {
@@ -212,6 +232,16 @@ describe.skipIf(!BUILT || process.platform === "win32")(
       await client.pair(code.code, "Linux proof");
       await client.signIn();
       expect((await client.listDevices()).length).toBe(1);
+    });
+
+    it("the compiled core runs the link of a machine in its worker (FB-83)", async () => {
+      const read = async () =>
+        (await snapshot()).providers?.find((provider) => provider.id === "pc") ?? null;
+      const machine = await until("the link's worker is on", 15_000, async () => {
+        const provider = await read();
+        return provider?.state === "on" ? provider.machine : null;
+      });
+      expect(machine).toMatchObject({ label: "PC", link: "connecting" });
     });
 
     it("a hub-launched session with the fake CLI runs two turns", async () => {

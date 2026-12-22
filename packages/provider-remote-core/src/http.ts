@@ -97,9 +97,12 @@ export async function httpRequest(
     }
     return { status: response.status, body };
   } catch (error) {
+    const stopped = request.signal?.aborted === true;
+    // The rest of an unwanted answer (a redirect's body) is not waited for.
+    abort();
     if (error instanceof LinkError) throw error;
     if (timedOut) throw new LinkError("timeout");
-    throw new LinkError(request.signal?.aborted ? "stopped" : "unreachable");
+    throw new LinkError(stopped ? "stopped" : "unreachable");
   } finally {
     timers.clearTimeout(timer);
     request.signal?.removeEventListener("abort", abort);
@@ -109,5 +112,5 @@ export async function httpRequest(
 /** The `error.code` of an API error envelope; `http_<status>` without one. */
 export function errorCodeOf(response: HttpResponse): string {
   const code = (response.body as { error?: { code?: unknown } } | null)?.error?.code;
-  return typeof code === "string" ? code : `http_${response.status}`;
+  return typeof code === "string" ? code.slice(0, 64) : `http_${response.status}`;
 }

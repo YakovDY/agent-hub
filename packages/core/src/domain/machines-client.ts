@@ -8,6 +8,7 @@ import {
   CORE_LINK_FEATURE,
   CommandNames,
   CoreOs,
+  DeviceId,
   ErrorCodes,
   PairRequestCreated,
   type PublicKeyJwk,
@@ -18,6 +19,15 @@ import { ulid } from "ulid";
 
 const TIMEOUT_MS = 10_000;
 const MAX_BYTES = 8 * 1024 * 1024;
+/** `/api/meta` is asked of computers nobody has chosen yet; its answer is small. */
+const MAX_META_BYTES = 64 * 1024;
+const CORE_ID = /^core_[0-9A-HJKMNP-TV-Z]{26}$/;
+
+/** The device id of an answer, only in the form a record may hold. */
+function deviceIdOf(body: Record<string, unknown> | null): string | null {
+  const id = DeviceId.safeParse((body?.device as { deviceId?: unknown } | undefined)?.deviceId);
+  return id.success ? id.data : null;
+}
 
 export class MachineError extends Error {
   readonly code: string;
@@ -99,7 +109,7 @@ export class HubClient {
   private async call(
     origin: string,
     path: string,
-    options: { body?: unknown; token?: string; timeoutMs?: number } = {},
+    options: { body?: unknown; token?: string; timeoutMs?: number; maxBytes?: number } = {},
   ): Promise<Answer> {
     try {
       const response = await this.fetchFn(`${origin}${path}`, {
@@ -116,11 +126,13 @@ export class HubClient {
       if (response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400)) {
         throw unreachable();
       }
+      // The tunnel's own answer: the hub behind it is down.
+      if (response.status === 502 || response.status === 504) throw unreachable();
       let size = 0;
       const chunks: Uint8Array[] = [];
       for await (const chunk of response.body ?? []) {
         size += chunk.byteLength;
-        if (size > MAX_BYTES) throw unreachable();
+        if (size > (options.maxBytes ?? MAX_BYTES)) throw unreachable();
         chunks.push(chunk);
       }
       let body: unknown = null;
@@ -145,7 +157,10 @@ export class HubClient {
   }
 
   async meta(origin: string, timeoutMs?: number): Promise<HubMeta> {
-    const { status, body } = await this.call(origin, "/api/meta", { timeoutMs });
+    const { status, body } = await this.call(origin, "/api/meta", {
+      timeoutMs,
+      maxBytes: MAX_META_BYTES,
+    });
     if (
       status !== 200 ||
       typeof body?.apiVersion !== "number" ||
@@ -180,23 +195,23 @@ export class HubClient {
     const answer = await this.call(origin, "/api/v1/pair", {
       body: { code, name, publicKey, role: "core", formFactor: "desktop" },
     });
-    const deviceId = (answer.body?.device as { deviceId?: unknown } | undefined)?.deviceId;
-    if (answer.status !== 200 || typeof deviceId !== "string") {
+    const deviceId = deviceIdOf(answer.body);
+    if (answer.status !== 200 || deviceId === null) {
       throw refused(HubClient.codeOf(answer));
     }
     return deviceId;
   }
 
   /**
-   * Steps 1 and 2 of the matching code (commit, then reveal): the request at the other hub and
-   * the six digits both sides show. The code itself is never sent.
+   * Step 1 of the matching code (the commit): the request at the other hub and the six digits
+   * both sides show after `revealPairing`. The code itself is never sent.
    */
   async requestPairing(
     origin: string,
     name: string,
     publicKey: PublicKeyJwk,
     clientNonce: string,
-  ): Promise<{ requestId: string; code: string; expiresAt: string }> {
+  ): Promise<{ requestId: string; code: string }> {
     const created = await this.call(origin, "/api/v1/pair/requests", {
       body: { name, publicKey, role: "core", commit: await pairRequestCommit(clientNonce) },
     });
@@ -205,12 +220,16 @@ export class HubClient {
     }
     const parsed = PairRequestCreated.safeParse(created.body);
     if (created.status !== 200 || !parsed.success) throw refused(HubClient.codeOf(created));
-    const { requestId, nonce, expiresAt } = parsed.data;
+    const { requestId, nonce } = parsed.data;
+    return { requestId, code: await pairRequestCode(publicKey, clientNonce, nonce) };
+  }
+
+  /** Step 2: from here on the other hub's user sees the request. */
+  async revealPairing(origin: string, requestId: string, clientNonce: string): Promise<void> {
     const revealed = await this.call(origin, `/api/v1/pair/requests/${requestId}/reveal`, {
       body: { clientNonce },
     });
     if (revealed.status !== 200) throw refused(HubClient.codeOf(revealed));
-    return { requestId, code: await pairRequestCode(publicKey, clientNonce, nonce), expiresAt };
   }
 
   /** One poll of the request; null when there was no usable answer (ask again). */
@@ -218,11 +237,13 @@ export class HubClient {
     origin: string,
     requestId: string,
     clientNonce: string,
+    timeoutMs?: number,
   ): Promise<{ status: "pending" | "declined" | "expired" } | { deviceId: string } | null> {
     let answer: Answer;
     try {
       answer = await this.call(origin, `/api/v1/pair/requests/${requestId}/status`, {
         body: { clientNonce },
+        timeoutMs,
       });
     } catch {
       return null;
@@ -231,8 +252,8 @@ export class HubClient {
     if (answer.status !== 200) return null;
     const status = answer.body?.status;
     if (status === "accepted") {
-      const deviceId = (answer.body?.device as { deviceId?: unknown } | undefined)?.deviceId;
-      return typeof deviceId === "string" ? { deviceId } : null;
+      const deviceId = deviceIdOf(answer.body);
+      return deviceId === null ? null : { deviceId };
     }
     return status === "pending" || status === "declined" || status === "expired"
       ? { status }
@@ -262,7 +283,9 @@ export class HubClient {
   async coreId(origin: string, token: string): Promise<string | null> {
     const answer = await this.call(origin, "/api/v1/snapshot", { token });
     const coreId = (answer.body?.core as { coreId?: unknown } | undefined)?.coreId;
-    return answer.status === 200 && typeof coreId === "string" ? coreId : null;
+    return answer.status === 200 && typeof coreId === "string" && CORE_ID.test(coreId)
+      ? coreId
+      : null;
   }
 
   /** Revokes our own device there (the one removal the role `core` may make). */
