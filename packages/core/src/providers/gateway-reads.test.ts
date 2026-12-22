@@ -153,4 +153,24 @@ describe("gateway-backed listing ports", () => {
       gatewayCommandsPort(options).getByCwd("/p", { provider: "ref" }),
     ).rejects.toMatchObject({ statusCode: 422 });
   });
+
+  it("FB-83 R7: names the agent, and the session as that provider's own", async () => {
+    const calls: unknown[] = [];
+    const gateway: ReadGateway = {
+      call: (async (target: unknown, op: string, args: unknown) => {
+        calls.push([target, op, args]);
+        return op === "models.list" ? MODELS : COMMANDS;
+      }) as ReadGateway["call"],
+    };
+    const options = { gateway, connected: () => true };
+    const of = { provider: "pc", agent: "codex", sessionId: "pc:a" };
+    await gatewayModelsPort(options).get("C:\\shop", of);
+    await gatewayCommandsPort(options).getByCwd("C:\\shop", of);
+    const target = { provider: "pc", sessionId: "pc:a" };
+    const projectRoot = "C:\\shop";
+    expect(calls).toEqual([
+      [target, "models.list", { projectRoot, agent: "codex", sessionId: "pc:a" }],
+      [target, "commands.list", { projectRoot, agent: "codex", forSessionId: "pc:a" }],
+    ]);
+  });
 });

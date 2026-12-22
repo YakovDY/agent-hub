@@ -511,6 +511,12 @@ export const OpSchemas = {
          * absent: its first one.
          */
         agent: ProviderId.optional(),
+        /**
+         * FB-83 R7, `ownsProjects` packages: the session of the chat that asks, one the hub over
+         * there may list no more; its agent is the one to read. Not named `sessionId`, which
+         * tells this variant from the first.
+         */
+        forSessionId: OwnSessionId.optional(),
       }),
     ]),
     value: SessionCommands,

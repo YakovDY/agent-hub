@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { controlRefusal, isTryPort } from "./interface-try.ts";
+import { controlRefusal, coreEnv, isTryPort } from "./interface-try.ts";
 
 describe("the control address of `interface try`", () => {
   const host = "127.0.0.1:5000";
@@ -31,5 +31,19 @@ describe("--port of `interface try`", () => {
     for (const port of [null, 47800, 47801, 0, 80, 70000, 1.5, Number.NaN]) {
       expect(isTryPort(port), String(port)).toBe(false);
     }
+  });
+});
+
+describe("the throwaway hub's environment", () => {
+  it("keeps what Windows itself needs, whatever the case of the names, and nothing of the user", () => {
+    const env = coreEnv(
+      "T",
+      { SYSTEMROOT: "D:\\Win", windir: "D:\\Win", Path: "C:\\claude", ANTHROPIC_API_KEY: "x" },
+      "win32",
+    );
+    expect(env.SystemRoot).toBe("D:\\Win");
+    expect(env.PATH).toBe("D:\\Win\\System32;D:\\Win");
+    expect(Object.keys(env)).not.toContain("ANTHROPIC_API_KEY");
+    expect(JSON.stringify(env)).not.toContain("claude");
   });
 });

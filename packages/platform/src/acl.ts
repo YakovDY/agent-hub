@@ -216,16 +216,20 @@ export function foreignTrustees(sddl: string, userSid: string): string[] | "unpa
 }
 
 const PS_ARGS = ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command"] as const;
-/** Pure .NET, no cmdlet module: nothing here depends on `PSModulePath`. */
+/**
+ * Pure .NET, not one cmdlet (`Test-Path` and `New-Object` are cmdlets too): the first cmdlet makes
+ * PowerShell go through every installed module, which without its cache takes longer than the
+ * timeout, and nothing here may depend on `PSModulePath`.
+ */
 const PS_READ =
   "$ErrorActionPreference='Stop'; $p=$env:AGENT_HUB_ACL_PATH; " +
-  "if (Test-Path -LiteralPath $p -PathType Container) { $i = New-Object System.IO.DirectoryInfo -ArgumentList $p } " +
-  "else { $i = New-Object System.IO.FileInfo -ArgumentList $p }; " +
+  "if ([System.IO.Directory]::Exists($p)) { $i = [System.IO.DirectoryInfo]::new($p) } " +
+  "else { $i = [System.IO.FileInfo]::new($p) }; " +
   "$i.GetAccessControl().GetSecurityDescriptorSddlForm([System.Security.AccessControl.AccessControlSections]'Owner,Access')";
 const PS_WRITE =
   "$ErrorActionPreference='Stop'; $p=$env:AGENT_HUB_ACL_PATH; " +
-  "if ($env:AGENT_HUB_ACL_KIND -eq 'dir') { $i = New-Object System.IO.DirectoryInfo -ArgumentList $p; $s = New-Object System.Security.AccessControl.DirectorySecurity } " +
-  "else { $i = New-Object System.IO.FileInfo -ArgumentList $p; $s = New-Object System.Security.AccessControl.FileSecurity }; " +
+  "if ($env:AGENT_HUB_ACL_KIND -eq 'dir') { $i = [System.IO.DirectoryInfo]::new($p); $s = [System.Security.AccessControl.DirectorySecurity]::new() } " +
+  "else { $i = [System.IO.FileInfo]::new($p); $s = [System.Security.AccessControl.FileSecurity]::new() }; " +
   "$s.SetSecurityDescriptorSddlForm($env:AGENT_HUB_ACL_SDDL, [System.Security.AccessControl.AccessControlSections]::Access); " +
   "$i.SetAccessControl($s)";
 /** A PowerShell 7 parent's module path breaks the cmdlets of 5.1 (any key case). */

@@ -230,12 +230,12 @@ export async function smoke(source) {
       });
     }
     try {
-      for (let i = 0; i < 300 && !printed.includes("Ctrl+C") && stand.exitCode === null; i++) {
+      for (let i = 0; i < 1200 && !printed.includes("Ctrl+C") && stand.exitCode === null; i++) {
         await new Promise((r) => setTimeout(r, 100));
       }
       const control = /http:\/\/127\.0\.0\.1:\d+\/[0-9a-f]+/.exec(printed)?.[0];
       const local = /http:\/\/localhost:\d+(?=\/own\/)/.exec(printed)?.[0];
-      check("interface try starts", Boolean(control && local), printed.slice(-400));
+      check("interface try starts", Boolean(control && local), printed.slice(-3000));
       const asked = await (await fetch(`${control}/request`)).text();
       const shown = await fetch(`${local.replace("localhost", "127.0.0.1")}/own/`);
       check("interface try serves and triggers", shown.ok && asked.includes("asks"), asked.trim());

@@ -25,8 +25,15 @@ import {
 } from "node:http";
 import { request as httpsRequest } from "node:https";
 import type { Writable } from "node:stream";
-import { CORE_BYTES_FEATURE, ErrorCodes, UPLOAD_NAME_HEADER, Upload } from "@agent-hub/contract";
+import {
+  CORE_BYTES_FEATURE,
+  ErrorCodes,
+  UPLOAD_LIMITS,
+  UPLOAD_NAME_HEADER,
+  Upload,
+} from "@agent-hub/contract";
 import { BYTES_TICKET_HEADER, type OpArgs, type OpValue } from "@agent-hub/contract/provider/v2";
+import { discardBody } from "@agent-hub/platform/linger";
 import { REASON_OUTDATED, remoteSessionId } from "./forward.ts";
 import { SYSTEM_TIMERS, type Timers } from "./http.ts";
 import type { RemoteLink } from "./link.ts";
@@ -46,6 +53,16 @@ export const READER_MS = 2 * 60_000;
  * waits that moment here instead of being refused there with its body already gone.
  */
 export const RELEASE_MS = 1000;
+/**
+ * A file the other hub may refuse by its type (larger than any file but a video may be) starts
+ * slowly: the head, enough to tell the type, then a piece every `HEAD_STEP_MS` for `HEAD_STEPS`
+ * pieces. Behind `tailscale serve` an early answer is held back until more of the body comes and
+ * the connection then closes at once; a fast writer meets that with a broken write and loses the
+ * answer (measured: 16 of 40 without this, 0 of 40 with it).
+ */
+export const HEAD_BYTES = 256 * 1024;
+export const HEAD_STEP_MS = 200;
+export const HEAD_STEPS = 10;
 /** At once, for one computer; uploads are what the other hub allows one device. */
 export const UPLOAD_SLOTS = 3;
 export const DOWNLOAD_SLOTS = 4;
@@ -199,9 +216,21 @@ class Transfer {
    * `sink` that does not take what it is given. A reader here that takes nothing has longer.
    * Rejects on anything but the whole body.
    */
-  pipe(source: IncomingMessage, sink: Writable, length: number, other: "source" | "sink") {
+  pipe(
+    source: IncomingMessage,
+    sink: Writable,
+    length: number,
+    other: "source" | "sink",
+    /** The first pieces after `HEAD_BYTES` go one at a time, `HEAD_STEP_MS` apart. */
+    slowStart = false,
+  ) {
     return new Promise<void>((resolve, reject) => {
       let got = 0;
+      let over = false;
+      let ended = false;
+      /** Pieces read and not yet written. */
+      let waiting = 0;
+      let slow = slowStart ? HEAD_STEPS : 0;
       let timer: unknown = null;
       const disarm = () => {
         if (timer !== null) this.timers.clearTimeout(timer);
@@ -217,23 +246,47 @@ class Transfer {
           stop(new Error("length"));
           return;
         }
-        if (other === "source") arm();
-        if (sink.write(chunk)) return;
+        if (other === "source") {
+          arm();
+          if (sink.write(chunk)) return;
+          source.pause();
+          arm(READER_MS);
+          return;
+        }
+        // A failed write destroys the socket with an answer that waits in it unread. So each
+        // piece goes out only after what has arrived was read: an answer stops the sending.
         source.pause();
-        arm(other === "source" ? READER_MS : SILENCE_MS);
+        waiting += 1;
+        const write = () => {
+          waiting -= 1;
+          if (over) return;
+          if (!sink.write(chunk)) arm();
+          else if (ended) end();
+          else source.resume();
+        };
+        if (slow > 0 && got > HEAD_BYTES) {
+          slow -= 1;
+          this.timers.setTimeout(write, HEAD_STEP_MS);
+        } else setImmediate(write);
       };
       const drain = () => {
         if (other === "source") arm();
         else disarm();
-        source.resume();
+        if (ended) end();
+        else source.resume();
       };
-      const end = () => stop(got === length && source.complete ? null : new Error("length"));
+      const end = () => {
+        // A paused body can still end: its last piece is on its way out.
+        ended = true;
+        if (waiting === 0) stop(got === length && source.complete ? null : new Error("length"));
+      };
       const broke = () => stop(new Error("broken"));
       const stop = (error: Error | null) => {
+        over = true;
         disarm();
         unwatch();
         source.off("data", data).off("end", end).off("aborted", broke).off("close", closed);
-        sink.off("drain", drain).off("close", broke);
+        sink.off("drain", drain).off("close", broke).off("response", broke);
         if (error) reject(error);
         else resolve();
       };
@@ -249,20 +302,22 @@ class Transfer {
       source.on("error", broke);
       sink.on("error", broke);
       source.on("end", end).on("aborted", broke).on("close", closed);
-      sink.on("drain", drain).on("close", broke);
+      // `response`: the other hub answered, so it wants no more of the body.
+      sink.on("drain", drain).on("close", broke).on("response", broke);
       if (other === "source") arm();
       source.on("data", data);
     });
   }
 }
 
+/** The whole answer; `run` ends it, when what is left of the core's body is dealt with. */
 function answer(response: ServerResponse, status: number, body: unknown): void {
   const text = JSON.stringify(body);
   response.writeHead(status, {
     "content-type": "application/json",
     "content-length": Buffer.byteLength(text),
   });
-  response.end(text);
+  response.write(text);
 }
 
 /** At most `limit` at once; the next `QUEUE_MAX` wait in order. */
@@ -520,13 +575,15 @@ export function createBytes(link: RemoteLink, options: BytesOptions = {}): Bytes
       [UPLOAD_NAME_HEADER]: encodeURIComponent(args.name.toWellFormed()),
     });
     if (made === null) return;
-    const sending = transfer.pipe(request, made.upstream, args.length, "sink").then(
-      () => {
-        made.upstream.end();
-        return "sent";
-      },
-      (error: Error) => error.message,
-    );
+    const sending = transfer
+      .pipe(request, made.upstream, args.length, "sink", args.length > UPLOAD_LIMITS.fileBytes)
+      .then(
+        () => {
+          made.upstream.end();
+          return "sent";
+        },
+        (error: Error) => error.message,
+      );
     // The other hub may refuse the file before it took all of it.
     const first = await Promise.race([sending, made.response.then(() => "answered")]);
     if (first === "silent" || first === "length") {
@@ -579,9 +636,10 @@ export function createBytes(link: RemoteLink, options: BytesOptions = {}): Bytes
         timers.setTimeout(release, RELEASE_MS);
       } else release?.();
       transfers.delete(transfer);
-      // What is left of a refused body is thrown away.
-      request.resume();
       rest();
+      // The core reads the answer before the connection closes under its writes.
+      if (args.kind === "upload") await discardBody(request, { timers });
+      response.end();
     }
   };
 

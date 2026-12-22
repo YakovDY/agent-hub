@@ -186,13 +186,20 @@ export interface SenderPort {
 
 // --- listing services ---------------------------------------------------------------------
 
+export interface ListingOptions {
+  refresh?: boolean;
+  provider?: string;
+  trusted?: boolean;
+  /** FB-83 R7: a computer's project only: which of its agents. */
+  agent?: string;
+  /** FB-83 R7: a computer's project only: the session whose agent is meant (the core's id). */
+  sessionId?: string;
+}
+
 export interface SessionCommandsPort {
   get(sessionId: string): Promise<SessionCommands | null>;
   /** `refresh` (FB-84): a user's retry lists again at once, past the back-off. */
-  getByCwd(
-    cwd: string,
-    options?: { refresh?: boolean; provider?: string; trusted?: boolean },
-  ): Promise<SessionCommands>;
+  getByCwd(cwd: string, options?: ListingOptions): Promise<SessionCommands>;
 }
 
 export interface ProjectModelsPort {
@@ -201,8 +208,5 @@ export interface ProjectModelsPort {
    * `trusted` (FB-95): the core's own records say the user trusts the folder, so the plugin may
    * load the project's own settings; absent: it decides by its own records.
    */
-  get(
-    cwd: string,
-    options?: { refresh?: boolean; provider?: string; trusted?: boolean },
-  ): Promise<ProjectModels>;
+  get(cwd: string, options?: ListingOptions): Promise<ProjectModels>;
 }

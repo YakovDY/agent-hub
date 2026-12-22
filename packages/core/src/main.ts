@@ -1374,6 +1374,7 @@ async function boot(): Promise<Running> {
     remote: () => remoteMonitor.current,
     // FB-49 runtime: `GET /admin/v1/providers`.
     providers: () => ({ providers: runtime.adminInfo() }),
+    machines: () => machines.list().items,
     onClockJump: (ms) => wake.injectJump(ms),
     ...(loseAnswers ? { loseAnswers } : {}),
     census: () => agent.census(),

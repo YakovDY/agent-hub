@@ -436,6 +436,75 @@ describe("the reads", () => {
     });
   });
 
+  it("reads the first agent's lists where the other hub has no Claude", async () => {
+    hub.extra = {
+      projects: [project()],
+      providers: [
+        {
+          id: "codex",
+          name: "codex",
+          version: "1",
+          state: "on",
+          capabilities: { models: { effort: true } },
+          texts: {},
+          notices: [],
+        },
+      ],
+    };
+    await start();
+    hub.answer = () => ({
+      status: 200,
+      body: { source: "listing", fetchedAt: AT, models: [], defaultEffort: null },
+    });
+    await op("models.list", { projectRoot: ROOT });
+    expect(hub.requests.at(-1)?.search).toBe("?provider=codex");
+  });
+
+  it("reads the lists of the agent that is named, or of the session's own", async () => {
+    const info = (id: string, capabilities: Record<string, unknown>) => ({
+      id,
+      name: id,
+      version: "1",
+      state: "on",
+      capabilities,
+      texts: {},
+      notices: [],
+    });
+    const full = { commands: true, models: { effort: true } };
+    hub.extra = {
+      projects: [project()],
+      providers: [info("claude", full), info("codex", full), info("bare", {})],
+    };
+    await start();
+    hub.answer = (url) => ({
+      status: 200,
+      body: url.pathname.endsWith("models")
+        ? { source: "listing", fetchedAt: AT, models: [], defaultEffort: null }
+        : { source: "listing", fetchedAt: AT, commands: [] },
+    });
+    const asked = async (name: "models.list" | "commands.list", args: object) => {
+      const before = hub.requests.length;
+      const answer = await op(name, { projectRoot: ROOT, ...args });
+      return { answer, search: hub.requests.slice(before).at(-1)?.search };
+    };
+    expect((await asked("models.list", {})).search).toBe("");
+    expect((await asked("models.list", { agent: "codex" })).search).toBe("?provider=codex");
+    // From the mirror, and from the id of a session the other hub lists no more.
+    expect((await asked("models.list", { sessionId: CODEX })).search).toBe("?provider=codex");
+    expect((await asked("models.list", { sessionId: UUID })).search).toBe("?provider=claude");
+    expect((await asked("models.list", { sessionId: "p.codex.gone" })).search).toBe(
+      "?provider=codex",
+    );
+    expect((await asked("commands.list", { agent: "codex" })).search).toBe("?provider=codex");
+    expect((await asked("commands.list", { forSessionId: CODEX })).search).toBe("?provider=codex");
+    // An agent known to have no list is not asked.
+    for (const name of ["models.list", "commands.list"] as const) {
+      const none = await asked(name, { agent: "bare" });
+      expect(none.search).toBeUndefined();
+      expect(none.answer.value.source).toBe("none");
+    }
+  });
+
   it("gives the context breakdown, or none", async () => {
     await start();
     const categories = [{ id: "p", label: "Prompt", tokens: 5, kind: "used" }];

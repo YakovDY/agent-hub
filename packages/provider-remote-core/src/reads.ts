@@ -106,6 +106,30 @@ export function createReads(link: RemoteLink, ctx: ProviderContext): Reads {
 
   const projectOf = (root: string) => projectThere(link, root);
 
+  /**
+   * FB-83 R7: which agent's lists to read there: the one named, else the one of the session, as
+   * the mirror holds it or as its id says. Undefined: that hub's own default.
+   */
+  const agentFor = (args: { agent?: string | undefined; sessionId?: string | undefined }) => {
+    if (args.agent !== undefined) return args.agent;
+    if (args.sessionId === undefined) {
+      // That hub reads Claude's by itself; without a Claude there it would answer with nothing.
+      const agents = [...(link.state?.providers.values() ?? [])].filter(
+        (info) => info.machine === undefined,
+      );
+      return agents.some((info) => info.id === "claude") ? undefined : agents[0]?.id;
+    }
+    const id = remoteSessionId(args.sessionId);
+    const colon = id.indexOf(":");
+    return link.state?.sessions.get(id)?.provider ?? (colon < 0 ? undefined : id.slice(0, colon));
+  };
+
+  /** An agent there that is known to have no such list is not asked: it would refuse. */
+  const has = (agent: string | undefined, what: "commands" | "models"): boolean => {
+    const info = agent === undefined ? undefined : link.state?.providers.get(agent);
+    return info === undefined || Boolean(info.capabilities[what]);
+  };
+
   /** Claude's usage there, else of the first agent there that reports one. */
   const usageProvider = (): string | null => {
     const with_ = [...(link.state?.providers.values() ?? [])].filter(
@@ -263,14 +287,16 @@ export function createReads(link: RemoteLink, ctx: ProviderContext): Reads {
     },
 
     async commands(args) {
+      const none = { source: "none" as const, fetchedAt: null, commands: [] };
       let path: string;
       if ("sessionId" in args) {
         path = `${sessionPath(args.sessionId)}/commands`;
       } else {
         const projectId = projectOf(args.projectRoot);
-        if (projectId === null) return { source: "none", fetchedAt: null, commands: [] };
+        const provider = agentFor({ agent: args.agent, sessionId: args.forSessionId });
+        if (projectId === null || !has(provider, "commands")) return none;
         // Whether that folder is trusted is for that computer to say, never for this one.
-        path = `/api/v1/projects/${enc(projectId)}/commands${query({ refresh: args.refresh ? 1 : undefined })}`;
+        path = `/api/v1/projects/${enc(projectId)}/commands${query({ refresh: args.refresh ? 1 : undefined, provider })}`;
       }
       const parsed = tolerantParse(
         SessionCommands,
@@ -282,14 +308,15 @@ export function createReads(link: RemoteLink, ctx: ProviderContext): Reads {
 
     async models(args) {
       const projectId = projectOf(args.projectRoot);
-      if (projectId === null) {
+      const provider = agentFor(args);
+      if (projectId === null || !has(provider, "models")) {
         return { source: "none", fetchedAt: null, models: [], defaultEffort: null };
       }
       const parsed = tolerantParse(
         ProjectModels,
         await fetchThere(
           link,
-          `/api/v1/projects/${enc(projectId)}/models${query({ refresh: args.refresh ? 1 : undefined })}`,
+          `/api/v1/projects/${enc(projectId)}/models${query({ refresh: args.refresh ? 1 : undefined, provider })}`,
           { timeoutMs: LIST_MS },
         ),
       );

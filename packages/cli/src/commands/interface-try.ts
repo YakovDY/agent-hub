@@ -10,7 +10,16 @@
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer, type IncomingHttpHeaders } from "node:http";
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
@@ -79,6 +88,9 @@ interface Library {
   };
   memoryStore(): unknown;
 }
+
+/** A first start in a fresh Windows profile takes far longer than one on a Mac (about 1 s). */
+const START_MS = 90_000;
 
 const PROJECTS = ["garden-shop", "recipe-box", "trail-maps"];
 const SESSIONS = [
@@ -150,21 +162,39 @@ function freePort(wanted: number): Promise<number | null> {
   });
 }
 
+/** What the system's own programs need; PowerShell hangs in Windows without some of them. */
+const SYSTEM_VARIABLES = [
+  ...["TMPDIR", "TEMP", "TMP", "SystemRoot", "SystemDrive", "windir", "ComSpec", "PATHEXT", "OS"],
+  ...["ProgramData", "ALLUSERSPROFILE", "PUBLIC", "ProgramFiles", "ProgramFiles(x86)"],
+  ...["ProgramW6432", "CommonProgramFiles", "CommonProgramFiles(x86)", "CommonProgramW6432"],
+  ...["NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "COMPUTERNAME", "USERNAME", "USERDOMAIN"],
+  "PSModuleAnalysisCachePath",
+];
+
 /** Nothing of the user's: an own home, and a `PATH` without `claude` or `tailscale`. */
-function coreEnv(tmp: string, ctx: InstallContext): NodeJS.ProcessEnv {
+export function coreEnv(
+  tmp: string,
+  from: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform = process.platform,
+): NodeJS.ProcessEnv {
+  // Git Bash writes the names of Windows in capitals.
+  const given = new Map(Object.entries(from).map(([name, value]) => [name.toLowerCase(), value]));
   const home = join(tmp, "home");
+  const root = given.get("systemroot") ?? "C:\\Windows";
   const env: NodeJS.ProcessEnv = {
     HOME: home,
     USERPROFILE: home,
     APPDATA: join(home, "AppData", "Roaming"),
-    LOCALAPPDATA: join(home, "AppData", "Local"),
-    PATH: process.platform === "win32" ? `${ctx.env.SystemRoot}\\System32` : "/usr/bin:/bin",
+    // The user's own: PowerShell keeps its list of modules there and takes minutes without it. The
+    // hub looks there only for its install, which `AGENT_HUB_INSTALL_ROOT` names.
+    LOCALAPPDATA: given.get("localappdata") ?? join(home, "AppData", "Local"),
+    PATH: platform === "win32" ? `${root}\\System32;${root}` : "/usr/bin:/bin",
     AGENT_HUB_HOME: join(tmp, "s"),
     AGENT_HUB_INSTALL_ROOT: join(tmp, "install"),
     AGENT_HUB_THROWAWAY: "1",
   };
-  for (const name of ["TMPDIR", "TEMP", "TMP", "SystemRoot", "ComSpec", "PATHEXT"]) {
-    const value = ctx.env[name];
+  for (const name of SYSTEM_VARIABLES) {
+    const value = given.get(name.toLowerCase());
     if (value !== undefined) env[name] = value;
   }
   return env;
@@ -235,7 +265,8 @@ export async function tryInterface(
     for (const name of ["home", "s", "install", ...PROJECTS.map((p) => join("projects", p))]) {
       mkdirSync(join(tmp, name), { recursive: true, mode: 0o700 });
     }
-    const env = coreEnv(tmp, ctx);
+    const env = coreEnv(tmp, ctx.env);
+    if (env.APPDATA) mkdirSync(env.APPDATA, { recursive: true });
 
     const agent = spawn(
       process.execPath,
@@ -267,6 +298,17 @@ export async function tryInterface(
     const local = `http://localhost:${port}`;
     const adminSock = adminSocketPath(env);
 
+    /** The end of the core's log: why it did not start or stopped. */
+    const lastLog = () => {
+      try {
+        const dir = join(tmp, "s", "logs");
+        const newest = readdirSync(dir).sort().at(-1);
+        return newest ? `\n${readFileSync(join(dir, newest), "utf8").slice(-2500).trim()}` : "";
+      } catch {
+        return "";
+      }
+    };
+
     let core: ChildProcess | null = null;
     let restarting = false;
     const startCore = async () => {
@@ -285,18 +327,20 @@ export async function tryInterface(
       child.once("exit", () => {
         children.delete(child);
         if (core !== child || restarting) return;
-        io.err(`agent-hub interface try: the throwaway hub stopped. ${said.trim()}\n`);
+        io.err(`agent-hub interface try: the throwaway hub stopped. ${said.trim()}${lastLog()}\n`);
         stop(Exit.error);
       });
-      const deadline = Date.now() + 30_000;
+      const deadline = Date.now() + START_MS;
       for (;;) {
-        if (child.exitCode !== null) throw new Error(`the throwaway hub did not start. ${said}`);
+        if (child.exitCode !== null)
+          throw new Error(`the throwaway hub did not start. ${said}${lastLog()}`);
         try {
           if ((await fetch(`http://127.0.0.1:${port}/api/meta`)).ok) return;
         } catch {
           // not up yet
         }
-        if (Date.now() > deadline) throw new Error(`the throwaway hub did not answer. ${said}`);
+        if (Date.now() > deadline)
+          throw new Error(`the throwaway hub did not answer. ${said}${lastLog()}`);
         await new Promise((done) => setTimeout(done, 100));
       }
     };

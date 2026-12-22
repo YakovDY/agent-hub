@@ -17,6 +17,7 @@ import { system32 } from "@agent-hub/platform/os";
 import type { ServiceKind } from "@agent-hub/platform/service";
 import { aclCheck } from "../doctor/acl.ts";
 import { interfaceChecks, pushDeliveryCheck, serviceChecks, skipped } from "../doctor/checks.ts";
+import { machineChecks } from "../doctor/machines.ts";
 import {
   findTailscale,
   REMOTE_IDS,
@@ -147,6 +148,7 @@ async function liveReport(ctx: InstallContext): Promise<DoctorReport> {
     // Windows only: POSIX modes are set by the installer and the core, and not part of this report.
     ...(os === "win32" ? [aclCheck(ctx.acl ?? winAcl, paths)] : []),
     ...interfaceChecks(readInterfaceDir(paths), interfaceGuards(ctx), ctx.env),
+    ...machineChecks(status?.machines, paths.stateDir, os, ctx.acl ?? winAcl),
   );
   const tailscaleBin = findTailscale(ctx);
   const tools: Record<RemoteRole, string> = {

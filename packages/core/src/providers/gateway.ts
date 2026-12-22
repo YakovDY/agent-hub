@@ -209,6 +209,7 @@ export class ProviderGateway {
       }
       provider = found;
       if ("sessionId" in sent) sent = { ...sent, sessionId: own };
+      if ("forSessionId" in sent) sent = { ...sent, forSessionId: own };
     } else {
       provider = target.provider;
     }

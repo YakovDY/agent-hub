@@ -406,12 +406,12 @@ export function LaunchForm({
    * FB-45: the project folder's commands for the first message's autocomplete; a function takes
    * the chosen provider's (FB-49). Offered only to a provider with `commands`.
    */
-  commands?: CommandsSource | ((provider: WebProvider) => CommandsSource);
+  commands?: CommandsSource | ((provider: WebProvider, agent?: string) => CommandsSource);
   /**
    * FB-68: loads the project's models for the chosen provider. Without it a legacy form has the
    * free-text model field and any other provider no model field.
    */
-  models?: (provider: WebProvider, refresh?: boolean) => Promise<ProjectModels>;
+  models?: (provider: WebProvider, refresh?: boolean, agent?: string) => Promise<ProjectModels>;
   /** Commands that need the terminal are left out (the phone). */
   hideTerminalOnly?: boolean;
   projectName: string;
@@ -457,10 +457,9 @@ export function LaunchForm({
     effort: "",
   }));
   // A legacy form keeps FB-68's free-text fallback; any other provider shows the picker or nothing.
-  // FB-83 R5: the other computer's lists are those of its first agent; for another one of them
-  // there is no list, so nothing of the wrong agent is offered.
-  const otherAgent = tracked !== undefined && !isFirstAgent(choice?.options ?? [], values.options);
-  const wantsModels = provider.legacy || (can(provider, "models") && !otherAgent);
+  // FB-83 R7: with several agents on the other computer, the lists are the chosen one's.
+  const agent = tracked ? chosenAgent(choice?.options ?? [], values.options) : undefined;
+  const wantsModels = provider.legacy || can(provider, "models");
   const [modelsState, setModelsState] = useState<ModelsState>(
     models && wantsModels ? null : "failed",
   );
@@ -472,7 +471,7 @@ export function LaunchForm({
   useEffect(() => {
     setEverFailed(false);
     setAutoTries(0);
-  }, [models, provider]);
+  }, [models, provider, agent]);
   useEffect(() => {
     if (modelsState === "failed") setEverFailed(true);
   }, [modelsState]);
@@ -497,22 +496,23 @@ export function LaunchForm({
     setModelsState(null);
     const refresh = refreshNext.current;
     refreshNext.current = false;
-    models(provider, refresh).then(
+    const read = agent === undefined ? models(provider, refresh) : models(provider, refresh, agent);
+    read.then(
       (result) => live && setModelsState(modelsStateOf(result)),
       () => live && setModelsState("failed"),
     );
     return () => {
       live = false;
     };
-  }, [models, provider, wantsModels, modelsTry]);
+  }, [models, provider, agent, wantsModels, modelsTry]);
   const commandsSource = useMemo(
     () =>
-      !can(provider, "commands") || otherAgent
+      !can(provider, "commands")
         ? undefined
         : typeof commands === "function"
-          ? commands(provider)
+          ? commands(provider, agent)
           : commands,
-    [commands, provider, otherAgent],
+    [commands, provider, agent],
   );
   const uploads = can(provider, "uploads");
   const imagesOnly = uploadsImagesOnly(provider);
@@ -743,7 +743,7 @@ export function LaunchForm({
           />
         </label>
         <div className="option-row">
-          {!otherAgent && showsModelField(provider, models !== undefined, modelsState) && (
+          {showsModelField(provider, models !== undefined, modelsState) && (
             <ModelPickers
               state={modelsState}
               values={values}
@@ -914,14 +914,14 @@ export function visibleOptions(
 
 const AGENT_OPTION = "agent";
 
-/** Whether the chosen agent of the other computer is the one its model and command lists are of. */
-export function isFirstAgent(
+/** The agent of the other computer the form is set to; undefined when there is no choice. */
+export function chosenAgent(
   options: readonly OptionDescriptor[],
   values: Readonly<Record<string, string>>,
-): boolean {
+): string | undefined {
   const agent = options.find((d) => d.id === AGENT_OPTION);
-  const first = agent?.default ?? agent?.choices[0]?.value;
-  return agent === undefined || (values[AGENT_OPTION] || first) === first;
+  if (agent === undefined) return undefined;
+  return values[AGENT_OPTION] || agent.default || agent.choices[0]?.value;
 }
 
 /** How often a computer that is linked but offered no agent is asked again. */
@@ -1005,19 +1005,25 @@ export function LaunchPage({
 
   // Stable per project so the form loads the list once per agent.
   const loadModels = useCallback(
-    (provider: WebProvider, refresh = false) =>
+    (provider: WebProvider, refresh = false, agent?: string) =>
       session.authed((token) =>
-        getProjectModels(token, projectId, undefined, requestProviderId(provider), refresh),
+        getProjectModels(token, projectId, undefined, requestProviderId(provider), refresh, {
+          agent,
+        }),
       ),
     [projectId],
   );
   const commandsFor = useCallback(
-    (provider: WebProvider): CommandsSource => ({
+    (provider: WebProvider, agent?: string): CommandsSource => ({
       // The project id (and the agent) key the list; no session exists yet (FB-45).
-      sessionId: provider.legacy ? projectId : `${projectId}|${provider.id}`,
+      sessionId: provider.legacy
+        ? projectId
+        : `${projectId}|${provider.id}${agent === undefined ? "" : `|${agent}`}`,
       load: () =>
         session.authed((token) =>
-          getProjectCommands(token, projectId, undefined, requestProviderId(provider)),
+          getProjectCommands(token, projectId, undefined, requestProviderId(provider), false, {
+            agent,
+          }),
         ),
     }),
     [projectId],

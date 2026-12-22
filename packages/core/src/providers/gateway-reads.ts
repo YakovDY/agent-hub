@@ -42,10 +42,12 @@ export function gatewayCommandsPort(options: GatewayReadsOptions): SessionComman
       const provider = options?.provider ?? defaultProvider();
       if (provider === null || !connected(provider))
         return { source: "none", fetchedAt: null, commands: [] };
-      return gateway.call({ provider }, "commands.list", {
+      return gateway.call(targetOf(provider, options?.sessionId), "commands.list", {
         projectRoot: cwd,
         ...(options?.refresh ? { refresh: true } : {}),
         ...(options?.trusted ? { trusted: true } : {}),
+        ...(options?.agent === undefined ? {} : { agent: options.agent }),
+        ...(options?.sessionId === undefined ? {} : { forSessionId: options.sessionId }),
       });
     },
   };
@@ -59,13 +61,20 @@ export function gatewayModelsPort(options: GatewayReadsOptions): ProjectModelsPo
       if (provider === null || !connected(provider)) {
         return { source: "none", fetchedAt: null, models: [], defaultEffort: null };
       }
-      return gateway.call({ provider }, "models.list", {
+      return gateway.call(targetOf(provider, options?.sessionId), "models.list", {
         projectRoot: cwd,
         ...(options?.refresh ? { refresh: true } : {}),
         ...(options?.trusted ? { trusted: true } : {}),
+        ...(options?.agent === undefined ? {} : { agent: options.agent }),
+        ...(options?.sessionId === undefined ? {} : { sessionId: options.sessionId }),
       });
     },
   };
+}
+
+/** A named session must be that provider's own: the gateway answers 404 otherwise. */
+function targetOf(provider: string, sessionId: string | undefined): GatewayTarget {
+  return sessionId === undefined ? { provider } : { provider, sessionId };
 }
 
 /** The provider is not connected (its session may still sit in the roster): 422 `unsupported`. */
