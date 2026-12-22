@@ -1,9 +1,10 @@
-import type {
-  AttentionDetail,
-  AttentionSuggestion,
-  AttentionSummary,
-  Project,
-  Session,
+import {
+  type AttentionDetail,
+  type AttentionSuggestion,
+  type AttentionSummary,
+  type Project,
+  type Session,
+  visibleText,
 } from "@agent-hub/contract";
 import { type CSSProperties, type FormEvent, useEffect, useRef, useState } from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
@@ -343,15 +344,19 @@ function QuestionForm({
             >
               {dialog ? (
                 <>
-                  {question.header !== null && <span className="chip">{question.header}</span>}
+                  {question.header !== null && (
+                    <span className="chip">{visibleText(question.header)}</span>
+                  )}
                   <div id={textId} className="question-text question-markdown">
-                    <Markdown text={question.question} breaks />
+                    <Markdown text={visibleText(question.question)} breaks />
                   </div>
                 </>
               ) : (
                 <legend>
-                  {question.header !== null && <span className="chip">{question.header}</span>}{" "}
-                  <span className="question-text">{question.question}</span>
+                  {question.header !== null && (
+                    <span className="chip">{visibleText(question.header)}</span>
+                  )}{" "}
+                  <span className="question-text">{visibleText(question.question)}</span>
                 </legend>
               )}
               {question.options.map((option) => (
@@ -371,9 +376,9 @@ function QuestionForm({
                       }))
                     }
                   />{" "}
-                  <span className="question-label">{option.label}</span>
+                  <span className="question-label">{visibleText(option.label)}</span>
                   {option.description !== null && (
-                    <span className="muted small"> — {option.description}</span>
+                    <span className="muted small"> — {visibleText(option.description)}</span>
                   )}
                 </label>
               ))}
@@ -383,7 +388,9 @@ function QuestionForm({
                   type="text"
                   value={pick?.other ?? ""}
                   maxLength={4000}
-                  aria-label={t("attention.question.otherLabel", { question: question.question })}
+                  aria-label={t("attention.question.otherLabel", {
+                    question: visibleText(question.question),
+                  })}
                   onChange={(e) =>
                     update(question.question, (p) => ({ ...p, other: e.target.value }))
                   }
@@ -452,7 +459,9 @@ export function PinnedQuestion({
     <>
       <p className="question-compact">
         <span className="question-compact-text">
-          {t("attention.question.compact", { line: questionFirstLine(detail.questions) })}
+          {t("attention.question.compact", {
+            line: visibleText(questionFirstLine(detail.questions)),
+          })}
         </span>
         <button type="button" ref={opener} onClick={() => setOpen(true)}>
           {t("attention.question.open")}
@@ -554,7 +563,7 @@ export function AttentionCard({
       <p className="attention-meta small">
         {pinned && <span className="chip">{kindLabel(summary.kind)}</span>}{" "}
         {pinned && agentTag && <>{agentTag} </>}
-        <span className="attention-tool">{summary.toolName}</span>
+        <span className="attention-tool">{visibleText(summary.toolName)}</span>
         {summary.agentId !== null && (
           <span className="attention-agent">
             {" "}

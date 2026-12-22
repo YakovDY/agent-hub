@@ -8,6 +8,7 @@ import {
   type Session,
   type SessionContext,
   type SessionContextDetail,
+  visibleText,
 } from "@agent-hub/contract";
 import {
   type ComponentProps,
@@ -1123,8 +1124,8 @@ export function PinnedRequests({
             // The others wait collapsed to one line each and open in place.
             <details className="pinned-collapsed">
               <summary>
-                {kindLabel(request.kind)} · {request.toolName} · {t("attention.waiting")}{" "}
-                {relativeSince(request.openedAt, now)}
+                {kindLabel(request.kind)} · {visibleText(request.toolName)} ·{" "}
+                {t("attention.waiting")} {relativeSince(request.openedAt, now)}
               </summary>
               {renderRequest(request.id)}
             </details>

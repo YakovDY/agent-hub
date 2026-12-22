@@ -588,3 +588,28 @@ describe("the agent's name on a request card (several agents)", () => {
     expect(card({ agentName: "" })).not.toContain("agent-tag");
   });
 });
+
+describe("unseen characters in what a person reads", () => {
+  it("shows them as escapes in the tool name and a question's texts", () => {
+    const html = card({
+      summary: summary({ kind: "question", toolName: "Ask\u202eUser" }),
+      detail: {
+        ...DETAIL,
+        questions: [
+          {
+            question: "Delete \u202eit?",
+            header: "H\u200b",
+            multiSelect: false,
+            options: [{ label: "Y\u2066es", description: "d\u200f" }],
+          },
+        ],
+        suggestions: [],
+      },
+    });
+    for (const mark of ["\u202e", "\u200b", "\u2066", "\u200f"]) {
+      expect(html).not.toContain(mark);
+    }
+    expect(html).toContain("Ask\\u202eUser");
+    expect(html).toContain("Delete \\u202eit?");
+  });
+});

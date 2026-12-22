@@ -4,6 +4,7 @@ import {
   AttentionId,
   type AttentionList,
   ErrorCodes,
+  visibleText,
 } from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -22,6 +23,31 @@ const ListQuery = z.object({
     .pipe(z.number().int().min(ATTENTION_LIST_LIMIT.min).max(ATTENTION_LIST_LIMIT.max))
     .optional(),
 });
+
+/**
+ * The detail as a person is to read it, for every interface and for another hub: nothing in it
+ * is unseen or reorders the line. The producer keeps the request's own bytes. A question's texts
+ * stay as they are, because they are answered by their exact text.
+ */
+function shown(attention: Attention): Attention {
+  const { detail } = attention;
+  if (detail === null) return attention;
+  const text = (value: string | null) => (value === null ? null : visibleText(value));
+  return {
+    ...attention,
+    detail: {
+      ...detail,
+      title: text(detail.title),
+      description: text(detail.description),
+      inputText: visibleText(detail.inputText),
+      suggestions: detail.suggestions.map((suggestion) => ({
+        ...suggestion,
+        label: visibleText(suggestion.label),
+        subject: text(suggestion.subject),
+      })),
+    },
+  };
+}
 
 /**
  * `GET /api/v1/attention` (summaries only, AD-51) and `GET /api/v1/attention/{attentionId}`
@@ -70,7 +96,7 @@ export function registerAttentionRoutes(app: FastifyInstance, ctx: ApiContext): 
       if (found === "unavailable") {
         throw new ApiError(503, ErrorCodes.channelFailed, "The request's detail did not come.");
       }
-      return found;
+      return shown(found);
     },
   );
 }

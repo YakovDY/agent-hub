@@ -237,6 +237,9 @@ import {
 } from "./steer.ts";
 import { UpdateOffer, UpdateState, UpdateStatus, UpdatesChangedData } from "./updates.ts";
 import { Upload, UploadId, UploadKind } from "./uploads.ts";
+
+export { visibleText } from "./visible-text.ts";
+
 import {
   AskReason,
   FlagReason,

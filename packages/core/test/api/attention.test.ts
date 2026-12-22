@@ -179,6 +179,17 @@ function storeBytes(ctx: Ctx): string {
 }
 
 describe("attention requests of hub-launched agents", { timeout: 30_000 }, () => {
+  it("shows unseen characters of the input as escapes and sends the agent its own input", async () => {
+    const ctx = await setup();
+    const sessionId = await launch(ctx, "do it [[perm]] [[marks]]");
+    const summary = await openedFor(ctx, sessionId);
+    const read = Attention.parse((await detail(ctx, summary.id)).body);
+    expect(read.detail?.inputText).toBe("echo \\u202e ok");
+    expect(read.detail?.description).toBe("Runs \\u200b it");
+    // The producer's own copy is untouched: it is what the answer releases.
+    expect(ctx.api.attention.get(summary.id)?.detail?.inputText).toBe("echo \u202e ok");
+  });
+
   it("keeps a request of another machine's project from a hub while that link is not up", async () => {
     let owned = "";
     // The link is not started, so nothing tells the session apart; the stored project does.
