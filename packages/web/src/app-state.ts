@@ -1,5 +1,5 @@
 import { readEventData } from "@agent-hub/client/internal";
-import { DeviceUpdatedData, EventTypes } from "@agent-hub/contract";
+import { DeviceUpdatedData, EventTypes, visibleText } from "@agent-hub/contract";
 import { useSyncExternalStore } from "react";
 import { listDevices } from "./api/devices.ts";
 import { EventSocket } from "./api/events.ts";
@@ -58,7 +58,9 @@ export const desktopNotifier = new DesktopNotifier(
     pushCovered: () => session.corePush() === "on",
     projectName: (projectId) => {
       const { projects, providers } = roster.getState();
-      return projectTitleById(projects, effectiveProviders(providers), projectId);
+      const title = projectTitleById(projects, effectiveProviders(providers), projectId);
+      // A name of another computer may hold characters that reorder the line it is shown in.
+      return title === null ? null : visibleText(title);
     },
     projectActive: (projectId) => isProjectActive(roster.getState().projects, projectId),
     open: (path) => {

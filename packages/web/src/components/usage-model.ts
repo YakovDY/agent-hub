@@ -1,5 +1,5 @@
 /** FB-49 P8: the texts the web formats itself in the usage panel (times only). Pure. */
-import type { UsageRow, UsageSnapshot } from "@agent-hub/contract";
+import type { UsageRow } from "@agent-hub/contract";
 import { t } from "../i18n/uk.ts";
 
 function clock(date: Date): string {
@@ -48,46 +48,6 @@ export function updatedText(fetchedAt: string, now: number): string {
   if (Number.isNaN(ms)) return "";
   if (ms < 60_000) return t("usage.updatedNow");
   return t("usage.updated", { ago: distance(ms) });
-}
-
-/** Two hubs read one account at different moments and clocks: their reset times differ a little. */
-const RESET_TOLERANCE_MS = 60_000;
-
-function resetTimes(snapshot: UsageSnapshot): number[] | null {
-  const bars = snapshot.panel.sections.flatMap((section) =>
-    section.rows.flatMap((row) => (row.kind === "bar" ? [row] : [])),
-  );
-  const times = bars.map((row) => Date.parse(row.resetsAt ?? ""));
-  return times.length === 0 || times.some(Number.isNaN) ? null : times;
-}
-
-/** Equal reset times in every bar row: the same account's limits (FB-83 design 2.4). */
-function sameLimits(a: UsageSnapshot, b: UsageSnapshot): boolean {
-  const first = resetTimes(a);
-  const second = resetTimes(b);
-  return (
-    first !== null &&
-    second !== null &&
-    first.length === second.length &&
-    first.every((at, i) => Math.abs(at - (second[i] ?? 0)) <= RESET_TOLERANCE_MS)
-  );
-}
-
-/**
- * FB-83 R7: with one account on two computers, the newer of their readings is drawn in the chats
- * of both. Whether it can be refreshed stays the chat's own provider's.
- */
-export function newestUsage(
-  own: UsageSnapshot,
-  others: readonly (UsageSnapshot | null | undefined)[],
-): UsageSnapshot {
-  let newest = own;
-  for (const other of others) {
-    if (other?.indicator && Date.parse(other.fetchedAt) > Date.parse(newest.fetchedAt)) {
-      if (sameLimits(own, other)) newest = other;
-    }
-  }
-  return newest === own ? own : { ...newest, refreshable: own.refreshable };
 }
 
 export type BarRow = Extract<UsageRow, { kind: "bar" }>;

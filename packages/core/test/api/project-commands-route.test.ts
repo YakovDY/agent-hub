@@ -158,6 +158,7 @@ describe("project commands route (FB-45)", () => {
         sessionId: "pc:p.codex.abc",
       });
       expect(await read(route, "agent=no%20such")).toBe(400);
+      expect(await read(route, "sessionId=pc:a&sessionId=pc:b")).toBe(400);
     }
   });
 });

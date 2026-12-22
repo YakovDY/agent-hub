@@ -4,11 +4,10 @@ import { readFileSync } from "node:fs";
 import type { UsageSnapshot } from "@agent-hub/contract";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { WebProvider } from "../providers/capabilities.ts";
 import type { UsageStore } from "../state/usage.ts";
 import { BARE_INFO, FULL_INFO } from "../testing/provider-fixtures.ts";
 import { UsageIndicator, UsagePanel } from "./UsageIndicator.tsx";
-import { newestUsage, resetText, updatedText } from "./usage-model.ts";
+import { resetText, updatedText } from "./usage-model.ts";
 
 const NOW = Date.parse("2026-12-17T10:00:00.000Z");
 
@@ -136,61 +135,5 @@ describe("usage times", () => {
     expect(updatedText(new Date(NOW - 90 * 60_000).toISOString(), NOW)).toBe(
       "оновлено 1 год 30 хв тому",
     );
-  });
-});
-
-describe("one account on two computers (FB-83 R7)", () => {
-  const bar = (resetsAt: number) => ({
-    kind: "bar" as const,
-    label: "5 год",
-    usedPct: 10,
-    resetsAt: new Date(resetsAt).toISOString(),
-  });
-  const read = (ageMs: number, resets: number[], label = "57%"): UsageSnapshot => ({
-    ...SNAPSHOT,
-    indicator: { valuePct: 57, label, tone: "ok" },
-    panel: { title: "t", sections: [{ rows: resets.map(bar) }] },
-    fetchedAt: new Date(NOW - ageMs).toISOString(),
-  });
-
-  it("draws the newer reading only when every bar resets at the same time", () => {
-    const own = { ...read(600_000, [NOW + 1000, NOW + 9000]), refreshable: false };
-    const newer = read(1000, [NOW + 1400, NOW + 9000], "40%");
-    expect(newestUsage(own, [newer])).toEqual({ ...newer, refreshable: false });
-    expect(newestUsage(newer, [own])).toBe(newer);
-    for (const other of [
-      read(1000, [NOW + 1000, NOW + 3_600_000]),
-      read(1000, [NOW + 1000]),
-      read(1000, []),
-      null,
-    ]) {
-      expect(newestUsage(own, [other])).toBe(own);
-    }
-  });
-
-  it("shows the computer's newer reading in this hub's chat, never another local agent's", () => {
-    const state = new Map([
-      ["alpha", { snapshot: read(600_000, [NOW + 1000]), refreshing: false }],
-      ["pc", { snapshot: read(1000, [NOW + 1000], "12%"), refreshing: false }],
-    ]);
-    const two = { getState: () => state, subscribe: () => () => {} } as unknown as UsageStore;
-    const computer: WebProvider = {
-      ...withUsage,
-      id: "pc",
-      machine: {
-        label: "Windows",
-        link: "online",
-        since: new Date(NOW).toISOString(),
-        lastSeenAt: null,
-        version: null,
-        os: null,
-      },
-    };
-    const draw = (providers: WebProvider[]) =>
-      renderToStaticMarkup(
-        <UsageIndicator provider={withUsage} providers={providers} store={two} />,
-      );
-    expect(draw([withUsage, computer])).toContain("12%");
-    expect(draw([withUsage, { ...withUsage, id: "pc" }])).toContain("57%");
   });
 });

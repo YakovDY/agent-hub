@@ -2,6 +2,11 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-22 — FB-83 U5 review: a refused upload, and whose usage is shown
+
+- **A refusal of an upload is sent whole before the connection closes.** Closing with bytes unread resets the connection, and the reset destroyed the answer: the user read "the link broke" instead of "too large". `discardBody` (`@agent-hub/platform/linger`) throws the rest away for at most 5 s and 32 MB. It is used by the upload routes and by the link's one-time address, so it also holds behind a proxy. The sender stops at the first answer.
+- **One computer's usage is never drawn in another one's chat** (replaces design 2.4 of `design-fb-83-several-cores.md`). Equal reset times do not prove one account, and the account's identity must not leave the plugin (AD-105). An older reading says its age; another account's reading would be wrong without a sign of it.
+
 ## 2026-12-22 — FB-106 S6 and S7: the library's last pieces, the guide
 
 - **One word for what to show.** `hub.view` (`loading`, `pair`, `offline`, `failed`, `data`) joins `auth` and `roster`; `hub.subscribe` now tells of every change. `roster.state.loaded` tells an empty list from an unread one. The library derives both; the stores our web client uses are unchanged.

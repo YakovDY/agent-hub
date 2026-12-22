@@ -18,11 +18,10 @@ import {
 } from "react";
 import { t } from "../i18n/uk.ts";
 import { can, type WebProvider } from "../providers/capabilities.ts";
-import { sameAccountCandidates } from "../providers/machines.ts";
 import type { UsageEntry, UsageStore } from "../state/usage.ts";
 import { ChipPopover } from "./ChipPopover.tsx";
 import { useNow } from "./SessionRow.tsx";
-import { newestUsage, resetText, updatedText } from "./usage-model.ts";
+import { resetText, updatedText } from "./usage-model.ts";
 
 const EMPTY: UsageEntry = { snapshot: null, refreshing: false };
 
@@ -154,33 +153,15 @@ export function UsagePanel({
   );
 }
 
-/** Their readings are read too, so the newest of one account can be drawn. */
-function useOtherReadings(ids: readonly string[], store: UsageStore): void {
-  const key = ids.join(" ");
-  useEffect(() => {
-    for (const id of key.split(" ")) if (id !== "") store.ensure(id);
-  }, [key, store]);
-}
-
 export function UsageIndicator({
   provider,
   store,
-  providers = [],
 }: {
   provider: WebProvider | undefined;
   store: UsageStore;
-  /** All providers of the roster; needed only where computers are linked. */
-  providers?: readonly WebProvider[];
 }) {
   const entry = useProviderUsage(provider, store);
-  const others = sameAccountCandidates(providers, provider);
-  useOtherReadings(others, store);
-  const snapshot =
-    entry.snapshot &&
-    newestUsage(
-      entry.snapshot,
-      others.map((id) => store.getState().get(id)?.snapshot),
-    );
+  const snapshot = entry.snapshot;
   const indicator = snapshot?.indicator;
   const now = useNow(30_000);
   const [open, setOpen] = useState(false);

@@ -1525,9 +1525,7 @@ export function ConversationPanel({
           projectColor={project?.color}
           machineLabel={machine?.label}
           usage={
-            agentId === null ? (
-              <UsageIndicator provider={provider} providers={providers} store={usageStore} />
-            ) : undefined
+            agentId === null ? <UsageIndicator provider={provider} store={usageStore} /> : undefined
           }
           status={
             agentId === null ? (

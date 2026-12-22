@@ -30,6 +30,8 @@ import type { ListingOptions } from "./steer-ports.ts";
 /** FB-49 P14: `?provider=<id>` names whose list is read; absent is Claude's (today's answer). */
 const ProviderQuery = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/);
 
+const SessionQuery = z.string().min(1).max(128);
+
 interface Listing {
   refresh?: string;
   provider?: string;
@@ -56,6 +58,8 @@ function listingFor(
 ): { root: string; options: ListingOptions } {
   const named = idOf(query.provider, "provider");
   const agent = idOf(query.agent, "agent");
+  const session = SessionQuery.optional().safeParse(query.sessionId || undefined);
+  if (!session.success) throw new ApiError(400, ErrorCodes.badRequest, "Invalid session.");
   const owner = ownerOfRow(project);
   const machine = (id: string) =>
     ctx.providers?.().some((info) => info.id === id && info.machine !== undefined) === true;
@@ -78,7 +82,7 @@ function listingFor(
       ...(provider === undefined ? {} : { provider }),
       ...(agent === undefined ? {} : { agent }),
       // A session of this computer's project changes nothing.
-      ...(owner === null || !query.sessionId ? {} : { sessionId: query.sessionId }),
+      ...(owner === null || session.data === undefined ? {} : { sessionId: session.data }),
     },
   };
 }

@@ -628,14 +628,17 @@ describe.skipIf(process.platform === "win32")(
 
     it("says an upload cut in the middle broke, and keeps no part of it", async () => {
       await online();
-      const before = uploadsThere().length;
       const cuts = proxy.cuts();
       proxy.cut({ match: "cut.mp4", lose: "request", after: 4 * MB, away: true });
-      const got = await upload({ name: "cut.mp4", size: 40 * MB }).answer;
-      expect([got.status, got.body.error?.code]).toEqual([502, "transfer_interrupted"]);
-      expect(proxy.cuts()).toBe(cuts + 1);
-      await until("cleaned", async () => uploadsThere().length === before);
-      proxy.restore();
+      try {
+        const got = await upload({ name: "cut.mp4", size: 40 * MB }).answer;
+        expect([got.status, got.body.error?.code]).toEqual([502, "transfer_interrupted"]);
+        expect(proxy.cuts()).toBe(cuts + 1);
+        // By name: a cancelled upload that waited for its turn may still come and go there.
+        await until("cleaned", async () => !uploadsThere().some((one) => one.endsWith("cut.mp4")));
+      } finally {
+        proxy.restore();
+      }
       await online();
     });
 
