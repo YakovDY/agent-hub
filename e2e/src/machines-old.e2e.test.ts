@@ -44,6 +44,28 @@ const archive = (version: string) =>
 const available = (version: string) =>
   process.platform === "darwin" && process.arch === "arm64" && existsSync(archive(version));
 
+/**
+ * The releases before 0.6.3 were built in the first, private repository, and their manifests name
+ * its commits. The same commits here, after the history was rewritten (docs/decisions.md,
+ * 2026-12-23).
+ */
+const REWRITTEN: Readonly<Record<string, string>> = {
+  "0.3.1": "27e201e6bf0c9397c33af6fbe8e9da791f78d4fe",
+  "0.4.0": "80b06e560ebbb14b756cfa44530b478780f69b65",
+};
+
+/** `commit` when this repository has it, otherwise the commit it became. */
+function commitHere(version: string, commit: string): string {
+  try {
+    execFileSync("git", ["-C", REPO_ROOT, "cat-file", "-e", `${commit}^{commit}`], {
+      stdio: "ignore",
+    });
+    return commit;
+  } catch {
+    return REWRITTEN[version] ?? commit;
+  }
+}
+
 async function until<T>(
   what: string,
   probe: () => Promise<T>,
@@ -68,7 +90,7 @@ function unpack(version: string): { root: string; commit: string; dir: string } 
   mkdirSync(join(dir, "install", "versions"), { recursive: true });
   renameSync(join(dir, top as string), root);
   const manifest = JSON.parse(readFileSync(join(RELEASES, version, "manifest.json"), "utf8"));
-  return { root, commit: manifest.commit as string, dir };
+  return { root, commit: commitHere(version, manifest.commit as string), dir };
 }
 
 /**
