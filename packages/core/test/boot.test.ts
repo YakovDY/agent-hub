@@ -353,6 +353,39 @@ describe("agent-hub-core boot (real process)", { timeout: 30_000 }, () => {
     await stop(core);
   });
 
+  it("after a rollback Swttch's newer record in `meta` wins; an odd unknown key is named (FB-94)", async () => {
+    mkdirSync(home, { recursive: true });
+    writeFileSync(
+      join(home, "config.json"),
+      JSON.stringify({
+        claudeBin: "/usr/bin/false",
+        swttch: { enabled: false, "my key": 1 },
+      }),
+    );
+    const first = launch();
+    await waitForMeta(BASE_API + offset, first);
+    await stop(first);
+    // What a release before FB-94 leaves: it wrote `meta` alone, the plugin's storage is older.
+    const told = (action: string) =>
+      JSON.stringify({ backends: [{ actions: [action], version: null }] });
+    const db = new Database(join(home, "hub.db"));
+    db.prepare(
+      "INSERT OR REPLACE INTO provider_state (provider, key, value_json, updated_at) VALUES ('claude', 'swttchCapabilities', ?, 1)",
+    ).run(told("older"));
+    db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('swttch_capabilities', ?)").run(
+      told("newer"),
+    );
+    db.close();
+    const core = launch();
+    await waitForMeta(BASE_API + offset, core);
+    const census = await adminRequest(join(home, "admin.sock"), "GET", "/admin/v1/census");
+    expect(census.body).toMatchObject({ swttch: { backends: [{ actions: ["newer"] }] } });
+    expect(readLogLines(home)).toContainEqual(
+      expect.objectContaining({ event: "config_unknown_key", key: "swttch.my_key" }),
+    );
+    await stop(core);
+  });
+
   it("admin.sock answers as soon as /api/meta first does (admin binds first; 3 boots)", async () => {
     const apiPort = BASE_API + offset;
     const sock = join(home, "admin.sock");

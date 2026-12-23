@@ -5,7 +5,7 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { EventTypes } from "@agent-hub/contract";
+import { DEFAULT_HEALTH, EventTypes } from "@agent-hub/contract";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { HealthState } from "../../domain/health.ts";
 import { EventBus } from "../../events/bus.ts";
@@ -185,6 +185,19 @@ describe("ProviderRuntime: health, log, load, folders (FB-94)", { timeout: 20_00
 });
 
 describe("HealthState (FB-94)", () => {
+  it("answers the default without `remote` while no plugin reports health", () => {
+    const health = new HealthState(new EventBus({ epoch: "ep_01J9Z3K5V7X8Y9Z0A1B2C3D4E5" }));
+    health.setRemote({
+      state: "notConfigured",
+      reason: null,
+      fix: null,
+      checkedAt: "2026-12-23T00:00:00.000Z",
+    } as never);
+    expect(health.current()).toEqual(DEFAULT_HEALTH);
+    health.apply({ health: {}, quiet: true });
+    expect(health.current().remote).toBeDefined();
+  });
+
   it("merges parts, publishes all but quiet ones, and keeps `remote` for itself", () => {
     const bus = new EventBus({ epoch: "ep_01J9Z3K5V7X8Y9Z0A1B2C3D4E5" });
     const published: unknown[] = [];
@@ -196,6 +209,7 @@ describe("HealthState (FB-94)", () => {
     expect(published).toEqual([]);
     const remote = { state: "ok", reason: null, fix: null, checkedAt: "2026-12-23T00:00:00.000Z" };
     health.setRemote(remote as never);
+    expect(health.current()).toMatchObject({ remote });
     health.apply({ health: { swttch: "ok", remote: { state: "down" } as never } });
     expect(published).toHaveLength(2);
     expect(health.current()).toMatchObject({

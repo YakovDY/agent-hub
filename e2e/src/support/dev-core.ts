@@ -223,6 +223,12 @@ export async function startDevCore(
     },
     async dispose() {
       await stop();
+      // A step that failed once in many runs can only be explained from the core's log.
+      const logDir = process.env.AGENT_HUB_E2E_LOG_DIR;
+      if (logDir) {
+        mkdirSync(logDir, { recursive: true });
+        writeFileSync(join(logDir, `core-${offset}-${Date.now()}.log`), stderr);
+      }
       rmSync(home, { recursive: true, force: true });
     },
   };

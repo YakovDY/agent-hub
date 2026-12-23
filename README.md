@@ -281,7 +281,7 @@ The tests do not start a real agent. `npm run e2e` does: it uses your Claude acc
 
 ## Project status
 
-Version 0.5. It is young software in daily use by one person, on macOS, Windows and WSL. Expect changes. It follows Claude Code closely, and Claude Code changes often; `agent-hub doctor` says when your version is newer than the last one tested.
+Version 0.6. It is young software in daily use by one person, on macOS, Windows and WSL. Expect changes. It follows Claude Code closely, and Claude Code changes often; `agent-hub doctor` says when your version is newer than the last one tested.
 
 **Licence: none has been chosen yet.** Until there is one, you may read the code, but nobody has given you permission to reuse it. The copied BMad development tools in `.claude/skills` and `_bmad` are other people's work under the MIT licence: see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 

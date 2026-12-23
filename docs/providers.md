@@ -101,7 +101,7 @@ Every message is JSON only (no functions, `Date`, `Buffer`). Session ids inside 
 | `usage.refresh` | `{}` to a `UsageSnapshot` or null | `usage` | 15 s |
 | `session.contextDetail` | `{sessionId}` to `{categories[]}` or null | `context.categories` | 5 s |
 | `diagnose` | `{}` to `{checks[]}` | `diagnose` (no caller yet) | 30 s |
-| `census` | `{}` to one JSON object of what you have seen of your agent (names, keys, counts, times; never paths, titles or content), for your own `diagnose` in `agent-hub doctor` | the unprefixed provider only (today Claude); the hub adds `projectNames` | 10 s |
+| `census` | `{}` to one JSON object of what you have seen of your agent (names, keys, counts, times; never paths, titles or content), for your own `diagnose` in `agent-hub doctor` | the unprefixed provider only (today Claude); the hub adds `projectNames` | 8 s |
 | `command.outcome` | `{commandId}` to `{state: done, httpStatus, response}` or `{state: running\|unknown\|never}` | a package of another computer (see [Command ids](#command-ids)) | 10 s |
 | `folders.list` | `{path?, hidden?}` to the API's `FolderListing` of the other computer | `ownsProjects` | 15 s |
 | `project.register` | `{commandId, path, name?, color?, shape?}` to `{remoteId}`; report the project before answering | `ownsProjects` | 15 s |
