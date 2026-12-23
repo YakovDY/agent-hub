@@ -518,7 +518,8 @@ suite("agent-hub update, rollback and the run", { timeout: 180_000 }, () => {
     stops = 0;
     const refused = await cli(args);
     expect(refused.text).toContain("(service_unavailable)");
-    expect(refused.text).toContain("run agent-hub install");
+    // The service manager's own way out is printed.
+    expect(refused.text).toContain("the task is disabled. Enable it.");
     expect(stops).toBe(0);
     startProblem = { kind: "unregistered", why: "no task", fix: "Run agent-hub install." };
     const done = await cli(args);

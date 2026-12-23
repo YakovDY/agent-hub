@@ -27,7 +27,7 @@ import {
 } from "../install/update-deps.ts";
 import { Exit, type Io } from "../io.ts";
 import { confirm } from "./install.ts";
-import { blockedText, outcomeText } from "./update-run.ts";
+import { outcomeText } from "./update-run.ts";
 
 export const UPDATE_USAGE = `Usage: agent-hub update [--check] [--yes] [--accept-settings] [--from <folder>] [--to <version>]
 
@@ -301,10 +301,6 @@ async function startAndFollowExisting(io: Io, ctx: InstallContext): Promise<Exit
     ctx.updateParts?.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
   for (let waited = 0; waited < FOLLOW_MS; waited += 500) {
     const file = readUpdateFile(paths.stateDir);
-    if (file.run?.blocked !== undefined) {
-      io.out(`${blockedText(file.run.blocked)}\n`);
-      return Exit.error;
-    }
     if (file.run === null) {
       if (file.last !== null) io.out(`${resultText(file.last)}\n`);
       return file.last?.result === "ok" ? Exit.ok : Exit.error;

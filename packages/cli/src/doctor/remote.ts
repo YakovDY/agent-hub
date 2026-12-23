@@ -63,6 +63,8 @@ export interface ExecResult {
   /** Exit code; -1 when the program could not run or timed out. */
   code: number;
   stdout: string;
+  /** Ended at the time limit or killed: `code` -1 says nothing about the program's state. */
+  timedOut?: boolean;
 }
 
 export type RemoteExec = (role: RemoteRole, args: readonly string[]) => Promise<ExecResult>;
@@ -97,9 +99,12 @@ export function remoteExec(
             return;
           }
           const failure = error as NodeJS.ErrnoException & { killed?: boolean };
+          const killed = failure.killed === true || typeof error.signal === "string";
+          const exited = typeof failure.code === "number" && !killed;
           done({
-            code: typeof failure.code === "number" && !failure.killed ? failure.code : -1,
-            stdout: typeof failure.code === "number" && !failure.killed ? String(stdout) : "",
+            code: exited ? Number(failure.code) : -1,
+            stdout: exited ? String(stdout) : "",
+            ...(killed ? { timedOut: true } : {}),
           });
         },
       );
@@ -357,6 +362,9 @@ function isTailnetOrigin(origin: string | null): boolean {
   }
 }
 
+/** FB-112: no answer in time is not a state of Tailscale. */
+const SILENT = "Tailscale did not answer in time; try again";
+
 async function tailscaleChecks(input: RemoteInput): Promise<Check[]> {
   const id = "remote.tailscale";
   if (input.tailscaleBin === null) {
@@ -396,6 +404,9 @@ async function tailscaleChecks(input: RemoteInput): Promise<Check[]> {
       : "tailscale";
   const operator = (input.platform ?? "darwin") === "linux" && cmd === "tailscale";
   const status = await input.exec("tailscale", ["status", "--json"]);
+  if (status.timedOut) {
+    return [checkFrom(id, T[id], { warns: [SILENT] }), ...skipRest("no answer in time", 1)];
+  }
   let parsed: TailscaleStatus | null = null;
   if (status.code === 0) parsed = parseTailscaleStatus(status.stdout);
   if (parsed !== null && !parsed.ok) {
@@ -423,7 +434,9 @@ async function tailscaleChecks(input: RemoteInput): Promise<Check[]> {
   let funnelAllowed = false;
   let apiHttpsPorts: number[] | null = null;
   const serve = await input.exec("tailscale", ["serve", "status", "--json"]);
-  if (serve.code !== 0) {
+  if (serve.timedOut) {
+    checks.push(checkFrom("remote.serve", T["remote.serve"], { warns: [SILENT] }));
+  } else if (serve.code !== 0) {
     checks.push(
       checkFrom("remote.serve", T["remote.serve"], {
         fails: [
@@ -483,7 +496,7 @@ async function tailscaleChecks(input: RemoteInput): Promise<Check[]> {
   const funnelState = funnel.code === 0 ? parseFunnelStatus(funnel.stdout) : "drift";
   const funnelFails: string[] = [];
   if (funnelState === "on" || funnelAllowed) funnelFails.push("Funnel is on: the hub is public");
-  if (funnelState === "drift") {
+  if (funnelState === "drift" && !funnel.timedOut) {
     funnelFails.push(
       funnel.code === 0
         ? "drift: tailscale funnel status output is not recognized"
@@ -493,6 +506,7 @@ async function tailscaleChecks(input: RemoteInput): Promise<Check[]> {
   checks.push(
     checkFrom("remote.funnel", T["remote.funnel"], {
       fails: funnelFails,
+      warns: funnel.timedOut ? [SILENT] : [],
       passes: ["Funnel is off"],
     }),
   );
