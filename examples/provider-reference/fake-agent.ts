@@ -42,6 +42,8 @@ interface Sess {
   id: string;
   cwd: string;
   title: string;
+  /** Somebody renamed the session in the agent: the name wins over the one the hub gave it. */
+  named?: true;
   status: Status;
   model: string;
   effort: string | null;
@@ -93,6 +95,7 @@ function view(sess: Sess) {
     id: sess.id,
     cwd: sess.cwd,
     title: sess.title,
+    named: sess.named === true,
     status: sess.status,
     model: sess.model,
     effort: sess.effort,
@@ -119,7 +122,10 @@ function publish(event: Record<string, unknown>): void {
       lines: [],
     };
     if (typeof event.cwd === "string") sess.cwd = event.cwd;
-    if (typeof event.title === "string") sess.title = event.title;
+    if (typeof event.title === "string") {
+      sess.title = event.title;
+      if (known) sess.named = true;
+    }
     if (typeof event.status === "string") sess.status = event.status as Status;
     if (typeof event.model === "string") sess.model = event.model;
     if ("effort" in event) sess.effort = (event.effort as string | null) ?? null;
@@ -315,8 +321,10 @@ function handle(socket: Socket, request: Record<string, unknown>): Record<string
       return { ok: true };
     case "history": {
       if (historyMode === "fail") return fail("unavailable");
+      // This agent lists by folder: the project root, and the folders under it the hub names.
+      const folders = [request.cwd, ...((request.folders as string[] | undefined) ?? [])];
       const rows = [...sessions.values()]
-        .filter((s) => s.status === "gone" && s.cwd === request.cwd)
+        .filter((s) => s.status === "gone" && folders.includes(s.cwd))
         .sort((a, b) => b.lastAt.localeCompare(a.lastAt));
       const start = Number(request.cursor ?? 0);
       const limit = Number(request.limit ?? 50);

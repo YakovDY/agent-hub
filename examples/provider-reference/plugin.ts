@@ -685,8 +685,12 @@ function attachmentOf(file: DeliveredAttachment): ConversationAttachment {
   };
 }
 
-/** One agent line -> one or two `ConversationItem`s (id `<line>:<block>`, stable across reads). */
-function itemsOf(line: AgentLine): ConversationItem[] {
+/**
+ * One agent line -> one or two `ConversationItem`s (id `<line>:<block>`, stable across reads).
+ * `sent` holds the SHA-256 of the texts the hub says it sent (`hub.messages.hashes`): an agent
+ * that cannot tell who typed a line marks it by them.
+ */
+function itemsOf(line: AgentLine, sent: ReadonlySet<string> = new Set()): ConversationItem[] {
   const base = { at: line.at, agentId: null, parentToolUseId: null, cut: false };
   if (line.role === "question") {
     // FB-85: a question the agent asks the user, then (when answered) its answer: two items with
@@ -751,7 +755,12 @@ function itemsOf(line: AgentLine): ConversationItem[] {
       kind: line.role === "user" ? ("user_text" as const) : ("assistant_text" as const),
       text: line.text,
       ...(line.role === "user"
-        ? { origin: line.via === "hub" ? ("hub" as const) : ("elsewhere" as const) }
+        ? {
+            origin:
+              line.via === "hub" || sent.has(createHash("sha256").update(line.text).digest("hex"))
+                ? ("hub" as const)
+                : ("elsewhere" as const),
+          }
         : {}),
       // capability uploads: the files of a hub message show under it in the chat.
       ...(line.role === "user" && line.attachments?.length
@@ -996,7 +1005,8 @@ export default defineProvider({
     // --- capability conversation (content-bearing: never logged or stored by the core) --------
     "conversation.page": async (args) => {
       const { lines, live } = await linesOf(args.sessionId);
-      const all = lines.flatMap(itemsOf);
+      const sent = new Set(args.hub?.messages.hashes);
+      const all = lines.flatMap((line) => itemsOf(line, sent));
       // Cursors are item ids; page by position so both blocks of a tool line stay together.
       const at = (itemId: string) => all.findIndex((i) => i.itemId === itemId);
       let from = 0;
@@ -1044,15 +1054,18 @@ export default defineProvider({
     "history.list": async (args) => {
       const reply = await link.ask("history", {
         cwd: args.projectRoot,
+        folders: args.folders,
         cursor: args.cursor,
         limit: args.limit,
       });
-      const rows = reply.rows as AgentSession[];
+      const rows = reply.rows as Array<AgentSession & { named?: boolean }>;
       return {
         items: rows.map((r) => ({
           sessionId: r.id,
           cwd: r.cwd,
           title: r.title || null,
+          // A name given in the agent wins over the title the hub holds.
+          ...(r.named && r.title ? { customTitle: r.title } : {}),
           state: "asleep" as const,
           lastActivityAt: r.lastAt,
           createdAt: null,

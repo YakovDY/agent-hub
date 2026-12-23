@@ -224,6 +224,21 @@ describe("reference plugin", { timeout: 30_000 }, () => {
     await until("ended", () => events("session.ended").length > 0);
     const history = await call("history.list", { projectRoot: ROOT, limit: 10 });
     expect(history.ok && history.value.items.map((i) => i.sessionId)).toEqual([sessionId]);
+    // Folders under the root the hub names are listed too.
+    const elsewhere = await call("history.list", {
+      projectRoot: `${ROOT}-other`,
+      folders: [ROOT],
+      limit: 10,
+    });
+    expect(elsewhere.ok && elsewhere.value.items.map((i) => i.sessionId)).toEqual([sessionId]);
+    // What the hub says it sent is marked so, by the hash of its text.
+    const hash = createHash("sha256").update("again").digest("hex");
+    const marked = await call("conversation.page", {
+      sessionId,
+      limit: 50,
+      hub: { messages: { hashes: [hash], ids: [] }, answers: {}, uploads: {} },
+    });
+    expect(marked.ok).toBe(true);
     const resumed = await call("session.continue", {
       sessionId,
       text: "again",

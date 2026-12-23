@@ -2140,3 +2140,10 @@ Windows' `tar.exe` (libarchive) failed on the one non-ASCII name in the win32 zi
 - Claude's 21 settings live in `packages/provider-claude/src/options.ts` (schema, defaults, port offset, `defaultClaudeBin`). The core lifts the keys each connected package names in `legacyConfigKeys` into `providerOptions.<id>` in both config forms, a written `providerOptions` value first; a key of the core's own schema is never lifted.
 - A wrong value is found in the plugin's `prepare` (`bad_options {key}`), so after the store is opened and migrated, no longer before. The core still exits 1 with `config_invalid` and the key where the user wrote it.
 - Two values differ from the old parser: without `configVersion: 2`, `providerOptions.claude` now applies to these keys too (before, only the gateway's timeouts read it), and a wrong value there stops the core; a `providerOptions` port that the offset takes past 65535 is named with its full path.
+
+## 2026-12-23: FB-94 A4, history and conversation go through the protocol
+
+- `ProjectHistory` has no in-process reader: every provider, Claude too, is asked with `history.list`. The first history provider of this computer in `providers` order is waited for in full (no early stop, no 20 s bound) and its failure is `history_unavailable`. The bounds are 50 pages and 10 000 entries; the op's timeout is 60 s.
+- What the plugin took from the core's database goes with the reads: `hub` (hashes and ids of the hub's messages, sends under way included; where questions were answered; upload rows) and `at` (where the hub found the session). All additions are optional, no migration.
+- The hub also sends `folders` with `history.list` (the plan did not want it): the plugin's session store drops sessions older than `historyDays`, so it cannot name every folder its sessions ran in. `history.list` entries take `customTitle`, `conversation.page` answers `heldTitle`; both keep the titles as they were.
+- One change in behaviour: while the Claude plugin is switched off, the history answers `history_unavailable` instead of Claude Code's list.
