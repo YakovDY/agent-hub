@@ -51,6 +51,17 @@ describe("session host permission mode (FB-110)", { timeout: 60_000 }, () => {
     expect(ack).toMatchObject({ ok: true, detail: { permissionMode: "default" } });
   });
 
+  it("claims no mode the answer does not name, and reports what the stream names next", async () => {
+    const { client } = await open({ permissionMode: "plan" }, { FAKE_CLAUDE_MODE_ANSWER: "none" });
+    const before = client.frames.length;
+    const ack = await setMode(client, "acceptEdits");
+    expect(ack).toMatchObject({ ok: true, detail: { unconfirmed: true } });
+    expect(client.frames.some(settingsWith("acceptEdits"))).toBe(false);
+    // The stream still names the old mode: reported, though the host knew it before.
+    await client.command({ t: "message", id: "m0", text: "go [[mode-change]]", msgId: "msg_1" });
+    await client.waitFor(settingsWith("plan"), 10_000, before);
+  });
+
   it("answers bad_frame for a mode the agent refuses", async () => {
     const { client } = await open({ permissionMode: "default" });
     const ack = await setMode(client, "auto");

@@ -450,6 +450,11 @@ function onLine(line) {
         });
         return;
       }
+      // `none`: the answer names no mode and the old one stays.
+      if (process.env.FAKE_CLAUDE_MODE_ANSWER === "none") {
+        respond(message.request_id, {});
+        return;
+      }
       permissionMode = process.env.FAKE_CLAUDE_MODE_ANSWER ?? request.mode;
       respond(message.request_id, { mode: permissionMode });
       return;

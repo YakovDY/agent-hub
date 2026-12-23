@@ -729,9 +729,14 @@ export class SessionHost {
       const result = (await q.setPermissionMode(
         mode as Parameters<Query["setPermissionMode"]>[0],
       )) as unknown as { mode?: unknown } | undefined;
-      const applied = typeof result?.mode === "string" ? result.mode : mode;
-      this.noteMode(applied);
-      return ack(id, true, null, { permissionMode: applied });
+      if (typeof result?.mode !== "string") {
+        // Not confirmed: the asked mode is not claimed, and whatever the stream names next is
+        // reported, the old mode too.
+        this.knownMode = null;
+        return ack(id, true, null, { unconfirmed: true });
+      }
+      this.noteMode(result.mode);
+      return ack(id, true, null, { permissionMode: result.mode });
     } catch (error) {
       this.log.warn("set_permission_mode_failed", { id, name: errorName(error) });
       const text = error instanceof Error ? error.message : "";

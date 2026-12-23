@@ -36,4 +36,15 @@ describe("meadow commands", () => {
       ["askSubagentStatus", "tok", "s1", "g1"],
     ]);
   });
+
+  it("continues with the mode the session keeps (FB-110)", async () => {
+    const commands = createCommands(
+      (call) => call("tok"),
+      () => ({ permissionMode: "plan" }),
+    );
+    await commands.continue("s1", "text");
+    expect(calls).toEqual([
+      ["continueSession", "tok", { sessionId: "s1", text: "text", permissionMode: "plan" }],
+    ]);
+  });
 });

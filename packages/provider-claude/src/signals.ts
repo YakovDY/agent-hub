@@ -187,6 +187,8 @@ export interface ModeSignal {
   kind: "mode";
   sessionId: string;
   mode: string;
+  /** A switch of the hub, which late hooks must not undo. */
+  switched?: boolean;
   at: Stamp;
 }
 

@@ -1,14 +1,15 @@
-import { MESSAGE_TEXT_MAX, type Session } from "@agent-hub/contract";
+import { MESSAGE_TEXT_MAX, type PermissionMode, type Session } from "@agent-hub/contract";
 import { type FormEvent, useState } from "react";
 import { t } from "../i18n/uk.ts";
 import { takeOverFailureText } from "../pages/continueFailure.ts";
-import { LEGACY_PROVIDER, providerText, type WebProvider } from "../providers/capabilities.ts";
+import { can, LEGACY_PROVIDER, providerText, type WebProvider } from "../providers/capabilities.ts";
 import { navigate } from "../router.ts";
 import { loadDraft } from "../state/drafts.ts";
 import { isHeld, type OutcomeState, sessionIdOf } from "../state/outcomes.ts";
 import { useDraftSaver } from "../state/use-draft-saver.ts";
 import { outcomes, useOutcome } from "../state/use-outcome.ts";
 import { OutcomeNotice } from "./OutcomeNotice.tsx";
+import { carriedMode } from "./permission-mode-model.ts";
 
 /** "Continue in hub" is offered only while the core's `steer.takeOver` says so (INV-1). */
 export function canTakeOver(session: Pick<Session, "steer"> | undefined): boolean {
@@ -134,10 +135,16 @@ export function TakeOverControl({
   initialOpen = false,
   provider = LEGACY_PROVIDER,
 }: {
-  session: Pick<Session, "steer"> & { sessionId?: string };
+  session: Pick<Session, "steer"> &
+    Partial<Pick<Session, "permissionMode">> & { sessionId?: string };
   /** The session's provider (FB-49): its texts word the confirm step and its failures. */
   provider?: WebProvider;
-  onTakeOver: (text: string, commandId?: string) => Promise<{ sessionId: string }>;
+  /** `settings`: the mode the new run keeps (FB-110), as the chip above shows it. */
+  onTakeOver: (
+    text: string,
+    commandId?: string,
+    settings?: { permissionMode?: PermissionMode },
+  ) => Promise<{ sessionId: string }>;
   onDone?: (sessionId: string) => void;
   /** The session row's action opens the conversation with the confirm step already open. */
   initialOpen?: boolean;
@@ -174,12 +181,22 @@ export function TakeOverControl({
     if (busy || outcome.held || text.trim().length === 0) return;
     setBusy(true);
     setError(null);
+    const carried = can(provider, "permissionMode")
+      ? carriedMode(session.permissionMode)
+      : undefined;
+    const settings = carried === undefined ? undefined : { permissionMode: carried };
+    const take = (commandId?: string) =>
+      settings === undefined
+        ? commandId === undefined
+          ? onTakeOver(text)
+          : onTakeOver(text, commandId)
+        : onTakeOver(text, commandId, settings);
     try {
       let sessionId: string;
       if (key === null) {
-        ({ sessionId } = await onTakeOver(text));
+        ({ sessionId } = await take());
       } else {
-        const sent = await outcomes.send(key, text, (id) => onTakeOver(text, id));
+        const sent = await outcomes.send(key, text, (id) => take(id));
         if (!sent.delivered) return;
         sessionId = sent.value.sessionId;
       }

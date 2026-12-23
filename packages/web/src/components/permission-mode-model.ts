@@ -10,7 +10,13 @@ import {
 } from "@agent-hub/contract";
 import { steerReasonText } from "../command-text.ts";
 import { t } from "../i18n/uk.ts";
-import { entryOfProvider, providerText, type WebProvider } from "../providers/capabilities.ts";
+import {
+  can,
+  entryOfProvider,
+  providerOf,
+  providerText,
+  type WebProvider,
+} from "../providers/capabilities.ts";
 import { type FieldOption, optionEntries } from "./OptionField.tsx";
 
 /** The word of a mode in the provider's texts (`permission_mode.accept_edits`), else its name. */
@@ -70,6 +76,53 @@ export function modeChangeEnds(
     from: change.from === null ? t("mode.fromUnknown") : name(change.from),
     to: name(change.to),
   };
+}
+
+/**
+ * The mode a continue asks for on behalf of a resting session: its last one, always said, so the
+ * agent does not fall back to the settings while the chip shows something stricter. None when it
+ * is not known or is one a continue never carries (`dontAsk`, `bypassPermissions`).
+ */
+export function carriedMode(last: string | null | undefined): PermissionMode | undefined {
+  const mode = PermissionMode.safeParse(last);
+  return mode.success && mode.data !== "bypassPermissions" ? mode.data : undefined;
+}
+
+/**
+ * What `sessions.continue` sends, which is also what the resting chip shows. `choice` is the
+ * user's pick: null = none yet, "" = the user's settings (nothing is sent).
+ */
+export function continueMode(
+  choice: string | null,
+  last: string | null | undefined,
+): PermissionMode | undefined {
+  return choice === null ? carriedMode(last) : carriedMode(choice);
+}
+
+/** The carried mode of a continue from a place without a chip (the meadow, the history). */
+export function carriedSettings(
+  rosterSession: { provider?: string | undefined; permissionMode?: string | null } | undefined,
+  providers: readonly WebProvider[],
+): { permissionMode?: PermissionMode } {
+  if (!rosterSession || !can(providerOf(providers, rosterSession), "permissionMode")) return {};
+  const mode = carriedMode(rosterSession.permissionMode);
+  return mode === undefined ? {} : { permissionMode: mode };
+}
+
+/** A finished switch's answer and the roster version its request was sent at. */
+export interface AppliedMode {
+  mode: string | null;
+  sentAt: number;
+}
+
+/** The mode of a running session: the answer only while the roster has not changed since. */
+export function liveMode(
+  applied: AppliedMode | null,
+  rosterVersion: number,
+  rosterMode: string | null | undefined,
+): string | null {
+  const answered = applied !== null && applied.sentAt === rosterVersion ? applied.mode : null;
+  return answered ?? rosterMode ?? null;
 }
 
 /** "Режим дозволів: Питати → Лише план", also the text conversation search matches. */

@@ -80,7 +80,7 @@ import { tooOldForFiles, useNoFiles } from "../components/no-files.ts";
 import { OutcomeNotice } from "../components/OutcomeNotice.tsx";
 import { PermissionChangeView } from "../components/PermissionChangeView.tsx";
 import { PermissionModeChip } from "../components/PermissionModeChip.tsx";
-import { modeName } from "../components/permission-mode-model.ts";
+import { continueMode, modeName } from "../components/permission-mode-model.ts";
 import {
   SettingNamesContext,
   useProjectSettingNames,
@@ -875,18 +875,30 @@ export function SteerControls({
   // FB-72: a resting session's model/effort choice rides the continue; ⌥M opens the chip.
   const [choice, setChoice] = useState<{ model?: string; effort?: EffortLevel } | null>(null);
   const [settingError, setSettingError] = useState<string | null>(null);
-  // FB-110: a resting session's mode choice rides the continue too.
-  const [modeChoice, setModeChoice] = useState<PermissionMode | null>(null);
+  // FB-110: the user's mode pick for the next continue (null: none yet, "": the settings).
+  const [modeChoice, setModeChoice] = useState<string | null>(null);
+  // A running session's mode is switched at once: a pick made while it rested is over.
+  useEffect(() => {
+    if (steer.message) setModeChoice(null);
+  }, [steer.message]);
+  // What the resting chip shows is what continue sends; no chip, nothing sent.
+  const permissionMode =
+    chipSession && can(provider, "permissionMode")
+      ? continueMode(modeChoice, chipSession.permissionMode)
+      : undefined;
   const settings =
-    choice === null && modeChoice === null
+    choice === null && permissionMode === undefined
       ? undefined
-      : { ...choice, ...(modeChoice === null ? {} : { permissionMode: modeChoice }) };
+      : { ...choice, ...(permissionMode === undefined ? {} : { permissionMode }) };
   const [openRequest, setOpenRequest] = useState(0);
   const continueWith = onContinue
-    ? (text: string, ids?: string[], commandId?: string) =>
-        commandId === undefined
+    ? async (text: string, ids?: string[], commandId?: string) => {
+        const done = await (commandId === undefined
           ? onContinue(text, ids, settings)
-          : onContinue(text, ids, settings, commandId)
+          : onContinue(text, ids, settings, commandId));
+        setModeChoice(null);
+        return done;
+      }
     : undefined;
   const continuing = mode === "continue";
   // FB-83 R5: a command of another computer is tracked until its end is known.
@@ -1042,7 +1054,9 @@ export function SteerControls({
           <PermissionModeChip
             session={chipSession}
             provider={provider}
-            canContinue={onContinue !== undefined}
+            resting={continuing}
+            choice={modeChoice}
+            phone={phone}
             onContinueChoice={setModeChoice}
             onApplied={() => onSettingsApplied?.()}
             onError={setSettingError}
@@ -1615,9 +1629,9 @@ export function ConversationPanel({
           session={composerFor(rosterSession, machine, now) ?? rosterSession}
           initialOpen={takeOverOpen}
           provider={provider}
-          onTakeOver={(text, commandId) =>
+          onTakeOver={(text, commandId, settings) =>
             session.authed((token) =>
-              continueSession(token, { sessionId, text, takeOver: true }, commandId),
+              continueSession(token, { sessionId, text, takeOver: true, ...settings }, commandId),
             )
           }
         />

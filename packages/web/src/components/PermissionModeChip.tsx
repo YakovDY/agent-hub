@@ -20,6 +20,9 @@ import { can, type WebProvider } from "../providers/capabilities.ts";
 import { ChipPopover } from "./ChipPopover.tsx";
 import { PermissionModeGlyph } from "./PermissionModeGlyph.tsx";
 import {
+  type AppliedMode,
+  continueMode,
+  liveMode,
   modeChoices,
   modeName,
   modeReasonText,
@@ -32,10 +35,13 @@ export interface PermissionModeChipProps {
   session: ModeChipSession;
   /** The session's provider: without the `permissionMode` capability there is no chip. */
   provider: WebProvider;
-  /** The composer can continue a resting session. */
-  canContinue: boolean;
-  /** A resting session's choice for `sessions.continue`; null = the user's settings. */
-  onContinueChoice: (mode: PermissionMode | null) => void;
+  /** The composer's button continues the session: the chip shows what that will send. */
+  resting: boolean;
+  /** The user's pick for that continue; null = none yet, "" = the user's settings. */
+  choice: string | null;
+  onContinueChoice: (mode: string) => void;
+  /** The phone: the list opens as a sheet. */
+  phone?: boolean;
   /** A switch was applied: the conversation page is read again. */
   onApplied: () => void;
   /** The inline message under the composer; null clears it. */
@@ -55,8 +61,10 @@ const switchViaCore = (sessionId: string, mode: PermissionMode) =>
 export function PermissionModeChip({
   session,
   provider,
-  canContinue,
+  resting,
+  choice,
   onContinueChoice,
+  phone = false,
   onApplied,
   onError,
   loadLaunch = loadViaCore,
@@ -65,9 +73,8 @@ export function PermissionModeChip({
   const [open, setOpen] = useState(false);
   const [launch, setLaunch] = useState<ProjectLaunch | "failed" | null>(null);
   const [pending, setPending] = useState(false);
-  const [chosen, setChosen] = useState<PermissionMode | null>(null);
-  // What a finished switch applied, until the roster's own copy catches up.
-  const [applied, setApplied] = useState<string | null>(null);
+  // What a finished switch applied, until the roster says something newer.
+  const [applied, setApplied] = useState<AppliedMode | null>(null);
   const [announce, setAnnounce] = useState("");
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -75,17 +82,18 @@ export function PermissionModeChip({
   const popId = useId();
   const shown = can(provider, "permissionMode");
 
-  const synced = useRef(session.permissionMode);
-  useEffect(() => {
-    if (synced.current === session.permissionMode) return;
-    synced.current = session.permissionMode;
-    setApplied(null);
-  }, [session.permissionMode]);
+  // Counts the roster's changes of the mode, so an answer older than one is dropped.
+  const roster = useRef({ mode: session.permissionMode, version: 0 });
+  if (roster.current.mode !== session.permissionMode) {
+    roster.current = { mode: session.permissionMode, version: roster.current.version + 1 };
+  }
 
   const close = useCallback(() => setOpen(false), []);
-  const resting = !session.steer.message && session.steer.continue;
-  const switchable = session.steer.permissionMode === true && (!resting || canContinue);
-  const current = (resting ? chosen : applied) ?? session.permissionMode ?? null;
+  const switchable = session.steer.permissionMode === true;
+  const carried = resting ? continueMode(choice, session.permissionMode) : undefined;
+  const current = resting
+    ? (carried ?? null)
+    : liveMode(applied, roster.current.version, session.permissionMode);
 
   useEffect(() => {
     if (!open || !switchable) return;
@@ -103,7 +111,7 @@ export function PermissionModeChip({
   const descriptor =
     launch === null || launch === "failed" ? null : permissionsDescriptor(launch, provider);
   const choices = descriptor === null ? [] : modeChoices(descriptor, provider, resting);
-  const selectedValue = resting ? (chosen ?? "") : (current ?? "");
+  const selectedValue = current ?? "";
   const selected = Math.max(
     0,
     choices.findIndex((choice) => choice.value === selectedValue),
@@ -122,12 +130,17 @@ export function PermissionModeChip({
 
   if (!shown) return null;
 
-  const name = current === null ? t("mode.unknown") : modeName(provider, current);
+  const name =
+    current !== null
+      ? modeName(provider, current)
+      : resting
+        ? t("mode.fromSettings")
+        : t("mode.unknown");
   const reason = switchable
     ? undefined
     : modeReasonText(session.steer.permissionModeReason, provider);
   const accessible = [
-    current === null ? name : t("mode.name", { value: name }),
+    current === null && !resting ? name : t("mode.name", { value: name }),
     switchable ? null : t("picker.readOnly"),
   ]
     .filter((part) => part !== null)
@@ -137,18 +150,18 @@ export function PermissionModeChip({
     setOpen(false);
     trigger.current?.focus();
     if (resting) {
-      const mode = value === "" ? null : (value as PermissionMode);
-      setChosen(mode);
-      onContinueChoice(mode);
+      onContinueChoice(value);
       return;
     }
-    if (value === current) return;
+    if (pending) return;
+    // Sent even for the mode already shown: what is shown may not be what is in effect.
+    const sentAt = roster.current.version;
     setPending(true);
     setAnnounce("");
     onError(null);
     try {
       const done = await switchMode(session.sessionId, value as PermissionMode);
-      setApplied(done.permissionMode);
+      setApplied({ mode: done.permissionMode, sentAt });
       if (done.permissionMode !== null) {
         setAnnounce(t("mode.name", { value: modeName(provider, done.permissionMode) }));
       }
@@ -189,7 +202,6 @@ export function PermissionModeChip({
         aria-description={reason}
         aria-busy={pending || undefined}
         title={reason === undefined ? accessible : `${accessible}. ${reason}`}
-        disabled={pending}
         onClick={() => setOpen((value) => !value)}
         onKeyDown={onKey}
       >
@@ -200,7 +212,13 @@ export function PermissionModeChip({
         )}
         <span className="mode-chip-text">{name}</span>
       </button>
-      <ChipPopover open={open} onClose={close} anchor={trigger} root={root}>
+      <ChipPopover
+        open={open}
+        onClose={close}
+        anchor={trigger}
+        root={root}
+        {...(phone ? { sheet: true } : {})}
+      >
         <div
           id={popId}
           className="picker-pop"
@@ -233,6 +251,7 @@ export function PermissionModeChip({
                     aria-checked={choice.value === selectedValue}
                     tabIndex={index === selected ? 0 : -1}
                     className="picker-row"
+                    disabled={pending}
                     onClick={() => void pick(choice.value)}
                   >
                     <b>{choice.label}</b>

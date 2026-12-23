@@ -6,7 +6,15 @@ import { LEGACY_PROVIDER, type WebProvider } from "../providers/capabilities.ts"
 import { LEGACY_CLAUDE, LEGACY_LAUNCH_OPTIONS } from "../providers/legacy-claude.ts";
 import { PermissionChangeView } from "./PermissionChangeView.tsx";
 import { PermissionModeChip } from "./PermissionModeChip.tsx";
-import { modeChoices, modeName, modeReasonText } from "./permission-mode-model.ts";
+import {
+  carriedMode,
+  carriedSettings,
+  continueMode,
+  liveMode,
+  modeChoices,
+  modeName,
+  modeReasonText,
+} from "./permission-mode-model.ts";
 
 const provider: WebProvider = {
   ...LEGACY_CLAUDE,
@@ -17,7 +25,11 @@ const provider: WebProvider = {
 function chip(
   steer: Record<string, unknown>,
   permissionMode: Session["permissionMode"],
-  { canContinue = false, by = provider }: { canContinue?: boolean; by?: WebProvider } = {},
+  {
+    resting = false,
+    choice = null,
+    by = provider,
+  }: { resting?: boolean; choice?: string | null; by?: WebProvider } = {},
 ) {
   return renderToStaticMarkup(
     <PermissionModeChip
@@ -25,10 +37,11 @@ function chip(
         sessionId: "s1",
         projectId: "prj",
         permissionMode,
-        steer: { message: true, continue: false, ...steer } as Session["steer"],
+        steer: { message: !resting, continue: resting, ...steer } as Session["steer"],
       }}
       provider={by}
-      canContinue={canContinue}
+      resting={resting}
+      choice={choice}
       onContinueChoice={() => {}}
       onApplied={() => {}}
       onError={() => {}}
@@ -62,10 +75,20 @@ describe("PermissionModeChip", () => {
     expect(html).toContain("Режим цієї сесії змінюють у терміналі");
   });
 
-  it("can choose for a resting session only when the composer can continue it", () => {
-    const resting = { permissionMode: true, message: false, continue: true };
-    expect(chip(resting, "plan", { canContinue: true })).not.toContain("mode-chipbtn ro");
-    expect(chip(resting, "plan")).toContain("mode-chipbtn ro");
+  it("shows for a resting session what continue will send", () => {
+    const steer = { permissionMode: true };
+    expect(chip(steer, "plan", { resting: true })).toContain("Лише план");
+    for (const last of [null, "dontAsk", "bypassPermissions"]) {
+      expect(chip(steer, last, { resting: true })).toContain("Із ваших налаштувань");
+    }
+    expect(chip(steer, "plan", { resting: true, choice: "" })).toContain("Із ваших налаштувань");
+    expect(chip(steer, "plan", { resting: true, choice: "acceptEdits" })).toContain(
+      "Приймати правки",
+    );
+  });
+
+  it("keeps the trigger enabled so the focus stays on it", () => {
+    expect(chip({ permissionMode: true }, "plan")).not.toContain("disabled");
   });
 
   it("names bypass only as the current value", () => {
@@ -114,5 +137,35 @@ describe("PermissionChangeView", () => {
     expect(html).toContain("item-setting");
     expect(html).toContain("Режим дозволів");
     expect(html).toContain("<b>Питати</b> → <b>Лише план</b>");
+  });
+});
+
+describe("what a continue sends", () => {
+  it("is the last mode, said outright, unless it is unknown, dontAsk or bypass", () => {
+    expect(continueMode(null, "plan")).toBe("plan");
+    expect(continueMode(null, "default")).toBe("default");
+    for (const last of [null, undefined, "dontAsk", "bypassPermissions", "newMode"]) {
+      expect(carriedMode(last)).toBeUndefined();
+    }
+  });
+
+  it("is the user's pick over it, and nothing for the user's settings", () => {
+    expect(continueMode("auto", "plan")).toBe("auto");
+    expect(continueMode("", "plan")).toBeUndefined();
+  });
+
+  it("is carried from the meadow and the history only where the chip exists", () => {
+    const session = { provider: "claude", permissionMode: "plan" };
+    expect(carriedSettings(session, [provider])).toEqual({ permissionMode: "plan" });
+    expect(carriedSettings(session, [LEGACY_PROVIDER])).toEqual({});
+    expect(carriedSettings(undefined, [provider])).toEqual({});
+  });
+});
+
+describe("the mode of a running session", () => {
+  it("is the answer until the roster says something newer", () => {
+    expect(liveMode({ mode: "plan", sentAt: 3 }, 3, "default")).toBe("plan");
+    expect(liveMode({ mode: "plan", sentAt: 3 }, 4, "acceptEdits")).toBe("acceptEdits");
+    expect(liveMode(null, 0, undefined)).toBeNull();
   });
 });

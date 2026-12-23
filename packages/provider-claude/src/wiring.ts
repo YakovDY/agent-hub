@@ -563,8 +563,9 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
         applyAndCommit(sink, signal);
       };
       // FB-110: a mode a host told, or one a switch of the hub applied.
-      const modeApplied = (sessionId: string, mode: string): void => {
-        applyAndCommit(sink, { kind: "mode", sessionId, mode, at: stampOf(systemClock) });
+      const modeApplied = (sessionId: string, mode: string, switched = false): void => {
+        const at = stampOf(systemClock);
+        applyAndCommit(sink, { kind: "mode", sessionId, mode, switched, at });
       };
 
       // Session hosts (E02 AD-39, AD-44): the host token, the links and the watcher exist
@@ -891,7 +892,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
           models: projectModels,
           cwdOf: (sessionId) => roster.entry(sessionId)?.record.cwd ?? null,
           launcher,
-          modeApplied,
+          modeApplied: (sessionId, mode) => modeApplied(sessionId, mode, true),
           projectIdOf: (root) =>
             listProjects(db).find((row) => localRoot(row) === root)?.id ?? null,
           rosterHas: (sessionId) => roster.entry(sessionId) !== undefined,

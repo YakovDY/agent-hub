@@ -434,6 +434,7 @@ export const messages = {
   "setting.from.hub": "у хабі",
   "setting.from.elsewhere": "поза хабом",
   "mode.title": "Режим дозволів",
+  "mode.fromSettings": "Із ваших налаштувань",
   "mode.unknown": "Режим невідомий",
   "mode.name": (p: { value: string }) => `Режим дозволів: ${p.value}`,
   "mode.current": (p: { name: string }) => `Зараз: ${p.name}`,
