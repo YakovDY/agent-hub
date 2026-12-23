@@ -166,6 +166,40 @@ describe("ClaudeConversation", () => {
   });
 });
 
+describe("a session without messages that is not live (FB-113)", () => {
+  function sessionWith(state: "missing" | "empty" | "unreadable") {
+    return new ClaudeConversation({
+      reader: {
+        read: async () => [],
+        transcript: async () => state,
+        listSubagents: async () => [],
+        readSubagent: async () => [],
+      },
+      session: () => ({ provider: "claude", projectId: "prj", cwd: "/p", live: false }) as never,
+      project: () => ({ projectId: "prj", rootPath: "/p" }),
+      projects: () => [],
+      list: async () => [],
+      folders: () => [],
+    });
+  }
+  const request = { before: null, limit: 5 };
+
+  it("is transcript_missing only when certainly no file exists", async () => {
+    const gone = sessionWith("missing");
+    await expect(gone.page(S, request)).rejects.toThrow("transcript_missing");
+    await expect(gone.page(S, { ...request, after: "x:0" })).rejects.toThrow("transcript_missing");
+    await expect(gone.outline(S, null)).rejects.toThrow("transcript_missing");
+    const unreadable = sessionWith("unreadable");
+    await expect(unreadable.page(S, request)).rejects.toThrow("transcript_unavailable");
+  });
+
+  it("is an empty page for a file that holds no conversation", async () => {
+    const empty = sessionWith("empty");
+    expect(await empty.page(S, request)).toMatchObject({ items: [], olderCursor: null });
+    expect((await empty.outline(S, null)).entries).toEqual([]);
+  });
+});
+
 describe("read ops: conversation and history", () => {
   function ops(messages: MappedMessage[]) {
     const { conversation } = setup(() => messages);

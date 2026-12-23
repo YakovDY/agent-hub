@@ -16,10 +16,15 @@
  * at it. Scope `recent` (every live path) never goes past it and parses only the file's part
  * after the last boundary; scope `all` (older pages across a compaction, the outline, search)
  * hands the rows before each boundary back to the SDK, one segment at a time.
+ *
+ * FB-113: Claude Code sometimes names in `logicalParentUuid` a row it never wrote, although every
+ * earlier row is in the file. The rows before a boundary are therefore read whether or not that
+ * row exists. Where the start still cannot be read, the reader says so.
  */
 import { readdirSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { TranscriptState } from "./types.ts";
 
 type Json = Record<string, unknown>;
 
@@ -74,6 +79,47 @@ function uuidOf(message: unknown): string | null {
   return isObject(message) && typeof message.uuid === "string" ? message.uuid : null;
 }
 
+const isAbsent = (error: unknown): boolean => {
+  const code = (error as { code?: unknown }).code;
+  return code === "ENOENT" || code === "ENOTDIR";
+};
+
+/**
+ * FB-113: what is known of a session's transcript when the SDK found no messages. Looks where
+ * `locateTranscript` looks, but an error that is not "no such file" never reads as absence.
+ */
+export async function transcriptState(
+  root: string,
+  sessionId: string,
+  dir: string,
+): Promise<TranscriptState> {
+  if (!SAFE_ID.test(sessionId)) return "unreadable";
+  const name = `${sessionId}.jsonl`;
+  let folders: string[];
+  try {
+    folders = readdirSync(root);
+  } catch (error) {
+    return isAbsent(error) ? "missing" : "unreadable";
+  }
+  let found: string | null = null;
+  for (const folder of [projectFolderName(dir), ...folders]) {
+    const candidate = join(root, folder, name);
+    try {
+      if (statSync(candidate).isFile()) {
+        found = candidate;
+        break;
+      }
+      return "unreadable";
+    } catch (error) {
+      if (!isAbsent(error)) return "unreadable";
+    }
+  }
+  if (found === null) return "missing";
+  const text = await readTranscriptText(found);
+  // Messages the SDK did not return are a failed read, not an empty conversation.
+  return text === null || conversationBefore(text, text.length) ? "unreadable" : "empty";
+}
+
 /** The transcript file's text, or null when it cannot be read (the SDK's answer then stands). */
 export async function readTranscriptText(path: string | null): Promise<string | null> {
   if (path === null) return null;
@@ -113,32 +159,67 @@ function hasRow(text: string, uuid: string): boolean {
   return find(text, `"uuid":"${uuid}"`) >= 0;
 }
 
-/** Claude Code's `compact_boundary` row with a `logicalParentUuid` (FB-93). */
-function logicalParentOf(row: Json | undefined): string | null {
-  return row !== undefined &&
-    row.type === "system" &&
-    row.subtype === "compact_boundary" &&
-    typeof row.logicalParentUuid === "string"
-    ? row.logicalParentUuid
-    : null;
+/** Claude Code's `compact_boundary` row: the start of a part after a compaction (FB-93). */
+function isBoundary(row: Json | undefined): boolean {
+  return row !== undefined && row.type === "system" && row.subtype === "compact_boundary";
+}
+
+const CONVERSATION_ROW = /"type":"(?:user|assistant)"/;
+
+/**
+ * Whether a message of the conversation was written before offset `end` of the file. Reads from
+ * the start and stops at the first one, which is near the top.
+ */
+function conversationBefore(text: string, end: number): boolean {
+  for (let start = 0; start < end; ) {
+    const next = text.indexOf("\n", start);
+    const stop = next < 0 || next > end ? end : next;
+    const line = text.slice(start, stop);
+    start = stop + 1;
+    if (!CONVERSATION_ROW.test(line)) continue;
+    try {
+      const row: unknown = JSON.parse(line);
+      if (
+        isObject(row) &&
+        (row.type === "user" || row.type === "assistant") &&
+        row.isSidechain !== true &&
+        row.isMeta !== true
+      ) {
+        return true;
+      }
+    } catch {
+      // a partial line
+    }
+  }
+  return false;
+}
+
+/** Where the row `uuid` names starts in the file, or -1. */
+function rowStart(text: string, uuid: string): number {
+  const at = find(text, `"uuid":"${uuid}"`);
+  return at < 0 ? -1 : text.lastIndexOf("\n", at) + 1;
 }
 
 /**
  * FB-93: the SDK drops `subtype` from a system message, so the boundary of a compaction reads
  * as an anonymous notice. Gives every subtype-less system message of `messages` its row's
- * subtype when that row is a `compact_boundary` (one indexed line per system message), and says
- * whether the first message is a boundary whose logical parent is in the file (an earlier part
- * exists). Returns the same array when nothing changed.
+ * subtype when that row is a `compact_boundary` (one indexed line per system message). For a
+ * boundary that is the first message it says whether messages were written before it (`earlier`,
+ * FB-113: whatever its logical parent) or none were (`missing`: what came before the compaction
+ * is not there). Returns the same array when nothing changed.
  */
 export function markBoundaries(
   messages: readonly unknown[],
   text: string | null,
-): { messages: readonly unknown[]; earlier: boolean } {
+): { messages: readonly unknown[]; earlier: boolean; missing: boolean } {
   const anonymous = (message: unknown): boolean =>
     isObject(message) && message.type === "system" && message.subtype === undefined;
-  if (text === null || !messages.some(anonymous)) return { messages, earlier: false };
+  if (text === null || !messages.some(anonymous)) {
+    return { messages, earlier: false, missing: false };
+  }
   let changed = false;
   let earlier = false;
+  let missing = false;
   const out = messages.map((message, index) => {
     if (!isObject(message) || !anonymous(message)) return message;
     const uuid = uuidOf(message);
@@ -146,12 +227,12 @@ export function markBoundaries(
     if (row?.subtype !== "compact_boundary") return message;
     changed = true;
     if (index === 0) {
-      const logical = logicalParentOf(row);
-      earlier = logical !== null && hasRow(text, logical);
+      earlier = conversationBefore(text, rowStart(text, uuid as string));
+      missing = !earlier;
     }
     return { ...message, subtype: "compact_boundary" };
   });
-  return { messages: changed ? out : messages, earlier };
+  return { messages: changed ? out : messages, earlier, missing };
 }
 
 function parseRows(text: string): Json[] {
@@ -207,13 +288,15 @@ export type StitchScope = "recent" | "all";
  * boundary (FB-93; the boundary row itself, first of its segment, is the divider; messages the
  * SDK already returned after it, `preservedSegment`, are not repeated). Returns `first` itself
  * when the chain is intact, nothing can be checked, or (scope `recent`) the part before the last
- * compaction is all that is missing.
+ * compaction is all that is missing. FB-113: `report.lost` is set when a part that should be
+ * there could not be read.
  */
 export async function stitchOrphans(
   first: readonly unknown[],
   text: string | null,
   readSegment: ReadSegment,
   scope: StitchScope = "recent",
+  report: { lost?: boolean } = {},
 ): Promise<readonly unknown[]> {
   const head = uuidOf(first[0]);
   if (head === null || text === null) return first;
@@ -222,11 +305,8 @@ export async function stitchOrphans(
     const parent = quick.parentUuid;
     if (typeof parent === "string") {
       if (hasRow(text, parent)) return first;
-    } else if (scope === "recent") {
+    } else if (scope === "recent" || !isBoundary(quick)) {
       return first;
-    } else {
-      const logical = logicalParentOf(quick);
-      if (logical === null || !hasRow(text, logical)) return first;
     }
   }
 
@@ -246,7 +326,7 @@ export async function stitchOrphans(
     const uuid = uuidOf(message);
     if (uuid !== null) seen.add(uuid);
   }
-  for (let n = 0; n < MAX_SEGMENTS; n += 1) {
+  for (let n = 0; n <= MAX_SEGMENTS; n += 1) {
     const uuid = uuidOf(segment[0]);
     const at = uuid === null ? undefined : index.get(uuid);
     if (uuid === null || at === undefined) break;
@@ -263,14 +343,26 @@ export async function stitchOrphans(
         session_id: (segment[0] as Json).session_id,
         parent_tool_use_id: null,
       };
-    } else {
-      const logical = scope === "all" ? logicalParentOf(row) : null;
-      if (logical === null || !index.has(logical)) break;
+    } else if (scope !== "all" || !isBoundary(row)) {
+      break;
+    } else if (!rows.slice(0, at).some((r) => r.type === "user" || r.type === "assistant")) {
+      // Nothing was written before this boundary: `markBoundaries` says so.
+      break;
+    }
+    if (n === MAX_SEGMENTS) {
+      report.lost = true;
+      break;
     }
     let earlier: readonly unknown[];
     try {
       earlier = await readSegment(storeOf(rows.slice(0, at)));
     } catch {
+      report.lost = true;
+      break;
+    }
+    if (earlier.length === 0) {
+      // In scope `recent` the rows before the last compaction were not looked at.
+      if (!(from > 0 && conversationBefore(text, from))) report.lost = true;
       break;
     }
     const fresh = earlier.filter((message) => {

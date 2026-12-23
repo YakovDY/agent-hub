@@ -202,6 +202,11 @@ export const Session = z.object({
    * `GET /api/v1/sessions/{id}/context`.
    */
   context: SessionContext.nullable().optional(),
+  /**
+   * FB-113: when the conversation was first started, unchanged by a resume (`startedAt` is the
+   * current run's). Null or absent: not known.
+   */
+  createdAt: Time.nullable().optional(),
 });
 export type Session = z.infer<typeof Session>;
 

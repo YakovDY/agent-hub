@@ -521,6 +521,7 @@ describe("hub agents outlive the core (spawned core, real host, fake CLI)", {
       store.exec("DROP INDEX projects_owner_remote");
       store.exec("ALTER TABLE projects DROP COLUMN owner");
       store.exec("ALTER TABLE projects DROP COLUMN remote_id");
+      store.exec("ALTER TABLE sessions DROP COLUMN created_at");
       store.exec("PRAGMA user_version = 24");
     } finally {
       store.close();
@@ -581,7 +582,7 @@ describe("hub agents outlive the core (spawned core, real host, fake CLI)", {
     });
     const db = new DatabaseSync(join(home, "hub.db"), { readOnly: true });
     try {
-      expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 31 });
+      expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 32 });
       const removed = db
         .prepare("SELECT removed_at FROM sessions WHERE session_id = ?")
         .get(idling) as { removed_at: number | null };

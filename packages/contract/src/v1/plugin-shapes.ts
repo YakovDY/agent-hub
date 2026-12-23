@@ -37,6 +37,8 @@ export interface SessionRecord {
   removedAt: number | null;
   firstSeenAt: number;
   startedAt: number | null;
+  /** FB-113: when the conversation was first started; null or absent: not known. */
+  createdAt?: number | null;
   lastActivityAt: number;
   lastHookAt: number | null;
   /** AD-58 mark (`turn_error`, open enum) or null; `alertAt` set with it. */

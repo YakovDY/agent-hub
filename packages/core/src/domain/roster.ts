@@ -157,6 +157,8 @@ export interface ProviderUpsert {
   holder?: Holder;
   endReason?: EndReason | null;
   startedAt?: number | null;
+  /** FB-113: the conversation's first start; the first value stays. */
+  createdAt?: number | null;
   /** P4b-1: fact time; replaces the receive time for the derived times. */
   at?: number;
   /** P4b-1: explicit times win over the derived ones. */
@@ -933,6 +935,7 @@ export class Roster {
     if (data.holder !== undefined) record.holder = data.holder;
     if (data.endReason !== undefined) record.endReason = data.endReason;
     if (data.startedAt !== undefined) record.startedAt = data.startedAt;
+    if (data.createdAt != null && record.createdAt == null) record.createdAt = data.createdAt;
     if (data.alert !== undefined) record.alert = data.alert;
     if (data.alertAt !== undefined) record.alertAt = data.alertAt;
     if (data.kind !== undefined) record.kind = data.kind;

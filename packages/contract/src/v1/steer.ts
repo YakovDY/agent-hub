@@ -43,6 +43,15 @@ export type ConversationItemKind = z.infer<typeof ConversationItemKind>;
 export const ConversationOrigin = z.enum(["hub", "elsewhere", "agent"]);
 export type ConversationOrigin = z.infer<typeof ConversationOrigin>;
 
+/**
+ * FB-113, `user_text` only: what wrote the text. `person`: somebody typed it, in the hub or a
+ * terminal (slash commands and `!` commands included); `system`: text the agent program or the
+ * hub injected (notifications, reminders, the summary after a compaction, the session guard, the
+ * hub's status asks); `agent`: another agent wrote it.
+ */
+export const ConversationAuthor = z.enum(["person", "system", "agent"]);
+export type ConversationAuthor = z.infer<typeof ConversationAuthor>;
+
 export const SubagentStatus = z.enum(["running", "done", "failed"]);
 export type SubagentStatus = z.infer<typeof SubagentStatus>;
 
@@ -169,6 +178,11 @@ export const ConversationItem = z.object({
   cut: z.boolean(),
   /** `user_text` only. */
   origin: ConversationOrigin.nullable().optional(),
+  /**
+   * `user_text` only (FB-113). Null: the provider cannot tell; absent: it does not say (an older
+   * hub or plugin). Neither means a person.
+   */
+  author: ConversationAuthor.nullable().optional(),
   /** `user_text`, `assistant_text`, `system_notice`. */
   text: z.string().optional(),
   /**
@@ -269,8 +283,17 @@ export const ConversationPage = z.object({
    * own name first), null when none is known. Absent from a plugin's own pages.
    */
   session: z.object({ projectId: z.string(), title: z.string().nullable() }).optional(),
-  /** Some item on this page was cut to the item limits. */
+  /**
+   * Some item on this page was cut to the size limits (that item has `cut: true`), and nothing
+   * else: it says nothing about missing history, which is `olderCursor` and `historyStartsAt`.
+   */
   truncated: z.boolean(),
+  /**
+   * FB-113: earlier history of the conversation is known to be missing and cannot be read; the
+   * oldest readable item is from this time. Sent only on the page that reaches that item
+   * (`olderCursor` null). Absent: the conversation is complete, or nothing is known about it.
+   */
+  historyStartsAt: Time.optional(),
   /**
    * Provider v2 `conversation.page{after}` and API v1 `?after=` (FB-83) only: the `after` item is gone (compaction,
    * rewrite) or more arrived than one page carries, so `items` is the newest page, not the

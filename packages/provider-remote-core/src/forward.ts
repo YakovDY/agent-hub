@@ -135,6 +135,7 @@ function upsertOf(sessionId: string, session: Session, link: RemoteLink): Upsert
     holder: session.holder,
     endReason: session.endReason,
     startedAt: session.startedAt,
+    ...(session.createdAt ? { createdAt: session.createdAt } : {}),
     stateSince: session.stateSince,
     activitySince: session.activity.since,
     lastActivityAt: session.lastActivityAt,

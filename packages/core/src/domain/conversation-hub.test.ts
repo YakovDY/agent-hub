@@ -19,7 +19,7 @@ import {
   FakeConversationSdk,
   userMessage,
 } from "../../test/support/transcript.ts";
-import { type LocatedSession, SessionNotFound } from "./conversation.ts";
+import { type LocatedSession, SessionNotFound, TranscriptMissing } from "./conversation.ts";
 import {
   ConversationHub,
   type ConversationHubOptions,
@@ -266,6 +266,34 @@ describe("conversation hub", () => {
     hub.changed("wide");
     await advance(300);
     expect(wide.conversation().at(-1)?.reset).toBe(true);
+  });
+
+  it("refuses a subscription once a read finds no transcript at all (FB-113)", async () => {
+    let reads = 0;
+    hub = makeHub({
+      service: {
+        locate: async (sessionId: string) => ({
+          sessionId,
+          projectId: "prj_1",
+          dir: DIR,
+          live: false,
+        }),
+        pageAfter: async () => {
+          reads += 1;
+          throw new TranscriptMissing();
+        },
+      },
+    });
+    const client = new Recorder();
+    await hub.subscribe("gone", client, null);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(client.frames.at(-1)).toEqual({
+      op: "subscription",
+      sessionId: "gone",
+      status: "refused",
+      reason: "transcript_missing",
+    });
+    expect(reads).toBe(1);
   });
 
   it("chunks items by serialized size, one item at least per frame", () => {

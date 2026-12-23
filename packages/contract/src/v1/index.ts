@@ -222,6 +222,7 @@ import {
 import { Snapshot } from "./snapshot.ts";
 import {
   ConversationAttachment,
+  ConversationAuthor,
   ConversationFrame,
   ConversationItem,
   ConversationItemKind,
@@ -397,7 +398,12 @@ export {
   UpdatesRollbackAccepted,
 } from "./commands.ts";
 export { CommandId, DeviceId, Time, toTime } from "./common.ts";
-export { COMPACTION_SUMMARY_PREFIX, INJECTED_TAGS, injectedTag } from "./conversation-text.ts";
+export {
+  COMPACTION_SUMMARY_PREFIX,
+  GUARD_MESSAGE_PREFIX,
+  INJECTED_TAGS,
+  injectedTag,
+} from "./conversation-text.ts";
 export {
   AuthChallengeRequest,
   AuthChallengeResponse,
@@ -592,6 +598,7 @@ export {
   CONVERSATION_OUTLINE_LIMITS,
   CONVERSATION_PAGE_LIMIT,
   ConversationAttachment,
+  ConversationAuthor,
   ConversationFrame,
   ConversationItem,
   ConversationItemKind,
@@ -731,6 +738,7 @@ export const v1Schemas = {
   SessionsRestore,
   SessionsRestoreAccepted,
   ConversationItemKind,
+  ConversationAuthor,
   ConversationOrigin,
   SubagentStatus,
   ConversationAttachment,

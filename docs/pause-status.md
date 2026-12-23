@@ -1,5 +1,15 @@
 # Pause status — handover of 2026-12-14 evening (temporary)
 
+**2026-12-23, night: 0.9.0 = FB-113** (the API says who wrote a message, the start of a conversation before a compaction is back, `createdAt`, `transcript_missing`) **and the FB-80 follow-up** (a finished background task leaves a session the hub hosts at once).
+Checked: `npm test` 6121 (one run failed in `auth-e2e.test.ts`, whose file scan met a temporary file that vanished; green alone and in the full rerun), gate 54/54, vitest e2e 42 files / 257. The lost start was checked on a real transcript. Not tried: a real `Monitor` task in the SDK stream, the PC.
+
+To check, about 5 minutes:
+1. A long chat that was compacted: "Раніше" reaches its first message.
+2. An agent launched from the hub that waited for a background command: the slime stops waiting when the command ends.
+3. The PC's hubs (Windows, WSL) need 0.9.0 too: their sessions get the new fields only then.
+
+FB-94 B1 is brought up to 0.9.0 on the branch `fb-94-b1`; it is a release of its own, on the user's word.
+
 **2026-12-23, evening: released 0.8.0 = FB-109** (dates in the chat), **FB-110** (the permission mode switched from the chat) **and FB-112** (an update in WSL never stops a hub it could not start again; a slow Tailscale is not reported as stopped).
 Checked: `npm test` 5952, gate 54/54, vitest e2e 42 files / 257, the rehearsal in Docker (all steps), release smoke on Linux, Windows and Windows under a Cyrillic folder, on macOS on this Mac (GitHub had no free macOS runner), a real Windows update 0.7.0 to 0.8.0. Not tried: a real WSL, a real phone, a live PhpStorm session.
 

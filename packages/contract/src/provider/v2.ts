@@ -123,6 +123,8 @@ export const ProviderErrorCodes = [
   "not_found",
   "session_not_found",
   "transcript_unavailable",
+  /** FB-113: certainly no transcript of a session that is not live. */
+  "transcript_missing",
   "subagent_not_found",
   "not_live",
   "busy",
@@ -725,6 +727,8 @@ export const StoredOwnSession = z.object({
   holder: Holder,
   endReason: EndReason.nullable(),
   startedAt: Time.nullable(),
+  /** FB-113: the stored first start of the conversation; absent: none stored. */
+  createdAt: Time.nullable().optional(),
   lastActivityAt: Time,
   lastTurnEndAt: Time.nullable(),
   alert: z.string().nullable(),
@@ -845,6 +849,11 @@ const SessionUpsert = z.object({
   endReason: EndReason.nullable().optional(),
   warning: z.string().nullable().optional(),
   startedAt: Time.nullable().optional(),
+  /**
+   * FB-113: when the conversation was first started (not the current run), read from the
+   * conversation itself. The first value stays; absent or null: nothing changes.
+   */
+  createdAt: Time.nullable().optional(),
   /** Fact time; replaces the receive time for the core's derived times (P4b-1). */
   at: Time.optional(),
   /** Explicit times win over the ones the core derives from a state or activity change. */

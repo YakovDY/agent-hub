@@ -41,6 +41,7 @@ function setup() {
     roster,
     dead,
     clock,
+    tick: at,
     host(frame: HostSignalFrame, sessionId = S1): Change[] {
       return roster.apply({ kind: "host", sessionId, frame, at: at() });
     },
@@ -115,6 +116,11 @@ function ready(extra: Partial<ReadyFrame> = {}): ReadyFrame {
     ...extra,
   };
 }
+
+const background = (
+  tasks: Array<{ id: string; type: string; passive?: boolean }>,
+  ended: string[] = [],
+): HostSignalFrame => ({ t: "background_tasks", tasks, ended, at: ISO });
 
 const state = (
   s: "working" | "idle" | "waiting",
@@ -622,5 +628,105 @@ describe("roster: rows A2/A3 for host sessions (AD-58)", () => {
     h.host(turn("ended", "error_max_turns", true));
     h.hook("UserPromptSubmit", { prompt_id: "p2" });
     expect(h.wire()).toMatchObject({ alert: null, alertAt: null });
+  });
+});
+
+describe("FB-80 background tasks from the host stream", () => {
+  const bash = (id: string) => ({
+    id,
+    type: "shell" as const,
+    description: `invented ${id}`,
+  });
+  const started = (t: ReturnType<typeof setup>, id: string) =>
+    t.roster.apply({
+      kind: "hook",
+      event: "PostToolUse",
+      meta: { session_id: S1, cwd: "/w/a" } as HookMeta,
+      fields: [],
+      background: { started: bash(id) },
+      pid: CLAUDE_PID,
+      at: t.tick(),
+    });
+  const stopped = (t: ReturnType<typeof setup>, ids: string[]) =>
+    t.roster.apply({
+      kind: "hook",
+      event: "Stop",
+      meta: { session_id: S1, cwd: "/w/a" } as HookMeta,
+      fields: [],
+      background: { snapshot: ids.map(bash) },
+      pid: CLAUDE_PID,
+      at: t.tick(),
+    });
+  const ids = (t: ReturnType<typeof setup>) =>
+    t.roster.wireSession(S1)?.backgroundTasks?.map((item) => item.id) ?? [];
+  const held = () => {
+    const t = setup();
+    t.host(ready({ state: "idle" }));
+    return t;
+  };
+
+  it("drops an ended task at once and leaves the waiting state", () => {
+    const t = held();
+    started(t, "b1");
+    stopped(t, ["b1"]);
+    expect(t.roster.wireSession(S1)?.activity.kind).toBe("waiting_background");
+    const changes = t.host(background([], ["b1"]));
+    expect(sessionEvents(changes)).toHaveLength(1);
+    expect(ids(t)).toEqual([]);
+    expect(t.roster.wireSession(S1)?.activity.kind).toBe("idle");
+  });
+
+  it("does not let a late hook bring an ended task back", () => {
+    const t = held();
+    t.host(background([], ["b1", "b2"]));
+    started(t, "b1");
+    stopped(t, ["b2", "b3"]);
+    expect(ids(t)).toEqual(["b3"]);
+  });
+
+  it("takes the live list, keeps what the hooks know and adds only the agent's own tasks", () => {
+    const t = held();
+    started(t, "b1");
+    t.host(
+      background([
+        { id: "b1", type: "local_bash" },
+        { id: "m1", type: "monitor" },
+        { id: "p1", type: "local_bash", passive: true },
+        { id: "a1", type: "local_agent" },
+      ]),
+    );
+    expect(t.roster.wireSession(S1)?.backgroundTasks).toMatchObject([
+      { id: "b1", kind: "shell", description: "invented b1" },
+      { id: "m1", kind: "monitor", description: "" },
+    ]);
+    // The hook read after the stream gives the description.
+    started(t, "m1");
+    expect(t.roster.wireSession(S1)?.backgroundTasks?.[1]?.description).toBe("invented m1");
+    t.host(background([{ id: "m1", type: "monitor" }], ["b1"]));
+    expect(ids(t)).toEqual(["m1"]);
+  });
+
+  it("leaves a scheduled wake and a task the stream never named", () => {
+    const t = held();
+    stopped(t, ["other"]);
+    t.roster.apply({
+      kind: "hook",
+      event: "PostToolUse",
+      meta: { session_id: S1, cwd: "/w/a" } as HookMeta,
+      fields: [],
+      background: { started: { id: "w1", type: "wakeup", description: "" } },
+      pid: CLAUDE_PID,
+      at: { wall: T0 + 1000, mono: 11_000 },
+    });
+    t.host(background([], ["b9"]));
+    expect(ids(t)).toEqual(["other", "w1"]);
+  });
+
+  it("is ignored for a session no host holds", () => {
+    const t = setup();
+    t.hook("SessionStart");
+    started(t, "b1");
+    expect(t.host(background([], ["b1"]))).toEqual([]);
+    expect(ids(t)).toEqual(["b1"]);
   });
 });

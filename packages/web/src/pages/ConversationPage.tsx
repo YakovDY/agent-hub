@@ -158,6 +158,12 @@ export function conversationFailureText(error: unknown): string {
         code: error.code,
       });
     }
+    if (error.code === "transcript_missing") {
+      return t("errors.withCode", {
+        text: t("errors.conversation.transcript_missing"),
+        code: error.code,
+      });
+    }
     if (error.code === "transcript_unavailable") {
       return t("errors.withCode", {
         text: t("errors.conversation.transcript_unavailable"),

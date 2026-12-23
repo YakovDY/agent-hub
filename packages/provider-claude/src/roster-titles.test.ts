@@ -91,3 +91,25 @@ describe("title signal", () => {
     expect(h.roster.foldersOf("nope")).toEqual([]);
   });
 });
+
+describe("the conversation's first start (FB-113)", () => {
+  it("is unknown until read, then stays through a resume", () => {
+    const { roster, hook, wire } = setup();
+    hook("SessionStart");
+    expect(wire()?.createdAt).toBeUndefined();
+    const read = (createdAt: number, wall: number) =>
+      roster.apply({
+        kind: "title",
+        sessionId: S1,
+        customTitle: null,
+        createdAt,
+        at: { wall, mono: wall },
+      });
+    read(T0 - 86_400_000, T0 + 1000);
+    const first = new Date(T0 - 86_400_000).toISOString();
+    expect(wire()?.createdAt).toBe(first);
+    hook("SessionStart");
+    read(T0, T0 + 2000);
+    expect(wire()?.createdAt).toBe(first);
+  });
+});

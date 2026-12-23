@@ -1201,9 +1201,10 @@
             }
           },
           "404": {
-            "description": "Error: session_not_found.",
+            "description": "Error: session_not_found, transcript_missing.",
             "x-error-codes": [
-              "session_not_found"
+              "session_not_found",
+              "transcript_missing"
             ],
             "content": {
               "application/json": {
@@ -1368,9 +1369,10 @@
             }
           },
           "404": {
-            "description": "Error: session_not_found.",
+            "description": "Error: session_not_found, transcript_missing.",
             "x-error-codes": [
-              "session_not_found"
+              "session_not_found",
+              "transcript_missing"
             ],
             "content": {
               "application/json": {
@@ -15008,6 +15010,17 @@
               }
             ],
             "description": "How full the context window is."
+          },
+          "createdAt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the conversation was first started; a resume does not change it (`startedAt` is the current run). Null or absent: not known."
           }
         },
         "required": [
@@ -15447,6 +15460,14 @@
           "unrecognized"
         ]
       },
+      "ConversationAuthor": {
+        "type": "string",
+        "enum": [
+          "person",
+          "system",
+          "agent"
+        ]
+      },
       "ConversationOrigin": {
         "type": "string",
         "enum": [
@@ -15545,6 +15566,17 @@
                 "type": "null"
               }
             ]
+          },
+          "author": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConversationAuthor"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`user_text` only: `person`, `system` (injected by the agent program or the hub) or `agent`. Null: cannot be told; absent: not said (an older hub or plugin). Neither means a person."
           },
           "text": {
             "type": "string",
@@ -19706,7 +19738,12 @@
             "description": "The session's project and title, also when it is not on the list."
           },
           "truncated": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Only this: some item on the page was cut to the size limits (that item has `cut: true`). Unrelated to missing history: see `olderCursor` and `historyStartsAt`."
+          },
+          "historyStartsAt": {
+            "$ref": "#/components/schemas/Time",
+            "description": "Earlier history is known to be missing and cannot be read; the oldest readable item is from this time. Only on the page that reaches it. Absent: complete, or not known."
           },
           "reset": {
             "type": "boolean",
@@ -22386,6 +22423,7 @@
     "subagent_not_found",
     "title_invalid",
     "token_expired",
+    "transcript_missing",
     "transcript_unavailable",
     "transfer_interrupted",
     "unauthenticated",

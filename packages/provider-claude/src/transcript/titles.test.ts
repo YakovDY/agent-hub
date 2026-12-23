@@ -17,6 +17,16 @@ describe("readSessionTitles", () => {
     expect(JSON.stringify(titles)).not.toContain("SECRET");
   });
 
+  it("passes on the transcript's first timestamp, and only a real one (FB-113)", async () => {
+    expect(await readSessionTitles("s", "/w", async () => ({ createdAt: 1000 }))).toEqual({
+      customTitle: null,
+      createdAt: 1000,
+    });
+    expect(await readSessionTitles("s", "/w", async () => ({ createdAt: Number.NaN }))).toEqual({
+      customTitle: null,
+    });
+  });
+
   it("undefined → null; empty strings → null; a relative dir throws", async () => {
     expect(await readSessionTitles("s", "/w", async () => undefined)).toBeNull();
     expect(

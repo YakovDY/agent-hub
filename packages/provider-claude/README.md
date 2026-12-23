@@ -18,6 +18,8 @@ The Claude Code plugin. It finds Claude Code sessions, reads conversations, and 
 
 **This is not the best example for your own plugin.** It is part of the hub, runs inside the core and still uses a few inner parts that others cannot use. Moving them out is planned. Take the [tutorial plugin](../../examples/provider-tutorial/README.md) instead.
 
+The background work of a session (monitors, background commands, scheduled wakes) comes from the hooks. For a session the hub hosts, the host's `background_tasks` frame also drops an ended task at once, and a late hook does not bring it back.
+
 ```sh
 npx vitest run --project @agent-hub/provider-claude
 npm run agent:drift        # what changed in Claude Code since the last tested version
