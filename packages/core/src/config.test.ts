@@ -190,6 +190,23 @@ describe("watchdog config (E04 req 8)", () => {
     expect(loaded.unknownKeys).toEqual([]);
   });
 
+  it("FB-94: a second entry that claims Claude's id does not drop Claude's lifted keys", () => {
+    const plugin = mkdtempSync(join(tmpdir(), "agent-hub-config-"));
+    writeFileSync(join(plugin, "package.json"), JSON.stringify({ agentHub: { id: "claude" } }));
+    writeFileSync(join(plugin, "index.mjs"), "");
+    const { config } = parseConfig(
+      {
+        configVersion: 2,
+        providers: ["@agent-hub/provider-claude", join(plugin, "index.mjs")],
+        hookPort: 47901,
+        providerOptions: { claude: { maxHosts: 2 } },
+      },
+      0,
+    );
+    rmSync(plugin, { recursive: true, force: true });
+    expect(config.providerOptions.claude).toEqual({ hookPort: 47901, maxHosts: 2 });
+  });
+
   it("FB-94: with Claude not connected, its top-level keys are unknown and lifted nowhere", () => {
     const loaded = parseConfig(
       { configVersion: 2, providers: ["/abs/x.mjs"], hookPort: 1, swttch: { enabled: false } },

@@ -31,6 +31,7 @@ import { createTempHome, fakeIo, type TempHome, testContext } from "./install-su
 const gated = posixOnly("launchctl stub and shell stubs");
 const posix = posixOnly("Unix sockets and signals");
 
+const CLAUDE = "@agent-hub/provider-claude";
 const TOKEN = "t".repeat(43);
 const ROOT = "/w/proj-a";
 const A = "0b5f6c2e-1111-4111-8111-111111111111";
@@ -299,6 +300,44 @@ gated.describe("agent-hub uninstall and live hub agents", { timeout: 30_000 }, (
     expect(text).toContain(`${A} pid ${a.pid} ${ROOT}: stopped`);
     expect(existsSync(stateDir)).toBe(false);
   });
+
+  it.each([
+    ["no manifest", null, {}],
+    ["a manifest that names no setup", [], { configVersion: 2, providers: [CLAUDE] }],
+    ["Claude taken out of `providers`", [], { configVersion: 2, providers: [] }],
+  ])(
+    "Claude's setup cannot be loaded (%s): the agents are unknown, never none, and nothing is removed",
+    async (_what, setups, config) => {
+      writeFileSync(join(stateDir, "config.json"), `${JSON.stringify(config)}\n`);
+      if (setups !== null) {
+        writeFileSync(
+          join(stateDir, "install-manifest.json"),
+          JSON.stringify({
+            version: "0.5.0",
+            installedAt: "2026-12-22T10:00:00.000Z",
+            label: "x",
+            plistPath: join(t.root, "x.plist"),
+            setups,
+          }),
+        );
+      }
+      const a = await fake(A, "obey");
+      const before = readdirSync(stateDir).sort();
+      ctx = {
+        ...ctx,
+        setupLoader: async () => {
+          throw new Error("unbuilt");
+        },
+      };
+      const { code, text } = await cli(["uninstall", "--yes", "--stop-hosts"]);
+      expect(code, text).toBe(1);
+      expect(text).toContain(`Hub agents: unknown for ${CLAUDE}`);
+      expect(text).not.toContain("none running");
+      expect(text).not.toContain("agent-hub is uninstalled.");
+      expect(alive(a.pid)).toBe(true);
+      expect(readdirSync(stateDir).sort()).toEqual(before);
+    },
+  );
 
   it("with no live host: nothing about hosts is kept", async () => {
     await staleSocket(join(hostsDir, `${C}.sock`));

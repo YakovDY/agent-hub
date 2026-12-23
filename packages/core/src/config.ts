@@ -182,7 +182,8 @@ function effectiveProviders(
     if (id === null) continue;
     const top: Record<string, unknown> = {};
     for (const key of keys) if (Object.hasOwn(raw, key)) top[key] = raw[key];
-    const merged = { ...top, ...(file.providerOptions[id] ?? {}) };
+    // Over what an earlier entry of the same id lifted, never instead of it.
+    const merged = { ...top, ...(providerOptions[id] ?? {}) };
     if (Object.keys(merged).length > 0) providerOptions[id] = merged;
   }
   return { providers, providerOptions, lifted: names };

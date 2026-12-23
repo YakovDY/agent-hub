@@ -2140,3 +2140,8 @@ Windows' `tar.exe` (libarchive) failed on the one non-ASCII name in the win32 zi
 - Claude's 21 settings live in `packages/provider-claude/src/options.ts` (schema, defaults, port offset, `defaultClaudeBin`). The core lifts the keys each connected package names in `legacyConfigKeys` into `providerOptions.<id>` in both config forms, a written `providerOptions` value first; a key of the core's own schema is never lifted.
 - A wrong value is found in the plugin's `prepare` (`bad_options {key}`), so after the store is opened and migrated, no longer before. The core still exits 1 with `config_invalid` and the key where the user wrote it.
 - Two values differ from the old parser: without `configVersion: 2`, `providerOptions.claude` now applies to these keys too (before, only the gateway's timeouts read it), and a wrong value there stops the core; a `providerOptions` port that the offset takes past 65535 is named with its full path.
+
+## 2026-12-23: FB-94 A3, the session host belongs to Claude's plugin
+
+- The host protocol moved unchanged from `@agent-hub/contract/host` to `@agent-hub/session-host/protocol`. The package keeps its name and folder; hosts started by an older release stay linkable.
+- Finding and stopping hosts at `uninstall` moved from the CLI into the setup module (`runningAgents`, `stopAgents`). When the setup of a default plugin cannot be loaded, `uninstall` says the running agents are unknown and keeps the state dir and the bundle, also when the install manifest does not name that plugin.

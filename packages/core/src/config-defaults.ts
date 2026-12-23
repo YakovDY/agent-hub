@@ -48,7 +48,7 @@ export const REMOTE_PACKAGE = "@agent-hub/provider-remote-core";
  * FB-49 P6 (AD-117): `agent-hub install` writes the explicit form. A config without
  * `configVersion: 2` gets `configVersion: 2` and `providers` = the default packages first, then
  * the entries it already lists. Every other key stays where it is (the legacy keys keep working
- * at the top level; the core lowers `providerOptions.<id>` onto them). A config that is already
+ * at the top level; the core lifts them under `providerOptions.<id>`). A config that is already
  * version 2 is returned unchanged (`changed: false`).
  */
 export function explicitProviderConfig(
@@ -64,8 +64,8 @@ export function explicitProviderConfig(
   }
   const listed = Array.isArray(raw.providers) ? (raw.providers as string[]) : [];
   const providers = [...new Set([...defaults.map((item) => item.specifier), ...listed])];
-  // In version 2 the top-level keys are no longer lifted, so the gateway (timeouts) reads them
-  // from `providerOptions.<id>`: copy them there, the top-level copies keep working.
+  // An older core (a rollback) reads the gateway's timeouts of a version 2 config from
+  // `providerOptions.<id>` only: copy the keys there, the top-level copies keep working.
   const options =
     typeof raw.providerOptions === "object" && raw.providerOptions !== null
       ? (raw.providerOptions as Record<string, unknown>)
