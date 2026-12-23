@@ -13,9 +13,7 @@ The run of 2026-12-22 evening to 2026-12-23 07:00 built everything open in the b
 **3. On the Mac, about 5 minutes:** Історія and old conversations (they now go the way every plugin's do), "Ви" marks on your messages, launching, continuing, a permission. `agent-hub doctor`: no failures. One's own interface: `agent-hub interface create ~/my-interface`, then `agent-hub interface try ~/my-interface/site` (nothing of the daily hub changes); the interface that another agent built from the kit is in `~/Library/Logs/agent-hub-overnight/kit-trial/`.
 
 **4. Decisions only the user can make:**
-- How to open the repository. Recommended: a **new** public repository from the cleaned copy, the present one renamed and kept private, because GitHub keeps serving old commits by their hash after a force push.
-- The licence. Recommended: MIT (short, usual) or Apache 2.0 (adds a patent clause). Without one nobody may reuse the code, the start kit included.
-- The e-mail in the commits. Recommended: GitHub's noreply address.
+- Decided 2026-12-23: Apache License 2.0; GitHub's noreply address in the commits; a new repository `agent-hub` with the cleaned history, the old one kept private as `agent-hub-private` (`docs/decisions.md`).
 - Smaller, with the recommendation: private vulnerability reports on GitHub (yes, when opening); removal of the old releases that carry the Agent SDK (yes, once all computers are updated); the full name in the README's credits (as it is now); npm packages for the client library (not now); an English interface before opening (the pages are Ukrainian only); publishing `_bmad-output/analysis-e2e-scaling/`, the usage figures of `spikes/p8-probe` and the fb-76 charts (harmless, but the user's own numbers); the interface from the trial as a second example (yes).
 - May B1 of FB-94 go into the daily hub (as 0.7.0)? Recommended: after one or two days on 0.6.2. Then two days with it before B2 (permission requests).
 

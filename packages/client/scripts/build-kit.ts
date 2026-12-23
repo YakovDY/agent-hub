@@ -150,6 +150,7 @@ export async function buildKit(version: string, out: string): Promise<void> {
         name: "@agent-hub/client",
         version,
         private: true,
+        license: "Apache-2.0",
         type: "module",
         exports: {
           ".": { types: "./types/client/index.d.ts", default: "./hub-client.js" },
@@ -177,6 +178,9 @@ export async function buildKit(version: string, out: string): Promise<void> {
   const text = licences([...new Set([...packages, zod])]);
   writeFileSync(join(out, "LICENSES.txt"), text);
   writeFileSync(join(client, "LICENSES.txt"), text);
+  // The kit's own licence: the example and the library are the hub's code.
+  copyFileSync(join(REPO, "LICENSE"), join(out, "LICENSE"));
+  copyFileSync(join(REPO, "LICENSE"), join(client, "LICENSE"));
 
   const findings = scanDist(site);
   if (findings.length > 0) {

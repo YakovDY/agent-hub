@@ -97,6 +97,8 @@ describe("stageVersion", () => {
     expect(text).toContain("MIT text");
     expect(text).toContain("@s/pkg 2.0.0");
     expect(text).toContain("Node licence");
+    expect(text).not.toContain("@agent-hub/");
+    expect(readFileSync(join(out, "LICENSE"), "utf8")).toBe("the hub's licence");
   });
   it("leaves the Agent SDK out, keeps its peers and says where it comes from", () => {
     expect(rel.filter((r) => r.includes("claude-agent-sdk"))).toEqual([]);

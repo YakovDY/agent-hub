@@ -44,6 +44,7 @@ const KIT_FILES = [
   "README.md",
   "AGENTS.md",
   "CLAUDE.md",
+  "LICENSE",
   "LICENSES.txt",
   "reference/reference.md",
   "reference/openapi.json",
@@ -202,10 +203,13 @@ export function stageVersion({
     join(out, "bundle.json"),
     `${JSON.stringify({ schema: 1, version, platform, commit, node: node.version, settings, npm: [pin] }, null, 2)}\n`,
   );
+  copyFileSync(join(repo, "LICENSE"), join(out, "LICENSE"));
   writeFileSync(
     join(out, "THIRD-PARTY-LICENSES.txt"),
     licensesText(
-      allLicenses([modules, ...licenseDirs]).filter((p) => !SDK_NAME.test(p.name)),
+      allLicenses([modules, ...licenseDirs]).filter(
+        (p) => !SDK_NAME.test(p.name) && !p.name.startsWith("@agent-hub/"),
+      ),
       node.license,
       node.version,
       [pin],

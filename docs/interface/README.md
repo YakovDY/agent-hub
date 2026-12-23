@@ -696,6 +696,10 @@ The browser's rules do not stop a page with your rights from sending what it rea
 
 The same care is needed for the folder: whoever can write into it, an agent included, acts in the hub with your rights. Do not let an unattended agent work in the folder that is set. Let it work on a copy, look at the change, then copy it over.
 
+## Licence
+
+The example, the library and this guide are under the Apache License 2.0; its text is in the file `LICENSE`. Your interface is yours, open or closed. If you give it to others, pass on that file and the third-party licences in `LICENSES.txt`, and say which of our files you changed.
+
 ## Only another theme or another meadow?
 
 The colours and the meadow of the standard interface are part of its code and have no plug-in point. Changing them means keeping your own copy of the repository.

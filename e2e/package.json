@@ -2,6 +2,7 @@
   "name": "@agent-hub/e2e",
   "version": "0.1.0",
   "private": true,
+  "license": "Apache-2.0",
   "description": "End-to-end harness, fixture recorder and gated harness checks; run from source, never built.",
   "type": "module",
   "dependencies": {

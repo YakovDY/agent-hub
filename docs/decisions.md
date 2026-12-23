@@ -2170,3 +2170,8 @@ Windows' `tar.exe` (libarchive) failed on the one non-ASCII name in the win32 zi
 - The census is asked of the unprefixed provider; the hub fills `projectNames` itself.
 - With Claude switched off the snapshot's `health` stays the default without `remote`, as before. `status`, `doctor` and the health print as before: `packages/cli/test/status-doctor-parity.test.ts`, recorded from the code before this story.
 
+## 2026-12-23: Apache License 2.0 and a repository with a cleaned history
+
+- **Licence (the user's choice):** Apache License 2.0, `LICENSE`, copyright Yakiv Zarechanskyi. It covers the hub, its bundles, the examples and the start kit; the BMad copies keep their MIT licence (`THIRD-PARTY-NOTICES.md`). A release bundle and the start kit carry the text.
+- **Two repositories.** `agent-hub` holds the history rewritten without private data (names of other projects, user names in paths, screenshots of real sessions, the IDE's folder, the author's e-mail replaced with GitHub's noreply address). The first repository stays private as `agent-hub-private`, with the old branches, tags and releases. Reason: after a force push GitHub keeps serving old commits by their hash.
+- **What follows from it.** Commit hashes and release numbers up to 0.6.2 named in older documents belong to the private repository. A bundle records its commit, so the first release of the open repository is built anew: 0.6.3. Nothing of the old history may be pushed to `agent-hub`: work only in a checkout made from it.

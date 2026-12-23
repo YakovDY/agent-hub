@@ -2,6 +2,7 @@
   "name": "@agent-hub/provider-remote-core",
   "version": "0.1.0",
   "private": true,
+  "license": "Apache-2.0",
   "description": "FB-83: another hub shown in this one. First-party, one worker per machine; reads the other core's public API v1.",
   "type": "module",
   "exports": {

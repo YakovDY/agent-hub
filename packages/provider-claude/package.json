@@ -2,6 +2,7 @@
   "name": "@agent-hub/provider-claude",
   "version": "0.1.0",
   "private": true,
+  "license": "Apache-2.0",
   "description": "The Claude Code provider plugin (FB-49): first-party, inline, connected through `providers`.",
   "type": "module",
   "exports": {

@@ -2,6 +2,7 @@
   "name": "@agent-hub/example-provider-tutorial",
   "version": "0.1.0",
   "private": true,
+  "license": "Apache-2.0",
   "description": "The plugins of the step-by-step guide in docs/plugins, with the invented agent they connect.",
   "type": "module",
   "main": "plugin.ts"

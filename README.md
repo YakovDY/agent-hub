@@ -71,8 +71,6 @@ Each project has a colour and a shape. Each session is a creature in that colour
 
 You do not need Node.js: the hub brings its own. Not supported: Macs with an Intel processor, Windows on ARM, Alpine and other systems with musl.
 
-> **Until the first public release is out, the commands below find nothing to download.** Use [From the code](#from-the-code) instead.
-
 ### macOS, Linux, WSL
 
 ```sh
@@ -169,7 +167,7 @@ Checked on 22 December 2026 on each project's own page. These projects change qu
 
 | Project | What it is | Agents | Remote access | Licence |
 |---|---|---|---|---|
-| **agent-hub** | background service and web app | Claude Code; others by plugin | your own private network | none chosen yet |
+| **agent-hub** | background service and web app | Claude Code; others by plugin | your own private network | Apache-2.0 |
 | [Claude Code Remote Control](https://code.claude.com/docs/en/remote-control) | built into Claude Code | Claude Code | through Anthropic; native apps | part of Claude Code |
 | [Claude Code agent view](https://code.claude.com/docs/en/agent-view) | a terminal screen for background sessions | Claude Code | none of its own | part of Claude Code |
 | [Paseo](https://github.com/getpaseo/paseo) | desktop, native mobile, web and CLI | Claude Code, Codex, Copilot, OpenCode, Pi and more | encrypted relay (optional) or direct | Apache-2.0 |
@@ -188,7 +186,7 @@ Checked on 22 December 2026 on each project's own page. These projects change qu
 - **Easy start.** Remote Control needs no installation and no private network.
 - **Autopilot.** Codeman and Agent Deck can resume or direct agents without you. Our hub only shows, asks and passes on.
 - **People.** Paseo, Happy, cmux and CloudCLI each have more than 15 000 stars on GitHub, so also more users, more tests in real life and more help. This project has had one user so far.
-- **Licence and language.** They have a licence and an English interface.
+- **Language.** They have an English interface. Ours is in Ukrainian only.
 
 ### Where agent-hub is different
 
@@ -283,7 +281,7 @@ The tests do not start a real agent. `npm run e2e` does: it uses your Claude acc
 
 Version 0.6. It is young software in daily use by one person, on macOS, Windows and WSL. Expect changes. It follows Claude Code closely, and Claude Code changes often; `agent-hub doctor` says when your version is newer than the last one tested.
 
-**Licence: none has been chosen yet.** Until there is one, you may read the code, but nobody has given you permission to reuse it. The copied BMad development tools in `.claude/skills` and `_bmad` are other people's work under the MIT licence: see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+**Licence: [Apache License 2.0](LICENSE).** You may use, change and share the code, also in your own product, if you keep the licence and say what you changed. The copied BMad development tools in `.claude/skills` and `_bmad` are other people's work under the MIT licence: see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 ## Credits
 

@@ -1,6 +1,6 @@
 # Third-party notices
 
-This repository carries copies of other people's software: the BMad planning and build tools that are used to develop the hub. They are not part of the hub, its release bundle or its web client. They keep their own licence, printed below.
+This repository carries copies of other people's software: the BMad planning and build tools that are used to develop the hub. They are not part of the hub, its release bundle or its web client. They keep their own licence, printed below. The hub itself is under the [Apache License 2.0](LICENSE).
 
 The libraries that the hub is built with are not copied here; npm installs them. A release bundle carries their licence texts in `THIRD-PARTY-LICENSES.txt`.
 

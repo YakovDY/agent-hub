@@ -845,6 +845,8 @@ Order: files first, then a cleaned copy of the history prepared beside the repos
 
 **Done 2026-12-22 (evening):** private data out of the current files (names, session texts, 53 screenshots, the IDE's folder); README with a comparison, CONTRIBUTING, SECURITY, `docs/plugins/` with a tested tutorial plugin, a README in each package and example; `THIRD-PARTY-NOTICES.md` for the BMad copies (MIT).
 
+**Done 2026-12-23:** Apache License 2.0; a new repository with the cleaned history, the old one private (`docs/decisions.md`, 2026-12-23).
+
 **Anthropic's terms, read 2026-12-22** ([Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview), [legal and compliance](https://code.claude.com/docs/en/legal-and-compliance), the SDK's [licence](https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/LICENSE.md)); a reading, not legal advice:
 
 - *The SDK in our archive.* Its licence is "All rights reserved", subject to the Commercial Terms; no page allows or forbids putting the package into someone's archive. Our release bundles carry it. Since 0.5.0 it is left out: the installer and the update fetch the pinned version from npm and check its hash. The older releases that carry it are removed before opening, on the user's word.
