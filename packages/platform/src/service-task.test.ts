@@ -549,6 +549,18 @@ describe("startProblem (FB-112)", () => {
     expect(found.problem?.fix).toContain("/ENABLE");
   });
 
+  it("a disabled task that still runs reports 4: Enabled says it", async () => {
+    const found = await wsl((tool) =>
+      tool === "powershell.exe" ? { stdout: "4 0\r\n" } : undefined,
+    );
+    expect(found.problem?.kind).toBe("disabled");
+    expect(calls(found.calls, "powershell.exe")[0]).toContain("Settings.Enabled");
+    const fine = await wsl((tool) =>
+      tool === "powershell.exe" ? { stdout: "4 1\r\n" } : undefined,
+    );
+    expect(fine.problem).toBeNull();
+  });
+
   const native2 = async (script: Script, env: NodeJS.ProcessEnv = {}) => {
     const rec = native(script);
     const envs: (NodeJS.ProcessEnv | undefined)[] = [];

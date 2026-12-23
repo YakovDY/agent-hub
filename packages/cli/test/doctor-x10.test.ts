@@ -1,3 +1,5 @@
+import { readServiceFacts } from "../src/doctor/sources.ts";
+import { readInstallConfig } from "../src/install/context.ts";
 /**
  * FB-82 X10: doctor and remote access per OS. Every win32 and linux branch runs through injected
  * platform, exec, file and network functions; no `netstat`, `/proc`, `icacls`, `tailscale` or
@@ -663,6 +665,44 @@ describe("FB-112: WSL that cannot call Windows programs", () => {
     }
     expect(blocked).not.toContain("agent-hub install");
     expect(blocked).not.toContain("\n");
+  });
+});
+
+describe("FB-112: a disabled task and a masked unit in doctor", () => {
+  let t: TempHome;
+  beforeEach(() => {
+    t = createTempHome();
+  });
+  afterEach(() => t.cleanup());
+
+  it.each([
+    ["task-scheduler", "win32", "4 0", "schtasks /Change /TN agent-hub-core-x /ENABLE"],
+    ["systemd-user", "linux", "LoadState=masked", "systemctl --user unmask"],
+  ] as const)("%s: the row fails with the exact way out", async (kind, platform, answer, way) => {
+    const service = {
+      platform,
+      release: () => "6.1.0",
+      env: {},
+      run: async () => ({ ok: true, code: "0", stdout: answer, stderr: "" }),
+    };
+    const ctx = testContext(t, 1, { service });
+    const paths = installPaths(ctx);
+    mkdirSync(paths.stateDir, { recursive: true });
+    writeFileSync(
+      paths.manifest,
+      JSON.stringify({
+        version: "1.0.0",
+        installedAt: "2026-12-23T00:00:00.000Z",
+        plistPath: null,
+        label: "agent-hub-core-x",
+        service: { kind, path: join(t.root, "definition") },
+      }),
+    );
+    const facts = await readServiceFacts(ctx, paths, readInstallConfig(ctx, paths));
+    const [row] = serviceChecks(facts, kind);
+    expect(row?.status).toBe("fail");
+    expect(row?.details.join()).toContain(way);
+    expect(row?.details.join()).not.toContain("install --yes");
   });
 });
 

@@ -19,16 +19,10 @@ import { Exit, type Io } from "../io.ts";
 export const UPDATE_RUN_USAGE =
   "Usage: agent-hub update-run --from <version> --to <version> [--rollback] [--accept-settings] | --resume\n";
 
-/** FB-112: an unfinished run that waits, because finishing it now would leave no hub running. */
-export function blockedText(why: string): string {
-  return `An earlier update is not finished (service_unavailable): finishing it would stop the running agent-hub, which could not be started again, so nothing was stopped. ${why} Then run agent-hub update again.`;
-}
-
 /** What a finished run says, in plain words. */
 export function outcomeText(outcome: RunOutcome): string {
   if (outcome.status === "busy") return "Another update is running (update_busy).";
   if (outcome.status === "none") return "No update is waiting to be finished.";
-  if (outcome.status === "blocked") return blockedText(outcome.why);
   if (outcome.status === "refused") {
     return "An earlier update was interrupted and its record is still there (interrupted); run agent-hub update, which finishes it first.";
   }
@@ -39,12 +33,23 @@ export function outcomeText(outcome: RunOutcome): string {
     return `Version ${to} did not work (${outcome.reason}); agent-hub ${from} runs again.${settingsNote(outcome.result)}`;
   }
   if (outcome.reason === "service_unavailable") {
-    const not = kind === "rollback" ? `Going back to ${to}` : `The update to ${to}`;
-    return `${not} was not done (service_unavailable): this computer could not start agent-hub again after stopping it, so agent-hub ${from} was not stopped and keeps running. agent-hub doctor says what is wrong. A service that is not registered: run agent-hub install; a disabled one: enable it; WSL without Windows programs: run wsl --shutdown in PowerShell, open the distro again and run agent-hub restart. Then try again. The details are in logs/update-run.log.`;
+    return unavailableText(outcome.result);
   }
   return outcome.reason === "return"
     ? `The update to ${to} failed and agent-hub ${from} did not come back by itself (return). Point current at versions/${from}, restore backup/hub-update-${from}-to-${to}.db if the schema differs, and run agent-hub restart; the log is logs/update-run.log.${settingsNote(outcome.result)}`
     : `The update to ${to} was not done (${outcome.reason}); agent-hub ${from} keeps running.`;
+}
+
+/** FB-112: nothing was stopped; which version runs, and the service manager's own way out. */
+function unavailableText(result: UpdateResult): string {
+  const { from, to, kind, hint, running } = result;
+  const run = kind === "rollback" ? `Going back to ${to}` : `The update to ${to}`;
+  const stays =
+    running === to
+      ? `agent-hub ${to} runs and was not stopped; agent-hub rollback goes back to ${from}`
+      : `agent-hub ${running ?? from} was not stopped and keeps running`;
+  const way = hint ?? "agent-hub doctor says what is wrong.";
+  return `${run} was not ${running === undefined ? "done" : "finished"} (service_unavailable): this computer could not start agent-hub again after stopping it, so ${stays}. ${way}${running === to ? "" : " Then try again."}`;
 }
 
 /** What is left for the user when the way back could not restore the older settings. */
@@ -104,12 +109,7 @@ export async function updateRunCommand(
     }
     outcome = await runUpdate(deps, options);
   }
-  if (
-    io.isTty ||
-    outcome.status === "busy" ||
-    outcome.status === "refused" ||
-    outcome.status === "blocked"
-  )
+  if (io.isTty || outcome.status === "busy" || outcome.status === "refused")
     io.out(`${outcomeText(outcome)}\n`);
   return outcome.status === "ok" || outcome.status === "none" ? Exit.ok : Exit.error;
 }

@@ -82,7 +82,7 @@ export interface ServiceFacts {
   /** Null when the plist, unit or task file or the program in it could not be read. */
   nodePathExists: boolean | null;
   metaOk: boolean;
-  /** FB-112: why the service tools cannot be used at all; replaces the "not registered" words. */
+  /** FB-112: why the service cannot start the core, with the way out; the row fails with it. */
   blocked?: string;
 }
 
@@ -182,7 +182,12 @@ export function serviceChecks(
   ];
   return [
     checkFrom(agent[0], agent[1], {
-      fails: facts.launchctlPrintOk ? [] : [facts.blocked ?? words.loadedFail],
+      fails:
+        facts.blocked !== undefined
+          ? [facts.blocked]
+          : facts.launchctlPrintOk
+            ? []
+            : [words.loadedFail],
       passes: [words.loadedPass],
     }),
     checkFrom(node[0], node[1], {

@@ -99,13 +99,15 @@ export async function readServiceFacts(
     nodePathExists = null;
   }
   const [printed, meta] = await Promise.all([service.status(), fetchMeta(config.apiPort)]);
-  // FB-112: in WSL an unanswered task may mean that no Windows program runs at all.
-  const problem =
-    service.kind === "wsl-task" && !printed.loaded ? await service.startProblem() : null;
+  // FB-112: a disabled or masked service, or a WSL that runs no Windows program, has its own
+  // way out; `install --yes` is not it. launchd is never asked.
+  const problem = await service.startProblem();
   return {
     launchctlPrintOk: printed.loaded,
     nodePathExists,
     metaOk: meta !== null,
-    ...(problem?.kind === "windows" ? { blocked: `${problem.why}. ${problem.fix}` } : {}),
+    ...(problem?.kind === "windows" || problem?.kind === "disabled"
+      ? { blocked: `${problem.why}. ${problem.fix}` }
+      : {}),
   };
 }

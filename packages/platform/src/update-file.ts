@@ -35,11 +35,6 @@ export interface UpdateRun {
   backup: { path: string; schema: number } | null;
   /** The devices of the older store this run put in place (a rollback); absent before that. */
   restored?: string[];
-  /**
-   * FB-112: why a resumed run stopped nothing: finishing it would stop a core that could not be
-   * started again. The record waits for a later resume.
-   */
-  blocked?: string;
   /** FB-107: this run put an older store back without being able to read the newer one. */
   devicesUnchecked?: true;
 }
@@ -114,6 +109,10 @@ export interface UpdateResult {
    * hub runs, but those entries are the newer version's, and `run` is what to do by hand.
    */
   settings?: { failed: true; run: string } | null;
+  /** FB-112, `service_unavailable`: what the service manager says is wrong, and the way out. */
+  hint?: string;
+  /** FB-112: a killed run was closed with nothing stopped, and this is the version that runs. */
+  running?: string;
   /**
    * FB-107: the run put an older database back and could not read the newer one, so devices
    * removed or limited since that copy may have their access again; the user checks the list.

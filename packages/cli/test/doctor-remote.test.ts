@@ -72,11 +72,14 @@ function exec(s: Scenario): { exec: RemoteExec; calls: string[] } {
 async function checks(
   s: Scenario,
   over: Partial<RemoteInput> = {},
+  /** The arguments of the one call that gets no answer in time. */
+  silent?: string,
 ): Promise<{ byId: Record<string, Check>; calls: string[] }> {
   const e = exec(s);
   const list = await remoteChecks({
     tailscaleBin: "/stub/tailscale",
-    exec: e.exec,
+    exec: async (role, args) =>
+      args.join(" ") === silent ? { code: -1, stdout: "", timedOut: true } : e.exec(role, args),
     apiPort: API,
     hookPort: HOOK,
     corePid: 12345,
@@ -200,6 +203,21 @@ describe("remote doctor checks (matrix)", () => {
     }
     const other = { tailscaleBin: null, remoteOrigin: "https://hub.example.com" };
     expect((await checks({}, other)).byId["remote.tailscale"]?.status).toBe("skip");
+  });
+
+  it("FB-112: a call with no answer in time warns 'try again', not stopped or drift", async () => {
+    for (const [silent, id] of [
+      ["status --json", "remote.tailscale"],
+      ["serve status --json", "remote.serve"],
+      ["funnel status", "remote.funnel"],
+    ] as const) {
+      const { byId } = await checks({}, {}, silent);
+      expect(byId[id]).toMatchObject({
+        status: "warn",
+        details: ["Tailscale did not answer in time; try again"],
+      });
+      expect(Object.values(byId).filter((c) => c?.status === "fail")).toEqual([]);
+    }
   });
 
   it("not running: warn (fail with remoteOrigin set), the rest skip", async () => {

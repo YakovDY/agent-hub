@@ -294,7 +294,8 @@ export async function taskManager(
    * `[int]State` (4 = running; the words of `schtasks` are localised), "none" when it was asked
    * and there is no such task, null when it cannot be told (PowerShell failed).
    */
-  async function taskState(): Promise<number | "none" | null> {
+  async function askTask(): Promise<{ state: number | "none" | null; disabled: boolean }> {
+    const unknown = { state: null, disabled: false };
     // A PowerShell 7 parent's module path breaks the cmdlets of 5.1, as for the access lists.
     const env = Object.fromEntries(
       Object.entries(deps.env).filter(([key]) => key.toLowerCase() !== "psmodulepath"),
@@ -305,16 +306,23 @@ export async function taskManager(
         "-NoProfile",
         "-NonInteractive",
         "-Command",
-        `$t = Get-ScheduledTask -TaskName '${label}' -ErrorAction SilentlyContinue; if ($t) {[int]$t.State} else {'none'}`,
+        // A disabled task that still runs reports 4, so `Enabled` is asked beside the state.
+        `$t = Get-ScheduledTask -TaskName '${label}' -ErrorAction SilentlyContinue; if ($t) {'{0} {1}' -f [int]$t.State,[int]$t.Settings.Enabled} else {'none'}`,
       ],
       { env },
     );
-    if (!result.ok) return null;
+    if (!result.ok) return unknown;
     const text = result.stdout.trim();
-    if (text === "none") return "none";
-    const state = Number.parseInt(text, 10);
-    return Number.isInteger(state) ? state : null;
+    if (text === "none") return { state: "none", disabled: false };
+    const [, state, enabled] = /^(\d+)(?:\s+([01]))?$/.exec(text) ?? [];
+    if (state === undefined) return unknown;
+    return {
+      state: Number(state),
+      disabled: enabled === "0" || Number(state) === DISABLED_STATE,
+    };
   }
+
+  const taskState = async () => (await askTask()).state;
 
   /**
    * FB-112: the positive proof that Windows programs run: `whoami.exe` prints the SID, in ASCII.
@@ -409,12 +417,12 @@ export async function taskManager(
       if (wsl && (!deps.exists(schtasks) || (await windowsRuns()) === "no")) {
         return WINDOWS_NOT_CALLABLE;
       }
-      let state = await taskState();
-      if (state === null) {
+      let task = await askTask();
+      if (task.state === null) {
         await deps.sleep(1000);
-        state = await taskState();
+        task = await askTask();
       }
-      if (state === DISABLED_STATE) {
+      if (task.disabled) {
         return {
           kind: "disabled",
           why: `the service (Task Scheduler task ${label}) is disabled`,
@@ -423,7 +431,7 @@ export async function taskManager(
       }
       // PowerShell also says "none" when the question itself failed, so `schtasks` must agree.
       // Without a recorded label and the SID, the name asked for may not be the task's.
-      if (state !== "none" || (deps.recordedLabel == null && sid === "")) return null;
+      if (task.state !== "none" || (deps.recordedLabel == null && sid === "")) return null;
       if (!exitedWithFailure(await call("/Query", "/TN", label))) return null;
       return {
         kind: "unregistered",
