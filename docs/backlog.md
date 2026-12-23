@@ -945,4 +945,6 @@ From the user: a script of theirs reads the hub's API for a time log, and its fi
 4. **`startedAt` moves when a session is resumed:** it is the start of the present process. To build: an additive `createdAt` on `Session`, as the history item has.
 5. **`transcript_unavailable` for a session with no transcript file.** Seen for a terminal session that lived 14 seconds. Why the file is missing is not known. To build: a reason of its own ("no transcript was written") instead of a general failure.
 
-**Status: waiting for the user's word.** The user's script works around 2 and reports 1; it cannot get the lost part back.
+The user then gave the acceptance rules: `author` is null where it cannot be told; `origin`, `statusAsk`, `peer` and `startedAt` stay as they are; new fields are optional; for 5 the answer differs from a passing failure.
+
+**Status: built 2026-12-23, in 0.9.0; awaiting the user's look.** See `docs/decisions.md` (2026-12-23, FB-113). Known limit: a prompt that a script or a schedule sent carries no mark, so it reads as `person`.
