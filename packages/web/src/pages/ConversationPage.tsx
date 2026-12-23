@@ -71,7 +71,7 @@ import {
 import { DayDivider } from "../components/DayDivider.tsx";
 import { sendFileText } from "../components/file-failure.ts";
 import { headerSource } from "../components/header-source.ts";
-import { ItemTime, TimeTabStopContext } from "../components/ItemTime.tsx";
+import { ItemTime } from "../components/ItemTime.tsx";
 import { MachineStateLine } from "../components/MachineStateLine.tsx";
 import { Markdown } from "../components/Markdown.tsx";
 import { EFFORT_SCALE, glyphBarHeight } from "../components/model-effort-picker-model.ts";
@@ -165,9 +165,9 @@ export function conversationFailureText(error: unknown): string {
   return t("errors.generic");
 }
 
-function time(item: ConversationItem, ownsTooltip = false) {
+function time(item: ConversationItem, tabStop: boolean, ownsTooltip = false) {
   if (item.at === null) return null;
-  return <ItemTime at={item.at} itemId={item.itemId} ownsTooltip={ownsTooltip} />;
+  return <ItemTime at={item.at} tabStop={tabStop} ownsTooltip={ownsTooltip} />;
 }
 
 /** The newest item of the flow that shows a time: it takes the list's one tab stop. */
@@ -212,9 +212,11 @@ function SettingChangeView({
   item,
   setting,
   highlight,
+  tabStop,
 }: {
   item: ConversationItem;
   setting: ConversationSettingChange;
+  tabStop: boolean;
   highlight: { query: string; strong: boolean } | null;
 }) {
   const names = useSettingNames();
@@ -279,7 +281,7 @@ function SettingChangeView({
           )
         )}
       </span>
-      {time(item, true)}
+      {time(item, tabStop, true)}
     </div>
   );
 }
@@ -296,9 +298,12 @@ export function ConversationItemView({
   results,
   questions,
   staleQuestions,
+  tabStop = false,
 }: {
   item: ConversationItem;
   sessionId: string;
+  /** FB-109: this item's time takes the list's one tab stop. */
+  tabStop?: boolean;
   /** `isError` of the held `tool_result` items by `toolUseId` (a link's later status). */
   results?: ReadonlyMap<string, boolean>;
   /** FB-85: how each held question call ended, by `toolUseId`. */
@@ -328,7 +333,7 @@ export function ConversationItemView({
       return (
         <div className="item item-user">
           <div className="item-head">
-            <strong>{userLabel(item.origin ?? undefined)}</strong> {time(item)} {cut}
+            <strong>{userLabel(item.origin ?? undefined)}</strong> {time(item, tabStop)} {cut}
           </div>
           {(item.text ?? "") !== "" && (
             <Markdown text={item.text ?? ""} breaks highlight={highlight} />
@@ -346,7 +351,7 @@ export function ConversationItemView({
             <strong>
               {providerText(provider, "assistant.name") ?? t("conversation.assistant")}
             </strong>{" "}
-            {time(item)} {cut}
+            {time(item, tabStop)} {cut}
           </div>
           <Markdown text={item.text ?? ""} breaks highlight={highlight} />
         </div>
@@ -442,12 +447,17 @@ export function ConversationItemView({
           item={item}
           outcome={item.question ? questions?.get(item.question.toolUseId) : undefined}
           stale={item.question ? staleQuestions?.has(item.question.toolUseId) === true : false}
-          time={time(item)}
+          time={time(item, tabStop)}
         />
       );
     case "setting_change":
       return item.setting ? (
-        <SettingChangeView item={item} setting={item.setting} highlight={highlight} />
+        <SettingChangeView
+          item={item}
+          setting={item.setting}
+          highlight={highlight}
+          tabStop={tabStop}
+        />
       ) : null;
     case "system_notice":
       if (item.notice?.subtype === "compact_boundary") {
@@ -455,7 +465,7 @@ export function ConversationItemView({
         // folded as before.
         return (
           <div className="item item-notice item-divider muted small">
-            <span>{t("conversation.contextCompacted")}</span> {time(item)}
+            <span>{t("conversation.contextCompacted")}</span> {time(item, tabStop)}
           </div>
         );
       }
@@ -584,9 +594,10 @@ export function ConversationItems({
     }
   }
   const groups = groupItems(items);
+  const newest = newestTimed(groups);
   const today = useToday();
   return (
-    <TimeTabStopContext.Provider value={newestTimed(groups)}>
+    <>
       {hasEarlier && (
         <button
           type="button"
@@ -604,6 +615,7 @@ export function ConversationItems({
             {group.type === "item" ? (
               <li data-item-id={group.item.itemId} data-kind={group.item.kind}>
                 <ConversationItemView
+                  tabStop={group.item.itemId === newest}
                   item={group.item}
                   sessionId={sessionId}
                   results={results}
@@ -635,7 +647,7 @@ export function ConversationItems({
           </Fragment>
         ))}
       </ol>
-    </TimeTabStopContext.Provider>
+    </>
   );
 }
 

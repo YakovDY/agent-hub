@@ -1,19 +1,27 @@
 /**
- * FB-109: the time of a conversation item. The full date and time shows in the small tooltip
- * (`has-tip`) on hover, on keyboard focus and, by touch, on a long press.
+ * FB-109: the time of a conversation item. The full date and time shows in a small tooltip on
+ * hover, on keyboard focus and, by touch, on a long press.
  *
- * A long chat must not add a tab stop per message: only the time named by `TimeTabStopContext`
- * (the newest one) is reached with Tab; the arrows, Home and End move between the times.
+ * A long chat must not add a tab stop per message: only the time with `tabStop` (the newest one)
+ * is reached with Tab; after keyboard focus the arrows, Home and End move between the times.
  */
-import { createContext, type KeyboardEvent, useContext, useEffect, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  memo,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { formatFullDateTime, formatTime } from "../i18n/format.ts";
 import { createLongPress } from "./long-press.ts";
-
-/** The item whose time takes the one tab stop of the list. */
-export const TimeTabStopContext = createContext<string | null>(null);
+import { placeTimeTip } from "./time-tip.ts";
 
 /** How long the tooltip of a long press stays. */
 export const PRESS_TIP_MS = 4000;
+
+const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 /** The index the key moves to among `count` times, or null when the key is not ours. */
 export function timeKeyTarget(key: string, index: number, count: number): number | null {
@@ -38,50 +46,102 @@ function moveFocus(event: KeyboardEvent<HTMLElement>) {
   times[target]?.focus();
 }
 
-export function ItemTime({
+/** Puts the shown tooltip inside the chat's scroll area (the window, outside one). */
+function place(time: HTMLElement, tip: HTMLElement) {
+  const scroller = time.closest<HTMLElement>(".conversation-scroll");
+  const root = scroller ?? document.documentElement;
+  const rect = scroller?.getBoundingClientRect() ?? { left: 0, top: 0 };
+  const area = {
+    left: rect.left,
+    top: rect.top,
+    right: rect.left + root.clientWidth,
+    bottom: rect.top + root.clientHeight,
+  };
+  const at = placeTimeTip(time.getBoundingClientRect(), area, {
+    width: tip.offsetWidth,
+    height: tip.offsetHeight,
+  });
+  tip.style.left = `${at.left}px`;
+  tip.style.top = `${at.top}px`;
+}
+
+export const ItemTime = memo(function ItemTime({
   at,
-  itemId,
+  tabStop = false,
   ownsTooltip = false,
 }: {
   at: string;
-  itemId: string;
+  tabStop?: boolean;
   /** Inside an element with a `title` of its own: keep that one off the time. */
   ownsTooltip?: boolean;
 }) {
-  const tabStop = useContext(TimeTabStopContext) === itemId;
-  const [open, setOpen] = useState(false);
-  const [press] = useState(() => createLongPress(() => setOpen(true)));
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [pressed, setPressed] = useState(false);
+  const [press] = useState(() => createLongPress(() => setPressed(true)));
   const touch = useRef(false);
-  const full = formatFullDateTime(at);
+  /** Focus came from the keyboard: only then are the arrows ours, not the scroll area's. */
+  const byKeyboard = useRef(false);
+  const element = useRef<HTMLTimeElement>(null);
+  const tip = useRef<HTMLSpanElement>(null);
+  // Always there for screen readers, so it cannot wait for the tooltip; once per time.
+  const full = useMemo(() => formatFullDateTime(at), [at]);
+  const open = hovered || focused || pressed;
 
   useEffect(() => press.cancel, [press]);
 
-  // The long press's tooltip goes with the next tap, a scroll, or by itself.
+  useIsomorphicLayoutEffect(() => {
+    const time = element.current;
+    if (!open || !time) return;
+    const update = () => {
+      if (tip.current) place(time, tip.current);
+    };
+    update();
+    const scroller = time.closest(".conversation-scroll");
+    scroller?.addEventListener("scroll", update);
+    return () => scroller?.removeEventListener("scroll", update);
+  }, [open]);
+
+  // The long press's tooltip goes with the user's next tap or scroll, or by itself. Not with a
+  // `scroll` event: the chat's own following of new items fires one too.
   useEffect(() => {
-    if (!open) return;
-    const close = () => setOpen(false);
+    if (!pressed) return;
+    const close = () => setPressed(false);
     const timer = setTimeout(close, PRESS_TIP_MS);
-    document.addEventListener("pointerdown", close, true);
-    document.addEventListener("scroll", close, true);
+    const user = ["pointerdown", "wheel", "keydown"];
+    for (const type of user) document.addEventListener(type, close, true);
     return () => {
       clearTimeout(timer);
-      document.removeEventListener("pointerdown", close, true);
-      document.removeEventListener("scroll", close, true);
+      for (const type of user) document.removeEventListener(type, close, true);
     };
-  }, [open]);
+  }, [pressed]);
 
   return (
     <time
+      ref={element}
       dateTime={at}
-      className="item-time has-tip"
-      data-tip={full}
-      data-open={open ? "true" : undefined}
+      className="item-time"
       aria-description={full}
       title={ownsTooltip ? "" : undefined}
       tabIndex={tabStop ? 0 : -1}
-      onKeyDown={moveFocus}
+      onFocus={(event) => {
+        byKeyboard.current = event.currentTarget.matches(":focus-visible");
+        setFocused(byKeyboard.current);
+      }}
+      onBlur={() => {
+        byKeyboard.current = false;
+        setFocused(false);
+      }}
+      onKeyDown={(event) => {
+        if (byKeyboard.current) moveFocus(event);
+      }}
+      onPointerEnter={(event) => {
+        if (event.pointerType === "mouse") setHovered(true);
+      }}
+      onPointerLeave={() => setHovered(false)}
       onPointerDown={(event) => {
         touch.current = event.pointerType !== "mouse";
+        byKeyboard.current = false;
         press.start(event);
       }}
       onPointerMove={(event) => press.move(event)}
@@ -93,6 +153,11 @@ export function ItemTime({
       }}
     >
       {formatTime(at)}
+      {open && (
+        <span ref={tip} className="time-tip" aria-hidden="true">
+          {full}
+        </span>
+      )}
     </time>
   );
-}
+});

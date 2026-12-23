@@ -5,9 +5,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { formatFullDateTime } from "../i18n/format.ts";
 import { ConversationItems } from "../pages/ConversationPage.tsx";
+import { anchorNode, neighbourAnchor } from "./conversation-scroll.ts";
 import { dayLabel } from "./DayDivider.tsx";
 import { timeKeyTarget } from "./ItemTime.tsx";
 import { createLongPress, LONG_PRESS_MS } from "./long-press.ts";
+import { placeTimeTip, TIP_GAP } from "./time-tip.ts";
 
 const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
 
@@ -18,10 +20,10 @@ describe("full date and day labels", () => {
 
   it("names today and yesterday, and shows the year only when it differs", () => {
     expect(dayLabel("2026-12-23", "2026-12-23")).toBe("Сьогодні");
-    expect(dayLabel("2026-12-22", "2026-12-23")).toBe("Учора");
+    expect(dayLabel("2026-12-22", "2026-12-23")).toBe("Вчора");
     expect(dayLabel("2026-12-21", "2026-12-23")).toBe("21 грудня");
     expect(dayLabel("2025-12-21", "2026-12-23")).toBe("21 грудня 2025");
-    expect(dayLabel("2026-12-31", "2027-01-01")).toBe("Учора");
+    expect(dayLabel("2026-12-31", "2027-01-01")).toBe("Вчора");
     expect(dayLabel("2026-12-30", "2027-01-01")).toBe("30 грудня 2026");
   });
 });
@@ -53,16 +55,17 @@ describe("the conversation's times", () => {
 
   it("gives each time its full date as a tooltip and one tab stop, on the newest", () => {
     const times = render().match(/<time [^>]*item-time[^>]*>/g) ?? [];
+    expect(render()).not.toContain("time-tip");
     expect(times).toHaveLength(2);
-    expect(times[0]).toContain('data-tip="22 грудня 2026, 14:05:09"');
+    expect(times[0]).toContain('aria-description="22 грудня 2026, 14:05:09"');
     expect(times[0]).toContain('tabindex="-1"');
-    expect(times[1]).toContain('data-tip="23 грудня 2026, 14:05:09"');
+    expect(times[1]).toContain('aria-description="23 грудня 2026, 14:05:09"');
     expect(times[1]).toContain('tabindex="0"');
   });
 
   it("draws a divider before each day's first item", () => {
     const html = render();
-    const order = ["Учора", 'data-item-id="a"', "Сьогодні", 'data-item-id="b"'].map((text) =>
+    const order = ["Вчора", 'data-item-id="a"', "Сьогодні", 'data-item-id="b"'].map((text) =>
       html.indexOf(text),
     );
     expect(order[0]).toBeGreaterThan(-1);
@@ -111,10 +114,54 @@ describe("long press on the phone", () => {
     expect(fired).not.toHaveBeenCalled();
   });
 
-  it("shows the tooltip when open and leaves the time unselectable by touch", () => {
-    expect(css).toMatch(/\.item-time\.has-tip\[data-open="true"\]::after \{\s*display: block/);
+  it("leaves the time unselectable and the line below it free by touch", () => {
     expect(css).toMatch(/@media \(pointer: coarse\) \{\s*\.item-time \{[^}]*user-select: none/);
     expect(css).toMatch(/\.item-time \{[^}]*-webkit-touch-callout: none/);
+    expect(css).toMatch(/padding: var\(--space-3\) var\(--space-1\) var\(--space-1\);/);
     expect(css).not.toMatch(/\.item-time[^{]*\{[^}]*touch-action: none/);
+  });
+});
+
+describe("tooltip placement", () => {
+  const area = { left: 0, top: 100, right: 360, bottom: 700 };
+  const tip = { width: 180, height: 24 };
+  const time = (left: number, top: number) => ({ left, top, right: left + 30, bottom: top + 16 });
+
+  it("goes above, and below at the top edge", () => {
+    expect(placeTimeTip(time(60, 300), area, tip)).toEqual({ left: 0, top: -24 - TIP_GAP });
+    expect(placeTimeTip(time(60, 108), area, tip)).toEqual({ left: 0, top: 16 + TIP_GAP });
+    expect(placeTimeTip(time(60, 684), area, tip).top).toBeLessThan(0);
+  });
+
+  it("stays inside both sides", () => {
+    expect(placeTimeTip(time(300, 300), area, tip).left).toBe(360 - TIP_GAP - 180 - 300);
+    expect(placeTimeTip(time(0, 300), area, tip).left).toBe(TIP_GAP);
+  });
+});
+
+describe("previous and next with day dividers (FB-109)", () => {
+  const node = (kind: string, offsetTop: number, previousElementSibling: unknown = null) => ({
+    dataset: { kind },
+    offsetTop,
+    previousElementSibling: previousElementSibling as Element | null,
+  });
+
+  it("counts a message that opens a day from its divider", () => {
+    const first = node("user_text", 48, node("day", 12));
+    const second = node("user_text", 448, node("day", 412));
+    expect(anchorNode(node("user_text", 200, node("actions", 160))).offsetTop).toBe(200);
+    const tops = new Map([
+      ["a", (anchorNode(first) as { offsetTop: number }).offsetTop],
+      ["b", (anchorNode(second) as { offsetTop: number }).offsetTop],
+    ]);
+    const ids = ["a", "b"];
+    const view = (scrollTop: number) => ({ scrollTop, height: 300 });
+    // At the very top the first message counts as current: nothing before it, next is the second.
+    expect(neighbourAnchor(ids, tops, view(0), "previous")).toBeNull();
+    expect(neighbourAnchor(ids, tops, view(0), "next")).toBe("b");
+    // Right after a jump to the second (8 px above its divider).
+    expect(neighbourAnchor(ids, tops, view(404), "previous", "b")).toBe("a");
+    expect(neighbourAnchor(ids, tops, view(404), "previous")).toBe("a");
+    expect(neighbourAnchor(ids, tops, view(404), "next")).toBeNull();
   });
 });

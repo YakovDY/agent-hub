@@ -40,17 +40,18 @@ export interface DayedGroup {
  * `groups` are all the loaded visible items (`groupItems` of the whole held list), so a day has
  * one divider however many pages it spans: an older page moves it up. An "Actions" group is
  * never split, and counts for the day of its first item with a time; an item without a time
- * never opens a day.
+ * never opens a day. Only a day later than every one before it opens.
  */
 export function withDays(groups: readonly ItemGroup[]): DayedGroup[] {
-  const opened = new Set<string>();
+  // "2026-12-23" keys compare as dates; times out of order never bring an earlier day back.
+  let newest = "";
   return groups.map((group) => {
     const at =
       group.type === "item" ? group.item.at : group.items.find((item) => item.at !== null)?.at;
     if (at === null || at === undefined) return { group, day: null };
     const day = localDayKey(at);
-    if (opened.has(day)) return { group, day: null };
-    opened.add(day);
+    if (day <= newest) return { group, day: null };
+    newest = day;
     return { group, day };
   });
 }

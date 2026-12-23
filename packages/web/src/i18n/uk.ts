@@ -1083,8 +1083,6 @@ export const messages = {
   "conversation.truncatedNote": "Деякі елементи обрізано.",
   "conversation.reload": "Перезавантажити",
   "conversation.loadEarlier": "Завантажити раніші",
-  "conversation.day.today": "Сьогодні",
-  "conversation.day.yesterday": "Учора",
   "conversation.actions": (p: { n: number }) => `Дії (${p.n})`,
   "errors.steerReason.not_live": "Сесія не працює",
   "errors.steer.cannot": "Хаб не може керувати цією сесією",

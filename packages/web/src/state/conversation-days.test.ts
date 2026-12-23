@@ -3,7 +3,7 @@ import type { ConversationItem } from "@agent-hub/contract";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { localDayKey, nextLocalMidnight, previousDayKey, withDays } from "./conversation-days.ts";
 import { groupItems } from "./conversation-groups.ts";
-import { watchDay } from "./use-today.ts";
+import { DAY_CHECK_MS, watchDay } from "./use-today.ts";
 
 /** A local moment in December 2026 as the wire writes it. */
 function at(day: number, hour = 12, minute = 0): string {
@@ -89,8 +89,11 @@ describe("withDays", () => {
     expect(days([hidden, item("a", at(22))])).toEqual([["a", "2026-12-22"]]);
   });
 
-  it("gives a day one divider even when times are out of order", () => {
-    expect(days([item("a", at(22)), item("b", at(23)), item("c", at(22))])[2]).toEqual(["c", null]);
+  it("opens only a later day when times are out of order", () => {
+    const opened = (dates: number[]) =>
+      days(dates.map((date, i) => item(String(i), at(date)))).map(([, day]) => day);
+    expect(opened([23, 22, 23])).toEqual(["2026-12-23", null, null]);
+    expect(opened([22, 23, 22])).toEqual(["2026-12-22", "2026-12-23", null]);
   });
 });
 
@@ -108,19 +111,20 @@ describe("local days across a clock change", () => {
 
 describe("watchDay", () => {
   function fakePage() {
-    const listeners = new Set<() => void>();
+    const listeners = new Map<string, () => void>();
     return {
       listeners,
       visibilityState: "visible" as DocumentVisibilityState,
-      addEventListener: (_: string, listener: () => void) => listeners.add(listener),
-      removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
+      addEventListener: (type: string, listener: () => void) => listeners.set(type, listener),
+      removeEventListener: (type: string) => listeners.delete(type),
+      emit: (type: string) => listeners.get(type)?.(),
     };
   }
 
   it("rolls over at each local midnight", () => {
     vi.useFakeTimers({ now: new Date(2026, 11, 31, 23, 59) });
     const seen: string[] = [];
-    const stop = watchDay((day) => seen.push(day), fakePage() as never);
+    const stop = watchDay((day) => seen.push(day), fakePage() as never, fakePage() as never);
     vi.advanceTimersByTime(59_000);
     expect(seen).toEqual(["2026-12-31"]);
     vi.advanceTimersByTime(1_000);
@@ -130,18 +134,35 @@ describe("watchDay", () => {
     stop();
   });
 
-  it("checks again when the page becomes visible, and stops cleanly", () => {
+  it("looks again within ten minutes while asleep with the page visible", () => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 22, 12) });
+    const seen: string[] = [];
+    const stop = watchDay((day) => seen.push(day), fakePage() as never, fakePage() as never);
+    vi.setSystemTime(new Date(2026, 11, 24, 8));
+    vi.advanceTimersByTime(DAY_CHECK_MS);
+    expect(seen.at(-1)).toBe("2026-12-24");
+    stop();
+  });
+
+  it("checks on visibility, focus and pageshow, and stops cleanly", () => {
     vi.useFakeTimers({ now: new Date(2026, 11, 22, 12) });
     const page = fakePage();
+    const win = fakePage();
     const seen: string[] = [];
-    const stop = watchDay((day) => seen.push(day), page as never);
+    const stop = watchDay((day) => seen.push(day), page as never, win as never);
     // The computer slept: the clock moved, the timer did not fire.
-    vi.setSystemTime(new Date(2026, 11, 24, 8));
-    for (const listener of page.listeners) listener();
-    expect(seen.at(-1)).toBe("2026-12-24");
+    for (const [day, event] of [
+      [24, "visibilitychange"],
+      [25, "focus"],
+      [26, "pageshow"],
+    ] as const) {
+      vi.setSystemTime(new Date(2026, 11, day, 8));
+      (event === "visibilitychange" ? page : win).emit(event);
+      expect(seen.at(-1)).toBe(`2026-12-${day}`);
+    }
     expect(vi.getTimerCount()).toBe(1);
     stop();
     expect(vi.getTimerCount()).toBe(0);
-    expect(page.listeners.size).toBe(0);
+    expect(page.listeners.size + win.listeners.size).toBe(0);
   });
 });
