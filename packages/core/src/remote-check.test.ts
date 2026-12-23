@@ -1,9 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   checkRemote,
   findTailscaleBin,
+  REMOTE_RETRY_MS,
   RemoteMonitor,
   type TailscaleExec,
+  tailscaleExecFor,
 } from "./remote-check.ts";
 
 const HOST = "desk.tail1234.ts.net";
@@ -143,6 +148,90 @@ describe("RemoteMonitor", () => {
     release();
     await first;
     expect(calls).toBe(1);
+  });
+});
+
+describe("a call with no answer (FB-112)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const SILENT = { code: -1, stdout: "", timedOut: true };
+  function world() {
+    const w = { silent: null as null | "status" | "serve", state: "Running", calls: 0 };
+    const exec: TailscaleExec = async (args) => {
+      const which = args[0] === "status" ? "status" : "serve";
+      if (which === "status") w.calls += 1;
+      if (w.silent === which) return SILENT;
+      return { code: 0, stdout: which === "status" ? status(w.state) : serve() };
+    };
+    const seen: string[] = [];
+    const monitor = new RemoteMonitor({
+      remoteOrigin: ORIGIN,
+      apiPort: () => 47800,
+      pathEnv: "",
+      exec,
+      now: NOW,
+      onChange: (health) => seen.push(`${health.state} ${health.reason} ${health.fix}`),
+    });
+    return { w, seen, monitor };
+  }
+
+  it("keeps the last verdict, looks again soon, and says unreadable only the third time", async () => {
+    vi.useFakeTimers();
+    for (const [silent, fix] of [
+      ["status", "tailscale status"],
+      ["serve", "tailscale serve status"],
+    ] as const) {
+      const { w, seen, monitor } = world();
+      monitor.start();
+      await vi.advanceTimersByTimeAsync(0);
+      w.silent = silent;
+      await monitor.tick();
+      await vi.advanceTimersByTimeAsync(REMOTE_RETRY_MS);
+      expect(seen).toEqual(["ok null null"]);
+      expect(monitor.current?.state).toBe("ok");
+      await vi.advanceTimersByTimeAsync(REMOTE_RETRY_MS);
+      expect(seen).toEqual(["ok null null", `down unreadable ${fix}`]);
+      // After the verdict the pace is the usual one again.
+      const asked = w.calls;
+      await vi.advanceTimersByTimeAsync(REMOTE_RETRY_MS);
+      expect(w.calls).toBe(asked);
+      monitor.stop();
+    }
+  });
+
+  it("an answer in between starts the count again, and a real 'no' counts at once", async () => {
+    vi.useFakeTimers();
+    const { w, seen, monitor } = world();
+    for (const silent of ["status", "status", null, "status", "status"] as const) {
+      w.silent = silent;
+      await monitor.tick();
+    }
+    expect(seen).toEqual(["ok null null"]);
+    w.silent = null;
+    w.state = "Stopped";
+    await monitor.tick();
+    expect(seen).toEqual(["ok null null", "down notRunning tailscale up"]);
+    monitor.stop();
+    await vi.advanceTimersByTimeAsync(10 * REMOTE_RETRY_MS);
+    expect(w.calls).toBe(6);
+  });
+
+  it.skipIf(process.platform === "win32")("a killed program is not a numeric exit", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "ts-"));
+    try {
+      const run = (body: string) => {
+        const bin = join(dir, "tailscale");
+        writeFileSync(bin, `#!/bin/sh\n${body}\n`);
+        chmodSync(bin, 0o755);
+        return tailscaleExecFor(bin)(["status", "--json"]);
+      };
+      expect(await run("kill -KILL $$")).toEqual({ code: -1, stdout: "", timedOut: true });
+      expect(await run("exit 1")).toEqual({ code: 1, stdout: "" });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

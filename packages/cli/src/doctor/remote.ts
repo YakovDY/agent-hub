@@ -311,6 +311,8 @@ export interface RemoteInput {
   projectNames: readonly string[];
   /** The OS the doctor runs on; picks how the core's listeners are read (default macOS). */
   platform?: OsKind;
+  /** The doctor runs in a WSL distro, where the Tailscale of Windows is the one used. */
+  wsl?: boolean;
   /** Linux: reads `/proc` (tests inject a table). */
   procIo?: ProcIo;
   /** The connect probe's network (tests inject addresses and answers). */
@@ -347,9 +349,24 @@ function skipRest(why: string, from: number): Check[] {
   return TAILSCALE_IDS.slice(from).map((id) => skipped(id, why));
 }
 
+function isTailnetOrigin(origin: string | null): boolean {
+  try {
+    return origin !== null && new URL(origin).hostname.toLowerCase().endsWith(".ts.net");
+  } catch {
+    return false;
+  }
+}
+
 async function tailscaleChecks(input: RemoteInput): Promise<Check[]> {
   const id = "remote.tailscale";
   if (input.tailscaleBin === null) {
+    // FB-112: with a Tailscale address configured, a missing CLI is not "not set up".
+    if (isTailnetOrigin(input.remoteOrigin)) {
+      const detail = input.wsl
+        ? "tailscale CLI not found: in WSL the hub uses the Tailscale of Windows, so none has to be installed in this distro; check that Windows has it and that Windows programs can be called from here"
+        : "tailscale CLI not found, but remoteOrigin is set, so other devices cannot reach the hub";
+      return [checkFrom(id, T[id], { warns: [detail] }), ...skipRest("tailscale CLI not found", 1)];
+    }
     const why = "not set up (tailscale CLI not found)";
     return TAILSCALE_IDS.map((rid) => skipped(rid, why));
   }

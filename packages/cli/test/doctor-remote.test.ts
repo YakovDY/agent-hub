@@ -181,13 +181,25 @@ describe("remote doctor checks (matrix)", () => {
   });
 
   it("no CLI: tailscale checks skip with the not-set-up reason, loopback check still runs", async () => {
-    const { byId, calls } = await checks({}, { tailscaleBin: null });
+    const { byId, calls } = await checks({}, { tailscaleBin: null, remoteOrigin: null });
     for (const id of IDS.slice(0, 5)) {
       expect(byId[id]?.status, id).toBe("skip");
       expect(byId[id]?.details).toEqual(["not set up (tailscale CLI not found)"]);
     }
     expect(byId["remote.listen"]?.status).toBe("pass");
     expect(calls).toEqual(["lsof -nP -iTCP -sTCP:LISTEN -a -p 12345"]);
+  });
+
+  it("FB-112: no CLI with a tailnet address warns 'not found'; in WSL it names Windows", async () => {
+    for (const wsl of [false, true]) {
+      const { byId } = await checks({}, { tailscaleBin: null, wsl });
+      expect(byId["remote.tailscale"]?.status).toBe("warn");
+      expect(byId["remote.tailscale"]?.details.join()).toContain("tailscale CLI not found");
+      expect(byId["remote.tailscale"]?.details.join().includes("Tailscale of Windows")).toBe(wsl);
+      for (const id of IDS.slice(1, 5)) expect(byId[id]?.status, id).toBe("skip");
+    }
+    const other = { tailscaleBin: null, remoteOrigin: "https://hub.example.com" };
+    expect((await checks({}, other)).byId["remote.tailscale"]?.status).toBe("skip");
   });
 
   it("not running: warn (fail with remoteOrigin set), the rest skip", async () => {

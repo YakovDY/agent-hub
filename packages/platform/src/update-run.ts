@@ -6,8 +6,8 @@
  * (`update.lock`: pid and start time). Every wait has a limit. All outside work goes through
  * `RunDeps`, so every step and every failure is tested with injected parts.
  *
- * Steps (the record in `update.json` is written before each step's work): prepare (free space,
- * the new folder and its node; a copy of the store passes the new version's `--check-store`),
+ * Steps (the record in `update.json` is written before each step's work): prepare (the service
+ * can start the core again (FB-112), free space, the new folder and its node; a copy of the store passes the new version's `--check-store`),
  * stop (the service manager; the core must really be gone), backup (the store copied),
  * switch (`current`), settings (`install --yes` of the new version, only when accepted), start,
  * watch (the new version answers within 150 s, the same epoch for 60 s, the providers are on;
@@ -15,6 +15,8 @@
  * after the stop is the way back: stop, `current` back, the store copy back when the schema
  * differs, the old settings (a failure there is reported, never stops the rest), start, watch.
  * The way back always reaches the start. The result is written with its reason.
+ * FB-112: a resumed run stops no answering core that could not be started again; it keeps its
+ * record for a later resume.
  */
 import { readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -77,10 +79,16 @@ export interface RunDeps {
   /** The version `current` points to, or null. */
   currentVersion(): string | null;
   /**
-   * Step 1: free space, the new folder valid and its node starts, and the same for `back` (the
-   * version to return to). A code (`space`, `files`, `node`) or null.
+   * Step 1: the service manager can start the core again (FB-112), free space, the new folder
+   * valid and its node starts, and the same for `back` (the version to return to). A code
+   * (`service_unavailable`, `space`, `files`, `node`) or null.
    */
-  prepare(to: string, back: string): Promise<string | null>;
+  prepare(to: string, back: string, acceptSettings: boolean): Promise<string | null>;
+  /**
+   * FB-112: why the core certainly could not be started again, or null. With accepted settings
+   * the run's `install --yes` registers a missing service again, so that is no reason then.
+   */
+  startProblem(acceptSettings: boolean): Promise<string | null>;
   /** `agent-hub install --dry-run` of `version` (the settings step would pass its preflight). */
   dryRun(version: string): Promise<boolean>;
   /** Step 2: the new core opens a copy and migrates it: the schema, or a code (`migration`, …). */
@@ -120,6 +128,8 @@ export type RunOutcome =
   /** A killed run's record is there: only `--resume` continues it. */
   | { status: "refused"; reason: "interrupted" }
   | { status: "none"; reason: null }
+  /** FB-112: a resumed run that stopped nothing and keeps its record; `why` says what to do. */
+  | { status: "blocked"; reason: "service_unavailable"; why: string }
   | { status: "ok" | "rolled_back" | "failed"; reason: string | null; result: UpdateResult };
 
 const lockPath = (stateDir: string): string => join(stateDir, "update.lock");
@@ -221,6 +231,7 @@ class Run {
   private memBackup: { path: string; schema: number } | null = null;
   private memRestored: string[] | null = null;
   private memUnchecked = false;
+  private resumed = false;
 
   private edit(change: (run: UpdateRun) => void): void {
     editUpdateFile(this.deps.stateDir, (file) => {
@@ -258,11 +269,28 @@ class Run {
 
   /** Takes over a record that a killed run left. */
   async adopt(): Promise<void> {
+    this.resumed = true;
     const startTime = await this.deps.startTimeOf(this.deps.pid);
     this.editSoft((run) => {
+      delete run.blocked;
       run.pid = this.deps.pid;
       run.pidStartedAt = startTime;
     });
+  }
+
+  /**
+   * FB-112: asked by a resumed run before the way back stops anything. Null: go on. A core that
+   * is already down is not asked about: there is nothing to keep.
+   */
+  async refuseStop(): Promise<RunOutcome | null> {
+    if (!this.resumed || (await this.deps.meta()) === null) return null;
+    const why = await this.deps.startProblem(this.opts.acceptSettings);
+    if (why === null) return null;
+    this.deps.log(`resume stopped nothing: ${why}`);
+    this.editSoft((run) => {
+      run.blocked = why;
+    });
+    return { status: "blocked", reason: "service_unavailable", why };
   }
 
   step(step: UpdateStep): void {
@@ -500,6 +528,8 @@ function restoreStore(run: Run, deps: RunDeps, copy: string, known: string[] | n
  */
 async function giveBack(deps: RunDeps, run: Run, reason: string): Promise<RunOutcome> {
   const { opts } = run;
+  const refused = await run.refuseStop();
+  if (refused !== null) return refused;
   // A mark from before the way back is of the older copy that a rollback put in place; one that
   // the way back made itself (a killed run, resumed) stays.
   const again = run.returning();
@@ -576,7 +606,7 @@ export async function runUpdate(deps: RunDeps, opts: RunOptions): Promise<RunOut
     await run.begin();
     // 1. Prepare: nothing is changed until the stop, so a problem here only ends the run. The new
     // version's settings step is tried as a dry run first, so that a failing one is found now.
-    const problem = await deps.prepare(opts.to, opts.from);
+    const problem = await deps.prepare(opts.to, opts.from, opts.acceptSettings);
     if (problem !== null) return run.finish("failed", problem);
     if (opts.acceptSettings && !(await deps.dryRun(opts.to)))
       return run.finish("failed", "settings");

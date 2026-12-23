@@ -96,6 +96,7 @@ export function launchdManager(deps: ResolvedDeps): ServiceManager {
     path,
     restartHint: `launchctl kickstart -k ${target}`,
     problem: async () => null,
+    startProblem: async () => null,
     planInstall: (spec) => [
       `LaunchAgent: ${path}`,
       `  label ${LAUNCHD_LABEL}, runs ${spec.nodePath} ${spec.coreMain}`,

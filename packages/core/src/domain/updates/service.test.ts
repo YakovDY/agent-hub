@@ -11,6 +11,7 @@ import {
   AUTO_GAP_MS,
   AUTO_LOOK_MS,
   AUTO_QUIET_MS,
+  AUTO_RETRY_MS,
   CHECK_EVERY_MS,
   FIRST_CHECK_MAX_MS,
   FIRST_CHECK_MIN_MS,
@@ -366,6 +367,19 @@ describe("UpdateService", () => {
         failedVersion: result === "rolled_back" ? "1.1.0" : null,
       });
     }
+  });
+
+  it("FB-112: a resumed run that may not stop the core is resumed once, then shown as failed", async () => {
+    const { service, world, advance } = setup({}, { run: run({ blocked: "no Windows" }) });
+    world.alive = false;
+    service.start();
+    await settle();
+    expect(world.started).toEqual([expect.objectContaining({ resume: true })]);
+    await advance(RUN_START_GRACE_MS + 3 * RUN_POLL_MS);
+    expect(world.started).toHaveLength(1);
+    expect(service.status()).toMatchObject({ state: "failed", reason: "service_unavailable" });
+    await advance(10 * RUN_START_GRACE_MS);
+    expect(world.started).toHaveLength(1);
   });
 
   it("after a start: a live run is installing, a killed one is started again, an old result shows", async () => {
@@ -725,6 +739,31 @@ describe("UpdateService: installing by itself (FB-108)", () => {
     const { world, advance } = await ready({ heldAway: "approval" });
     await advance(DUE);
     expect(world.started).toHaveLength(1);
+  });
+
+  const unavailable = result({ result: "failed", reason: "service_unavailable" });
+
+  it("FB-112: a failure of the computer does not block the version for good", async () => {
+    const { world, advance } = await ready({}, { last: unavailable });
+    await advance(DUE);
+    expect(world.started).toHaveLength(1);
+  });
+
+  it("FB-112: and is tried again only after a pause, not in a loop", async () => {
+    const { service, world, advance } = await ready({}, {});
+    await advance(DUE);
+    expect(world.started).toHaveLength(1);
+    // The run ends having stopped nothing; the next check offers the version again.
+    world.file = { ...world.file, last: { ...unavailable, at: new Date(world.now).toISOString() } };
+    await advance(RUN_START_GRACE_MS + RUN_POLL_MS);
+    await full(service);
+    await advance(3 * DUE);
+    expect(world.started).toHaveLength(1);
+    expect(service.status()).toMatchObject({ state: "ready", autoBlocked: true });
+    await advance(AUTO_RETRY_MS);
+    await full(service);
+    await advance(DUE);
+    expect(world.started).toHaveLength(2);
   });
 
   it("starts nothing by itself over a run that was left behind", async () => {

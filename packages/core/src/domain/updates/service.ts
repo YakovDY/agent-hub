@@ -11,7 +11,8 @@
  *
  * FB-108: with `updates.autoInstall` on, a `ready` version installs itself once `busy()` has had
  * nothing to say for `AUTO_QUIET_MS` (looked every `AUTO_LOOK_MS`). Never a version that changes
- * something outside the hub, one whose last run failed or was returned from, or a rollback.
+ * something outside the hub, one whose last run failed or was returned from (except FB-112,
+ * `service_unavailable`, see `AUTO_RETRY_MS`), or a rollback.
  */
 import {
   ErrorCodes,
@@ -25,7 +26,12 @@ import {
   isNewerVersion,
   type ReleaseManifest,
 } from "@agent-hub/platform/release-manifest";
-import type { UpdateFile, UpdateResult, UpdateRun } from "@agent-hub/platform/update-file";
+import type {
+  UpdateFile,
+  UpdateReason,
+  UpdateResult,
+  UpdateRun,
+} from "@agent-hub/platform/update-file";
 import type { Logger } from "../../log.ts";
 
 /** A failed fetch, unpack or check: `code` is one of `network`, `not_found`, `signature`, `hash`, `space`, `unpack`, … */
@@ -129,6 +135,13 @@ export const AUTO_QUIET_MS = 10 * 60_000;
 /** FB-108: a longer pause between two looks (the computer slept) starts the quiet time again. */
 export const AUTO_GAP_MS = 3 * 60_000;
 const RESTARTS_MAX = 2;
+/**
+ * FB-112: the run found that the hub could not be started again and stopped nothing. The cause is
+ * the computer and not the version, so the version is not held against; to try again and again is
+ * held back by this pause instead.
+ */
+export const AUTO_RETRY_MS = 6 * 3_600_000;
+const NO_RESTART: UpdateReason = "service_unavailable";
 
 const BUSY: readonly UpdateState[] = ["checking", "downloading", "installing"];
 const NO_CHECK: readonly UpdateState[] = ["installing", "waiting", "downloading"];
@@ -154,8 +167,11 @@ export class UpdateService {
   /** Since when every look found the hub free; null: the last one did not, or there was none. */
   private quietSince: number | null = null;
   private lookedAt = 0;
-  /** Versions this process already started by itself: each gets one automatic try. */
-  private readonly autoTried = new Set<string>();
+  /**
+   * Versions this process already started by itself, and when: each gets one automatic try, and
+   * another one after `AUTO_RETRY_MS` when the computer was the reason (FB-112).
+   */
+  private readonly autoTried = new Map<string, number>();
   readonly enabled: boolean;
   private lastPublished = "";
 
@@ -349,7 +365,7 @@ export class UpdateService {
       return Promise.resolve({ ok: true, status: this.status() });
     }
     if (automatic) {
-      this.autoTried.add(request.to);
+      this.autoTried.set(request.to, this.deps.now());
       this.deps.log.info("update_auto_install", { to: request.to });
     }
     return this.launch(request);
@@ -377,11 +393,15 @@ export class UpdateService {
   private autoOffer(): UpdateOffer | null {
     const offer = this.offer;
     if (!this.autoInstall || this.state !== "ready" || offer === null) return null;
-    if (offer.settingsChanged || this.autoTried.has(offer.version)) return null;
+    if (offer.settingsChanged) return null;
     const { run, last } = this.deps.files.read();
     // A run left behind is finished or cleared by hand, never started over by itself.
     if (run !== null) return null;
-    if (last?.kind === "update" && last.result !== "ok" && last.to === offer.version) return null;
+    const lastTry = last?.kind === "update" && last.to === offer.version ? last : null;
+    const computer = lastTry?.result === "failed" && lastTry.reason === NO_RESTART;
+    const tried = this.autoTried.get(offer.version);
+    if (tried !== undefined && !(computer && this.deps.now() - tried >= AUTO_RETRY_MS)) return null;
+    if (lastTry !== null && lastTry.result !== "ok" && !computer) return null;
     if (last?.kind === "rollback" && last.result === "ok" && last.from === offer.version) {
       return null;
     }
@@ -493,6 +513,11 @@ export class UpdateService {
       // Alive, or one was started a moment ago and has not written its own pid yet.
       this.set("installing", null);
       this.armRunPoll();
+      return;
+    }
+    // FB-112: one resume in this process found that it may not stop the core: no further ones.
+    if (run.blocked !== undefined && this.restarts > 0) {
+      this.set("failed", NO_RESTART);
       return;
     }
     // Killed on the way: only resume it, its own decision (forward or back) stands.

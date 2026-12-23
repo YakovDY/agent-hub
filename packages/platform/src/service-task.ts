@@ -19,10 +19,29 @@ import {
   type ServiceManager,
   type ServiceResult,
   type ServiceSpec,
+  type StartProblem,
   type ToolResult,
 } from "./service.ts";
 
 export const TASK_FILE = "agent-hub-core.task.xml";
+
+/** FB-112: what a WSL distro that lost Windows says; `agent-hub doctor` shows the same words. */
+export const WINDOWS_NOT_CALLABLE: StartProblem = {
+  kind: "windows",
+  why: "Windows programs cannot be called from this distro",
+  fix:
+    'In PowerShell run "wsl --shutdown", then open the distro again and run agent-hub restart ' +
+    "(or log on to Windows again); /etc/wsl.conf needs [interop] enabled=true and [automount] " +
+    "enabled=true.",
+};
+
+/** The program ran and answered with an exit code of failure; no spawn error, no time limit. */
+function exitedWithFailure(result: ToolResult): boolean {
+  return !result.ok && !result.timedOut && /^\d+$/.test(result.code);
+}
+
+/** Task Scheduler's state of a disabled task. */
+const DISABLED_STATE = 1;
 
 /** True in a WSL distro (the kernel release names `microsoft`). */
 export function isWsl(deps: ResolvedDeps): boolean {
@@ -217,7 +236,8 @@ export async function taskManager(
   deps: ResolvedDeps,
 ): Promise<ServiceManager> {
   const wsl = kind === "wsl-task";
-  const tools = wsl ? await wslTools(deps) : null;
+  // FB-112: a failed or slow `wslpath` gets a second chance before the fallback folder is used.
+  const tools = wsl ? ((await wslTools(deps)) ?? (await wslTools(deps))) : null;
   const sys32 = tools?.sys32 ?? null;
   const exe = (name: string): string => {
     if (wsl) return posix.join(sys32 ?? "/mnt/c/Windows/System32", `${name}.exe`);
@@ -275,17 +295,41 @@ export async function taskManager(
    * and there is no such task, null when it cannot be told (PowerShell failed).
    */
   async function taskState(): Promise<number | "none" | null> {
-    const result = await deps.run(powershell, [
-      "-NoProfile",
-      "-NonInteractive",
-      "-Command",
-      `$t = Get-ScheduledTask -TaskName '${label}' -ErrorAction SilentlyContinue; if ($t) {[int]$t.State} else {'none'}`,
-    ]);
+    // A PowerShell 7 parent's module path breaks the cmdlets of 5.1, as for the access lists.
+    const env = Object.fromEntries(
+      Object.entries(deps.env).filter(([key]) => key.toLowerCase() !== "psmodulepath"),
+    );
+    const result = await deps.run(
+      powershell,
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        `$t = Get-ScheduledTask -TaskName '${label}' -ErrorAction SilentlyContinue; if ($t) {[int]$t.State} else {'none'}`,
+      ],
+      { env },
+    );
     if (!result.ok) return null;
     const text = result.stdout.trim();
     if (text === "none") return "none";
     const state = Number.parseInt(text, 10);
     return Number.isInteger(state) ? state : null;
+  }
+
+  /**
+   * FB-112: the positive proof that Windows programs run: `whoami.exe` prints the SID, in ASCII.
+   * A failure has no reliable shape (glibc gives an `.exe` it cannot run to `/bin/sh`), so no
+   * SID in two tries is "no", unless one of them was a time limit.
+   */
+  async function windowsRuns(): Promise<"yes" | "no" | "unknown"> {
+    let slow = false;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (attempt > 0) await deps.sleep(1000);
+      const result = await deps.run(exe("whoami"), ["/user", "/fo", "csv", "/nh"]);
+      if (/S-1-[\d-]+/.test(result.stdout)) return "yes";
+      if (result.timedOut) slow = true;
+    }
+    return slow ? "unknown" : "no";
   }
 
   /**
@@ -359,6 +403,33 @@ export async function taskManager(
         if (distro === "") return "cannot tell the WSL distro name";
       }
       return spec === undefined ? null : taskSpecProblem(spec);
+    },
+    async startProblem() {
+      // Without `wslpath`'s answer, `schtasks` is the one of the fallback folder.
+      if (wsl && (!deps.exists(schtasks) || (await windowsRuns()) === "no")) {
+        return WINDOWS_NOT_CALLABLE;
+      }
+      let state = await taskState();
+      if (state === null) {
+        await deps.sleep(1000);
+        state = await taskState();
+      }
+      if (state === DISABLED_STATE) {
+        return {
+          kind: "disabled",
+          why: `the service (Task Scheduler task ${label}) is disabled`,
+          fix: `Enable it in PowerShell with "schtasks /Change /TN ${label} /ENABLE".`,
+        };
+      }
+      // PowerShell also says "none" when the question itself failed, so `schtasks` must agree.
+      // Without a recorded label and the SID, the name asked for may not be the task's.
+      if (state !== "none" || (deps.recordedLabel == null && sid === "")) return null;
+      if (!exitedWithFailure(await call("/Query", "/TN", label))) return null;
+      return {
+        kind: "unregistered",
+        why: `the service (Task Scheduler task ${label}) is not registered`,
+        fix: "Run agent-hub install to register it again.",
+      };
     },
     planInstall(spec) {
       const { command, args } = action(spec);

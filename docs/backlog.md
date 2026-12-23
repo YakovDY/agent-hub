@@ -113,7 +113,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-109 | The chat shows only the time of a message; the date should show on hover, and the chat should be divided by days, as in Telegram | Web conversation view (desktop and `/m/`): item time, day dividers, `i18n/format.ts` | From the user 2026-12-23; built 2026-12-23 on the branch `fb-109`, awaiting the user's look |
 | FB-110 | Switch the agent's permission mode from the chat | Contract (session `permissionMode`, a `sessions.setPermissionMode` command), core and the Claude plugin (host frame `set_permission_mode` exists; Swttch lists `set_permission_mode`), web chat (desktop and `/m/`) | From the user 2026-12-23. **Built 2026-12-23, awaiting the user's look** |
 | FB-111 | Permissions granted in the hub for a PhpStorm session in auto mode were denied ("Дозвіл не надійшов") | Claude plugin `control/approval-responder.ts` (hook decision body) | Fixed 2026-12-23 on the user's word, released in 0.7.1; awaiting the user's look |
-| FB-112 | An update in WSL stopped the hub and could not start it again; "Remote access is off, Tailscale not found on this Mac" | Update run (`packages/platform/src/update-run.ts`, `packages/cli/src/install/update-deps.ts`), doctor, web banner texts | From the user 2026-12-23; building |
+| FB-112 | An update in WSL stopped the hub and could not start it again; "Remote access is off, Tailscale not found on this Mac" | Update run (`packages/platform/src/update-run.ts`, `packages/cli/src/install/update-deps.ts`), doctor, web banner texts | From the user 2026-12-23; built, not released |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -932,3 +932,5 @@ To build:
 1. An update or rollback asks the service manager first whether it can start the core again (`ServiceManager.problem()` plus "is the task there"), before anything is stopped; otherwise it ends as `failed` with its own reason code, the old core keeps running, and both the CLI and the update card say what to do. The same for `agent-hub restart`. Where it cannot be told for certain that starting is impossible, nothing changes.
 2. `doctor` in WSL says it in one line when Windows programs cannot be called (`wsl --shutdown` in PowerShell, then start again; `[interop]`, `[automount]` in `/etc/wsl.conf`) instead of `agent-hub install --yes`; the Tailscale rows of a hub with a remote address say WARN "not found", not SKIP "not set up", and in WSL that the Tailscale of Windows is used and none is needed in the distro.
 3. The banner names the right system: "на цьому Mac" only on a Mac; in WSL a hint about Windows.
+
+Seen on the Mac 2026-12-23 and fixed with it: under load a `tailscale` call that ran out of time showed as "Tailscale зупинено" and was taken back a minute later. A call with no answer now changes nothing until the third in a row, and then says only that the state cannot be read.

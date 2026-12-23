@@ -99,5 +99,13 @@ export async function readServiceFacts(
     nodePathExists = null;
   }
   const [printed, meta] = await Promise.all([service.status(), fetchMeta(config.apiPort)]);
-  return { launchctlPrintOk: printed.loaded, nodePathExists, metaOk: meta !== null };
+  // FB-112: in WSL an unanswered task may mean that no Windows program runs at all.
+  const problem =
+    service.kind === "wsl-task" && !printed.loaded ? await service.startProblem() : null;
+  return {
+    launchctlPrintOk: printed.loaded,
+    nodePathExists,
+    metaOk: meta !== null,
+    ...(problem?.kind === "windows" ? { blocked: `${problem.why}. ${problem.fix}` } : {}),
+  };
 }

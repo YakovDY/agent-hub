@@ -58,6 +58,8 @@ function machine(options: { newSchema?: number; behaviour?: Record<string, unkno
     oldCoreStarts: true,
     installNew: true,
     installOld: true,
+    /** FB-112: why the core could not be started again. */
+    blocked: null as string | null,
     ...options.behaviour,
   };
   const boot = (version: string) => {
@@ -82,6 +84,10 @@ function machine(options: { newSchema?: number; behaviour?: Record<string, unkno
     backupPath: (from, to) => join(dir, "backup", `hub-update-${from}-to-${to}.db`),
     currentVersion: () => state.current,
     prepare: async () => b.prepare,
+    startProblem: async (acceptSettings) => {
+      calls.push(`asked ${acceptSettings}`);
+      return b.blocked;
+    },
     dryRun: async () => state.dry,
     checkStore: async () => b.check,
     stopCore: async () => {
@@ -131,7 +137,7 @@ function machine(options: { newSchema?: number; behaviour?: Record<string, unkno
     },
     log: () => {},
   };
-  return { deps, calls, state };
+  return { deps, calls, state, behaviour: b };
 }
 
 describe("runUpdate", () => {
@@ -703,6 +709,46 @@ describe("resumeRun", () => {
     record("backup");
     expect(await resumeRun(deps)).toMatchObject({ status: "rolled_back", reason: "interrupted" });
     expect(state.running?.version).toBe("1.0.0");
+  });
+
+  it("FB-112: stops no answering core that could not be started again; the record waits", async () => {
+    const { deps, state, calls, behaviour } = machine({ behaviour: { blocked: "no Windows" } });
+    record("backup");
+    expect(await resumeRun(deps)).toEqual({
+      status: "blocked",
+      reason: "service_unavailable",
+      why: "no Windows",
+    });
+    expect(calls).toEqual(["asked false"]);
+    expect(state.running?.epoch).toBe("e1");
+    expect(readUpdateFile(dir).run).toMatchObject({ step: "backup", blocked: "no Windows" });
+    expect(readUpdateFile(dir).last).toBeNull();
+    // Later, with the computer put right, the same record is finished.
+    behaviour.blocked = null;
+    expect(await resumeRun(deps)).toMatchObject({ status: "rolled_back", reason: "interrupted" });
+    expect(readUpdateFile(dir).run).toBeNull();
+  });
+
+  it("FB-112: a resumed watch that fails stops nothing either; a healthy one ends ok", async () => {
+    const bad = machine({ behaviour: { blocked: "no Windows", providers: false } });
+    bad.state.current = "1.1.0";
+    bad.state.running = { version: "1.1.0", epoch: "e9" };
+    record("watch");
+    expect(await resumeRun(bad.deps)).toMatchObject({ status: "blocked" });
+    expect(bad.calls).not.toContain("stop");
+    expect(readUpdateFile(dir).run?.step).toBe("watch");
+    const good = machine({ behaviour: { blocked: "no Windows" } });
+    good.state.current = "1.1.0";
+    good.state.running = { version: "1.1.0", epoch: "e9" };
+    expect(await resumeRun(good.deps)).toMatchObject({ status: "ok" });
+  });
+
+  it("FB-112: a core that is already down is returned as before", async () => {
+    const { deps, state, calls } = machine({ behaviour: { blocked: "no Windows" } });
+    state.running = null;
+    record("backup");
+    expect(await resumeRun(deps)).toMatchObject({ status: "rolled_back" });
+    expect(calls.filter((call) => call.startsWith("asked"))).toEqual([]);
   });
 
   it("does nothing without a record, and not while another run lives", async () => {

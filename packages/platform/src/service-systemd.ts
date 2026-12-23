@@ -123,6 +123,36 @@ export function systemdManager(deps: ResolvedDeps): ServiceManager {
       }
       return `systemctl --user is not reachable (${reason}). Without it the core cannot start by itself; ${handRun(spec)}`;
     },
+    async startProblem() {
+      let shown = await systemctl("show-environment");
+      if (!shown.ok && shown.timedOut) shown = await systemctl("show-environment");
+      if (!shown.ok) {
+        if (shown.timedOut) return null;
+        return {
+          kind: "unreachable",
+          why: `systemctl --user is not reachable (${shown.stderr || `exit ${shown.code}`})`,
+          fix: wsl
+            ? 'Put [boot] systemd=true into /etc/wsl.conf, run "wsl --shutdown" in Windows and open the distro again.'
+            : "Log in to this computer again, so that systemctl --user answers.",
+        };
+      }
+      const unit = await systemctl("show", SYSTEMD_UNIT, "--property=LoadState");
+      if (unit.ok && /^LoadState=masked$/m.test(unit.stdout)) {
+        return {
+          kind: "disabled",
+          why: `the service (systemd user unit ${SYSTEMD_UNIT}) is masked`,
+          fix: `Run "systemctl --user unmask ${SYSTEMD_UNIT}" (then agent-hub install, if it is not registered any more).`,
+        };
+      }
+      if (unit.ok && /^LoadState=not-found$/m.test(unit.stdout)) {
+        return {
+          kind: "unregistered",
+          why: `the service (systemd user unit ${SYSTEMD_UNIT}) is not registered`,
+          fix: "Run agent-hub install to register it again.",
+        };
+      }
+      return null;
+    },
     planInstall: (spec) => [
       `systemd user unit: ${path}`,
       `  runs ${spec.nodePath} ${spec.coreMain}`,

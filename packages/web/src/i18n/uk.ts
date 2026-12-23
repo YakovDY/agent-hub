@@ -70,6 +70,14 @@ export const messages = {
   "banner.remoteDown.title": "Віддалений доступ вимкнено",
   "banner.remoteDown.cliMissing":
     "Tailscale не знайдено на цьому Mac; телефон і ПК не підключаться.",
+  "banner.remoteDown.cliMissing.computer":
+    "Tailscale не знайдено на цьому комп’ютері; телефон і ПК не підключаться.",
+  "banner.remoteDown.cliMissing.wsl":
+    "Хаб у WSL користується Tailscale з Windows (у дистрибутиві його ставити не треба) і зараз його не знаходить: або Tailscale немає у Windows, або хаб не бачить програм Windows (тоді виконайте в PowerShell wsl --shutdown, відкрийте дистрибутив і запустіть agent-hub restart). Телефон і ПК не підключаться.",
+  "banner.remoteDown.notRunning.computer":
+    "Tailscale зупинено (так буває після перезавантаження комп’ютера); телефон і ПК не підключаться. Виконайте в терміналі:",
+  "banner.remoteDown.notRunning.wsl":
+    "Tailscale з Windows не відповідає; телефон і ПК не підключаться. Якщо у Windows він працює, то хаб не бачить програм Windows: виконайте в PowerShell wsl --shutdown, відкрийте дистрибутив і запустіть agent-hub restart. Інакше виконайте в терміналі:",
   "banner.remoteDown.notRunning":
     "Tailscale зупинено (так буває після перезавантаження Mac); телефон і ПК не підключаться. Виконайте в терміналі:",
   "banner.remoteDown.serveMissing":
@@ -482,7 +490,8 @@ export const messages = {
   "errors.pair.generic": "Не вдалося спарити.",
   "pair.heading": "Спарити цей браузер",
   "pair.hintBefore": "Запустіть ",
-  "pair.hintAfter": " у терміналі Mac і відкрийте його посилання або введіть його код.",
+  "pair.hintAfter":
+    " у терміналі комп’ютера з хабом і відкрийте його посилання або введіть його код.",
   "pair.code": "Код спарювання",
   "pair.deviceName": "Назва пристрою",
   "pair.pairing": "Спарювання…",
@@ -642,6 +651,8 @@ export const messages = {
   "updates.reason.npm_hash": "пакет Agent SDK не той, що очікує ця версія",
   "updates.reason.space": "не вистачає місця на диску",
   "updates.reason.unpack": "файл не вдалося розпакувати",
+  "updates.reason.service_unavailable":
+    "цей комп’ютер зараз не зміг би запустити хаб знову, тому його не зупиняли. Перевірте agent-hub doctor: якщо службу не зареєстровано, виконайте agent-hub install; якщо її вимкнено, увімкніть; у WSL без програм Windows виконайте в PowerShell wsl --shutdown, відкрийте дистрибутив і запустіть agent-hub restart. Потім повторіть",
   "updates.reason.migration": "нова версія не змогла відкрити дані хаба",
   "updates.reason.start": "нова версія не запустилася",
   "updates.reason.return": "не вдалося повернути попередню версію, запустіть agent-hub update",

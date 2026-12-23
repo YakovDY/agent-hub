@@ -217,3 +217,36 @@ describe.skipIf(analyze.error !== undefined || process.platform !== "linux")(
     });
   },
 );
+
+describe("startProblem (FB-112)", () => {
+  const ask = async (script: Parameters<typeof recorder>[0]) => {
+    const rec = recorder(script);
+    const manager = await serviceManager(
+      "systemd-user",
+      depsOf(tempDir(), { platform: "linux", release: () => "6.1.0", run: rec.run }),
+    );
+    return { problem: await manager.startProblem(), calls: rec.calls };
+  };
+
+  it("a loaded unit and one that cannot be told: nothing holds back", async () => {
+    expect((await ask(() => undefined)).problem).toBeNull();
+    const slow = await ask(() => ({ ...failure("error", ""), timedOut: true }));
+    expect(slow.problem).toBeNull();
+    expect(slow.calls).toHaveLength(2);
+  });
+
+  it("no user manager or no unit: a problem", async () => {
+    expect((await ask(() => failure("1", "Failed to connect to bus"))).problem?.kind).toBe(
+      "unreachable",
+    );
+    const missing = await ask((_file, args) =>
+      args.includes("--property=LoadState") ? { stdout: "LoadState=not-found\n" } : undefined,
+    );
+    expect(missing.problem?.kind).toBe("unregistered");
+    const masked = await ask((_file, args) =>
+      args.includes("--property=LoadState") ? { stdout: "LoadState=masked\n" } : undefined,
+    );
+    expect(masked.problem?.kind).toBe("disabled");
+    expect(masked.problem?.fix).toContain("unmask");
+  });
+});

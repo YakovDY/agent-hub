@@ -211,6 +211,13 @@ export async function buildRunDeps(ctx: InstallContext): Promise<RunDeps> {
   const run = (command: string, args: string[], timeoutMs: number) =>
     runWithEnv(configCtx, command, args, timeoutMs);
 
+  // FB-112: asked before anything is stopped.
+  const startProblem = async (acceptSettings: boolean): Promise<string | null> => {
+    const problem = await service.startProblem();
+    if (problem === null || (acceptSettings && problem.kind === "unregistered")) return null;
+    return `${problem.why}. ${problem.fix}`;
+  };
+
   const deps: RunDeps = {
     stateDir: paths.stateDir,
     times: parts.times ?? DEFAULT_RUN_TIMES,
@@ -222,7 +229,14 @@ export async function buildRunDeps(ctx: InstallContext): Promise<RunDeps> {
     identify: (record) => identify({ pid: record.pid, startTime: record.startTime }),
     backupPath: (from, to) => join(paths.backupDir, `hub-update-${from}-to-${to}.db`),
     currentVersion: () => readCurrent(root)?.version ?? null,
-    async prepare(to, back) {
+    startProblem,
+    async prepare(to, back, acceptSettings) {
+      // FB-112: a core that could not be started again is never stopped.
+      const blocked = await startProblem(acceptSettings);
+      if (blocked !== null) {
+        log(`the core could not be started again: ${blocked}`);
+        return "service_unavailable";
+      }
       // The new version, and the one to return to: each folder is there and its node starts.
       for (const version of [to, back]) {
         if (!listVersions(root).includes(version)) return "files";

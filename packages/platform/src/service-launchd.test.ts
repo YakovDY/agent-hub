@@ -129,3 +129,13 @@ describe("launchd service", () => {
     ]);
   });
 });
+
+it("launchd is never asked whether it can start the core again (FB-112)", async () => {
+  const rec = recorder();
+  const manager = await serviceManager(
+    "launchd",
+    depsOf(tempDir(), { platform: "darwin", run: rec.run }),
+  );
+  expect(await manager.startProblem()).toBeNull();
+  expect(rec.calls).toEqual([]);
+});
