@@ -877,3 +877,17 @@ From the user: run the vulnerability skill of the local Claude (`security-audit`
 ## Open technical notes
 
 - **Gate step E03/4 failed once (2026-12-23, 03:42)**: two clients answered one permission at the same moment and both got 422 "The hub cannot answer this request", so the request had lost its held hook a moment after it opened. 31 repeats on the same code passed, the full gates of that night too, and nothing in the change before it touches held hooks. Cause not found; the step now prints both answers and `AGENT_HUB_E2E_LOG_DIR` keeps the core's log. For a user it would mean one card without buttons, answered where the agent runs.
+
+## FB-108 — Updates that install themselves while nobody uses the hub (2026-12-23)
+
+From the user: check for new versions of the cores and install them automatically when they are not in use. The daily check and the download exist (FB-64); the last step waits for a click.
+
+Design:
+
+- **A switch, off by default,** in the Оновлення card: `updates.autoInstall` in `config.json`, changed by the command `updates.configure` (person devices only) and applied without a restart. Off, because running new code without a click must be the person's own choice.
+- **Every core for itself.** Each computer looks at its own work and updates itself; nothing goes over the link between hubs.
+- **Not in use** means all of these for 10 minutes without a break: no open permission request or question, no launch, no session or subagent of this computer at work, no message on its way, no upload running, and nothing done by a person through the API (a command, opening a conversation). An open page alone does not count: it may stay open for days. A gap between two looks (the computer slept) starts the 10 minutes again, so that a laptop does not update in the moment it is opened.
+- **Never by itself:** a version that changes something outside the hub (hooks, MCP entry, service), a version whose last run failed or was returned from, a rollback. These wait for the click as before.
+- The switch, the 60 s watch and the return to the old version are those of a clicked update.
+- The card says that the version will be installed by itself, and after an update from which version and when.
+
