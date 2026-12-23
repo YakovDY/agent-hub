@@ -57,6 +57,19 @@ export function hostTakesUploads(version: string | null | undefined): boolean {
 export function hostTakesSettings(version: string | null | undefined): boolean {
   return versionAtLeast(version, HOST_SETTINGS_MIN_VERSION);
 }
+/**
+ * FB-110 (additive, no protocol bump): hosts of this `ready.hostVersion` or newer report the
+ * permission mode in effect (`ready.permissionMode`, `settings.permissionMode`, the switch ack's
+ * `detail`) and `ready.bypassAllowed`. An older host takes `set_permission_mode` but names no
+ * mode: its `ready.permissionMode` is only the launch's.
+ */
+export const HOST_PERMISSION_MODE_MIN_VERSION = "0.6.0";
+
+/** True when `version` is at least `HOST_PERMISSION_MODE_MIN_VERSION` (FB-110). */
+export function hostTellsPermissionMode(version: string | null | undefined): boolean {
+  return versionAtLeast(version, HOST_PERMISSION_MODE_MIN_VERSION);
+}
+
 /** Most bytes of one frame line (the newline excluded). */
 export const HOST_MAX_LINE_BYTES = 4 * 1024 * 1024;
 /** Either side pings this often. */
@@ -205,7 +218,10 @@ export const ReadyFrame = z.object({
   startedAt: Time,
   state: HostState,
   waitingFor: z.string().nullable(),
+  /** FB-110: the mode in effect as far as the host knows; an older host: the launch's. */
   permissionMode: z.string().nullable(),
+  /** FB-110: the session was launched in `bypassPermissions`, so it may return to it. */
+  bypassAllowed: z.boolean().optional(),
   model: z.string().nullable(),
   /** FB-72: the effort the host applies (the spec's, else the SDK's applied one); absent from an old host. */
   effort: EffortLevel.nullable().optional(),
@@ -224,6 +240,8 @@ export const SettingsFrame = z.object({
   t: z.literal("settings"),
   model: z.string().nullable(),
   effort: EffortLevel.nullable(),
+  /** FB-110: sent with a change of the permission mode (the agent's own name for it). */
+  permissionMode: z.string().max(64).optional(),
   at: Time,
 });
 export type SettingsFrame = z.infer<typeof SettingsFrame>;
@@ -593,6 +611,11 @@ export const PermissionAnswerFrame = z.object({
 });
 export type PermissionAnswerFrame = z.infer<typeof PermissionAnswerFrame>;
 
+/**
+ * `Query.setPermissionMode`, valid idle and mid-turn, no turn. The ack's `detail.permissionMode`
+ * is the mode in effect. `bypassPermissions` acks `bad_frame` unless the session was launched in
+ * it; a mode the CLI refuses acks `bad_frame`.
+ */
 export const SetPermissionModeFrame = z.object({
   t: z.literal("set_permission_mode"),
   id: z.string(),

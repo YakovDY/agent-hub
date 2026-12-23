@@ -59,7 +59,7 @@ const sessionId = flag("session-id") ?? flag("resume") ?? randomUUID();
 let model = flag("model") ?? "fake-model";
 // FB-72: the applied effort, changed by `apply_flag_settings` and reported by `get_settings`.
 let effort = flag("effort") ?? null;
-const permissionMode = flag("permission-mode") ?? "default";
+let permissionMode = flag("permission-mode") ?? "default";
 
 if (process.env.FAKE_CLAUDE_RECORD) {
   writeFileSync(
@@ -338,6 +338,10 @@ async function runTurn(text) {
         await sleep(2200);
       }
     }
+    // FB-110: the agent changes the mode itself (leaving plan mode).
+    if (text.includes("[[mode-change]]")) {
+      write({ type: "system", subtype: "status", status: null, permissionMode: "plan", ...base() });
+    }
     const reply = `fake reply (${text.length} chars)`;
     assistant([{ type: "text", text: reply }]);
     result("success", reply);
@@ -430,6 +434,24 @@ function onLine(line) {
       }
       model = request.model ?? "fake-default-model";
       respond(message.request_id, {});
+      return;
+    }
+    // FB-110: `set_permission_mode`. `auto` is refused like a mode the account lacks;
+    // `FAKE_CLAUDE_MODE_ANSWER` answers with another mode than the asked one.
+    if (request.subtype === "set_permission_mode") {
+      if (request.mode === "auto") {
+        write({
+          type: "control_response",
+          response: {
+            subtype: "error",
+            request_id: message.request_id,
+            error: "Cannot set permission mode to auto",
+          },
+        });
+        return;
+      }
+      permissionMode = process.env.FAKE_CLAUDE_MODE_ANSWER ?? request.mode;
+      respond(message.request_id, { mode: permissionMode });
       return;
     }
     if (request.subtype === "apply_flag_settings") {
