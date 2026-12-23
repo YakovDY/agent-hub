@@ -327,7 +327,7 @@ export const messages = {
   "sw.accountTitle": "Агент не може працювати: потрібен вхід в акаунт",
   "manifest.name": "agent-hub",
   "manifest.shortName": "Хаб",
-  "manifest.description": "Хаб, що стежить за агентами Claude Code на цьому Mac і керує ними.",
+  "manifest.description": "Хаб, що стежить за агентами Claude Code на цьому комп’ютері і керує ними.",
   "manifest.nameMobile": "agent-hub мобільний",
   "manifest.shortNameMobile": "Хаб мобільний",
   "manifest.descriptionMobile":
