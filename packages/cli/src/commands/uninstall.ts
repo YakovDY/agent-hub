@@ -101,6 +101,8 @@ function stateDirProblem(paths: InstallPaths): string | null {
 interface Agents {
   lines: string[];
   keep: string[];
+  /** Packages whose setup could not be asked: their agents may run too. */
+  unasked: string[];
 }
 
 interface AgentSetup {
@@ -108,7 +110,10 @@ interface AgentSetup {
   context: SetupContext;
 }
 
-async function runningAgents(setups: readonly AgentSetup[], hubRuns: boolean): Promise<Agents> {
+async function runningAgents(
+  setups: readonly AgentSetup[],
+  hubRuns: boolean,
+): Promise<Omit<Agents, "unasked">> {
   const lines: string[] = [];
   const keep = new Set<string>();
   for (const { setup, context } of setups) {
@@ -122,8 +127,15 @@ async function runningAgents(setups: readonly AgentSetup[], hubRuns: boolean): P
 
 function hostsPlan(hosts: Agents, flags: UninstallFlags): string[] {
   const count = hosts.lines.length;
-  if (count === 0) return ["Hub agents: none running"];
+  const unasked =
+    hosts.unasked.length === 0
+      ? []
+      : [
+          `Hub agents: unknown for ${hosts.unasked.join(", ")} (its setup cannot be loaded); any that run are left running`,
+        ];
+  if (count === 0) return unasked.length > 0 ? unasked : ["Hub agents: none running"];
   return [
+    ...unasked,
     flags.stopHosts
       ? `Hub agents: ${count} running; stop each (stop with interrupt, SIGTERM after 10 s)`
       : `Hub agents: ${count} running; leave them running (--stop-hosts stops them)`,
@@ -153,7 +165,12 @@ function versionFolders(root: string): string[] {
 }
 
 /** The plan lines for a bundle's `current` and version folders; from a checkout, what stays. */
-function bundleLines(ctx: InstallContext, hosts: Agents, flags: UninstallFlags): string[] {
+function bundleLines(
+  ctx: InstallContext,
+  hosts: Agents,
+  flags: UninstallFlags,
+  stuck: boolean,
+): string[] {
   const root = bundleRoot(ctx);
   if (root === null) return [];
   const folders = versionFolders(root);
@@ -166,6 +183,11 @@ function bundleLines(ctx: InstallContext, hosts: Agents, flags: UninstallFlags):
         ];
   }
   const current = join(root, "current");
+  if (stuck) {
+    return [
+      `Bundle: ${current} and ${folders.length} version folder(s) (leave: a setup above cannot be undone now)`,
+    ];
+  }
   if (hosts.lines.length > 0 && !flags.stopHosts) {
     return [
       `Bundle: ${current} and ${folders.length} version folder(s) (leave: hub agents run from them)`,
@@ -204,7 +226,7 @@ function planText(
     ...setupLines,
     `Link: ${paths.link} (${isOurLink(ctx, paths) ? "remove" : "not ours or absent: leave"})`,
     ...hostsPlan(hosts, flags),
-    ...bundleLines(ctx, hosts, flags),
+    ...bundleLines(ctx, hosts, flags, stuck),
     `State dir: ${paths.stateDir} (${
       stateProblem !== null
         ? `leave: ${stateProblem}`
@@ -295,7 +317,8 @@ export async function uninstallCommand(
   // Without a readable manifest nothing says what was set up, so the default setups must be tried: a
   // failure to load it then keeps the state dir with the backups instead of deleting them.
   const service = await buildService(ctx, paths, manifest);
-  const recorded = manifest?.setups ?? defaultPackages();
+  const defaults = defaultPackages();
+  const recorded = manifest?.setups ?? defaults;
   const connected = await connectedSetups(paths, ctx.setupLoader, recorded);
   // Agents started by a default plugin may still run when the config no longer connects it, so
   // its setup is asked about them too; it is not undone unless it is in the lists above.
@@ -303,13 +326,16 @@ export async function uninstallCommand(
     ...connected.setups.map((loaded) => loaded.specifier),
     ...connected.failures.map((failure) => failure.specifier),
   ]);
-  const others = await connectedSetups(paths, ctx.setupLoader, defaultPackages(), {
+  const others = await connectedSetups(paths, ctx.setupLoader, defaults, {
     configVersion: 2,
     providers: [],
   });
   const unknownAgents = others.failures.filter((failure) => !known.has(failure.specifier));
+  // A default plugin counts even when the manifest does not name it: its agents may still run.
   const stuck = [
-    ...connected.failures.filter((failure) => recorded.includes(failure.specifier)),
+    ...connected.failures.filter(
+      ({ specifier }) => recorded.includes(specifier) || defaults.includes(specifier),
+    ),
     ...unknownAgents,
   ];
   const context = (loaded: LoadedSetup) =>
@@ -332,7 +358,10 @@ export async function uninstallCommand(
   }
 
   try {
-    const hosts = await runningAgents(agentSetups, true);
+    const hosts: Agents = {
+      ...(await runningAgents(agentSetups, true)),
+      unasked: [...connected.failures, ...unknownAgents].map((failure) => failure.specifier),
+    };
     const setupLines = runs.flatMap((run) =>
       run.loaded.setup.uninstallPlan(run.context, manifest?.record ?? null),
     );
