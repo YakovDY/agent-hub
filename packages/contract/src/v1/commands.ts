@@ -599,8 +599,9 @@ export type SessionsSetModelAccepted = z.infer<typeof SessionsSetModelAccepted>;
 /**
  * `sessions.setPermissionMode` (FB-110): switches the permission mode of a live session without a
  * turn, also mid-turn; a request already waiting stays open. Where `steer.permissionMode` is true.
- * The accepted result carries the mode really in effect (the agent may apply another one than
- * asked) and the session's wire form. Rejections: `session_not_found` 404, `session_not_live`
+ * The accepted result carries the mode in effect (the agent may apply another one than asked),
+ * null when the switch was taken but the agent did not say which mode is in effect (the session
+ * reads unknown until it does), and the session's wire form. Rejections: `session_not_found` 404, `session_not_live`
  * 409, `unsupported` 422 (`details.reason` as `steer.permissionModeReason`), `bad_request` 400
  * (`bypassPermissions`, unless the hub launched the session in it; a mode the agent does not
  * accept), `channel_failed` 502.

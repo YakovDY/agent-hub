@@ -349,7 +349,8 @@ export function registerSteerCommands(
       if (!outcome.ok) return outcomeOf(body.commandId, outcome);
       // FB-83 R5: the other computer records its own switches.
       const far = (ctx.machineCommands?.of({ sessionId: body.sessionId }) ?? null) !== null;
-      if (!far && outcome.mode !== before) {
+      // An unconfirmed switch records nothing: the conversation claims only what was applied.
+      if (!far && outcome.mode !== null && outcome.mode !== before) {
         steer.settings.recordPermissionMode(body.sessionId, before, outcome.mode, call.deviceId);
       }
       const session = roster.wireSession(body.sessionId);
@@ -358,7 +359,8 @@ export function registerSteerCommands(
       }
       return accepted(body.commandId, {
         permissionMode: outcome.mode,
-        session: { ...session, permissionMode: outcome.mode },
+        // Not confirmed: the roster holds what the agent said since, or nothing.
+        session: outcome.mode === null ? session : { ...session, permissionMode: outcome.mode },
       });
     },
   });

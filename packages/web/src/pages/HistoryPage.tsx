@@ -37,6 +37,7 @@ import {
 import { useProviders } from "../providers/use-providers.ts";
 import { launchPath, linkTo, navigate, sessionPath } from "../router.ts";
 import { loadDraft } from "../state/drafts.ts";
+import { modePicks } from "../state/mode-picks.ts";
 import { sessionIdOf } from "../state/outcomes.ts";
 import { useDraftSaver } from "../state/use-draft-saver.ts";
 import { outcomes, useOutcome } from "../state/use-outcome.ts";
@@ -840,9 +841,14 @@ export function HistoryPage({
               () => {
                 const known = sessions.find((one) => one.sessionId === sessionId);
                 const settings = carriedSettings(known, providers);
-                return session.authed((token) =>
-                  continueSession(token, { sessionId, text, ...settings }, commandId),
-                );
+                return session
+                  .authed((token) =>
+                    continueSession(token, { sessionId, text, ...settings }, commandId),
+                  )
+                  .then((done) => {
+                    modePicks.set(sessionId, null);
+                    return done;
+                  });
               },
               (id) => navigate(sessionHref(id)),
             )

@@ -78,8 +78,11 @@ export interface HostLinksOptions {
     sessionId: string,
     applied: { model: string | null; effort: EffortLevel | null | undefined },
   ) => void;
-  /** FB-110: the host told the permission mode in effect (`settings` frames; `ready` is a signal). */
-  onPermissionMode?: (sessionId: string, mode: string) => void;
+  /**
+   * FB-110: the host told the permission mode in effect (`settings` frames; `ready` is a signal),
+   * or a switch was acknowledged (`switched`; null: the host does not say which mode).
+   */
+  onPermissionMode?: (sessionId: string, mode: string | null, switched: boolean) => void;
   /** The host ended: `exiting` arrived, or the link closed with the host process gone. */
   onEnded?: (sessionId: string, reason: string, at: number) => void;
   isAlive?: (pid: number) => boolean;
@@ -170,6 +173,12 @@ export class HostLink {
         done: (result) => {
           clearTimeout(timer);
           this.waiters.delete(id);
+          // FB-110: applied here, in the order of the frames, so that a `settings` frame read
+          // with or after this ack has the last word.
+          if (frame.t === "set_permission_mode" && result.kind === "ack" && result.ack.ok) {
+            const mode = result.ack.detail?.permissionMode;
+            this.owner.permissionMode(this.sessionId, typeof mode === "string" ? mode : null, true);
+          }
           if (result.kind === "ack") {
             this.owner.log.info("host_command", {
               sessionId: this.sessionId,
@@ -493,10 +502,10 @@ export class HostLinks {
   }
 
   /** @internal A mode in a `settings` frame (FB-110). */
-  permissionMode(sessionId: string, mode: string): void {
+  permissionMode(sessionId: string, mode: string | null, switched = false): void {
     if (this.closed) return;
     try {
-      this.options.onPermissionMode?.(sessionId, mode);
+      this.options.onPermissionMode?.(sessionId, mode, switched);
     } catch (error) {
       this.log.error("host_permission_mode_failed", {
         sessionId,

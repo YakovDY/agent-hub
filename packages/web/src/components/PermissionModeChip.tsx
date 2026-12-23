@@ -40,6 +40,8 @@ export interface PermissionModeChipProps {
   /** The user's pick for that continue; null = none yet, "" = the user's settings. */
   choice: string | null;
   onContinueChoice: (mode: string) => void;
+  /** A message or a continue is on its way: a pick now would not reach it. */
+  locked?: boolean;
   /** The phone: the list opens as a sheet. */
   phone?: boolean;
   /** A switch was applied: the conversation page is read again. */
@@ -65,6 +67,7 @@ export function PermissionModeChip({
   choice,
   onContinueChoice,
   phone = false,
+  locked = false,
   onApplied,
   onError,
   loadLaunch = loadViaCore,
@@ -150,10 +153,11 @@ export function PermissionModeChip({
     setOpen(false);
     trigger.current?.focus();
     if (resting) {
+      if (locked) return;
       onContinueChoice(value);
       return;
     }
-    if (pending) return;
+    if (pending || locked) return;
     // Sent even for the mode already shown: what is shown may not be what is in effect.
     const sentAt = roster.current.version;
     setPending(true);
@@ -251,7 +255,7 @@ export function PermissionModeChip({
                     aria-checked={choice.value === selectedValue}
                     tabIndex={index === selected ? 0 : -1}
                     className="picker-row"
-                    disabled={pending}
+                    disabled={pending || locked}
                     onClick={() => void pick(choice.value)}
                   >
                     <b>{choice.label}</b>

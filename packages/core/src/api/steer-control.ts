@@ -50,7 +50,7 @@ export type SetModelOutcome =
 
 /** FB-110: a permission mode switch that took: the mode in effect. */
 export type SetPermissionModeOutcome =
-  | { ok: true; delivery: "host" | "plugin"; mode: string }
+  | { ok: true; delivery: "host" | "plugin"; mode: string | null }
   | SendRefused;
 
 /** A launch or continue as the steer commands ask for it. */
@@ -742,12 +742,12 @@ export function senderControl(options: {
         }
         return failed("The session host failed the command.");
       }
-      // An older host names no mode: the one asked for.
+      // The agent did not confirm, or an older host names no mode: not known.
       const applied = result.ack.detail?.permissionMode;
       return {
         ok: true,
         delivery: "host",
-        mode: typeof applied === "string" ? applied : mode.data,
+        mode: typeof applied === "string" ? applied : null,
       };
     },
     message: (input) =>

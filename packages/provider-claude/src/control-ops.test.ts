@@ -135,7 +135,7 @@ describe("control ops", () => {
     expect(built.calls).toEqual(["expect:s", "answer:host:d"]);
   });
 
-  it("switches the permission mode through the host and tells the roster the applied one", async () => {
+  it("switches the permission mode through the host and leaves applying to its link", async () => {
     const link = {
       command: vi.fn(async () => ({
         kind: "ack",
@@ -147,7 +147,14 @@ describe("control ops", () => {
     await expect(
       ops["session.setPermissionMode"]({ sessionId: "s", mode: "plan" }),
     ).resolves.toEqual({ mode: "acceptEdits", delivery: "host" });
-    expect(modeApplied).toHaveBeenCalledWith("s", "acceptEdits");
+    expect(modeApplied).not.toHaveBeenCalled();
+    link.command.mockResolvedValue({
+      kind: "ack",
+      ack: { ok: true, detail: { unconfirmed: true } },
+    });
+    await expect(
+      ops["session.setPermissionMode"]({ sessionId: "s", mode: "plan" }),
+    ).resolves.toEqual({ mode: null, delivery: "host" });
   });
 
   it("refuses bypassPermissions where the session was not launched with it", async () => {

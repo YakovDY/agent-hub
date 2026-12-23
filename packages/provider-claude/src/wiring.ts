@@ -563,7 +563,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
         applyAndCommit(sink, signal);
       };
       // FB-110: a mode a host told, or one a switch of the hub applied.
-      const modeApplied = (sessionId: string, mode: string, switched = false): void => {
+      const modeApplied = (sessionId: string, mode: string | null, switched = false): void => {
         const at = stampOf(systemClock);
         applyAndCommit(sink, { kind: "mode", sessionId, mode, switched, at });
       };
@@ -609,7 +609,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
             model: applied.model,
             effort: applied.effort ?? null,
           }),
-        onPermissionMode: (sessionId, mode) => modeApplied(sessionId, mode),
+        onPermissionMode: (sessionId, mode, switched) => modeApplied(sessionId, mode, switched),
         onEnded: (sessionId, reason) => {
           commandsRef?.forget(sessionId);
           events.contextHostEnded(sessionId);

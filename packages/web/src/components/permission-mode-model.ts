@@ -17,6 +17,7 @@ import {
   providerText,
   type WebProvider,
 } from "../providers/capabilities.ts";
+import { modePicks } from "../state/mode-picks.ts";
 import { type FieldOption, optionEntries } from "./OptionField.tsx";
 
 /** The word of a mode in the provider's texts (`permission_mode.accept_edits`), else its name. */
@@ -101,11 +102,14 @@ export function continueMode(
 
 /** The carried mode of a continue from a place without a chip (the meadow, the history). */
 export function carriedSettings(
-  rosterSession: { provider?: string | undefined; permissionMode?: string | null } | undefined,
+  rosterSession:
+    | { sessionId: string; provider?: string | undefined; permissionMode?: string | null }
+    | undefined,
   providers: readonly WebProvider[],
 ): { permissionMode?: PermissionMode } {
   if (!rosterSession || !can(providerOf(providers, rosterSession), "permissionMode")) return {};
-  const mode = carriedMode(rosterSession.permissionMode);
+  const pick = modePicks.get(rosterSession.sessionId);
+  const mode = continueMode(pick, rosterSession.permissionMode);
   return mode === undefined ? {} : { permissionMode: mode };
 }
 
@@ -121,8 +125,9 @@ export function liveMode(
   rosterVersion: number,
   rosterMode: string | null | undefined,
 ): string | null {
-  const answered = applied !== null && applied.sentAt === rosterVersion ? applied.mode : null;
-  return answered ?? rosterMode ?? null;
+  // A null answer is an answer: the mode is not known.
+  if (applied !== null && applied.sentAt === rosterVersion) return applied.mode;
+  return rosterMode ?? null;
 }
 
 /** "Режим дозволів: Питати → Лише план", also the text conversation search matches. */

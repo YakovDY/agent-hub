@@ -132,6 +132,7 @@ import {
   visibleItems,
 } from "../state/conversation-groups.ts";
 import { loadDraft, removeDraft } from "../state/drafts.ts";
+import { modePicks, useModePick } from "../state/mode-picks.ts";
 import { useMarkSeen } from "../state/seen.ts";
 import { useDraftSaver } from "../state/use-draft-saver.ts";
 import { outcomes, useOutcome } from "../state/use-outcome.ts";
@@ -876,11 +877,14 @@ export function SteerControls({
   const [choice, setChoice] = useState<{ model?: string; effort?: EffortLevel } | null>(null);
   const [settingError, setSettingError] = useState<string | null>(null);
   // FB-110: the user's mode pick for the next continue (null: none yet, "": the settings).
-  const [modeChoice, setModeChoice] = useState<string | null>(null);
+  // Kept by session id: the meadow and the history send the same pick.
+  const pickKey = chipSession?.sessionId ?? sessionId ?? "";
+  const modeChoice = useModePick(pickKey);
+  const setModeChoice = (mode: string | null) => modePicks.set(pickKey, mode);
   // A running session's mode is switched at once: a pick made while it rested is over.
   useEffect(() => {
-    if (steer.message) setModeChoice(null);
-  }, [steer.message]);
+    if (steer.message) modePicks.set(pickKey, null);
+  }, [steer.message, pickKey]);
   // What the resting chip shows is what continue sends; no chip, nothing sent.
   const permissionMode =
     chipSession && can(provider, "permissionMode")
@@ -896,7 +900,7 @@ export function SteerControls({
         const done = await (commandId === undefined
           ? onContinue(text, ids, settings)
           : onContinue(text, ids, settings, commandId));
-        setModeChoice(null);
+        modePicks.set(pickKey, null);
         return done;
       }
     : undefined;
@@ -1044,6 +1048,7 @@ export function SteerControls({
             provider={provider}
             canContinue={onContinue !== undefined}
             phone={phone}
+            locked={busy || held}
             openRequest={openRequest}
             onContinueChoice={setChoice}
             onApplied={() => onSettingsApplied?.()}
@@ -1055,6 +1060,7 @@ export function SteerControls({
             session={chipSession}
             provider={provider}
             resting={continuing}
+            locked={busy || held}
             choice={modeChoice}
             phone={phone}
             onContinueChoice={setModeChoice}

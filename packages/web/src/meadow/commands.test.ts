@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { modePicks } from "../state/mode-picks.ts";
 
 const calls: unknown[][] = [];
 vi.mock("../api/sessions.ts", () => ({
@@ -42,9 +43,11 @@ describe("meadow commands", () => {
       (call) => call("tok"),
       () => ({ permissionMode: "plan" }),
     );
+    modePicks.set("s1", "plan");
     await commands.continue("s1", "text");
     expect(calls).toEqual([
       ["continueSession", "tok", { sessionId: "s1", text: "text", permissionMode: "plan" }],
     ]);
+    expect(modePicks.get("s1")).toBeNull();
   });
 });
