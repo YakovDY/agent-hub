@@ -2232,8 +2232,55 @@ a.row-action:hover {
 }
 
 .item-time {
+  position: relative;
   color: var(--text-muted);
   margin-left: var(--space-1);
+}
+
+/* FB-109: the full date of a time; ItemTime places it inside the chat's scroll area. */
+.time-tip {
+  position: absolute;
+  left: 0;
+  bottom: auto;
+  z-index: 5;
+  width: max-content;
+  padding: 3px 8px;
+  color: var(--text);
+  background: var(--surface-overlay);
+  border: var(--bw) solid var(--border);
+  border-radius: var(--radius-s);
+  box-shadow: var(--shadow-2);
+  font-size: var(--text-xs);
+  font-weight: 400;
+  line-height: 1.35;
+  text-align: left;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* A long press shows the date: no text selection or system menu on the time, and a taller
+   target that keeps the line's height. It grows upwards: below, only as far as the head's own
+   margin, so the first line of the text stays free. */
+@media (pointer: coarse) {
+  .item-time {
+    display: inline-block;
+    padding: var(--space-3) var(--space-1) var(--space-1);
+    margin-block: calc(-1 * var(--space-3)) calc(-1 * var(--space-1));
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+}
+
+/* FB-109: the first item of a local day. */
+.day-divider {
+  justify-self: center;
+  padding: 2px var(--space-3);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  background: var(--surface-sunken);
+  border: var(--bw) solid var(--border-subtle);
+  border-radius: var(--radius-l);
 }
 
 /* Your message: an accent-soft bubble with a faint accent edge, pushed away from the left. */

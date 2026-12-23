@@ -168,6 +168,7 @@ describe("conversation panel", () => {
     expect(html).toContain(t("conversation.result"));
     const order = [...html.matchAll(/data-kind="(\w+)"/g)].map((m) => m[1]);
     expect(order).toEqual([
+      "day",
       "user_text",
       "actions",
       "thinking",
@@ -590,6 +591,7 @@ describe("setting-change items (FB-72 S2b)", () => {
     expect(html.match(/<details class="item item-actions"/g)).toHaveLength(2);
     const items = [...html.matchAll(/data-kind="(\w+)"/g)].map((m) => m[1]);
     expect(items).toEqual([
+      "day",
       "actions",
       "tool_call",
       "setting_change",
