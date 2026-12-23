@@ -2149,7 +2149,7 @@ Windows' `tar.exe` (libarchive) failed on the one non-ASCII name in the win32 zi
 
 ## 2026-12-23: FB-94 A4, history and conversation go through the protocol
 
-- `ProjectHistory` has no in-process reader: every provider, Claude too, is asked with `history.list`. The first history provider of this computer in `providers` order is waited for in full (no early stop, no 20 s bound) and its failure is `history_unavailable`. The bounds are 50 pages and 10 000 entries; the op's timeout is 60 s.
+- `ProjectHistory` has no in-process reader: every provider, Claude too, is asked with `history.list`. The first history provider of this computer in `providers` order is waited for in full (no early stop, 60 s for all its pages instead of 20 s) and its failure is `history_unavailable`. The bounds are 50 pages and 10 000 entries (Claude's list had none before: of more sessions in one project only the newest 10 000 show, and the log's `history_read` says `truncated`); the op's timeout is 60 s.
 - What the plugin took from the core's database goes with the reads: `hub` (hashes and ids of the hub's messages, sends under way included; where questions were answered; upload rows) and `at` (where the hub found the session). All additions are optional, no migration.
 - The hub also sends `folders` with `history.list` (the plan did not want it): the plugin's session store drops sessions older than `historyDays`, so it cannot name every folder its sessions ran in. `history.list` entries take `customTitle`, `conversation.page` answers `heldTitle`; both keep the titles as they were.
 - One change in behaviour: while the Claude plugin is switched off, the history answers `history_unavailable` instead of Claude Code's list.
