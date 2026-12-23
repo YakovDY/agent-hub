@@ -16857,6 +16857,9 @@
         "autoInstall": {
           "type": "boolean"
         },
+        "autoBlocked": {
+          "type": "boolean"
+        },
         "lastInstalled": {
           "type": "object",
           "properties": {
@@ -17009,6 +17012,9 @@
               "type": "boolean"
             },
             "autoInstall": {
+              "type": "boolean"
+            },
+            "autoBlocked": {
               "type": "boolean"
             },
             "lastInstalled": {
@@ -17190,6 +17196,9 @@
                   "type": "boolean"
                 },
                 "autoInstall": {
+                  "type": "boolean"
+                },
+                "autoBlocked": {
                   "type": "boolean"
                 },
                 "lastInstalled": {
@@ -17382,6 +17391,9 @@
                   "type": "boolean"
                 },
                 "autoInstall": {
+                  "type": "boolean"
+                },
+                "autoBlocked": {
                   "type": "boolean"
                 },
                 "lastInstalled": {
@@ -17578,6 +17590,9 @@
                   "type": "boolean"
                 },
                 "autoInstall": {
+                  "type": "boolean"
+                },
+                "autoBlocked": {
                   "type": "boolean"
                 },
                 "lastInstalled": {
@@ -17777,6 +17792,9 @@
                   "type": "boolean"
                 },
                 "autoInstall": {
+                  "type": "boolean"
+                },
+                "autoBlocked": {
                   "type": "boolean"
                 },
                 "lastInstalled": {

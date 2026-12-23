@@ -3237,6 +3237,7 @@ list of object.
 | `previous.settingsChanged` | boolean |  |  |
 | `devicesUnchecked` | boolean |  |  |
 | `autoInstall` | boolean |  |  |
+| `autoBlocked` | boolean |  |  |
 | `lastInstalled` | object |  |  |
 | `lastInstalled.from` | string | yes |  |
 | `lastInstalled.to` | string | yes |  |

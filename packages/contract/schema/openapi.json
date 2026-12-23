@@ -17950,6 +17950,9 @@
           "autoInstall": {
             "type": "boolean"
           },
+          "autoBlocked": {
+            "type": "boolean"
+          },
           "lastInstalled": {
             "type": "object",
             "properties": {
