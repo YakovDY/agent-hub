@@ -871,3 +871,7 @@ From the user: run the vulnerability skill of the local Claude (`security-audit`
 - A hub that runs without hooks says so in the log and in `agent-hub doctor`, not on a page.
 - While the hub is stopped its port on this computer is free (SECURITY.md); letting the service manager hold the port would close that.
 - The checks on a real Windows computer: the release smoke on GitHub's runner, then one permission answered from the hub on the user's PC.
+
+## Open technical notes
+
+- **Gate step E03/4 failed once (2026-12-23, 03:42)**: two clients answered one permission at the same moment and both got 422 "The hub cannot answer this request", so the request had lost its held hook a moment after it opened. 31 repeats on the same code passed, the full gates of that night too, and nothing in the change before it touches held hooks. Cause not found; the step now prints both answers and `AGENT_HUB_E2E_LOG_DIR` keeps the core's log. For a user it would mean one card without buttons, answered where the agent runs.

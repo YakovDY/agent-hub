@@ -535,7 +535,7 @@ export function e03Steps(g: E03Run): StepDef[] {
         const statuses = [a.status, b.status].sort();
         check(
           statuses[0] === 200 && statuses[1] === 409,
-          `statuses ${a.status} and ${b.status}, wanted one 200 and one 409`,
+          `wanted one 200 and one 409: ${a.status} ${JSON.stringify(a.body)}, ${b.status} ${JSON.stringify(b.body)}, opened as ${JSON.stringify(summary)}`,
         );
         const loser = a.status === 409 ? a : b;
         check(
