@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { EventEnvelope } from "@agent-hub/contract";
+import { HealthState } from "@agent-hub/core/internal/domain/health";
 import { Membership } from "@agent-hub/core/internal/domain/membership";
 import { Metrics } from "@agent-hub/core/internal/domain/metrics/index";
 import { commitChanges } from "@agent-hub/core/internal/domain/roster-sink";
@@ -57,6 +58,10 @@ describe("roster sink: hook changes", () => {
       bus,
       log,
       schedule: (run) => run(),
+      report: (
+        (state) => (data) =>
+          state.apply(data)
+      )(new HealthState(bus)),
       census: new HookCensus(censusStorage, log),
       onPollSoon: () => {
         pollSoon += 1;
@@ -190,6 +195,10 @@ describe("roster sink: metrics (origins and waits)", () => {
       log,
       metrics,
       schedule: (run) => run(),
+      report: (
+        (state) => (data) =>
+          state.apply(data)
+      )(new HealthState(bus)),
     };
   });
   afterEach(() => {

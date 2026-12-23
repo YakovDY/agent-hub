@@ -8,7 +8,7 @@
  * never the reverse (no project-reference cycle). `firstPartyBridge` is the core's side of it. Later
  * FB-94 stories replace each part with protocol messages and delete this file.
  */
-import { type AdminCensus, DEFAULT_HEALTH, ErrorCodes, type Health } from "@agent-hub/contract";
+import { ErrorCodes } from "@agent-hub/contract";
 import type { LauncherPort, PluginChannel, SenderPort, SendOutcome } from "../api/steer-ports.ts";
 import type { Config } from "../config.ts";
 import type { AttentionRequests } from "../domain/attention/requests.ts";
@@ -19,8 +19,6 @@ import type { SessionSettings } from "../domain/session-settings.ts";
 import type { UploadService } from "../domain/uploads.ts";
 import type { WatchdogApi } from "../domain/watchdog/watchdog.ts";
 import type { EventBus } from "../events/bus.ts";
-import type { Logger } from "../log.ts";
-import type { HomePaths } from "../settings.ts";
 import type { Db } from "../store/db.ts";
 import { declaredProviders } from "./runtime/resolve.ts";
 
@@ -29,12 +27,8 @@ export interface ClaudeCoreDeps {
   config: Config;
   /** `AGENT_HUB_PORT_OFFSET`: added to the plugin's own port, as to the API's. */
   portOffset: number;
-  paths: HomePaths;
-  /** `AGENT_HUB_DEV`: the dev core (session host from sources). */
-  dev: boolean;
   /** `AGENT_HUB_HOOK_RECORD_DIR`: hook record mode, or null. */
   hookRecordDir: string | null;
-  log: Logger;
   db: Db;
   bus: EventBus;
   epoch: string;
@@ -61,10 +55,6 @@ export interface WatchdogPort extends WatchdogApi {
 
 /** What the core still reads from the Claude plugin after `prepare` (P5/P6 remove each). */
 export interface ClaudeWiring {
-  /** The bound hook port (`core_ready`, admin status). */
-  readonly hookPort: number;
-  /** The line of `hook.url`: where the hook script finds this core. */
-  readonly hookAddress: string;
   readonly watchdog: WatchdogPort;
   readonly steer: {
     launcher: LauncherPort;
@@ -72,11 +62,6 @@ export interface ClaudeWiring {
     sender: SenderPort;
     expectInterrupt(sessionId: string): void;
   };
-  /** `Health` as the Claude sessions rules see it (`agentsPoll`, `swttch`, `lastHookAt`, …). */
-  health(): Health;
-  setRemoteHealth(remote: Health["remote"]): void;
-  /** The doctor's census read (`GET /admin/v1/census`). */
-  census(): Promise<AdminCensus>;
   /**
    * P4b-2b: the core committed a Claude `session.batch` (inside the delivery microtask): its
    * changes join the plugin's post-commit observers.
@@ -107,8 +92,6 @@ export function absentClaudeWiring(): ClaudeWiring {
     message: NOT_CONNECTED,
   } as const;
   return {
-    hookPort: 0,
-    hookAddress: "",
     watchdog: {
       counts: () => ({ running: 0, silent: 0, flagged: 0 }),
       summaries: () => [],
@@ -130,13 +113,8 @@ export function absentClaudeWiring(): ClaudeWiring {
       },
       expectInterrupt: () => {},
     },
-    health: () => DEFAULT_HEALTH,
-    setRemoteHealth: () => {},
     sessionsCommitted: () => {},
     modelName: (_sessionId, modelId) => modelId,
-    census: async () => {
-      throw new Error(NOT_CONNECTED);
-    },
     start: () => {},
     stop: () => {},
     closeIngress: async () => {},

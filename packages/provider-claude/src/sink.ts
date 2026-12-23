@@ -15,7 +15,8 @@
  * After the events: an admitted prompt feeds the prompt ledger, then the census, the heartbeat
  * and the poll request, then the watchdog and the attention domain observe the signal.
  */
-import { EventTypes } from "@agent-hub/contract";
+import { type Health, toTime } from "@agent-hub/contract";
+import type { EventData } from "@agent-hub/contract/provider/v2";
 import type { Metrics } from "@agent-hub/core/internal/domain/metrics/index";
 import type { EventBus } from "@agent-hub/core/internal/events/bus";
 import type { Logger } from "@agent-hub/platform/log";
@@ -37,6 +38,10 @@ export interface RosterSink {
   onPollSoon?: () => void;
   /** `lastHookAt` (wall ms) last published in a `health.updated`; kept by the sink. */
   hookHealth?: { publishedAt: number | null };
+  /** Sends a `health.changed`; absent in tests that need no health. */
+  report?: (data: EventData<"health.changed">) => void;
+  /** The health last reported, as JSON; kept by the sink. */
+  reported?: string;
   /** Freshness origins (the observers' events go out under the signal's origin); absent in tests that need none. */
   metrics?: Metrics;
   /** The subagent watchdog (E04): observes every signal after its changes were published. */
@@ -99,6 +104,15 @@ export function applyAndCommit(sink: RosterSink, signal: Signal): Change[] {
 export function commitApplied(sink: RosterSink, signal: Signal, changes: Change[]): void {
   // Freshness: the observers' events count from the signal's origin, as its session events do.
   const origin = sink.metrics?.originOf(signal) ?? null;
+  // Health leaves before the observers run: clients get it right after the session events.
+  try {
+    reportHealth(sink, changes, origin);
+  } catch (error) {
+    sink.log.error("observers_failed", {
+      signal: signal.kind,
+      name: error instanceof Error ? error.name : "unknown",
+    });
+  }
   schedule(sink, () => {
     try {
       sink.bus.withOrigin(origin, () => observe(sink, signal, changes));
@@ -116,15 +130,6 @@ function observe(sink: RosterSink, signal: Signal, own: Change[]): void {
   const committed = sink.committed ?? [];
   sink.committed = [];
   const changes = [...own, ...committed];
-  for (const change of changes) {
-    if (change.kind !== "health") continue;
-    sink.log.info("health_changed", {
-      agentsPoll: change.health.agentsPoll,
-      swttch: change.health.swttch,
-      history: change.health.history,
-    });
-    sink.bus.publish(EventTypes.healthUpdated, { health: change.health });
-  }
   if (
     metrics &&
     signal.kind === "hook" &&
@@ -176,21 +181,63 @@ function observe(sink: RosterSink, signal: Signal, own: Change[]): void {
   }
 }
 
-/** The census, the `lastHookAt` heartbeat and the poll request that follow the events. */
-function publishHookSide(sink: RosterSink, changes: readonly Change[]): void {
-  const { roster, bus, log } = sink;
+/**
+ * Sends what changed of `Health`: a change is logged and published, a hook at least
+ * `HOOK_HEALTH_EVERY_MS` after the published one is published, and anything else (the time of
+ * the last poll or hook) is sent quietly, so a snapshot reads it.
+ */
+function reportHealth(
+  sink: RosterSink,
+  changes: readonly Change[],
+  origin: { source: string; sourceAt: number } | null,
+): void {
+  const { roster, log } = sink;
   if (!sink.hookHealth) sink.hookHealth = { publishedAt: null };
   const hookHealth = sink.hookHealth;
+  const send = (health: Health, quiet: boolean) => {
+    sink.reported = JSON.stringify(health);
+    sink.report?.({
+      health,
+      ...(quiet ? { quiet: true } : {}),
+      ...(!quiet && origin
+        ? { cause: { source: origin.source, at: toTime(origin.sourceAt) } }
+        : {}),
+    });
+  };
   let hookSeen = false;
+  for (const change of changes) {
+    if (change.kind === "hookSeen") hookSeen = true;
+    if (change.kind !== "health") continue;
+    log.info("health_changed", {
+      agentsPoll: change.health.agentsPoll,
+      swttch: change.health.swttch,
+      history: change.health.history,
+    });
+    // A published health change carries `lastHookAt` too.
+    hookHealth.publishedAt = roster.lastHookWall;
+    send(change.health, false);
+  }
+  const last = roster.lastHookWall;
+  const published = hookHealth.publishedAt;
+  if (
+    hookSeen &&
+    last !== null &&
+    (published === null || last - published >= HOOK_HEALTH_EVERY_MS)
+  ) {
+    send(roster.health, false);
+    hookHealth.publishedAt = last;
+  }
+  const health = roster.health;
+  if (JSON.stringify(health) !== (sink.reported ?? "")) send(health, true);
+}
+
+/** The census and the poll request that follow the events. */
+function publishHookSide(sink: RosterSink, changes: readonly Change[]): void {
+  const { roster, log } = sink;
   let pollSoon = false;
   for (const change of changes) {
     switch (change.kind) {
-      case "health":
-        // A published health change carries `lastHookAt` too.
-        hookHealth.publishedAt = roster.lastHookWall;
-        break;
       case "hookSeen":
-        hookSeen = true;
         sink.census?.add(change.event, change.fields, roster.lastHookWall ?? Date.now());
         break;
       case "pollSoon":
@@ -198,14 +245,6 @@ function publishHookSide(sink: RosterSink, changes: readonly Change[]): void {
         break;
       default:
         break;
-    }
-  }
-  if (hookSeen) {
-    const last = roster.lastHookWall;
-    const published = hookHealth.publishedAt;
-    if (last !== null && (published === null || last - published >= HOOK_HEALTH_EVERY_MS)) {
-      bus.publish(EventTypes.healthUpdated, { health: roster.health });
-      hookHealth.publishedAt = last;
     }
   }
   if (pollSoon && sink.onPollSoon) {

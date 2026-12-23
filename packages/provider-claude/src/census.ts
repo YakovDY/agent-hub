@@ -7,7 +7,7 @@
  * E06 AD-78) is for doctor's local machine-name comparison and is never printed.
  */
 import { type AdminCensus, type Health, toTime } from "@agent-hub/contract";
-import type { Logger } from "../log.ts";
+import type { Logger } from "@agent-hub/platform/log";
 
 /** The SDK read is cut after this long (`history.status: "failing"`). */
 export const CENSUS_SDK_TIMEOUT_MS = 5000;

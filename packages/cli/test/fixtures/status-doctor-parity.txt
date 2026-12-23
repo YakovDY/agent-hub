@@ -1326,7 +1326,7 @@ exit 0
 --- census
 500 
 --- health
-{"agentsPoll":"ok","swttch":"absent","history":"ok","lastPollAt":null,"lastHookAt":null}
+{"agentsPoll":"ok","swttch":"absent","history":"ok","lastPollAt":null,"lastHookAt":null,"remote":{"state":"notConfigured","reason":null,"fix":null,"checkedAt":"<time>"}}
 --- hook.url
 
 --- log

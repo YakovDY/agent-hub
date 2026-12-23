@@ -12,6 +12,8 @@
  * data, marker names or option values (AD-105). Plugin stdout and stderr are discarded.
  */
 
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
 import type {
@@ -31,6 +33,7 @@ import {
   type EventName,
   EventSchemas,
   HelloMessage,
+  LOG_CODE,
   type Manifest,
   type NoteArgs,
   type NoteName,
@@ -48,7 +51,7 @@ import {
 import { z } from "zod";
 import { defaultProviders } from "../../config-defaults.ts";
 import type { ProviderBatchItem, ProviderUpsert, ProviderView } from "../../domain/roster.ts";
-import type { Logger } from "../../log.ts";
+import type { LogFields, Logger } from "../../log.ts";
 import { type CoreEnd, inlineChannel, type WorkerEnd, workerEnd } from "./channel.ts";
 import { MarkerMatcher } from "./markers.ts";
 import { mayBeUnprefixed, type ResolvedProvider, resolveProvider } from "./resolve.ts";
@@ -180,6 +183,15 @@ export interface RuntimeOptions {
   inlineServices?: (specifier: string) => unknown;
   log: Logger;
   coreVersion: string;
+  /**
+   * FB-94: the hub's home and upload store, for `welcome.dataDir` and `uploadsDir`; `dev` for
+   * `welcome.dev`. Absent: `welcome` carries none of them.
+   */
+  dirs?: { home: string; uploads: string; dev: boolean };
+  /** FB-94: `health.changed` of a first-party plugin. */
+  onHealth?: (provider: string, data: EventData<"health.changed">) => void;
+  /** FB-94: `load.sample` of a first-party plugin. */
+  onLoad?: (provider: string, data: EventData<"load.sample">) => void;
   /** `welcome.locale`; default `uk`. */
   locale?: string;
   /** The registered projects as a plugin sees them. */
@@ -345,6 +357,11 @@ interface Entry {
   storageBytes: number;
   storageQueue: Map<string, string | null>;
   storageTimer: NodeJS.Timeout | null;
+  /** FB-94: the port `prepare` answered with. */
+  hookPort: number | null;
+  /** FB-94: `log` lines of the current window (plugins that are not first-party). */
+  logStart: number;
+  logCount: number;
   /** Core ids of sessions a `sessions.resend` was sent for and no apply of them succeeded since. */
   resendAsked: Set<string>;
 }
@@ -637,6 +654,9 @@ export class ProviderRuntime {
       storageBytes: 0,
       storageQueue: new Map(),
       storageTimer: null,
+      hookPort: null,
+      logStart: 0,
+      logCount: 0,
       resendAsked: new Set(),
     };
   }
@@ -699,7 +719,9 @@ export class ProviderRuntime {
     for (const entry of this.entries) {
       if (entry.transport !== "inline" || entry.off || entry.id === null) continue;
       try {
-        await this.callEntry(entry, "prepare", {}, OP_TIMEOUT_MS.prepare);
+        const value = await this.callEntry(entry, "prepare", {}, OP_TIMEOUT_MS.prepare);
+        const parsed = OpSchemas.prepare.value.safeParse(value ?? {});
+        entry.hookPort = parsed.success ? (parsed.data.hookPort ?? null) : null;
       } catch (error) {
         const code = error instanceof ProviderCallError ? error.code : "internal";
         this.log.warn("provider_prepare_failed", {
@@ -715,6 +737,11 @@ export class ProviderRuntime {
         this.switchOff(entry, "prepare_failed");
       }
     }
+  }
+
+  /** FB-94: the port the hooks arrive on, as the plugin that bound it answered `prepare`; 0: none. */
+  hookPort(): number {
+    return this.entries.find((entry) => entry.hookPort !== null && !entry.off)?.hookPort ?? 0;
   }
 
   /**
@@ -1026,7 +1053,9 @@ export class ProviderRuntime {
     const lastBatch = !this.stopping && entry.transport === "inline" && ev === "session.batch";
     const lastStorage =
       entry.transport === "inline" && (ev === "storage.put" || ev === "storage.delete");
-    if (this.muted && !lastBatch && !lastStorage) return;
+    // FB-94: what a plugin logs while it stops (held hooks released, links closed) is written.
+    const lastLog = entry.transport === "inline" && ev === "log";
+    if (this.muted && !lastBatch && !lastStorage && !lastLog) return;
     if (t === "hello") {
       this.onHello(entry, message);
     } else if (t === "event" || t === "report") {
@@ -1230,9 +1259,35 @@ export class ProviderRuntime {
       projects: this.projectsFor(entry),
       options: entry.instance?.options ?? this.options.providerOptions[entry.id] ?? {},
       storage,
+      ...this.dirsFor(entry),
     });
     this.sendSeed(entry);
     if (entry.transport === "worker") void this.runStart(entry, entry.gen);
+  }
+
+  /**
+   * FB-94: `dataDir`, `uploadsDir` and `dev` of `welcome`. The private folder is made here; a
+   * first-party package may keep the hub's home instead. An instance (another computer) gets
+   * no folder.
+   */
+  private dirsFor(entry: Entry): { dataDir?: string; uploadsDir?: string; dev?: boolean } {
+    const dirs = this.options.dirs;
+    if (!dirs || entry.id === null || entry.instance !== null) return {};
+    const rest = { uploadsDir: dirs.uploads, dev: dirs.dev };
+    if (this.isFirstParty(entry) && entry.resolved?.meta.dataDir === "home") {
+      return { dataDir: dirs.home, ...rest };
+    }
+    const dataDir = join(dirs.home, "plugins", entry.id);
+    try {
+      mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+    } catch (error) {
+      this.log.warn("provider_data_dir_failed", {
+        provider: entry.id,
+        code: String((error as NodeJS.ErrnoException).code ?? "unknown"),
+      });
+      return rest;
+    }
+    return { dataDir, ...rest };
   }
 
   /** A machine never hears of this computer's projects; its own are its business (R3). */
@@ -1500,7 +1555,20 @@ export class ProviderRuntime {
         this.options.onProjects?.(id, data as EventData<"projects.report">);
         return;
       case "load.sample":
-        entry.loadCpuMs += data.cpuMs as number;
+        entry.loadCpuMs += (data.cpuMs as number | null | undefined) ?? 0;
+        if (this.isFirstParty(entry)) {
+          this.options.onLoad?.(id, data as EventData<"load.sample">);
+        }
+        return;
+      case "health.changed":
+        if (!this.isFirstParty(entry)) {
+          this.invalid(entry, ev);
+          return;
+        }
+        this.options.onHealth?.(id, data as EventData<"health.changed">);
+        return;
+      case "log":
+        this.writeLog(entry, id, data as EventData<"log">);
         return;
       default: {
         const forwarded =
@@ -1510,6 +1578,41 @@ export class ProviderRuntime {
         this.options.onEvent?.(id, ev, forwarded);
       }
     }
+  }
+
+  private isFirstParty(entry: Entry): boolean {
+    return entry.resolved?.firstParty === true && entry.instance === null;
+  }
+
+  /**
+   * FB-94: a plugin's log line. A string that is no code (`LOG_CODE`) is left out. A first-party
+   * line keeps its event name; any other plugin's is marked as a plugin's and rate limited.
+   */
+  private writeLog(entry: Entry, id: string, data: EventData<"log">): void {
+    const fields: LogFields = {};
+    for (const [key, value] of Object.entries(data.fields ?? {})) {
+      // The line's own keys are the logger's.
+      if (key === "at" || key === "level" || key === "event") continue;
+      if (typeof value === "string" && !LOG_CODE.test(value)) continue;
+      fields[key] = value;
+    }
+    if (this.isFirstParty(entry)) {
+      this.log[data.level](data.event, fields);
+      return;
+    }
+    const at = this.now();
+    if (at - entry.logStart > FLOOD_WINDOW_MS) {
+      entry.logStart = at;
+      entry.logCount = 0;
+    }
+    entry.logCount += 1;
+    if (entry.logCount > PROVIDER_V2_LIMITS.logLinesPer10s) {
+      if (entry.logCount === PROVIDER_V2_LIMITS.logLinesPer10s + 1) {
+        this.log.warn("plugin_log_limited", { provider: id });
+      }
+      return;
+    }
+    this.log[data.level]("plugin_log", { ...fields, provider: id, pluginEvent: data.event });
   }
 
   private applyUpsert(entry: Entry, data: z.infer<(typeof EventSchemas)["session.upsert"]>): void {
