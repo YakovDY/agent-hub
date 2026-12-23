@@ -513,6 +513,8 @@ describe("phone.css", () => {
     );
     expect(css).toMatch(/\.phone \.phone-tabs a \{[^}]*min-height: 44px/);
     expect(css).toMatch(/\.phone \.phone-tabs a \{[^}]*min-width: 0/);
+    // FB-107: a tab is as wide as its word needs, and the word stays on one line.
+    expect(css).toMatch(/\.phone \.phone-tabs a \{[^}]*flex: 1 1 auto;[^}]*white-space: nowrap/);
     expect(css).not.toMatch(/\.phone \.phone-tabs a \{[^}]*text-overflow: ellipsis/);
   });
 

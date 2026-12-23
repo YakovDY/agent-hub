@@ -66,6 +66,12 @@ export const UpdateStatus = z.object({
       settingsChanged: z.boolean().optional(),
     })
     .nullable(),
+  /**
+   * FB-107, additive: the last run put an older database back without being able to compare it
+   * with the newer one. Devices removed or limited since that copy may have their access again,
+   * so the client asks the user to look through the device list. Absent otherwise.
+   */
+  devicesUnchecked: z.boolean().optional(),
 });
 export type UpdateStatus = z.infer<typeof UpdateStatus>;
 export const UpdatesChangedData = z.object({ updates: UpdateStatus });

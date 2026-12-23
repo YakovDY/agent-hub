@@ -214,9 +214,11 @@
   align-items: center;
 }
 
+/* The width follows the word (FB-107): in equal thirds of 320 px the bold "Налаштування" broke. */
 .phone .phone-tabs a {
   display: flex;
-  flex: 1;
+  flex: 1 1 auto;
+  white-space: nowrap;
   align-items: center;
   justify-content: center;
   min-width: 0;

@@ -137,6 +137,30 @@ describe("win32 link", () => {
     expect(isOurLink(ctx, paths)).toBe(false);
   });
 
+  it("a profile outside ASCII is named by cmd's own variables, so the file stays ASCII", () => {
+    const profile = "C:\\Users\\Ірина";
+    const local = `${profile}\\AppData\\Local`;
+    const under = {
+      ...ctx,
+      env: { ...ctx.env, USERPROFILE: profile, LocalAppData: `${local}\\` },
+      nodePath: `${local}\\agent-hub\\current\\node\\node.exe`,
+      // Another letter case of the same folder, and a place only the profile holds.
+      cliBin: "c:\\users\\ІРИНА\\hub 50%\\agent-hub.mjs",
+    };
+    const text = cmdContent(under);
+    expect(text).toContain(
+      '"%LOCALAPPDATA%\\agent-hub\\current\\node\\node.exe" "%USERPROFILE%\\hub 50%%\\agent-hub.mjs" %*',
+    );
+    expect(/^[\x20-\x7e\r\n]*$/.test(text)).toBe(true);
+    const paths = installPaths(under);
+    expect(makeLink(under, paths)).toBeNull();
+    expect(readFileSync(paths.link, "utf8")).toBe(text);
+    // A folder that only starts with the profile's letters is not inside it.
+    expect(makeLink({ ...under, cliBin: `${profile}2\\agent-hub.mjs` }, paths)).toContain(
+      "not ASCII",
+    );
+  });
+
   it("a checkout path outside ASCII gets no file; the full command is printed", () => {
     const odd = { ...ctx, cliBin: "C:\\Проєкти\\agent-hub\\packages\\cli\\bin\\agent-hub.mjs" };
     const paths = installPaths(odd);

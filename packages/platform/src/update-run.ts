@@ -220,6 +220,7 @@ class Run {
   /** The record of the copy, kept here too: a failing write of `update.json` loses nothing. */
   private memBackup: { path: string; schema: number } | null = null;
   private memRestored: string[] | null = null;
+  private memUnchecked = false;
 
   private edit(change: (run: UpdateRun) => void): void {
     editUpdateFile(this.deps.stateDir, (file) => {
@@ -294,6 +295,32 @@ class Run {
     });
   }
 
+  /** FB-107: kept in the run's record, so that a resumed run still says it at its end. */
+  setDevicesUnchecked(): void {
+    this.memUnchecked = true;
+    this.editSoft((run) => {
+      run.devicesUnchecked = true;
+    });
+  }
+
+  /** The store of before this run is back whole: nothing of an older copy is left in it. */
+  clearDevicesUnchecked(): void {
+    if (!this.devicesUnchecked()) return;
+    this.memUnchecked = false;
+    this.editSoft((run) => {
+      delete run.devicesUnchecked;
+    });
+  }
+
+  /** True when a killed run was already on its way back (`adopt` keeps its step). */
+  returning(): boolean {
+    return readUpdateFile(this.deps.stateDir).run?.step === "return";
+  }
+
+  private devicesUnchecked(): boolean {
+    return this.memUnchecked || readUpdateFile(this.deps.stateDir).run?.devicesUnchecked === true;
+  }
+
   /** Writes the end of the run: the result, no run, and the list of copies a rollback can use. */
   finish(
     result: "ok" | "failed" | "rolled_back",
@@ -309,6 +336,7 @@ class Run {
       result,
       reason,
       ...(settings === null ? {} : { settings }),
+      ...(this.devicesUnchecked() ? { devicesUnchecked: true as const } : {}),
     };
     const backup = this.backup();
     const doomed: string[] = [];
@@ -454,9 +482,10 @@ async function pruneSoft(deps: RunDeps, keep: readonly string[]): Promise<void> 
 }
 
 /** Puts a store copy back and returns its devices. `known`: see `restoreStore` in `update-store.ts`. */
-function restoreStore(deps: RunDeps, copy: string, known: string[] | null): string[] {
+function restoreStore(run: Run, deps: RunDeps, copy: string, known: string[] | null): string[] {
   const { revocationsKept, devices } = deps.restoreStore(copy, known);
   if (revocationsKept) return devices;
+  run.setDevicesUnchecked();
   deps.log(
     "the database before the restore could not be read: devices removed since the copy are paired again; check the device list",
   );
@@ -471,6 +500,9 @@ function restoreStore(deps: RunDeps, copy: string, known: string[] | null): stri
  */
 async function giveBack(deps: RunDeps, run: Run, reason: string): Promise<RunOutcome> {
   const { opts } = run;
+  // A mark from before the way back is of the older copy that a rollback put in place; one that
+  // the way back made itself (a killed run, resumed) stays.
+  const again = run.returning();
   run.step("return");
   let settings: UpdateResult["settings"] = null;
   try {
@@ -483,7 +515,8 @@ async function giveBack(deps: RunDeps, run: Run, reason: string): Promise<RunOut
     if (deps.currentVersion() !== opts.from) deps.switchTo(opts.from);
     const backup = run.backup();
     if (gone && backup !== null && (deps.storeSchema() !== backup.schema || deps.walLeft())) {
-      restoreStore(deps, backup.path, run.restored());
+      if (!again) run.clearDevicesUnchecked();
+      restoreStore(run, deps, backup.path, run.restored());
     }
     let started = false;
     if (opts.acceptSettings) {
@@ -589,7 +622,7 @@ export async function runUpdate(deps: RunDeps, opts: RunOptions): Promise<RunOut
       try {
         deps.switchTo(opts.to);
         if (opts.restoreBackup && deps.storeSchema() !== opts.restoreBackup.schema) {
-          run.setRestored(restoreStore(deps, opts.restoreBackup.path, null));
+          run.setRestored(restoreStore(run, deps, opts.restoreBackup.path, null));
         }
       } catch (error) {
         return await giveBack(deps, run, storeReason(error, "switch"));

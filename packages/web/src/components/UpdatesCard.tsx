@@ -129,6 +129,11 @@ export function UpdatesCardView(props: UpdatesCardViewProps) {
               {view.line}
             </p>
           )}
+          {view.checkDevices !== null && (
+            <p className="update-line" data-tone="warn" role="alert">
+              {view.checkDevices}
+            </p>
+          )}
           {view.lastCheck !== null && <p className="muted small">{view.lastCheck}</p>}
           {view.notes !== null && (
             <details className="update-notes-box">

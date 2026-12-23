@@ -32,8 +32,9 @@ const RENAMED: Record<string, string> = {
 /**
  * The plugin words `no-hooks` for its own rule (`hook-gap.ts`: a session turned busy with no hook);
  * the legacy copy keeps the old "no hook for 10 minutes" wording of the web's derived rule.
+ * `hooks-off` (FB-107) exists only in the plugin: a core without providers cannot send it.
  */
-const PLUGIN_OWN = new Set(["no-hooks", "no-hooks.body"]);
+const PLUGIN_OWN = new Set(["no-hooks", "no-hooks.body", "hooks-off", "hooks-off.body"]);
 
 function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

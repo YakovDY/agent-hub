@@ -184,6 +184,7 @@ export class UpdateService {
       reason: this.reason,
       failedVersion: this.failedVersion,
       previous: file === null ? null : this.previousOf(file),
+      ...(file?.last?.devicesUnchecked === true ? { devicesUnchecked: true } : {}),
     };
   }
 

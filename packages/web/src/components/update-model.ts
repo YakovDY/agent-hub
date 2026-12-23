@@ -18,6 +18,8 @@ export interface UpdateView {
   notes: { version: string; text: string } | null;
   /** The install needs the user's consent to a settings change first. */
   settingsPlan: { plan: string | null } | null;
+  /** FB-107: the device list could not be compared after a return; the user looks through it. */
+  checkDevices: string | null;
   /** Going back is possible (the quiet link of the card). */
   rollback: { version: string; losesData: boolean; settingsChanged: boolean } | null;
 }
@@ -42,7 +44,7 @@ const WAITING: Record<string, "updates.line.waiting.approval" | "updates.line.wa
 /** States in which going back would race something else, or does not apply. */
 const NO_ROLLBACK = new Set(["off", "checking", "downloading", "waiting", "installing"]);
 
-function viewOf(status: UpdateStatus): Omit<UpdateView, "rollback"> {
+function viewOf(status: UpdateStatus): Omit<UpdateView, "rollback" | "checkDevices"> {
   const offer = status.offer;
   const lastCheck =
     status.checkedAt === null
@@ -153,6 +155,7 @@ export function updateView(input: {
       notes: null,
       settingsPlan: null,
       rollback: null,
+      checkDevices: null,
     };
   }
   const view = viewOf(status);
@@ -164,7 +167,8 @@ export function updateView(input: {
           settingsChanged: status.previous.settingsChanged === true,
         }
       : null;
-  return { ...view, rollback };
+  const checkDevices = status.devicesUnchecked === true ? t("updates.checkDevices") : null;
+  return { ...view, rollback, checkDevices };
 }
 
 /** The words for a refusal code of the core (or `network`). */

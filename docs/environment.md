@@ -105,6 +105,26 @@ Files the user attaches in the hub (composer, launch form, phone) are kept on th
 - **Tailscale CLI lookup** (doctor and the core's 60 s check): macOS PATH, then `/Applications/Tailscale.app/...`; Windows PATH with PATHEXT, then `%ProgramFiles%\Tailscale\tailscale.exe`; Linux PATH, then `/usr/bin`, `/usr/sbin`, `/usr/local/bin`, `/snap/bin`; WSL also the Windows host's `tailscale.exe` (PATH, then `/mnt/c/Program Files/Tailscale/`), whose hints then say `tailscale.exe`. On Linux the serve hints add `sudo tailscale set --operator=$USER` (once, so `serve` runs without sudo).
 - **Windows only, `install.acl`**: the state dir and the secret files (`host.token`, `hook.token`, `admin.endpoint`, `config.json`, `vapid.json`, `hub.db*`) must be owned by and open only to the user, SYSTEM and Administrators (SDDL read through .NET, so the check does not depend on the Windows language; a foreign owner, a conditional entry or an unparsable list fails or is unreadable). `agent-hub install` sets one protected list per object in a single PowerShell/.NET call (never a reset) and stops (nothing registered) when it cannot; new secret files get their own list before they hold the secret; the core only repairs and logs once to stderr, and never stops for it. Fix: `agent-hub install --yes`.
 
+## Windows profile outside ASCII (FB-82, 2026-12-23)
+
+A profile folder such as `C:\Users\Ірина` puts non-ASCII letters into every path of an install. Judged by reading the code; **nothing here has run on a Windows with such a profile yet**.
+
+| Where a path goes | How it is written | Judgement |
+|---|---|---|
+| `agent-hub.cmd` | ASCII text; cmd would read other bytes in the OEM code page | Fixed: the profile's part is written as `%LOCALAPPDATA%` or `%USERPROFILE%`, which cmd fills in. Before, such a profile got no `agent-hub` command at all. A path outside these two folders (an install root or checkout elsewhere) still gets none, and the full command is printed |
+| Logon task | XML in UTF-16LE with a BOM; `schtasks` gets the file's path as an argument | Should work |
+| Task action: `conhost --headless`, `service-runner`, core | Command line in Unicode; Node passes arguments on in Unicode | Should work; `conhost` passing them on is the least certain link |
+| Hook command in `settings.json` | UTF-8 JSON, exec form (`command` and `args`, no shell) | Hub side fine; how Claude Code on Windows starts it is not proven |
+| Hook script | Reads its folder from an argument, stdin as bytes | Should work |
+| `install.ps1` | ASCII file (PowerShell 5.1 reads a script without a BOM in the ANSI code page); paths come from the environment as Unicode strings | Should work |
+| Updater, `update-run` | Node file calls and `spawn`; `update.json` is UTF-8 | Should work |
+| Access lists | Path and SDDL go to PowerShell in environment variables; only ASCII is read back | Should work |
+| `whoami` output (user name in the OEM code page) | Only the SID is taken | Fine |
+| Named pipes | Random ASCII names; `admin.endpoint` holds the name | No path in them |
+| Error text of `schtasks`, PowerShell | Decoded as UTF-8 | A localised message may be garbled; nothing depends on it |
+
+Job `cyrillic` of `.github/workflows/release-smoke.yml` (by hand) runs the release smoke with `TEMP` under a Cyrillic folder, then installs with `install.ps1` into a `USERPROFILE` and `LOCALAPPDATA` there, checks the task's core, `agent-hub.cmd` and `restart`. It has not been run yet. Even when green it does not prove: a real user account with such a name (its registry paths and `TEMP`), another OEM code page than the runner's, a logon after a reboot, and a real Claude Code (its hook call and its own folders).
+
 ## Linux run (FB-82 X11, 2026-12-19)
 
 The Linux CI job cannot be read from here, so its steps run on a real Linux in Docker (needs Docker running; about 4 minutes, 1 GB of images).

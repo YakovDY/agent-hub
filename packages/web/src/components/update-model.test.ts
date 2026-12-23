@@ -183,3 +183,13 @@ describe("the way back", () => {
     expect(view({ state: "current" }).rollback).toBeNull();
   });
 });
+
+describe("updateView: the device list after a return (FB-107)", () => {
+  it("asks to look through the devices only when the core says so", () => {
+    expect(view({ state: "rolled_back" }).checkDevices).toBeNull();
+    expect(view({ state: "rolled_back", devicesUnchecked: true }).checkDevices).toContain(
+      "«Пристрої»",
+    );
+    expect(view({ state: "current", devicesUnchecked: true }).checkDevices).not.toBeNull();
+  });
+});
