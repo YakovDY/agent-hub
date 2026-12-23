@@ -303,6 +303,20 @@ class Run {
     });
   }
 
+  /** The store of before this run is back whole: nothing of an older copy is left in it. */
+  clearDevicesUnchecked(): void {
+    if (!this.devicesUnchecked()) return;
+    this.memUnchecked = false;
+    this.editSoft((run) => {
+      delete run.devicesUnchecked;
+    });
+  }
+
+  /** True when a killed run was already on its way back (`adopt` keeps its step). */
+  returning(): boolean {
+    return readUpdateFile(this.deps.stateDir).run?.step === "return";
+  }
+
   private devicesUnchecked(): boolean {
     return this.memUnchecked || readUpdateFile(this.deps.stateDir).run?.devicesUnchecked === true;
   }
@@ -486,6 +500,9 @@ function restoreStore(run: Run, deps: RunDeps, copy: string, known: string[] | n
  */
 async function giveBack(deps: RunDeps, run: Run, reason: string): Promise<RunOutcome> {
   const { opts } = run;
+  // A mark from before the way back is of the older copy that a rollback put in place; one that
+  // the way back made itself (a killed run, resumed) stays.
+  const again = run.returning();
   run.step("return");
   let settings: UpdateResult["settings"] = null;
   try {
@@ -498,6 +515,7 @@ async function giveBack(deps: RunDeps, run: Run, reason: string): Promise<RunOut
     if (deps.currentVersion() !== opts.from) deps.switchTo(opts.from);
     const backup = run.backup();
     if (gone && backup !== null && (deps.storeSchema() !== backup.schema || deps.walLeft())) {
+      if (!again) run.clearDevicesUnchecked();
       restoreStore(run, deps, backup.path, run.restored());
     }
     let started = false;

@@ -297,6 +297,29 @@ describe("runUpdate", () => {
     expect(known).toEqual([null, ["kept"]]);
   });
 
+  it("FB-107: a rollback that comes back to the newer store leaves nothing to check", async () => {
+    const { deps } = machine();
+    deps.currentVersion = () => "1.1.0";
+    deps.meta = async () => null;
+    let schema = 9;
+    deps.storeSchema = () => schema;
+    deps.copyStore = async () => 9;
+    const kept = [false, true];
+    deps.restoreStore = () => {
+      schema = schema === 9 ? 3 : 9;
+      return { revocationsKept: kept.shift() ?? true, devices: [] };
+    };
+    await runUpdate(deps, {
+      kind: "rollback",
+      from: "1.1.0",
+      to: "1.0.0",
+      acceptSettings: false,
+      restoreBackup: { path: join(dir, "old.db"), schema: 3 },
+    });
+    expect(kept).toEqual([]);
+    expect(readUpdateFile(dir).last).not.toHaveProperty("devicesUnchecked");
+  });
+
   it("a rollback restores the older store when its schema differs", async () => {
     const { deps, calls } = machine();
     deps.currentVersion = () => "1.1.0";

@@ -3352,6 +3352,14 @@ a.row-action:hover {
   font-size: var(--text-sm);
 }
 
+/* FB-107: a command goes to the next line whole; one longer than the notice wraps inside itself.
+   `overflow: visible` keeps its baseline on the line (`.phone code` scrolls). */
+.toast .toast-body code {
+  display: inline-block;
+  max-width: 100%;
+  overflow: visible;
+}
+
 .toast-close {
   flex: none;
   min-width: 32px;

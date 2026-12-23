@@ -41,7 +41,8 @@ gated.describe("hooks-off in a spawned core", { timeout: 60_000 }, () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  it("says that the installed hook script is missing, and stops saying it when it is back", async () => {
+  /** Starts the core; the answer waits until the notice is there (or is gone). */
+  async function hub(): Promise<(there: boolean) => Promise<void>> {
     const offset = await freeOffset();
     const apiPort = BASE_API + offset;
     const fakeClaude = join(root, "claude");
@@ -56,18 +57,6 @@ gated.describe("hooks-off in a spawned core", { timeout: 60_000 }, () => {
         swttch: { registryDir: join(root, "no-registry") },
       }),
     );
-    // What `agent-hub install` leaves: its manifest; the script itself is gone.
-    writeFileSync(
-      join(home, "install-manifest.json"),
-      JSON.stringify({
-        preSha256: null,
-        postSha256: "x",
-        backupPath: null,
-        settingsWasAbsent: true,
-        events: [],
-      }),
-    );
-
     core = startCore(home, offset);
     await waitForMeta(apiPort, core);
     const code = AdminPairingCode.parse(
@@ -93,11 +82,35 @@ gated.describe("hooks-off in a spawned core", { timeout: 60_000 }, () => {
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
     };
+    return until;
+  }
 
+  it("says that the installed hook script is missing, and stops saying it when it is back", async () => {
+    mkdirSync(home, { recursive: true });
+    // What `agent-hub install` leaves: its manifest; the script itself is gone.
+    writeFileSync(
+      join(home, "install-manifest.json"),
+      JSON.stringify({
+        preSha256: null,
+        postSha256: "x",
+        backupPath: null,
+        settingsWasAbsent: true,
+        events: [],
+      }),
+    );
+
+    const until = await hub();
     await until(true);
     mkdirSync(join(home, "bin"), { recursive: true });
     copyFileSync(SHIM, join(home, "bin", "agent-hub-hook"));
     chmodSync(join(home, "bin", "agent-hub-hook"), 0o755);
     await until(false);
+  });
+
+  it("a hub that cannot make its hook socket starts all the same, and says so", async () => {
+    // A folder where the socket belongs. No install manifest: this cause needs none.
+    mkdirSync(join(home, "hook.sock"), { recursive: true });
+    const until = await hub();
+    await until(true);
   });
 });

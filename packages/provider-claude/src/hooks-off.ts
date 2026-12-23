@@ -12,6 +12,9 @@ import { claudeManifestOf } from "./setup/sources.ts";
 /** How often the installed script is looked at, so the notice goes away by itself. */
 export const HOOKS_OFF_CHECK_MS = 10_000;
 
+/** A header that the hook script of every version sends, so its text names it as the hub's. */
+const HUB_SCRIPT = "x-agent-hub-pid";
+
 export interface InstalledScript {
   stateDir: string;
   /** `packages/hook-shim` of this version. */
@@ -39,15 +42,19 @@ function read(path: string): Buffer | null {
 }
 
 /**
- * Answers whether the installed hook script is unusable now. The bytes of this version's script
- * are read once, at the call: a build of a checkout changes the sources under a running core, and
- * an `agent-hub install` after it writes the newer ones, so either of the two counts as the hub's.
+ * Answers whether the installed hook script is unusable now; silent whenever that is not certain.
+ * Called after the core put its own script in place, so another version's script that is there at
+ * the call could not be replaced, and an older one cannot reach this core. One that comes later is
+ * from an `agent-hub install` whose restart is still ahead (it waits for the MCP step first, and a
+ * failed one leaves this core running): no alarm. The bytes of this version's script are read at
+ * the call too, because a build of a checkout changes the sources under a running core.
  */
 export function installedScriptCheck(script: InstalledScript): () => boolean {
   const name = script.windows ? "agent-hub-hook.mjs" : "agent-hub-hook";
   const source = join(script.sources, name);
   const atStart = read(source);
   const target = join(script.stateDir, "bin", name);
+  const left = read(target);
   return () => {
     if (!installed(script.stateDir)) return false;
     try {
@@ -57,9 +64,13 @@ export function installedScriptCheck(script: InstalledScript): () => boolean {
       if (atStart?.equals(found)) return false;
       const now = read(source);
       // Sources that cannot be read are no evidence against the script.
-      return now === null ? false : !now.equals(found);
-    } catch {
-      return true;
+      if (now === null || now.equals(found)) return false;
+      return left?.equals(found) === true || !found.includes(HUB_SCRIPT);
+    } catch (error) {
+      // Not there, or not executable (POSIX). Anything else (Windows: a scanner or a replacement
+      // holds the file for a moment; no free descriptor) says nothing about the script.
+      const code = (error as NodeJS.ErrnoException).code;
+      return code === "ENOENT" || code === "ENOTDIR" || (code === "EACCES" && !script.windows);
     }
   };
 }

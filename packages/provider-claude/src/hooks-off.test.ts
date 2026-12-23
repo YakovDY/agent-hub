@@ -1,7 +1,16 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SHIM_SOURCES } from "./hook-ingress/channel.ts";
 import { createHooksOffNotice, type HooksNotice, installedScriptCheck } from "./hooks-off.ts";
 
 const MANIFEST = {
@@ -57,6 +66,35 @@ describe("installedScriptCheck", () => {
     put("agent-hub-hook", "#!/bin/sh\nnewer\n");
     expect(broken()).toBe(false);
   });
+
+  it("an install of another version is no alarm before its restart; a script left over is", () => {
+    manifest();
+    const other = '#!/bin/sh\ncurl -H "x-agent-hub-pid: $PPID" another version\n';
+    put("agent-hub-hook", "#!/bin/sh\nours\n");
+    const broken = check();
+    expect(broken()).toBe(false);
+    put("agent-hub-hook", other);
+    expect(broken()).toBe(false);
+    // The same bytes when the core starts: it could not replace them.
+    expect(check()()).toBe(true);
+  });
+
+  it("the scripts of this version carry the words that name them as the hub's", () => {
+    for (const name of ["agent-hub-hook", "agent-hub-hook.mjs"]) {
+      expect(readFileSync(join(SHIM_SOURCES, name), "utf8")).toContain("x-agent-hub-pid");
+    }
+  });
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "a script that is there but cannot be read just now is no alarm on Windows",
+    () => {
+      manifest();
+      put("agent-hub-hook.mjs", "// ours\n");
+      const broken = check(true);
+      chmodSync(join(stateDir, "bin", "agent-hub-hook.mjs"), 0o000);
+      expect(broken()).toBe(false);
+    },
+  );
 
   it.skipIf(process.platform === "win32")("sees a link and a script that cannot run", () => {
     manifest();

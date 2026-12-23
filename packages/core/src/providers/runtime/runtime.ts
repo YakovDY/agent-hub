@@ -1387,6 +1387,8 @@ export class ProviderRuntime {
     entry.off = true;
     entry.state = "off";
     entry.offReason = reason;
+    // Nobody is left to take them back.
+    entry.notices.clear();
     entry.gen += 1;
     for (const timer of [entry.timer, entry.restartTimer]) {
       if (timer) clearTimeout(timer);
