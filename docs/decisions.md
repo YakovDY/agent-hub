@@ -2164,3 +2164,15 @@ Windows' `tar.exe` (libarchive) failed on the one non-ASCII name in the win32 zi
 - The census is asked of the unprefixed provider; the hub fills `projectNames` itself.
 - One change in behaviour: with Claude switched off, the snapshot's `health` now carries `remote` (the tunnel check is the core's own). `status` and `doctor` print as before: `packages/cli/test/status-doctor-parity.test.ts`, recorded from the code before this story.
 
+
+## 2026-12-23: FB-94 B1, messages, launch, continue, model and effort are the plugin's ops
+
+- The core keeps one hub-message record and one upload delivery for every plugin; Claude's plugin composes the `<hub-attachments>` block itself and has no access to the ledger, the uploads or the session settings.
+- Protocol v2, all optional: `manifest.hub {proposedIds?, reapplyEffort?}`; `sessionId`, `sessionUploads`, `hubMessageId` in the control ops; `agentMessageId` in their values; `welcome.uploadsTtlHours`; event `message.composed`; `session.upsert.applied`; `turn.ended.mark`. No migration.
+- Not as planned: the plugin does not map hashes back to the raw text. It announces the hash of the composed text before handing it over, and the rows keep storing that hash, so 0.6.0 knows them after a rollback and older rows are read as before.
+- Not as planned: `proposedIds` and `reapplyEffort` are in `manifest.hub`, not in the capabilities, which travel in the API snapshot (the recorded Claude wire must not change).
+- A launch that failed after the first message was handed over says `details.delivered`; the core keeps the files as sent and strips the key.
+- The composition of model and effort stays in the core and now serves any plugin that reports `applied`.
+- Behaviour change: an upload error of a message is reported before a refusal of the channel, and files of a refused message are bound for a moment and released.
+- `packages/core/test/command-parity-e2e.test.ts` was recorded from the code before (`fixtures/command-parity.txt`, never re-recorded).
+- The reference plugin's test "every event it sent validates" had failed since A5 (its drill sent `session` where the plugin reads `id`); fixed here.
