@@ -3,6 +3,14 @@
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
 
+## 2026-12-23 — FB-109: dates in the chat
+
+- **Full date** ("23 грудня 2026, 14:05:09") over a message's time, in the existing small tooltip (`has-tip`), not a `title`: it has to show on keyboard focus and on a long press too. The long press (500 ms, touch and pen) is on the time alone, so selecting message text is as before; a move over 10 px or the browser taking the pointer for a scroll cancels it, and the tooltip goes with the next tap, a scroll or after 4 s. On a coarse pointer the time cannot be selected and its target is taller, with the same line height.
+- **One tab stop for the times of a list**, on the newest one; the arrows, Home and End move between them. A stop per message would make a long chat slow to pass by keyboard.
+- **Day dividers** come from one pure function over all loaded visible items (`web/src/state/conversation-days.ts`), so a day has one divider however many pages it spans. An "Actions" group is not split and counts for the day of its first item with a time; a day that starts inside a group gets its divider before the next part of the flow.
+- **The day** is the device's local one. A page left open changes its labels on a timer to the next local midnight and when it becomes visible again.
+- The chat says "Учора" (the user's wording in FB-109); the history list keeps its "Вчора".
+
 ## 2026-12-23 — FB-111: a hub `allow` on the hook carries no `updatedInput`
 
 - **Decision:** `hookDecisionBody` (`provider-claude/src/control/approval-responder.ts`) writes `updatedInput` only when the routed request is `edited` (a question with the user's answers); a plain permission `allow` is `{behavior: "allow"}` plus the chosen suggestion as `updatedPermissions`. The host and route channels are unchanged.

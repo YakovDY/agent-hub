@@ -168,6 +168,7 @@ describe("conversation panel", () => {
     expect(html).toContain(t("conversation.result"));
     const order = [...html.matchAll(/data-kind="(\w+)"/g)].map((m) => m[1]);
     expect(order).toEqual([
+      "day",
       "user_text",
       "actions",
       "thinking",
@@ -584,12 +585,13 @@ describe("setting-change items (FB-72 S2b)", () => {
     expect(html).toContain("<b>Високе</b> → <b>Низьке</b>");
     // FB-75: the lead words in their own span (a narrow panel hides them), the time last.
     expect(html).toContain('<span class="setting-label">Зусилля змінено: </span>');
-    expect(html).toMatch(/<\/span><time [^>]*class="item-time"[^>]*>[^<]+<\/time><\/div>/);
+    expect(html).toMatch(/<\/span><time [^>]*class="item-time has-tip"[^>]*>[^<]+<\/time><\/div>/);
     expect(html).toContain("Зусилля змінено з Високе на Низьке");
     // Two actions groups around the two items; the items are never inside a group.
     expect(html.match(/<details class="item item-actions"/g)).toHaveLength(2);
     const items = [...html.matchAll(/data-kind="(\w+)"/g)].map((m) => m[1]);
     expect(items).toEqual([
+      "day",
       "actions",
       "tool_call",
       "setting_change",

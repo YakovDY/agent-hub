@@ -68,8 +68,10 @@ import {
   settingLabel,
   settingOutlineEntries,
 } from "../components/composer-chip-model.ts";
+import { DayDivider } from "../components/DayDivider.tsx";
 import { sendFileText } from "../components/file-failure.ts";
 import { headerSource } from "../components/header-source.ts";
+import { ItemTime, TimeTabStopContext } from "../components/ItemTime.tsx";
 import { MachineStateLine } from "../components/MachineStateLine.tsx";
 import { Markdown } from "../components/Markdown.tsx";
 import { EFFORT_SCALE, glyphBarHeight } from "../components/model-effort-picker-model.ts";
@@ -117,8 +119,10 @@ import {
 import { useProviders } from "../providers/use-providers.ts";
 import { linkTo, sessionFilePath, sessionPath, subagentPath } from "../router.ts";
 import { type ConversationState, ConversationStore } from "../state/conversation.ts";
+import { withDays } from "../state/conversation-days.ts";
 import {
   groupItems,
+  type ItemGroup,
   indexQuestions,
   type QuestionOutcome,
   visibleItems,
@@ -127,6 +131,7 @@ import { loadDraft, removeDraft } from "../state/drafts.ts";
 import { useMarkSeen } from "../state/seen.ts";
 import { useDraftSaver } from "../state/use-draft-saver.ts";
 import { outcomes, useOutcome } from "../state/use-outcome.ts";
+import { useToday } from "../state/use-today.ts";
 import { ArtifactsPanel } from "./ArtifactPage.tsx";
 import { useCloseOnRemoval, useRefreshStatusOnLeave } from "./closeOnRemoval.ts";
 import { continueFailureText, runRestoreAction } from "./continueFailure.ts";
@@ -160,13 +165,22 @@ export function conversationFailureText(error: unknown): string {
   return t("errors.generic");
 }
 
-function time(at: string | null) {
-  if (at === null) return null;
-  return (
-    <time dateTime={at} className="item-time">
-      {formatTime(at)}
-    </time>
-  );
+function time(item: ConversationItem, ownsTooltip = false) {
+  if (item.at === null) return null;
+  return <ItemTime at={item.at} itemId={item.itemId} ownsTooltip={ownsTooltip} />;
+}
+
+/** The newest item of the flow that shows a time: it takes the list's one tab stop. */
+function newestTimed(groups: readonly ItemGroup[]): string | null {
+  for (let i = groups.length - 1; i >= 0; i -= 1) {
+    const group = groups[i];
+    if (group?.type !== "item" || group.item.at === null) continue;
+    const { kind, notice, itemId } = group.item;
+    if (kind === "system_notice" && notice?.subtype !== "compact_boundary") continue;
+    if (kind === "subagent_link") continue;
+    return itemId;
+  }
+  return null;
 }
 
 const USER_LABEL = {
@@ -265,7 +279,7 @@ function SettingChangeView({
           )
         )}
       </span>
-      {time(item.at)}
+      {time(item, true)}
     </div>
   );
 }
@@ -314,7 +328,7 @@ export function ConversationItemView({
       return (
         <div className="item item-user">
           <div className="item-head">
-            <strong>{userLabel(item.origin ?? undefined)}</strong> {time(item.at)} {cut}
+            <strong>{userLabel(item.origin ?? undefined)}</strong> {time(item)} {cut}
           </div>
           {(item.text ?? "") !== "" && (
             <Markdown text={item.text ?? ""} breaks highlight={highlight} />
@@ -332,7 +346,7 @@ export function ConversationItemView({
             <strong>
               {providerText(provider, "assistant.name") ?? t("conversation.assistant")}
             </strong>{" "}
-            {time(item.at)} {cut}
+            {time(item)} {cut}
           </div>
           <Markdown text={item.text ?? ""} breaks highlight={highlight} />
         </div>
@@ -428,7 +442,7 @@ export function ConversationItemView({
           item={item}
           outcome={item.question ? questions?.get(item.question.toolUseId) : undefined}
           stale={item.question ? staleQuestions?.has(item.question.toolUseId) === true : false}
-          time={time(item.at)}
+          time={time(item)}
         />
       );
     case "setting_change":
@@ -441,7 +455,7 @@ export function ConversationItemView({
         // folded as before.
         return (
           <div className="item item-notice item-divider muted small">
-            <span>{t("conversation.contextCompacted")}</span> {time(item.at)}
+            <span>{t("conversation.contextCompacted")}</span> {time(item)}
           </div>
         );
       }
@@ -569,8 +583,10 @@ export function ConversationItems({
       results.set(held.result.toolUseId, held.result.isError);
     }
   }
+  const groups = groupItems(items);
+  const today = useToday();
   return (
-    <>
+    <TimeTabStopContext.Provider value={newestTimed(groups)}>
       {hasEarlier && (
         <button
           type="button"
@@ -582,49 +598,44 @@ export function ConversationItems({
         </button>
       )}
       <ol className="conversation">
-        {groupItems(items).map((group) =>
-          group.type === "item" ? (
-            <li
-              key={group.item.itemId}
-              data-item-id={group.item.itemId}
-              data-kind={group.item.kind}
-            >
-              <ConversationItemView
-                item={group.item}
-                sessionId={sessionId}
-                results={results}
-                questions={questions}
-                staleQuestions={index.stale}
-              />
-            </li>
-          ) : (
-            // Keyed by the first item so a group that grows while streaming keeps its open state.
-            <li
-              key={group.items[0]?.itemId}
-              data-group-id={group.items[0]?.itemId}
-              data-kind="actions"
-            >
-              <details className="item item-actions">
-                <summary>{t("conversation.actions", { n: group.items.length })}</summary>
-                <ol>
-                  {group.items.map((item) => (
-                    <li key={item.itemId} data-item-id={item.itemId} data-kind={item.kind}>
-                      <ConversationItemView
-                        item={item}
-                        sessionId={sessionId}
-                        results={results}
-                        questions={questions}
-                        staleQuestions={index.stale}
-                      />
-                    </li>
-                  ))}
-                </ol>
-              </details>
-            </li>
-          ),
-        )}
+        {withDays(groups).map(({ group, day }) => (
+          <Fragment key={group.type === "item" ? group.item.itemId : group.items[0]?.itemId}>
+            {day !== null && <DayDivider day={day} today={today} />}
+            {group.type === "item" ? (
+              <li data-item-id={group.item.itemId} data-kind={group.item.kind}>
+                <ConversationItemView
+                  item={group.item}
+                  sessionId={sessionId}
+                  results={results}
+                  questions={questions}
+                  staleQuestions={index.stale}
+                />
+              </li>
+            ) : (
+              // Keyed by the first item so a group that grows while streaming keeps its open state.
+              <li data-group-id={group.items[0]?.itemId} data-kind="actions">
+                <details className="item item-actions">
+                  <summary>{t("conversation.actions", { n: group.items.length })}</summary>
+                  <ol>
+                    {group.items.map((item) => (
+                      <li key={item.itemId} data-item-id={item.itemId} data-kind={item.kind}>
+                        <ConversationItemView
+                          item={item}
+                          sessionId={sessionId}
+                          results={results}
+                          questions={questions}
+                          staleQuestions={index.stale}
+                        />
+                      </li>
+                    ))}
+                  </ol>
+                </details>
+              </li>
+            )}
+          </Fragment>
+        ))}
       </ol>
-    </>
+    </TimeTabStopContext.Provider>
   );
 }
 

@@ -2236,6 +2236,47 @@ a.row-action:hover {
   margin-left: var(--space-1);
 }
 
+/* FB-109: the full date over the time. From its left edge in a message head (the time sits near
+   the left), from its right edge where the time ends a row (a notice, a setting change). */
+.item-time.has-tip::after {
+  width: max-content;
+  max-width: none;
+  white-space: nowrap;
+}
+
+.item-head .item-time.has-tip::after {
+  right: auto;
+  left: 0;
+}
+
+.item-time.has-tip[data-open="true"]::after {
+  display: block;
+}
+
+/* A long press shows the date: no text selection or system menu on the time, and a taller
+   target that keeps the line's height. */
+@media (pointer: coarse) {
+  .item-time {
+    display: inline-block;
+    padding: var(--space-2) var(--space-1);
+    margin-block: calc(-1 * var(--space-2));
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+}
+
+/* FB-109: the first item of a local day. */
+.day-divider {
+  justify-self: center;
+  padding: 2px var(--space-3);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  background: var(--surface-sunken);
+  border: var(--bw) solid var(--border-subtle);
+  border-radius: var(--radius-l);
+}
+
 /* Your message: an accent-soft bubble with a faint accent edge, pushed away from the left. */
 .item-user {
   margin-left: var(--space-6);
