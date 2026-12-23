@@ -157,6 +157,20 @@ export class SessionSettings {
     }
   }
 
+  /** FB-110: the hub switched the permission mode; the conversation shows it from here. */
+  recordPermissionMode(
+    sessionId: string,
+    from: string | null,
+    to: string,
+    deviceId: string | null,
+  ): void {
+    try {
+      this.recordEvent(sessionId, "permissionMode", from, to, deviceId, this.now());
+    } catch (error) {
+      this.options.log?.warn("settings_write_failed", { sessionId, name: nameOf(error) });
+    }
+  }
+
   private recordEvent(
     sessionId: string,
     axis: SettingAxis,
@@ -198,7 +212,7 @@ export class SessionSettings {
     };
   }
 
-  /** The session's effort switches as conversation items (oldest first). */
+  /** The session's own switch records as conversation items (oldest first). */
   settingItems(sessionId: string): ConversationItem[] {
     let rows: ReturnType<typeof listSettingEvents>;
     try {
@@ -214,13 +228,24 @@ export class SessionSettings {
       agentId: null,
       parentToolUseId: null,
       cut: false,
-      setting: {
-        axis: row.axis,
-        from: row.from,
-        to: row.to,
-        source: "hub",
-        deviceId: row.deviceId,
-      },
+      ...(row.axis === "permissionMode"
+        ? {
+            permissionChange: {
+              from: row.from,
+              to: row.to ?? "default",
+              source: "hub" as const,
+              deviceId: row.deviceId,
+            },
+          }
+        : {
+            setting: {
+              axis: row.axis,
+              from: row.from,
+              to: row.to,
+              source: "hub" as const,
+              deviceId: row.deviceId,
+            },
+          }),
     }));
   }
 }

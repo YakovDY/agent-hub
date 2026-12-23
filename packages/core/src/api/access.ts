@@ -72,6 +72,7 @@ export const COMMAND_ACCESS: Readonly<Record<CommandName, Access>> = {
   [CommandNames.sessionsStop]: "core",
   [CommandNames.sessionsContinue]: "core",
   [CommandNames.sessionsSetModel]: "core",
+  [CommandNames.sessionsSetPermissionMode]: "core",
   [CommandNames.sessionsMarkSeen]: "core",
   [CommandNames.attentionAnswer]: "core",
   [CommandNames.subagentsAskStatus]: "core",

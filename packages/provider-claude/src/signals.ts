@@ -179,7 +179,21 @@ export interface TitleSignal {
   at: Stamp;
 }
 
+/**
+ * FB-110: the permission mode a session host told on its own (`settings` frame) or the mode a
+ * switch of the hub applied.
+ */
+export interface ModeSignal {
+  kind: "mode";
+  sessionId: string;
+  mode: string;
+  /** A switch of the hub, which late hooks must not undo. */
+  switched?: boolean;
+  at: Stamp;
+}
+
 export type Signal =
+  | ModeSignal
   | TitleSignal
   | HostSignal
   | PollSignal

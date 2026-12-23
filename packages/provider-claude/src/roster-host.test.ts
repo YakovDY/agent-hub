@@ -515,6 +515,8 @@ describe("roster: session host rows", () => {
           model: false,
           effort: false,
           settingsReason: "host_too_old",
+          permissionMode: true,
+          permissionModeReason: null,
           reason: null,
         },
         openTools: 0,

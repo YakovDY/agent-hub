@@ -191,6 +191,12 @@ export const Session = z.object({
   effort: EffortLevel.nullable().optional(),
   effortSource: z.enum(["default", "chosen"]).optional(),
   /**
+   * FB-110: the permission mode the session runs in, under the agent's own name (open string:
+   * Claude also has `dontAsk`); a session that ended keeps its last one. Null or absent: not
+   * known.
+   */
+  permissionMode: z.string().max(64).nullable().optional(),
+  /**
    * FB-49 (AD-118): context-window fill the provider reports (at most once per 10 s); null or
    * absent: none, the web shows no ring. Memory only. The category detail is
    * `GET /api/v1/sessions/{id}/context`.

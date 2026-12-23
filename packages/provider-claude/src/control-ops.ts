@@ -30,6 +30,8 @@ export interface ControlSide {
   models: ProjectModelsPort;
   /** A session's recorded working directory. */
   cwdOf: (sessionId: string) => string | null;
+  /** FB-110: a switch took: the session shows the mode at once. */
+  modeApplied: (sessionId: string, mode: string) => void;
   launcher: LauncherPort;
   /** The registered project whose root is `root`. */
   projectIdOf: (root: string) => string | null;
@@ -45,6 +47,9 @@ export interface ControlOps {
   "session.interrupt": (args: OpArgs<"session.interrupt">) => Promise<OpValue<"session.interrupt">>;
   "session.stop": (args: OpArgs<"session.stop">) => Promise<OpValue<"session.stop">>;
   "session.setModel": (args: OpArgs<"session.setModel">) => Promise<OpValue<"session.setModel">>;
+  "session.setPermissionMode": (
+    args: OpArgs<"session.setPermissionMode">,
+  ) => Promise<OpValue<"session.setPermissionMode">>;
   "session.launch": (args: OpArgs<"session.launch">) => Promise<OpValue<"session.launch">>;
   "session.continue": (args: OpArgs<"session.continue">) => Promise<OpValue<"session.continue">>;
   "launch.describe": (args: OpArgs<"launch.describe">) => Promise<OpValue<"launch.describe">>;
@@ -247,6 +252,16 @@ export function createControlOps(
         effort: result.effort,
         delivery: result.delivery,
       };
+    },
+    async "session.setPermissionMode"(args) {
+      const built = ready();
+      const result = await portOf().setPermissionMode({
+        sessionId: args.sessionId,
+        mode: args.mode,
+      });
+      if (!result.ok) throw refusal(result);
+      built.modeApplied(args.sessionId, result.mode);
+      return { mode: result.mode, delivery: result.delivery };
     },
   };
 }

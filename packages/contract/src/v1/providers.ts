@@ -47,6 +47,8 @@ export const ProviderCapabilities = z.object({
   models: z
     .object({ effort: z.boolean().optional(), switchRunning: z.boolean().optional() })
     .optional(),
+  /** FB-110: the permission mode of a session, switched with `sessions.setPermissionMode`. */
+  permissionMode: z.object({ switchRunning: z.boolean().optional() }).optional(),
   uploads: z.object({ images: z.boolean().optional(), files: z.boolean().optional() }).optional(),
   artifacts: z.boolean().optional(),
   usage: z.boolean().optional(),

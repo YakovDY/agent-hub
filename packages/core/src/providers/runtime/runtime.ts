@@ -269,6 +269,7 @@ export const MACHINE_COMMAND_OPS: ReadonlySet<OpName> = new Set([
   "session.launch",
   "session.continue",
   "session.setModel",
+  "session.setPermissionMode",
 ]);
 export const MACHINE_COMMAND_TIMEOUT_MS = 15_000;
 export const MACHINE_LAUNCH_TIMEOUT_MS = 60_000;

@@ -70,6 +70,9 @@ export interface Control {
   interrupt(args: OpArgs<"session.interrupt">): Promise<OpValue<"session.interrupt">>;
   stopSession(args: OpArgs<"session.stop">): Promise<OpValue<"session.stop">>;
   setModel(args: OpArgs<"session.setModel">): Promise<OpValue<"session.setModel">>;
+  setPermissionMode(
+    args: OpArgs<"session.setPermissionMode">,
+  ): Promise<OpValue<"session.setPermissionMode">>;
   launch(args: OpArgs<"session.launch">): Promise<OpValue<"session.launch">>;
   continue(args: OpArgs<"session.continue">): Promise<OpValue<"session.continue">>;
   outcome(args: OpArgs<"command.outcome">): Promise<OpValue<"command.outcome">>;
@@ -252,6 +255,28 @@ export function createControl(
       const model = tolerantParse(Session.shape.model.unwrap(), result.model);
       const effort = tolerantParse(Session.shape.effort.unwrap(), result.effort);
       return { model: model ?? null, effort: effort ?? null };
+    },
+
+    async setPermissionMode(args) {
+      let result: Raw;
+      try {
+        result = await send(
+          "sessions.setPermissionMode",
+          bodyOf(args.commandId, {
+            sessionId: remoteSessionId(args.sessionId),
+            mode: args.mode,
+          }),
+          COMMAND_MS,
+        );
+      } catch (error) {
+        // A hub from before FB-110 has no such command.
+        const details = error instanceof ProviderError ? error.details : undefined;
+        if (details?.status === 404 && details.code === ErrorCodes.notFound) throw outdated();
+        throw error;
+      }
+      sessions.adopt(result.session);
+      const mode = result.permissionMode;
+      return { mode: typeof mode === "string" ? mode.slice(0, 64) : args.mode };
     },
 
     async launch(args) {

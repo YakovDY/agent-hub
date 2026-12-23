@@ -22,6 +22,7 @@ export interface SessionMemory {
   model?: Session["model"];
   effort?: Session["effort"];
   effortSource?: Session["effortSource"];
+  permissionMode?: Session["permissionMode"];
   backgroundTasks?: Session["backgroundTasks"];
   toolErrorAt?: Session["toolErrorAt"];
   context?: SessionContext | null;
@@ -53,6 +54,7 @@ export function upsertItemOf(
     if (data.model !== undefined) memory.model = data.model;
     if (data.effort !== undefined) memory.effort = data.effort;
     if (data.effortSource !== undefined) memory.effortSource = data.effortSource;
+    if (data.permissionMode !== undefined) memory.permissionMode = data.permissionMode;
     if (data.backgroundTasks !== undefined) memory.backgroundTasks = data.backgroundTasks;
     if (data.toolErrorAt !== undefined) memory.toolErrorAt = data.toolErrorAt;
     if (data.warning !== undefined) memory.warning = data.warning;
@@ -141,6 +143,7 @@ export function memoryView(
       if (memory?.model !== undefined) extra.model = memory.model;
       if (memory?.effort !== undefined) extra.effort = memory.effort;
       if (memory?.effortSource !== undefined) extra.effortSource = memory.effortSource;
+      if (memory?.permissionMode !== undefined) extra.permissionMode = memory.permissionMode;
       if (settings) {
         Object.assign(
           extra,

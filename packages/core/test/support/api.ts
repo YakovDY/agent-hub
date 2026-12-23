@@ -436,6 +436,8 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     history,
     // Late-bound: the upload store is built below.
     hubRecords: (sessionId) => hubRecords({ db, answers: metrics.answers, uploads }, sessionId),
+    // Late-bound: the settings records are built below.
+    settingItems: (sessionId) => settings.settingItems(sessionId),
     log: capture,
   });
   const conversationHub = new ConversationHub({

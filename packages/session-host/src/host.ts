@@ -65,7 +65,7 @@ import { sdkEnv } from "./spec.ts";
  * 0.4.0: FB-49 P8 rate_limit frame (shipped without the context frame).
  * 0.5.0: FB-49 P11 `context` frame (window fill from `getContextUsage({detail: "summary"})`).
  */
-export const HOST_VERSION = "0.5.0";
+export const HOST_VERSION = "0.6.0";
 /** Closed request ids remembered for `already_closed` acks. */
 const CLOSED_IDS_MAX = 256;
 /** After SIGTERM, the CLI gets this long before the host gives up waiting. */
@@ -200,6 +200,8 @@ export class SessionHost {
   /** A message was pushed while idle and its turn has not shown yet (until the next result). */
   private pushedAt: number | null = null;
   private mode: string;
+  /** FB-110: the permission mode in effect (spec, `init`/`status` messages, switches); null: not told yet. */
+  private knownMode: string | null;
   /** FB-72: the model and effort the host last knew the SDK applies (spec, `settings`, switches). */
   private appliedModel: string | null;
   private appliedEffort: string | null;
@@ -234,6 +236,7 @@ export class SessionHost {
     this.startedAt = this.now();
     this.idleStopMs = options.idleStopMs ?? options.spec.idleStopMin * 60_000;
     this.mode = options.spec.permissionMode ?? "default";
+    this.knownMode = options.spec.permissionMode ?? null;
     this.appliedModel = options.spec.model ?? null;
     this.appliedEffort = options.spec.effort ?? null;
     this.readableDirs = [...(options.spec.additionalDirectories ?? [])];
@@ -313,7 +316,8 @@ export class SessionHost {
       startedAt: iso(this.startedAt),
       state: this.state,
       waitingFor: this.waitingFor,
-      permissionMode: spec.permissionMode ?? null,
+      permissionMode: this.knownMode,
+      bypassAllowed: spec.permissionMode === "bypassPermissions",
       model: this.appliedModel,
       effort: effortOf(this.appliedEffort),
       pending: [...this.pending.values()].map((entry) => entry.frame),
@@ -709,17 +713,59 @@ export class SessionHost {
     return ack(frame.id, true, null);
   }
 
+  /**
+   * FB-110: `Query.setPermissionMode`, valid idle and mid-turn; a request already waiting stays
+   * open. `bypassPermissions` only in a session launched with it, whatever the core asks.
+   */
   private async setPermissionMode(id: string, mode: string): Promise<AckFrame> {
     const q = this.q;
-    if (q === null || this.stopping) return ack(id, false, "not_accepting");
+    if (q === null || this.stopping || this.finished) return ack(id, false, "not_accepting");
+    if (mode === "bypassPermissions" && this.spec.permissionMode !== "bypassPermissions") {
+      this.log.warn("set_permission_mode_refused", { id, mode });
+      return ack(id, false, "bad_frame");
+    }
     try {
-      await q.setPermissionMode(mode as Parameters<Query["setPermissionMode"]>[0]);
-      this.mode = mode;
-      return ack(id, true, null);
+      // The SDK answers with the mode in effect, when it is told it.
+      const result = (await q.setPermissionMode(
+        mode as Parameters<Query["setPermissionMode"]>[0],
+      )) as unknown as { mode?: unknown } | undefined;
+      if (typeof result?.mode !== "string") {
+        // Not confirmed: the asked mode is not claimed, and whatever the stream names next is
+        // reported, the old mode too.
+        this.knownMode = null;
+        return ack(id, true, null, { unconfirmed: true });
+      }
+      this.noteMode(result.mode);
+      return ack(id, true, null, { permissionMode: result.mode });
     } catch (error) {
       this.log.warn("set_permission_mode_failed", { id, name: errorName(error) });
-      return ack(id, false, "sdk_error");
+      const text = error instanceof Error ? error.message : "";
+      return ack(
+        id,
+        false,
+        /cannot|not (?:found|available|allowed|supported)|invalid|unknown|unsupported|disabled/i.test(
+          text,
+        )
+          ? "bad_frame"
+          : "sdk_error",
+      );
     }
+  }
+
+  /** FB-110: the mode the agent says it runs in; a change goes to the core in a `settings` frame. */
+  private noteMode(mode: unknown): void {
+    if (typeof mode !== "string" || mode === "" || mode.length > 64) return;
+    if (this.knownMode === mode || this.finished) return;
+    this.knownMode = mode;
+    this.mode = mode;
+    this.log.info("permission_mode", { mode });
+    this.options.send({
+      t: "settings",
+      model: this.appliedModel,
+      effort: effortOf(this.appliedEffort),
+      permissionMode: mode,
+      at: iso(this.now()),
+    });
   }
 
   private stop(id: string, interrupt: boolean): AckFrame {
@@ -890,7 +936,15 @@ export class SessionHost {
       return;
     }
     if (message.type === "system") {
-      const system = message as { subtype?: string; commands?: unknown };
+      const system = message as {
+        subtype?: string;
+        commands?: unknown;
+        permissionMode?: unknown;
+      };
+      // FB-110: the agent changes the mode itself too (leaving plan mode).
+      if (system.subtype === "init" || system.subtype === "status") {
+        this.noteMode(system.permissionMode);
+      }
       if (system.subtype === "commands_changed") {
         this.setCommands(system.commands);
       } else if (system.subtype === "init") {

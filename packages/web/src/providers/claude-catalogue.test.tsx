@@ -84,7 +84,7 @@ describe("the Claude plugin's text catalogue", () => {
     const keys = Object.keys(CLAUDE_TEXTS);
     // `${notice.code}` and `${descriptor.labelCode}` have no static prefix; options are checked below.
     expect(prefixes).toEqual(
-      new Set(["steer_reason", "settings_reason", "answer_at", "take_over.error"]),
+      new Set(["steer_reason", "settings_reason", "answer_at", "take_over.error", "mode_reason"]),
     );
     expect(
       [...prefixes].filter((prefix) => !keys.some((key) => key.startsWith(`${prefix}.`))),

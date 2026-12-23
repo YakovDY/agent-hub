@@ -88,6 +88,8 @@ export type HostCommand = HostCommandFrame extends infer F
 /** One session's host link, as far as the steer commands use it. */
 export interface HostLinkPort {
   readonly hostVersion: string | null;
+  /** FB-110: `ready.bypassAllowed`; absent or false: the host was not launched in bypass. */
+  readonly bypassAllowed?: boolean;
   command(frame: HostCommand, timeoutMs?: number): Promise<CommandResult>;
 }
 
@@ -96,6 +98,8 @@ export type ControlRequest =
   | { action: "interrupt" }
   // FB-72: switches the CLI's model (verified on a live session, spikes/fb72-probe finding 4c).
   | { action: "set_model"; model: string }
+  // FB-110: switches the CLI's permission mode (Swttch writes the SDK's own control request).
+  | { action: "set_permission_mode"; mode: string }
   // FB-7 part 2 ("Continue in hub"): `activity` reads the route's own idle/running/awaiting and
   // `release` asks the holder to end its CLI at a turn boundary. The hub never sets `interrupt`.
   | { action: "activity" }
@@ -140,7 +144,7 @@ export interface PluginChannel {
 
 // --- message sender -----------------------------------------------------------------------
 
-export type RouteCommand = "sendMessage" | "interrupt" | "stop" | "setModel";
+export type RouteCommand = "sendMessage" | "interrupt" | "stop" | "setModel" | "setPermissionMode";
 
 export type SendOrigin = "user" | "watchdog";
 

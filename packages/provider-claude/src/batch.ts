@@ -37,6 +37,8 @@ export interface BatchMemory {
   /** The reads; the core composes them with its settings records. */
   model: BatchUpsert["model"];
   effort: BatchUpsert["effort"];
+  /** FB-110: the permission mode; null: not known. */
+  permissionMode: BatchUpsert["permissionMode"];
 }
 
 /** One touched session as the emitter takes it. */
@@ -105,6 +107,7 @@ const MEMORY_KEYS = [
   "display",
   "model",
   "effort",
+  "permissionMode",
 ] as const;
 
 /** The CLI's own strings and PIDs are unchecked; the contract caps them, so the batch does too. */

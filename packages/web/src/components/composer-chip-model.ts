@@ -26,6 +26,7 @@ import {
   levelsOf,
   type PickerValue,
 } from "./model-effort-picker-model.ts";
+import { modeChangeText } from "./permission-mode-model.ts";
 
 /** A models list that offers nothing; the picker needs one while the real one loads. */
 export const EMPTY_MODELS: ProjectModels = {
@@ -306,12 +307,19 @@ export function settingOutlineEntries(
   items: readonly ConversationItem[],
   names: SettingNames,
   query: string | null,
+  /** FB-110: the words of a permission mode. */
+  mode: (name: string) => string = (name) => name,
 ): ConversationOutlineEntry[] {
   const needle = query?.trim().toLowerCase() ?? null;
   const found: ConversationOutlineEntry[] = [];
   for (const item of items) {
-    if (item.kind !== "setting_change" || !item.setting || item.agentId !== null) continue;
-    const text = settingChangeText(item.setting, names);
+    if (item.kind !== "setting_change" || item.agentId !== null) continue;
+    const text = item.setting
+      ? settingChangeText(item.setting, names)
+      : item.permissionChange
+        ? modeChangeText(item.permissionChange, mode)
+        : null;
+    if (text === null) continue;
     if (needle !== null && !text.toLowerCase().includes(needle)) continue;
     found.push({ itemId: item.itemId, kind: "user_text", at: item.at, text });
   }

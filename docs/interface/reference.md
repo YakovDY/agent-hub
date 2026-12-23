@@ -20,7 +20,7 @@ of the repository.
 - [Pairing and sign-in](#pairing-and-sign-in): [`GET /api/meta`](#get-apimeta), [`POST /api/v1/pair`](#post-apiv1pair), [`POST /api/v1/auth/challenge`](#post-apiv1authchallenge), [`POST /api/v1/auth/token`](#post-apiv1authtoken), [`POST /api/v1/pair/requests`](#post-apiv1pairrequests), [`POST /api/v1/pair/requests/:requestId/reveal`](#post-apiv1pairrequestsrequestidreveal), [`POST /api/v1/pair/requests/:requestId/status`](#post-apiv1pairrequestsrequestidstatus)
 - [Snapshot and live data](#snapshot-and-live-data): [`GET /api/v1/events`](#get-apiv1events), [`GET /api/v1/snapshot`](#get-apiv1snapshot), [`session.added`](#event-sessionadded), [`session.updated`](#event-sessionupdated), [`session.removed`](#event-sessionremoved), [`health.updated`](#event-healthupdated)
 - [Conversations](#conversations): [`GET /api/v1/sessions/:sessionId/conversation`](#get-apiv1sessionssessionidconversation), [`GET /api/v1/sessions/:sessionId/conversation/outline`](#get-apiv1sessionssessionidconversationoutline), [`GET /api/v1/sessions/:sessionId/subagents/:agentId/conversation`](#get-apiv1sessionssessionidsubagentsagentidconversation), [`GET /api/v1/sessions/:sessionId/commands`](#get-apiv1sessionssessionidcommands), [`GET /api/v1/sessions/:sessionId/context`](#get-apiv1sessionssessionidcontext), [`session.commands.changed`](#event-sessioncommandschanged)
-- [Starting and steering agents](#starting-and-steering-agents): [`POST /api/v1/command-outcomes`](#post-apiv1command-outcomes), [`sessions.launch`](#command-sessionslaunch), [`sessions.continue`](#command-sessionscontinue), [`sessions.sendMessage`](#command-sessionssendmessage), [`sessions.interrupt`](#command-sessionsinterrupt), [`sessions.stop`](#command-sessionsstop), [`sessions.setModel`](#command-sessionssetmodel), [`sessions.markSeen`](#command-sessionsmarkseen), [`sessions.rename`](#command-sessionsrename), [`sessions.remove`](#command-sessionsremove), [`sessions.removeAsleep`](#command-sessionsremoveasleep), [`sessions.restore`](#command-sessionsrestore)
+- [Starting and steering agents](#starting-and-steering-agents): [`POST /api/v1/command-outcomes`](#post-apiv1command-outcomes), [`sessions.launch`](#command-sessionslaunch), [`sessions.continue`](#command-sessionscontinue), [`sessions.sendMessage`](#command-sessionssendmessage), [`sessions.interrupt`](#command-sessionsinterrupt), [`sessions.stop`](#command-sessionsstop), [`sessions.setModel`](#command-sessionssetmodel), [`sessions.setPermissionMode`](#command-sessionssetpermissionmode), [`sessions.markSeen`](#command-sessionsmarkseen), [`sessions.rename`](#command-sessionsrename), [`sessions.remove`](#command-sessionsremove), [`sessions.removeAsleep`](#command-sessionsremoveasleep), [`sessions.restore`](#command-sessionsrestore)
 - [Permission requests and questions](#permission-requests-and-questions): [`GET /api/v1/attention`](#get-apiv1attention), [`GET /api/v1/attention/:attentionId`](#get-apiv1attentionattentionid), [`attention.answer`](#command-attentionanswer), [`attention.opened`](#event-attentionopened), [`attention.updated`](#event-attentionupdated), [`attention.resolved`](#event-attentionresolved)
 - [Subagents](#subagents): [`GET /api/v1/sessions/:sessionId/watchdog`](#get-apiv1sessionssessionidwatchdog), [`subagents.askStatus`](#command-subagentsaskstatus), [`subagents.markFalseAlarm`](#command-subagentsmarkfalsealarm), [`subagent.updated`](#event-subagentupdated), [`watchdog.logged`](#event-watchdoglogged)
 - [Projects and folders](#projects-and-folders): [`GET /api/v1/projects/:projectId/history`](#get-apiv1projectsprojectidhistory), [`GET /api/v1/projects/:projectId/commands`](#get-apiv1projectsprojectidcommands), [`GET /api/v1/projects/:projectId/models`](#get-apiv1projectsprojectidmodels), [`GET /api/v1/projects/:projectId/launch`](#get-apiv1projectsprojectidlaunch), [`GET /api/v1/folders`](#get-apiv1folders), [`projects.register`](#command-projectsregister), [`projects.update`](#command-projectsupdate), [`projects.setActive`](#command-projectssetactive), [`projects.remove`](#command-projectsremove), [`project.registered`](#event-projectregistered), [`project.updated`](#event-projectupdated), [`project.removed`](#event-projectremoved)
@@ -515,6 +515,35 @@ Result:
 | `model.value` | string | yes |  |
 | `model.displayName` | string | yes |  |
 | `effort` | [EffortLevel](#effortlevel) or `null` | yes |  |
+| `session` | [Session](#session) | yes |  |
+
+Errors: 404 `session_not_found`; 409 `channel_busy`, `session_not_live`; 422 `unsupported`; 502 `channel_failed`, `machine_unreachable`.
+
+### Command `sessions.setPermissionMode`
+
+Switches the permission mode of a session without a turn. Offer it when `session.steer.permissionMode` is true.
+
+`POST /api/v1/commands/sessions.setPermissionMode`. Who may call: the user's devices and another hub.
+
+```json
+{
+  "commandId": "cmd_01J9Z3K5V7X8Y9Z0A1B2C3D4E5",
+  "sessionId": "5f0c2f6e-8a51-4a0e-9c1d-2b7f0f4f9a10",
+  "mode": "plan"
+}
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `commandId` | [CommandId](#commandid) | yes |  |
+| `sessionId` | string | yes |  |
+| `mode` | [PermissionMode](#permissionmode) | yes | `bypassPermissions` is refused unless the hub launched the session in it. |
+
+Result:
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `permissionMode` | string or null | yes |  |
 | `session` | [Session](#session) | yes |  |
 
 Errors: 404 `session_not_found`; 409 `channel_busy`, `session_not_live`; 422 `unsupported`; 502 `channel_failed`, `machine_unreachable`.
@@ -2414,6 +2443,7 @@ One piece of a conversation: a text, a tool call, a result, a notice.
 | `notice` | object |  |  |
 | `notice.subtype` | string | yes |  |
 | `setting` | [ConversationSettingChange](#conversationsettingchange) |  |  |
+| `permissionChange` | [ConversationPermissionChange](#conversationpermissionchange) |  |  |
 | `question` | [ConversationQuestion](#conversationquestion) |  |  |
 | `raw` | object |  |  |
 | `raw.type` | string | yes |  |
@@ -2460,6 +2490,15 @@ One piece of a conversation: a text, a tool call, a result, a notice.
 | `session.title` | string or null | yes |  |
 | `truncated` | boolean | yes |  |
 | `reset` | boolean |  | With `after`: the items are the newest page, not a continuation. |
+
+### ConversationPermissionChange
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `from` | string or null | yes |  |
+| `to` | string | yes |  |
+| `source` | `"hub"`, `"elsewhere"` | yes |  |
+| `deviceId` | string or null |  |  |
 
 ### ConversationQuestion
 
@@ -2877,6 +2916,8 @@ string.
 | `models` | object |  |  |
 | `models.effort` | boolean |  |  |
 | `models.switchRunning` | boolean |  |  |
+| `permissionMode` | object |  |  |
+| `permissionMode.switchRunning` | boolean |  |  |
 | `uploads` | object |  |  |
 | `uploads.images` | boolean |  |  |
 | `uploads.files` | boolean |  |  |
@@ -3006,6 +3047,7 @@ One agent conversation, running or recent.
 | `model` | [SessionModel](#sessionmodel) or `null` |  |  |
 | `effort` | [EffortLevel](#effortlevel) or `null` |  |  |
 | `effortSource` | `"default"`, `"chosen"` |  |  |
+| `permissionMode` | string or `null` |  |  |
 | `context` | [SessionContext](#sessioncontext) or `null` |  | How full the context window is. |
 
 ### SessionCommand
@@ -3119,6 +3161,8 @@ What can be done with a session right now.
 | `model` | boolean |  |  |
 | `effort` | boolean |  |  |
 | `settingsReason` | string or null |  | Why `model` and `effort` are false; open list. |
+| `permissionMode` | boolean |  |  |
+| `permissionModeReason` | string or null |  |  |
 | `reason` | string or null | yes | Why `message` and `interrupt` are false; open list. |
 
 ### SubagentCounts

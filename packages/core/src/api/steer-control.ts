@@ -5,7 +5,7 @@
  * it from a `SenderPort` (kept for the test harness until P6 M3 deletes the sender seam).
  * Refusals keep the API's status and closed-list codes.
  */
-import { EffortLevel, ErrorCodes, toTime } from "@agent-hub/contract";
+import { EffortLevel, ErrorCodes, PermissionMode, toTime } from "@agent-hub/contract";
 import type { OpArgs, OpName, OpValue } from "@agent-hub/contract/provider/v2";
 import { hostTakesSettings } from "@agent-hub/session-host/protocol";
 import { ulid } from "ulid";
@@ -48,6 +48,11 @@ export type SetModelOutcome =
     }
   | SendRefused;
 
+/** FB-110: a permission mode switch that took: the mode in effect. */
+export type SetPermissionModeOutcome =
+  | { ok: true; delivery: "host" | "plugin"; mode: string }
+  | SendRefused;
+
 /** A launch or continue as the steer commands ask for it. */
 export interface LaunchRequest extends LaunchInput {
   /** FB-49: the agent to launch with; absent = the only candidate. */
@@ -76,6 +81,12 @@ export interface ControlPort {
     effort?: EffortLevel | null | undefined;
     commandId?: string | undefined;
   }): Promise<SetModelOutcome>;
+  /** FB-110: switches the permission mode of a running session. */
+  setPermissionMode(input: {
+    sessionId: string;
+    mode: string;
+    commandId?: string | undefined;
+  }): Promise<SetPermissionModeOutcome>;
   message(input: {
     sessionId: string;
     text: string;
@@ -515,6 +526,20 @@ export function gatewayControl(options: {
         } as const;
       });
     },
+    async setPermissionMode(input) {
+      return guard(async () => {
+        const value = await gateway.call(
+          { sessionId: input.sessionId },
+          "session.setPermissionMode",
+          { sessionId: input.sessionId, mode: input.mode, ...commandOf(input) },
+        );
+        return {
+          ok: true,
+          delivery: value.delivery === "plugin" ? "plugin" : "host",
+          mode: value.mode,
+        } as const;
+      });
+    },
     async stop(input) {
       return guard(async () => {
         await gateway.call({ sessionId: input.sessionId }, "session.stop", {
@@ -677,6 +702,53 @@ export function senderControl(options: {
         appliedEffort ??= effort;
       }
       return { ok: true, delivery: "host", model: appliedModel, effort: appliedEffort };
+    },
+    async setPermissionMode(input) {
+      const target = sender.channelFor("setPermissionMode", input.sessionId);
+      if (!target.ok) return target;
+      // FB-110: bypass only where the hub itself launched the session in it; never through the
+      // IDE plugin. The session host refuses it too.
+      if (
+        input.mode === "bypassPermissions" &&
+        (target.channel !== "host" || target.link.bypassAllowed !== true)
+      ) {
+        return refuse(
+          400,
+          ErrorCodes.badRequest,
+          "Only a session launched without permission checks can return to that mode.",
+        );
+      }
+      if (target.channel === "plugin") {
+        const outcome = await sender.viaPlugin(
+          input.sessionId,
+          target.pid,
+          { action: "set_permission_mode", mode: input.mode },
+          null,
+        );
+        if (!outcome.ok) return outcome;
+        // The route answers only `ok`: the requested mode is the applied one.
+        return { ok: true, delivery: "plugin", mode: input.mode };
+      }
+      const mode = PermissionMode.safeParse(input.mode);
+      if (!mode.success) return refuse(400, ErrorCodes.badRequest, "Unknown permission mode.");
+      const result = await target.link.command({ t: "set_permission_mode", mode: mode.data });
+      if (result.kind === "failed") return failed("The session host did not answer.");
+      if (!result.ack.ok) {
+        if (result.ack.code === "bad_frame") {
+          return refuse(400, ErrorCodes.badRequest, "The agent does not accept this mode.");
+        }
+        if (result.ack.code === "not_accepting") {
+          return refuse(409, ErrorCodes.channelBusy, "The session host is not accepting commands.");
+        }
+        return failed("The session host failed the command.");
+      }
+      // An older host names no mode: the one asked for.
+      const applied = result.ack.detail?.permissionMode;
+      return {
+        ok: true,
+        delivery: "host",
+        mode: typeof applied === "string" ? applied : mode.data,
+      };
     },
     message: (input) =>
       sender.send({ ...input, attachments: input.attachments ?? undefined } as never),

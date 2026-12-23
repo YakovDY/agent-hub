@@ -19,6 +19,7 @@ export type CapabilityPath =
   | Nested<"conversation">
   | Nested<"attention">
   | Nested<"models">
+  | Nested<"permissionMode">
   | Nested<"uploads">
   | Nested<"context">
   | Nested<"activity">;

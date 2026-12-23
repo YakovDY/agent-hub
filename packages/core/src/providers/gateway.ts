@@ -23,6 +23,7 @@ const GATES: Partial<Record<OpName, (caps: ProviderCapabilities) => boolean>> = 
   "session.launch": (caps) => caps.launch === true,
   "session.continue": (caps) => caps.continue === true,
   "session.setModel": (caps) => caps.models?.switchRunning === true,
+  "session.setPermissionMode": (caps) => caps.permissionMode?.switchRunning === true,
   "attention.answer": (caps) => caps.attention !== undefined,
   "attention.detail": (caps) => caps.attention !== undefined,
   "subagent.ask": (caps) => caps.subagents?.reported === true,

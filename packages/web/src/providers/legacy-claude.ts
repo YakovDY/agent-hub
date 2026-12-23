@@ -125,6 +125,32 @@ export const LEGACY_CLAUDE: ProviderInfo = {
       uk: "Зусилля цієї сесії змінюється лише в PhpStorm",
       en: "This session's effort is changed only in PhpStorm",
     },
+    "mode_reason.terminal_session": {
+      uk: "Режим цієї сесії змінюють у терміналі (Shift+Tab)",
+      en: "This session's mode is changed in the terminal (Shift+Tab)",
+    },
+    "mode_reason.background_session": {
+      uk: "Це фонова сесія; її режим хаб не змінює",
+      en: "This is a background session; the hub does not change its mode",
+    },
+    "mode_reason.plugin_no_set_permission_mode": {
+      uk: "Режим цієї сесії змінюють у PhpStorm",
+      en: "This session's mode is changed in PhpStorm",
+    },
+    "mode_reason.plugin_route_failing": {
+      uk: "Канал керування плагіна IDE не відповідає",
+      en: "The IDE plugin's control channel does not answer",
+    },
+    "mode_reason.host_unreachable": {
+      uk: "Хаб не може зв’язатися з хостом цієї сесії",
+      en: "The hub cannot reach this session's host",
+    },
+    "permission_mode.default": { uk: "Питати", en: "Ask" },
+    "permission_mode.accept_edits": { uk: "Приймати правки", en: "Accept edits" },
+    "permission_mode.plan": { uk: "Лише план", en: "Plan only" },
+    "permission_mode.auto": { uk: "Авто", en: "Auto" },
+    "permission_mode.dont_ask": { uk: "Не питати", en: "Don't ask" },
+    "permission_mode.bypass_permissions": { uk: "Без запитів", en: "No prompts" },
     "setting.from_elsewhere": {
       uk: "поза хабом (у PhpStorm або терміналі)",
       en: "outside the hub (in PhpStorm or the terminal)",

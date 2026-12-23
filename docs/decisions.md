@@ -3,6 +3,15 @@
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
 
+## 2026-12-23 — FB-110: the permission mode is switched from the chat
+
+- **One command** `sessions.setPermissionMode` through the gateway to a new provider op `session.setPermissionMode`, with its own capability `permissionMode.switchRunning`, `steer.permissionMode`/`permissionModeReason` and `Session.permissionMode` (an open string, null = unknown, never guessed). Sources: the session host for hub sessions (spec, ack, the stream's own `init`/`status`), the main agent's hooks for the others; a subagent's hook never sets it. Host 0.6.0 tells its mode; an older host takes the switch and the asked mode is shown.
+- **`bypassPermissions`** is refused by the plugin and again by the session host unless the hub launched that session in it, never through the IDE plugin, and is never a choice in the chip.
+- **The conversation item is a separate optional `permissionChange`** on `setting_change`, not a third `setting.axis`: an older hub reading a newer one replaces an unknown enum value and would label it a model switch. No schema migration: the settings events table takes the new axis as text. A core rolled back below this version would show such a stored event as an effort switch.
+- **The plugin keeps the last mode of 200 sessions** in its storage (`permissionModes`), beyond the plan, so an ended or quiet session still shows its mode after a core restart.
+- **The chip never shows a stricter mode than the one that is or will be in effect** (review, same day). A resting chip shows what continue sends, and continue always says it (also the take-over, the meadow and the history); unknown, `dontAsk` and `bypassPermissions` read "Із ваших налаштувань" and send nothing. A linked host 0.6.0+ is the only source for its session; elsewhere a hook naming another mode within 5 s of a switch is not believed (hooks carry no time and have 3 s to arrive). A process that may be a new one, and a running session after a core restart, are unknown until told. An answer of the SDK with no mode is acked `unconfirmed`, and every pick of a running session is sent, also the mode already shown.
+- **The composer row does not wrap:** below a 520 px wide composer the mode shows as its shield only; the word stays in the tooltip, the accessible name and the sheet.
+
 ## 2026-12-23 — FB-109: dates in the chat
 
 - **Full date** ("23 грудня 2026, 14:05:09") over a message's time, in a small tooltip of its own, not a `title`: it has to show on keyboard focus and on a long press too. It is placed when shown, inside the chat's scroll area: above the time, below it at the top edge, never past a side. The long press (500 ms, touch and pen) is on the time alone, so selecting message text is as before; a move over 10 px or the browser taking the pointer for a scroll cancels it, and the tooltip goes with the user's next tap, wheel or key, or after 4 s (not with the chat's own scrolling). On a coarse pointer the time cannot be selected and its target grows upwards, with the same line height.
