@@ -100,16 +100,18 @@ export class SessionSettings {
 
   /**
    * The effort to start (or resume) a host with: an explicit choice of this call wins and is
-   * stored; otherwise the stored one. A changed explicit choice is recorded as a switch.
+   * stored; otherwise the stored one. A changed explicit choice is recorded as a switch, at `at`
+   * when given (the start it belongs to, so the switch stands before that run's messages).
    */
   effortForStart(
     sessionId: string,
     explicit: EffortLevel | undefined,
     deviceId: string | null = null,
+    at?: number,
   ): EffortLevel | undefined {
     const stored = this.chosenEffort(sessionId);
     if (explicit === undefined) return stored ?? undefined;
-    if (explicit !== stored) this.chooseEffort(sessionId, explicit, stored, deviceId, true);
+    if (explicit !== stored) this.chooseEffort(sessionId, explicit, stored, deviceId, true, at);
     return explicit;
   }
 
@@ -123,8 +125,8 @@ export class SessionSettings {
     previous: EffortLevel | null,
     deviceId: string | null,
     record: boolean,
+    at: number = this.now(),
   ): void {
-    const at = this.now();
     setChosenEffort(this.options.db, sessionId, level, at);
     this.chosen.set(sessionId, level);
     if (record && previous !== level) {

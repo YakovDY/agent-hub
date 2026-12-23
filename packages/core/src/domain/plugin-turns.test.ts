@@ -278,4 +278,43 @@ describe("PluginTurns", () => {
       "ref:turn.started:session_unknown",
     ]);
   });
+
+  it("a composed message is matched by what the agent got, and keeps the agent's own id", () => {
+    records.set("s1", {
+      provider: "claude",
+      projectId: "prj_A",
+      lastTurnEndAt: null,
+      firstSeenAt: T,
+      holder: "host",
+    });
+    const ledger = turns.ledgerFor("claude");
+    const ticket = ledger.begin("message", "look", "s1", "msg_1");
+    turns.composed("claude", "s1", "msg_1", sha("look\n\nfiles"));
+    turns.started("claude", "s1", iso(now), sha("look\n\nfiles"));
+    ledger.commit(ticket, { channel: "host", agentMessageId: "uuid-1" });
+    expect(
+      db.prepare("SELECT prompt_sha256, sdk_uuid, matched_at FROM hub_messages").all(),
+    ).toEqual([{ prompt_sha256: sha("look\n\nfiles"), sdk_uuid: "uuid-1", matched_at: now }]);
+    expect(metrics("answer.message")).toEqual([{ origin: "hub", ended_at: now }]);
+    // Settled: a late or foreign announcement changes nothing.
+    turns.composed("claude", "s1", "msg_1", sha("other"));
+    turns.composed("ref", "s1", "msg_2", sha("other"));
+    expect(drops).toEqual([
+      "claude:message.composed:message_unknown",
+      "ref:message.composed:message_unknown",
+    ]);
+  });
+
+  it("an end with `mark: false` counts the turn and leaves the unseen mark alone", () => {
+    records.set("s1", {
+      provider: "claude",
+      projectId: "prj_A",
+      lastTurnEndAt: null,
+      firstSeenAt: T,
+      holder: null,
+    });
+    turns.ended("claude", "s1", iso(now), false);
+    expect(marks).toEqual([]);
+    expect(metrics("turn.end")).toEqual([{ origin: "elsewhere", ended_at: now }]);
+  });
 });

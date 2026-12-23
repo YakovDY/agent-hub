@@ -486,6 +486,53 @@ describe("gatewayControl: the hub-message ledger of a plugin (FB-49 P12)", () =>
     expect(ledger.commit).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["nothing was sent: what was staged is staged again", ErrorCodes.channelBusy, {}, 1, 0],
+    ["it is unknown: the files stay the session's", ErrorCodes.channelFailed, {}, 0, 0],
+    ["the agent had it: marked sent", ErrorCodes.launchFailed, { delivered: true }, 0, 1],
+  ])("a failed message with files, %s", async (_name, code, details, released, sent) => {
+    const row = { id: "upl_1", safeName: "a", kind: "text", mime: "text/plain", bytes: 1 };
+    const fake = {
+      reserve: vi.fn(),
+      unreserve: vi.fn(),
+      get: () => ({ ...row, deletedAt: null, sentAt: null, sessionId: null, expiresAt: 1 }),
+      isExpired: () => false,
+      pathOf: () => import.meta.filename,
+      checkMessage: vi.fn(),
+      bind: vi.fn(async () => ({ ...row, sessionId: "ref:s", expiresAt: 1 })),
+      unbind: vi.fn(async () => undefined),
+      markSent: vi.fn(),
+      prepareSessionDir: vi.fn(async () => "/u/s"),
+    };
+    const ledger = { begin: vi.fn(() => ticket), commit: vi.fn(), abort: vi.fn() };
+    const port = gatewayControl({
+      gateway: {
+        call: (async () => {
+          throw new ApiError(502, code, "x", { stage: "init", ...details });
+        }) as never,
+        providerOf: () => "ref",
+      },
+      uploads: fake as never,
+      launch: { pick: async () => "ref" },
+      rootOf: () => "/proj",
+      ledger: () => ({ ...ledger, interrupt: vi.fn() }),
+      traits: { of: () => ({ proposedIds: true }), coreSessionId: (_p, own) => own },
+    });
+    await expect(
+      port.message({ sessionId: "ref:s", text: "see", attachments: ["upl_1"] }),
+    ).resolves.toEqual({
+      ok: false,
+      status: 502,
+      code,
+      message: "x",
+      details: { stage: "init" },
+    });
+    expect(ledger.abort).toHaveBeenCalledWith(ticket);
+    expect(fake.unbind).toHaveBeenCalledTimes(released);
+    expect(fake.markSent).toHaveBeenCalledTimes(sent);
+    expect(fake.unreserve).toHaveBeenCalled();
+  });
+
   it("the watchdog's ask is a ledger kind of its own", async () => {
     const { port, ledger } = ledgerPort((async () => ({
       delivery: "host",

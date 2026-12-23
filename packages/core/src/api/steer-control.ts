@@ -116,6 +116,7 @@ export interface EffortRecords {
     sessionId: string,
     explicit: EffortLevel | undefined,
     deviceId?: string | null,
+    at?: number,
   ): EffortLevel | undefined;
   launched(sessionId: string, effort: EffortLevel | undefined): void;
 }
@@ -253,6 +254,10 @@ export function gatewayControl(options: {
       ),
     );
   };
+  const uploadRefused = (error: UploadError): SendRefused => {
+    const { status, code, message } = uploadRefusal(error);
+    return { ok: false, status, code, message };
+  };
   const guard = async <T>(run: () => Promise<T>): Promise<T | SendRefused> => {
     try {
       return await run();
@@ -366,6 +371,7 @@ export function gatewayControl(options: {
       if (prepared !== null) delivery.markSent(prepared, run.messageId);
       return value;
     } catch (caught) {
+      if (caught instanceof UploadError) return uploadRefused(caught);
       if (ticket !== null) ledger.abort(ticket);
       const { error, delivered } = takeDelivered(caught);
       if (prepared !== null) {
@@ -428,6 +434,10 @@ export function gatewayControl(options: {
       if (prepared !== null) delivery.markSent(prepared, hubMessageId);
       return { ok: true, sessionId: value.sessionId, firstUuid: null };
     } catch (caught) {
+      if (caught instanceof UploadError) {
+        if (prepared !== null) await delivery.release(prepared, sessionId);
+        return uploadRefused(caught);
+      }
       if (ticket !== null) ledger?.abort(ticket);
       const { error, delivered } = takeDelivered(caught);
       if (prepared !== null) {
@@ -580,11 +590,17 @@ export function gatewayControl(options: {
             ? (options.effort?.chosenEffort(input.sessionId) ?? undefined)
             : undefined;
         const effort = input.effort ?? kept;
+        const startedAt = Date.now();
         /** An explicit choice is stored and recorded once the agent was started with it. */
         const chose = () => {
           if (traits.reapplyEffort !== true) return;
           try {
-            options.effort?.effortForStart(input.sessionId, input.effort, input.deviceId ?? null);
+            options.effort?.effortForStart(
+              input.sessionId,
+              input.effort,
+              input.deviceId ?? null,
+              startedAt,
+            );
           } catch (error) {
             options.log?.warn("continue_effort_failed", {
               sessionId: input.sessionId,
