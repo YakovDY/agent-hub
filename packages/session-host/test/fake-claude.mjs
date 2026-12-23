@@ -230,6 +230,15 @@ async function runTurn(text) {
         ...base(),
       });
     }
+    // FB-80: a background task that starts and ends inside the turn (invented texts).
+    if (text.includes("[[bg]]")) {
+      const task = { task_id: "bfake1", task_type: "local_bash", description: "invented" };
+      const system = (subtype, fields) => write({ type: "system", subtype, ...fields, ...base() });
+      system("background_tasks_changed", { tasks: [task] });
+      system("task_started", { ...task, is_backgrounded: true });
+      system("task_updated", { task_id: task.task_id, patch: { status: "completed" } });
+      system("background_tasks_changed", { tasks: [] });
+    }
     if (text.includes("[[exit-mid-turn]]")) {
       await sleep(20);
       process.exit(1);

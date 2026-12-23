@@ -7,11 +7,14 @@ A part of the Claude plugin: a small process around each Claude Code session tha
 | `src/main.ts`          | the entry point; its comment lists the exit codes               |
 | `src/host.ts`          | the session itself                                              |
 | `src/protocol/v1.ts`   | the messages on the socket (`@agent-hub/session-host/protocol`) |
+| `src/background.ts`    | the background tasks the SDK stream names (`background_tasks`)  |
 | `src/server.ts`        | the socket and its messages                                     |
 | `src/swttch-holder.ts` | tells the Swttch editor plugin that the session is held here    |
 | `test/fake-claude.mjs` | a stand-in for Claude Code in tests                             |
 
 The messages are described in `src/protocol/v1.ts`, which the plugin and the command line import too. A running host keeps its own copy, so only add to the protocol. The core starts this process; you do not start it by hand.
+
+A task that ends without a new turn sends no hook, so the host tells the plugin the live and ended background tasks of its session: ids and SDK task types only (host 0.7.0). An older host sends nothing, and an older core drops the frame.
 
 ```sh
 npx vitest run --project @agent-hub/session-host

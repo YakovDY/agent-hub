@@ -541,7 +541,42 @@ export function parseContextUsage(raw: unknown): Omit<ContextFrame, "t" | "at"> 
   return { model, usedTokens, limitTokens: limit, categories: rows.slice(0, 32) };
 }
 
+/** A background task id as the SDK gives it (the same id the hooks carry). */
+const BackgroundTaskId = z
+  .string()
+  .max(128)
+  .regex(/^[A-Za-z0-9_:.-]+$/);
+
+/**
+ * FB-80 (additive to protocol v1, host 0.7.0; an older core drops it as a bad frame): the
+ * session's background tasks as the SDK stream tells them (`background_tasks_changed`,
+ * `task_started`, `task_updated`, `task_notification`). Ids and the SDK's `task_type` only: no
+ * description, command or output. Sent on every change and again after `ready` on every new
+ * connection. An older host sends none.
+ */
+export const BackgroundTasksFrame = z.object({
+  t: z.literal("background_tasks"),
+  /** The tasks that run now. `passive`: ambient, or launched by a subagent. */
+  tasks: z
+    .array(
+      z.object({
+        id: BackgroundTaskId,
+        type: z.string().max(32),
+        passive: z.boolean().optional(),
+      }),
+    )
+    .max(100),
+  /**
+   * The latest ids of this process that ended, so that an end read while no core listened is not
+   * lost. A task the stream never named is in neither list: nothing is said about it.
+   */
+  ended: z.array(BackgroundTaskId).max(128),
+  at: Time,
+});
+export type BackgroundTasksFrame = z.infer<typeof BackgroundTasksFrame>;
+
 export const HostToCoreFrame = z.discriminatedUnion("t", [
+  BackgroundTasksFrame,
   ReadyFrame,
   StateFrame,
   CommandsFrame,

@@ -281,6 +281,7 @@ export class HostLink {
         break;
       case "state":
       case "turn":
+      case "background_tasks":
         owner.signal({ kind: "host", sessionId: this.sessionId, frame, at });
         break;
       case "exiting":
@@ -301,6 +302,7 @@ export class HostLink {
       frame.t !== "commands" &&
       frame.t !== "rate_limit" &&
       frame.t !== "context" &&
+      frame.t !== "background_tasks" &&
       frame.t !== "settings"
     ) {
       owner.options.onActivity?.(this.sessionId);
