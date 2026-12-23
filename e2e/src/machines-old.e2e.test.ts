@@ -11,6 +11,7 @@
  * refused with a reason, and neither hub breaks.
  */
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   chmodSync,
   existsSync,
@@ -21,11 +22,13 @@ import {
   renameSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { createConnection } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import {
   AdminStatus,
   MachineList,
@@ -412,4 +415,178 @@ describe.skipIf(!available("0.4.0"))("a 0.4.0 hub looking at the present one", O
   });
 
   healthy(world);
+});
+
+// FB-94 B1: the present core drives every plugin through ops the older ones do not know.
+for (const version of ["0.5.0", "0.6.1"]) {
+  for (const old of ["b", "a"] as const) {
+    const name = `a ${version} hub ${old === "b" ? "as the other computer" : "looking at the present one"}`;
+    describe.skipIf(!available(version))(name, OPTIONS, () => {
+      const world = linked(version, old);
+      reads(world);
+      commands(world);
+
+      it("carries a file with a message, once", async () => {
+        const before = (await world.agent.got("message")).length;
+        const sent = await upload(world, s1(world));
+        expect(sent.status, JSON.stringify(sent.body)).toBeLessThan(300);
+        const said = await world.a.client.command("sessions.sendMessage", {
+          sessionId: s1(world),
+          text: "with a file",
+          attachments: [(sent.body as { uploadId: string }).uploadId],
+        });
+        expect(codeOf(said)).toEqual([200, undefined]);
+        expect((await world.agent.got("message")).length).toBe(before + 1);
+      });
+
+      healthy(world);
+    });
+  }
+}
+
+/**
+ * FB-94 B1: an update and a rollback on one home, with Claude (the fake CLI) in hosts that
+ * outlive the core: the host of the older release is driven by the present core, and the rows
+ * either version wrote are read by the other.
+ */
+describe.each(["0.5.0", "0.6.1"])("a Claude session started by %s", (version) => {
+  describe.skipIf(!available(version))("over an update", OPTIONS, () => {
+    const cleanups: Array<() => void | Promise<void>> = [];
+    afterAll(async () => {
+      for (const cleanup of cleanups.reverse()) await cleanup();
+    });
+
+    it("takes messages, files, model and effort from the present core, and from the old one again", async () => {
+      const release = unpack(version);
+      // An install gets the Agent SDK from npm; here it is this checkout's.
+      const sdk = "node_modules/@anthropic-ai/claude-agent-sdk";
+      mkdirSync(join(release.root, "node_modules/@anthropic-ai"), { recursive: true });
+      if (!existsSync(join(release.root, sdk))) {
+        symlinkSync(join(REPO_ROOT, sdk), join(release.root, sdk));
+      }
+      const userHome = mkdtempSync(join(tmpdir(), "ah-user-"));
+      const project = e2eDir(`update-${version}`);
+      const cliLog = join(userHome, "cli.jsonl");
+      cleanups.push(() => {
+        for (const dir of [release.dir, userHome]) rmSync(dir, { recursive: true, force: true });
+      });
+      const env = { HOME: userHome, USERPROFILE: userHome, FAKE_CLAUDE_LOG: cliLog };
+      const claudeBin = join(REPO_ROOT, "packages/session-host/test/fake-claude.mjs");
+      let core = await startDevCore(
+        { claudeBin },
+        // A host's socket path has to stay short.
+        { env, bundle: release.root, home: mkdtempSync("/tmp/ah-up-") },
+      );
+      cleanups.push(() => core.dispose());
+      const client = await HubClient.pair(core.baseUrl, core.adminSock);
+      const hosts = new Set<number>();
+      cleanups.push(() => {
+        for (const pid of hosts) {
+          try {
+            process.kill(-pid, "SIGKILL");
+          } catch {
+            // gone
+          }
+        }
+      });
+      const run = async (name: string, body: Record<string, unknown>) => {
+        const answer = await client.command(name, body);
+        for (const line of core.logs()) {
+          if (line.event === "host_spawned") hosts.add(line.hostPid as number);
+        }
+        expect(answer.status, `${name} ${JSON.stringify(answer.body)}`).toBe(200);
+        return (answer.body as { result: Record<string, unknown> }).result;
+      };
+      const file = async (sessionId: string): Promise<string> => {
+        const response = await fetch(`${core.baseUrl}/api/v1/uploads?sessionId=${sessionId}`, {
+          method: "POST",
+          headers: { authorization: `Bearer ${client.token}`, "x-upload-name": "a.txt" },
+          body: "a file",
+        });
+        return ((await response.json()) as { uploadId: string }).uploadId;
+      };
+      /** What the CLI was told, as text. */
+      const told = (): string[] =>
+        (existsSync(cliLog) ? readFileSync(cliLog, "utf8").split("\n") : [])
+          .filter((line) => line.startsWith('{"user"'))
+          .map((line) => {
+            const { user } = JSON.parse(line) as { user: string | Array<{ text?: string }> };
+            return typeof user === "string" ? user : user.map((one) => one.text ?? "").join("");
+          });
+      const records = () => {
+        const name = readdirSync(core.home).find((one) => /\.(db|sqlite)$/.test(one)) as string;
+        const db = new DatabaseSync(join(core.home, name), { readOnly: true });
+        try {
+          return {
+            hashes: (
+              db.prepare("SELECT prompt_sha256 AS sha FROM hub_messages ORDER BY rowid").all() as {
+                sha: string;
+              }[]
+            ).map((one) => one.sha),
+            unsent: db.prepare("SELECT count(*) AS n FROM uploads WHERE sent_at IS NULL").get(),
+          };
+        } finally {
+          db.close();
+        }
+      };
+      const linkedAgain = (sessionId: string) =>
+        until("linked", async () => {
+          const one = (await client.snapshot()).sessions.find((s) => s.sessionId === sessionId);
+          return one?.holder === "host" && one.state === "idle" ? one : null;
+        });
+      const swap = async (bundle?: string) => {
+        const reuse = { home: core.home, offset: core.offset };
+        expect(await core.stop()).toBe(0);
+        core = await startDevCore({}, { env, reuse, ...(bundle ? { bundle } : {}) });
+        await client.signIn();
+      };
+      const say = async (sessionId: string, text: string) => {
+        await linkedAgain(sessionId);
+        await run("sessions.sendMessage", {
+          sessionId,
+          text,
+          attachments: [await file(sessionId)],
+        });
+        await until(text, async () => told().at(-1)?.startsWith(text));
+      };
+
+      const registered = await run("projects.register", { path: project });
+      const launched = await run("sessions.launch", {
+        projectId: (registered.project as { projectId: string }).projectId,
+        prompt: "from the old hub",
+        effort: "high",
+        trustFolder: true,
+      });
+      const sessionId = launched.sessionId as string;
+      await say(sessionId, "old, with a file");
+
+      await swap();
+      expect(await linkedAgain(sessionId)).toMatchObject({
+        effort: "high",
+        effortSource: "chosen",
+      });
+      await say(sessionId, "present, with a file");
+      expect(
+        await run("sessions.setModel", { sessionId, model: "fake-other-model", effort: "low" }),
+      ).toMatchObject({ model: { value: "fake-other-model" }, effort: "low" });
+
+      // Only 0.6.1 has the same database; an older one is not rolled back to by itself.
+      if (version === "0.6.1") {
+        await swap(release.root);
+        expect(await linkedAgain(sessionId)).toMatchObject({
+          effort: "low",
+          effortSource: "chosen",
+        });
+        await say(sessionId, "old again, with a file");
+        await swap();
+        await say(sessionId, "present again, with a file");
+      }
+      const { hashes, unsent } = records();
+      expect(hashes).toEqual(
+        told().map((text) => createHash("sha256").update(text, "utf8").digest("hex")),
+      );
+      expect(unsent).toEqual({ n: 0 });
+      await run("sessions.stop", { sessionId });
+    });
+  });
 });

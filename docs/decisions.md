@@ -2176,3 +2176,5 @@ Windows' `tar.exe` (libarchive) failed on the one non-ASCII name in the win32 zi
 - Behaviour change: an upload error of a message is reported before a refusal of the channel, and files of a refused message are bound for a moment and released.
 - `packages/core/test/command-parity-e2e.test.ts` was recorded from the code before (`fixtures/command-parity.txt`, never re-recorded).
 - The reference plugin's test "every event it sent validates" had failed since A5 (its drill sent `session` where the plugin reads `id`); fixed here.
+- Review of B1: an op that timed out in the hub is settled by the plugin's later answer (`ApiError.late`, 5 minutes), as the plugin itself did before; until then the message's files are held. A launch without a verdict never takes the files from the agent. A send under way keeps its hash however long it takes. A stored effort is not overwritten by a start that began before the user's switch.
+- `e2e/src/machines-old.e2e.test.ts` now also links 0.5.0 and 0.6.1 on either side, and takes one home from those releases to the present core (and, for 0.6.1, back) with a Claude host that outlives both.
