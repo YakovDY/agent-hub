@@ -2177,3 +2177,11 @@ Windows' `tar.exe` (libarchive) failed on the one non-ASCII name in the win32 zi
 - **What follows from it.** Commit hashes and release numbers up to 0.6.2 named in older documents belong to the private repository. A bundle records its commit, so the first release of the open repository is built anew: 0.6.3. Nothing of the old history may be pushed to `agent-hub`: work only in a checkout made from it.
 - **On the Mac** the working folder carries only the new history; the old one, with all branches, is a bare repository beside it and on GitHub. Commits in this repository use the noreply address (set in the repository's own git config; another checkout must set it too).
 - **Old releases in tests.** `machines-old` and the release rehearsal find 0.3.1 and 0.4.0 by the rewritten commits, not by tags.
+
+## 2026-12-23: FB-108, updates that install themselves
+
+- **A switch, off by default** (`updates.autoInstall`, command `updates.configure`, person devices only). An older core reads the file all the same: it drops the key it does not know.
+- **Busy** (`packages/core/src/domain/updates/busy.ts`): an open request, a launch or continue, a session of this computer that works or waits for an answer, has an unfinished subagent (while its process lives) or ended a turn within 3 minutes, a command being run, an upload arriving, or a person's command, upload or conversation read within 3 minutes. `sessions.markSeen`, `push.subscribe` and a one-item conversation read are sent by the page itself and do not count. Idle and asleep sessions and background tasks do not count, nor anything of a linked computer.
+- **The watch** looks every 60 s while a version is `ready` and installs after 10 free minutes; a gap over 3 minutes between looks starts them again. The 3 minutes above are that gap, so no look misses an action.
+- **One automatic try per version and process;** a version whose last run failed or was returned from, or a run left in `update.json`, waits for the click. Held in the last moment, an automatic install goes back to watching and never becomes `waiting`.
+- **Additive fields** `autoInstall`, `autoBlocked` (the card must not promise an install that will not come) and `lastInstalled`.

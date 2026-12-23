@@ -21,6 +21,7 @@ This is a small project without a security team or a reward program. No answer t
 | A stolen token | tokens last 12 hours, live in memory, and are stored on the hub only as a hash; the device's key stays in its browser |
 | A lost device | revoke it in the settings; going back to an older version keeps it revoked |
 | A changed update | updates are signed, and the hub checks the signature and the checksum |
+| New code running without your knowledge | a downloaded version waits for your click; installing by itself is a switch that is off until you turn it on, only a paired person's device can change it, and a version that changes something outside the hub still waits for the click |
 
 ## What it does not protect against
 
