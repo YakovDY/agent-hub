@@ -146,18 +146,33 @@ describe("ApprovalResponder (channel hook)", () => {
     input: INPUT,
   };
 
-  it("allow writes the contract's decision body with updatedInput = the hook's own input", async () => {
+  it("allow writes the contract's decision body without updatedInput (FB-111)", async () => {
     const { responder, written } = hookResponder(true);
     expect(
       await responder.answer(request, { behavior: "allow", message: "ignored", suggestion: null }),
     ).toEqual({ kind: "ok" });
     expect(written).toHaveLength(1);
     expect(written[0]?.id).toBe("hold_1");
+    // An unchanged `updatedInput` is checked again by Claude Code; under an `ask` rule or auto
+    // mode's own ask the call was then denied (spikes/fb111-probe).
     expect(JSON.parse(written[0]?.body as string)).toEqual({
       hookSpecificOutput: {
         hookEventName: "PermissionRequest",
-        decision: { behavior: "allow", updatedInput: INPUT },
+        decision: { behavior: "allow" },
       },
+    });
+  });
+
+  it("a question's answered input is sent as updatedInput", async () => {
+    const { responder, written } = hookResponder(true);
+    const answered = { ...INPUT, answers: { "Which colour?": "Blue" } };
+    await responder.answer(
+      { ...request, input: answered, edited: true },
+      { behavior: "allow", message: null, suggestion: null },
+    );
+    expect(JSON.parse(written[0]?.body as string).hookSpecificOutput.decision).toEqual({
+      behavior: "allow",
+      updatedInput: answered,
     });
   });
 
@@ -166,7 +181,6 @@ describe("ApprovalResponder (channel hook)", () => {
     await responder.answer(request, { behavior: "allow", message: null, suggestion });
     expect(JSON.parse(written[0]?.body as string).hookSpecificOutput.decision).toEqual({
       behavior: "allow",
-      updatedInput: INPUT,
       updatedPermissions: [suggestion],
     });
   });
@@ -333,7 +347,6 @@ describe("FB-62: a Read outside the cwd for the uploads folder (amendment 2)", (
     );
     expect(picked.hookSpecificOutput.decision).toEqual({
       behavior: "allow",
-      updatedInput: request.input,
       updatedPermissions: [READ_RULE],
     });
     const once = JSON.parse(

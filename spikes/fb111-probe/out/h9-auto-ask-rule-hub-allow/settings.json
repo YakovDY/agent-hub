@@ -1,0 +1,128 @@
+{
+ "hooks": {
+  "SessionStart": [
+   {
+    "hooks": [
+     {
+      "type": "command",
+      "command": "$HOME/Projects/agent-hub/spikes/fb111-probe/shim.sh SessionStart 3 $HOME/Projects/agent-hub/spikes/fb111-probe/out/h9-auto-ask-rule-hub-allow/home",
+      "async": true,
+      "timeout": 10
+     }
+    ]
+   }
+  ],
+  "UserPromptSubmit": [
+   {
+    "hooks": [
+     {
+      "type": "command",
+      "command": "$HOME/Projects/agent-hub/spikes/fb111-probe/shim.sh UserPromptSubmit 3 $HOME/Projects/agent-hub/spikes/fb111-probe/out/h9-auto-ask-rule-hub-allow/home",
+      "async": true,
+      "timeout": 10
+     }
+    ]
+   }
+  ],
+  "PreToolUse": [
+   {
+    "hooks": [
+     {
+      "type": "command",
+      "command": "$HOME/Projects/agent-hub/spikes/fb111-probe/shim.sh PreToolUse 3 $HOME/Projects/agent-hub/spikes/fb111-probe/out/h9-auto-ask-rule-hub-allow/home",
+      "async": true,
+      "timeout": 10
+     }
+    ]
+   }
+  ],
+  "PostToolUse": [
+   {
+    "hooks": [
+     {
+      "type": "command",
+      "command": "$HOME/Projects/agent-hub/spikes/fb111-probe/shim.sh PostToolUse 3 $HOME/Projects/agent-hub/spikes/fb111-probe/out/h9-auto-ask-rule-hub-allow/home",
+      "async": true,
+      "timeout": 10
+     }
+    ]
+   }
+  ],
+  "PostToolUseFailure": [
+   {
+    "hooks": [
+     {
+      "type": "command",
+      "command": "$HOME/Projects/agent-hub/spikes/fb111-probe/shim.sh PostToolUseFailure 3 $HOME/Projects/agent-hub/spikes/fb111-probe/out/h9-auto-ask-rule-hub-allow/home",
+      "async": true,
+      "timeout": 10
+     }
+    ]
+   }
+  ],
+  "PermissionDenied": [
+   {
+    "hooks": [
+     {
+      "type": "command",
+      "command": "$HOME/Projects/agent-hub/spikes/fb111-probe/shim.sh PermissionDenied 3 $HOME/Projects/agent-hub/spikes/fb111-probe/out/h9-auto-ask-rule-hub-allow/home",
+      "async": true,
+      "timeout": 10
+     }
+    ]
+   }
+  ],
+  "Notification": [
+   {
+    "hooks": [
+     {
+      "type": "command",
+      "command": "$HOME/Projects/agent-hub/spikes/fb111-probe/shim.sh Notification 3 $HOME/Projects/agent-hub/spikes/fb111-probe/out/h9-auto-ask-rule-hub-allow/home",
+      "async": true,
+      "timeout": 10
+     }
+    ]
+   }
+  ],
+  "Stop": [
+   {
+    "hooks": [
+     {
+      "type": "command",
+      "command": "$HOME/Projects/agent-hub/spikes/fb111-probe/shim.sh Stop 3 $HOME/Projects/agent-hub/spikes/fb111-probe/out/h9-auto-ask-rule-hub-allow/home",
+      "async": true,
+      "timeout": 10
+     }
+    ]
+   }
+  ],
+  "SessionEnd": [
+   {
+    "hooks": [
+     {
+      "type": "command",
+      "command": "$HOME/Projects/agent-hub/spikes/fb111-probe/shim.sh SessionEnd 3 $HOME/Projects/agent-hub/spikes/fb111-probe/out/h9-auto-ask-rule-hub-allow/home",
+      "async": true,
+      "timeout": 10
+     }
+    ]
+   }
+  ],
+  "PermissionRequest": [
+   {
+    "hooks": [
+     {
+      "type": "command",
+      "command": "$HOME/Projects/agent-hub/spikes/fb111-probe/shim.sh PermissionRequest 600 $HOME/Projects/agent-hub/spikes/fb111-probe/out/h9-auto-ask-rule-hub-allow/home",
+      "timeout": 600
+     }
+    ]
+   }
+  ]
+ },
+ "permissions": {
+  "ask": [
+   "Bash(git status:*)"
+  ]
+ }
+}

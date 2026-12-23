@@ -2,6 +2,13 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+
+## 2026-12-23 — FB-111: a hub `allow` on the hook carries no `updatedInput`
+
+- **Decision:** `hookDecisionBody` (`provider-claude/src/control/approval-responder.ts`) writes `updatedInput` only when the routed request is `edited` (a question with the user's answers); a plain permission `allow` is `{behavior: "allow"}` plus the chosen suggestion as `updatedPermissions`. The host and route channels are unchanged.
+- **Reason:** the user granted git commands in the hub for a PhpStorm session (`--permission-mode auto`) and the agent kept reporting that permission did not arrive. Probe `spikes/fb111-probe`: Claude Code checks an `updatedInput` again as a new call; under an `ask` rule or auto mode's own ask that second check asks again and, with the hook already answered and the host's request cancelled, denies the call ("you haven't granted it yet"). Without `updatedInput` it runs, on 2.1.352 to 2.1.357, in default and auto modes. Not a regression of 2.1.356/357 (2.1.352 behaves the same); E03 never had an `ask`-rule case.
+- **Also:** Claude Code 2.1.357 checked (`agent:drift` shapes pass, fixtures recorded), `testedUpTo` raised. Swttch 0.39.5 is installed and stays untested beyond its PhpStorm prompts working.
+
 ## 2026-12-22 — FB-83 R8: a refusal behind `tailscale serve`
 
 - **Measured on two temporary hubs behind a real `tailscale serve`:** with the orderly end of a refused upload (`discardBody`, U5 review), a 60 MB file that the other hub refuses by its type still reached the page as "the transfer broke" 16 times of 40: the proxy holds the early answer back until more of the body comes, then closes, and the fast writer's broken write throws the unread answer away.
