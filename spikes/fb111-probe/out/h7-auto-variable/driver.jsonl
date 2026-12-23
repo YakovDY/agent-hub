@@ -1,0 +1,43 @@
+{"t":1798024800058,"t_ms":563,"kind":"spawn","sessionId":"51004293-1087-44b9-94de-965b3ec419a2","pid":43904,"scenario":"h7-auto-variable","permTimeout":600,"shimMax":600,"policy":{"holdMs":3000,"decision":{"behavior":"allow"},"echoInput":true},"host":{"mode":"never"}}
+{"t":1798024800060,"t_ms":565,"kind":"sent_prompt"}
+{"t":1798024800170,"t_ms":675,"kind":"agents","pollStart":1798024800058,"status":null,"waitingFor":null,"rowKind":null}
+{"t":1798024800221,"t_ms":726,"kind":"out","type":"system","subtype":"hook_started","hook_event":"SessionStart","hook_name":"SessionStart:startup","session_id":"51004293-1087-44b9-94de-965b3ec419a2"}
+{"t":1798024800221,"t_ms":726,"kind":"out","type":"system","subtype":"hook_started","hook_event":"SessionStart","hook_name":"SessionStart:startup","session_id":"51004293-1087-44b9-94de-965b3ec419a2"}
+{"t":1798024800240,"t_ms":745,"kind":"out","type":"system","subtype":"hook_started","hook_event":"UserPromptSubmit","hook_name":"UserPromptSubmit","session_id":"51004293-1087-44b9-94de-965b3ec419a2"}
+{"t":1798024800240,"t_ms":745,"kind":"out","type":"system","subtype":"hook_started","hook_event":"UserPromptSubmit","hook_name":"UserPromptSubmit","session_id":"51004293-1087-44b9-94de-965b3ec419a2"}
+{"t":1798024800248,"t_ms":753,"kind":"out","type":"system","subtype":"init","session_id":"51004293-1087-44b9-94de-965b3ec419a2"}
+{"t":1798024800267,"t_ms":772,"kind":"out","type":"system","subtype":"hook_response","hook_event":"SessionStart","hook_name":"SessionStart:startup","outcome":"success","exit_code":0,"stdoutLen":0,"stderr":"","session_id":"51004293-1087-44b9-94de-965b3ec419a2"}
+{"t":1798024800267,"t_ms":772,"kind":"out","type":"system","subtype":"hook_response","hook_event":"SessionStart","hook_name":"SessionStart:startup","outcome":"success","exit_code":0,"stdoutLen":0,"stderr":"","session_id":"51004293-1087-44b9-94de-965b3ec419a2"}
+{"t":1798024800267,"t_ms":772,"kind":"out","type":"system","subtype":"hook_response","hook_event":"UserPromptSubmit","hook_name":"UserPromptSubmit","outcome":"success","exit_code":0,"stdoutLen":0,"stderr":"","session_id":"51004293-1087-44b9-94de-965b3ec419a2"}
+{"t":1798024800268,"t_ms":773,"kind":"out","type":"system","subtype":"hook_response","hook_event":"UserPromptSubmit","hook_name":"UserPromptSubmit","outcome":"success","exit_code":0,"stdoutLen":0,"stderr":"","session_id":"51004293-1087-44b9-94de-965b3ec419a2"}
+{"t":1798024800796,"t_ms":1301,"kind":"out","type":"system","subtype":"commands_changed","session_id":"51004293-1087-44b9-94de-965b3ec419a2"}
+{"t":1798024800840,"t_ms":1345,"kind":"agents","pollStart":1798024800672,"status":"busy","waitingFor":null,"rowKind":"interactive"}
+{"t":1798024801707,"t_ms":2212,"kind":"out","type":"system","subtype":"thinking_tokens","session_id":"51004293-1087-44b9-94de-965b3ec419a2"}
+{"t":1798024802942,"t_ms":3447,"kind":"out","type":"system","subtype":"thinking_tokens","session_id":"51004293-1087-44b9-94de-965b3ec419a2"}
+{"t":1798024802949,"t_ms":3454,"kind":"out","type":"assistant","block":"thinking"}
+{"t":1798024803433,"t_ms":3938,"kind":"out","type":"assistant","block":"tool_use","name":"Bash","id":"toolu_01CdFTtmGfN2YcDQj1yrj97C"}
+{"t":1798024803437,"t_ms":3942,"kind":"out","type":"system","subtype":"hook_started","hook_event":"PreToolUse","hook_name":"PreToolUse:Bash","session_id":"51004293-1087-44b9-94de-965b3ec419a2"}
+{"t":1798024803437,"t_ms":3942,"kind":"out","type":"system","subtype":"hook_started","hook_event":"PreToolUse","hook_name":"PreToolUse:Bash","session_id":"51004293-1087-44b9-94de-965b3ec419a2"}
+{"t":1798024803462,"t_ms":3967,"kind":"out","type":"system","subtype":"hook_response","hook_event":"PreToolUse","hook_name":"PreToolUse:Bash","outcome":"success","exit_code":0,"stdoutLen":0,"stderr":"","session_id":"51004293-1087-44b9-94de-965b3ec419a2"}
+{"t":1798024803463,"t_ms":3968,"kind":"out","type":"system","subtype":"hook_response","hook_event":"PreToolUse","hook_name":"PreToolUse:Bash","outcome":"success","exit_code":0,"stdoutLen":0,"stderr":"","session_id":"51004293-1087-44b9-94de-965b3ec419a2"}
+{"t":1798024804285,"t_ms":4790,"kind":"out","type":"rate_limit_event","keys":["rate_limit_info","session_id","type","uuid","written_at"]}
+{"t":1798024804771,"t_ms":5276,"kind":"out","type":"system","subtype":"hook_started","hook_event":"PostToolUseFailure","hook_name":"PostToolUseFailure:Bash","session_id":"51004293-1087-44b9-94de-965b3ec419a2"}
+{"t":1798024804771,"t_ms":5276,"kind":"out","type":"system","subtype":"hook_started","hook_event":"PostToolUseFailure","hook_name":"PostToolUseFailure:Bash","session_id":"51004293-1087-44b9-94de-965b3ec419a2"}
+{"t":1798024804773,"t_ms":5278,"kind":"out","type":"user","block":"tool_result","tool_use_id":"toolu_01CdFTtmGfN2YcDQj1yrj97C","is_error":true,"text":"Exit code 128\nfatal: cannot change to 'SANDBOX_DIR': No such file or directory"}
+{"t":1798024804790,"t_ms":5295,"kind":"out","type":"system","subtype":"hook_response","hook_event":"PostToolUseFailure","hook_name":"PostToolUseFailure:Bash","outcome":"success","exit_code":0,"stdoutLen":0,"stderr":"","session_id":"51004293-1087-44b9-94de-965b3ec419a2"}
+{"t":1798024804791,"t_ms":5296,"kind":"out","type":"system","subtype":"hook_response","hook_event":"PostToolUseFailure","hook_name":"PostToolUseFailure:Bash","outcome":"success","exit_code":0,"stdoutLen":0,"stderr":"","session_id":"51004293-1087-44b9-94de-965b3ec419a2"}
+{"t":1798024805669,"t_ms":6174,"kind":"out","type":"system","subtype":"thinking_tokens","session_id":"51004293-1087-44b9-94de-965b3ec419a2"}
+{"t":1798024806864,"t_ms":7369,"kind":"out","type":"system","subtype":"thinking_tokens","session_id":"51004293-1087-44b9-94de-965b3ec419a2"}
+{"t":1798024806865,"t_ms":7370,"kind":"out","type":"assistant","block":"thinking"}
+{"t":1798024808437,"t_ms":8942,"kind":"out","type":"assistant","block":"text","text":"Команда завершилася з помилкою, тому відповідаю не «DONE», а так, як є.\n\nЯ запустив команду без змін. Вона впала на `git -C SANDBOX_DIR`: `SANDBOX_DIR` — це бук…"}
+{"t":1798024808451,"t_ms":8956,"kind":"out","type":"system","subtype":"hook_started","hook_event":"Stop","hook_name":"Stop","session_id":"51004293-1087-44b9-94de-965b3ec419a2"}
+{"t":1798024808451,"t_ms":8956,"kind":"out","type":"system","subtype":"hook_started","hook_event":"Stop","hook_name":"Stop","session_id":"51004293-1087-44b9-94de-965b3ec419a2"}
+{"t":1798024808471,"t_ms":8976,"kind":"out","type":"result","subtype":"success","is_error":false,"result":"Команда завершилася з помилкою, тому відповідаю не «DONE», а так, як є.\n\nЯ запустив команду без змін. Вона впала на `git -C SANDBOX_DIR`: `SANDBOX_DIR` — це бук…","num_turns":2,"cost":0.00490399,"denials":0}
+{"t":1798024808498,"t_ms":9003,"kind":"turn_done"}
+{"t":1798024808502,"t_ms":9007,"kind":"out","type":"system","subtype":"hook_response","hook_event":"Stop","hook_name":"Stop","outcome":"success","exit_code":0,"stdoutLen":0,"stderr":"","session_id":"51004293-1087-44b9-94de-965b3ec419a2"}
+{"t":1798024808503,"t_ms":9008,"kind":"out","type":"system","subtype":"hook_response","hook_event":"Stop","hook_name":"Stop","outcome":"success","exit_code":0,"stdoutLen":0,"stderr":"","session_id":"51004293-1087-44b9-94de-965b3ec419a2"}
+{"t":1798024809148,"t_ms":9653,"kind":"agents","pollStart":1798024808958,"status":"idle","waitingFor":null,"rowKind":"interactive"}
+{"t":1798024811568,"t_ms":12073,"kind":"ps","tag":"before-stdin-end","rows":[]}
+{"t":1798024811609,"t_ms":12114,"kind":"agents","pollStart":1798024811526,"status":null,"waitingFor":null,"rowKind":null}
+{"t":1798024812103,"t_ms":12608,"kind":"exit","code":0,"sig":null}
+{"t":1798024813105,"t_ms":13610,"kind":"done"}

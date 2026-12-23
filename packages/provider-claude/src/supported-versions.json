@@ -1,5 +1,17 @@
 {
-  "claude": { "minimum": "2.1.333", "testedUpTo": "2.1.355", "knownBad": [] },
-  "swttch": { "minimum": "0.39.1", "testedUpTo": "0.39.4", "knownBad": [] },
-  "sdk": { "minimum": "0.3.333", "testedUpTo": "0.3.333", "knownBad": [] }
+  "claude": {
+    "minimum": "2.1.333",
+    "testedUpTo": "2.1.357",
+    "knownBad": []
+  },
+  "swttch": {
+    "minimum": "0.39.1",
+    "testedUpTo": "0.39.4",
+    "knownBad": []
+  },
+  "sdk": {
+    "minimum": "0.3.333",
+    "testedUpTo": "0.3.333",
+    "knownBad": []
+  }
 }
