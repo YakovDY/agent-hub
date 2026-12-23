@@ -91,6 +91,14 @@ export function providerById(
   return providers.find((provider) => provider.id === id);
 }
 
+/** A provider's entry of a list that names it in `provider`, as the launch answer does. */
+export function entryOfProvider<T extends { provider: string }>(
+  entries: readonly T[],
+  id: string,
+): T | undefined {
+  return entries.find((entry) => entry.provider === id);
+}
+
 /** A text of the provider's catalogue in the web's language: `uk`, then `en`. */
 export function providerText(
   provider: ProviderInfo | undefined,

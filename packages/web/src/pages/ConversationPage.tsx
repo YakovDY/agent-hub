@@ -5,6 +5,7 @@ import {
   type ConversationSettingChange,
   type EffortLevel,
   injectedTag,
+  type PermissionMode,
   type Session,
   type SessionContext,
   type SessionContextDetail,
@@ -75,6 +76,9 @@ import { Markdown } from "../components/Markdown.tsx";
 import { EFFORT_SCALE, glyphBarHeight } from "../components/model-effort-picker-model.ts";
 import { tooOldForFiles, useNoFiles } from "../components/no-files.ts";
 import { OutcomeNotice } from "../components/OutcomeNotice.tsx";
+import { PermissionChangeView } from "../components/PermissionChangeView.tsx";
+import { PermissionModeChip } from "../components/PermissionModeChip.tsx";
+import { modeName } from "../components/permission-mode-model.ts";
 import {
   SettingNamesContext,
   useProjectSettingNames,
@@ -432,6 +436,16 @@ export function ConversationItemView({
         />
       );
     case "setting_change":
+      if (item.permissionChange) {
+        return (
+          <PermissionChangeView
+            item={item}
+            change={item.permissionChange}
+            provider={provider}
+            highlight={highlight}
+          />
+        );
+      }
       return item.setting ? (
         <SettingChangeView item={item} setting={item.setting} highlight={highlight} />
       ) : null;
@@ -797,7 +811,10 @@ export function SteerControls({
   /** FB-49: the session's provider: uploads, autocomplete and the chip need its capabilities. */
   provider?: WebProvider;
   /** FB-72: the roster session the model chip reads; without it the composer has no chip. */
-  chipSession?: ComponentProps<typeof SessionModelChip>["session"] | undefined;
+  chipSession?:
+    | (ComponentProps<typeof SessionModelChip>["session"] &
+        ComponentProps<typeof PermissionModeChip>["session"])
+    | undefined;
   /** FB-49 P11: the session's context fill (the ring; none: nothing is drawn). */
   context?: SessionContext | null | undefined;
   /** FB-49 P11: reads the category breakdown the ring's popover shows. */
@@ -812,7 +829,7 @@ export function SteerControls({
   onContinue?: (
     text: string,
     attachments?: string[],
-    settings?: { model?: string; effort?: EffortLevel },
+    settings?: { model?: string; effort?: EffortLevel; permissionMode?: PermissionMode },
     commandId?: string,
   ) => Promise<unknown>;
   /** FB-62: the session the files upload to; without it the composer has no attach control. */
@@ -835,12 +852,18 @@ export function SteerControls({
   // FB-72: a resting session's model/effort choice rides the continue; ⌥M opens the chip.
   const [choice, setChoice] = useState<{ model?: string; effort?: EffortLevel } | null>(null);
   const [settingError, setSettingError] = useState<string | null>(null);
+  // FB-110: a resting session's mode choice rides the continue too.
+  const [modeChoice, setModeChoice] = useState<PermissionMode | null>(null);
+  const settings =
+    choice === null && modeChoice === null
+      ? undefined
+      : { ...choice, ...(modeChoice === null ? {} : { permissionMode: modeChoice }) };
   const [openRequest, setOpenRequest] = useState(0);
   const continueWith = onContinue
     ? (text: string, ids?: string[], commandId?: string) =>
         commandId === undefined
-          ? onContinue(text, ids, choice ?? undefined)
-          : onContinue(text, ids, choice ?? undefined, commandId)
+          ? onContinue(text, ids, settings)
+          : onContinue(text, ids, settings, commandId)
     : undefined;
   const continuing = mode === "continue";
   // FB-83 R5: a command of another computer is tracked until its end is known.
@@ -988,6 +1011,16 @@ export function SteerControls({
             phone={phone}
             openRequest={openRequest}
             onContinueChoice={setChoice}
+            onApplied={() => onSettingsApplied?.()}
+            onError={setSettingError}
+          />
+        )}
+        {chipSession && (
+          <PermissionModeChip
+            session={chipSession}
+            provider={provider}
+            canContinue={onContinue !== undefined}
+            onContinueChoice={setModeChoice}
             onApplied={() => onSettingsApplied?.()}
             onError={setSettingError}
           />
@@ -1309,12 +1342,16 @@ export function ConversationView({
   const heldNames = useRef(names);
   heldNames.current = names;
   const settingCount = state.items.filter((item) => item.kind === "setting_change").length;
+  const heldProvider = useRef(provider);
+  heldProvider.current = provider;
   const loadOutline = useCallback(
     async (q?: string) => {
       const outline = await session.authed((token) => fetchOutline(token, sessionId, q));
       return mergeOutline(
         outline,
-        settingOutlineEntries(held.current, heldNames.current, q ?? null),
+        settingOutlineEntries(held.current, heldNames.current, q ?? null, (mode) =>
+          modeName(heldProvider.current, mode),
+        ),
         q ?? null,
       );
     },
