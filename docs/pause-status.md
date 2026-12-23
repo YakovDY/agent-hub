@@ -8,7 +8,9 @@ To check, about 5 minutes:
 2. An agent launched from the hub that waited for a background command: the slime stops waiting when the command ends.
 3. The PC's hubs (Windows, WSL) need 0.9.0 too: their sessions get the new fields only then.
 
-FB-94 B1 is brought up to 0.9.0 on the branch `fb-94-b1`; it is a release of its own, on the user's word.
+FB-94 B1 is brought up to 0.9.0 on the branch `fb-94-b1`; it is a release of its own, on the user's word, after a day or two on 0.9.0. Checked there: `npm test` 6174, vitest e2e 42 files / 284, every gate group green (E03 step 5 failed once and passed alone: the poll saw the question 7 ms before the hook, and the test took the first, already replaced request; the test should take the open one).
+
+The Mac runs 0.9.0. The release is not on GitHub yet; it waits for the user's word.
 
 **2026-12-23, evening: released 0.8.0 = FB-109** (dates in the chat), **FB-110** (the permission mode switched from the chat) **and FB-112** (an update in WSL never stops a hub it could not start again; a slow Tailscale is not reported as stopped).
 Checked: `npm test` 5952, gate 54/54, vitest e2e 42 files / 257, the rehearsal in Docker (all steps), release smoke on Linux, Windows and Windows under a Cyrillic folder, on macOS on this Mac (GitHub had no free macOS runner), a real Windows update 0.7.0 to 0.8.0. Not tried: a real WSL, a real phone, a live PhpStorm session.
