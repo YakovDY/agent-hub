@@ -122,6 +122,22 @@ export function declaredProviders(
   });
 }
 
+/**
+ * The packages whose declared id the core may act on before their hello (FB-94: sessions kept over
+ * a restart): the first to declare it, and never a third party with the id of a default provider.
+ */
+export function idHolders(
+  declared: readonly ResolvedProvider[],
+  reserved: ReadonlySet<string>,
+): ResolvedProvider[] {
+  const seen = new Set<string>();
+  return declared.filter(({ firstParty, meta: { id } }) => {
+    if (id === undefined || seen.has(id) || (reserved.has(id) && !firstParty)) return false;
+    seen.add(id);
+    return true;
+  });
+}
+
 /** True for a package that may keep unprefixed session ids (AD-104). */
 export function mayBeUnprefixed({ firstParty, meta }: ResolvedProvider): boolean {
   return firstParty && meta.transport !== "worker" && meta.unprefixedIds === true;

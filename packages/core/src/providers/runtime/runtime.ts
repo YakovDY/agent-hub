@@ -273,6 +273,8 @@ interface Entry {
   unprefixed: boolean;
   /** FB-94: the package says its sessions outlive the hub. */
   resume: boolean;
+  /** FB-94: from its start until its first `reconcile` settled. */
+  resuming: boolean;
   /** The accepted id, after a valid hello that no other plugin holds. */
   id: string | null;
   /** A valid hello whose id is not decided yet. */
@@ -578,6 +580,7 @@ export class ProviderRuntime {
       required: false,
       unprefixed: false,
       resume: false,
+      resuming: false,
       id: null,
       pendingId: null,
       instance: null,
@@ -879,6 +882,7 @@ export class ProviderRuntime {
     entry.end = workerEnd(worker);
     entry.errored = false;
     entry.awaitingHello = true;
+    entry.resuming = entry.resume;
     entry.startedEarly = false;
     entry.createdAt = this.now();
     entry.exited = new Promise<void>((resolve) => worker.once("exit", () => resolve()));
@@ -1040,7 +1044,9 @@ export class ProviderRuntime {
 
   /**
    * At most `eventLimit` messages per 10 s from a worker; false after it was cut off. Inline
-   * plugins are exempt (they share the core's thread and are first-party), but counted.
+   * plugins are exempt (they share the core's thread and are first-party), but counted. A
+   * `resume` worker may send its picture twice at its start: by itself after `welcome` and for the
+   * core's `reconcile`.
    */
   private countEvent(entry: Entry): boolean {
     const at = this.now();
@@ -1049,7 +1055,8 @@ export class ProviderRuntime {
       entry.windowCount = 0;
     }
     entry.windowCount += 1;
-    if (entry.transport === "worker" && entry.windowCount > entry.eventLimit) {
+    const limit = entry.eventLimit * (entry.resuming ? 2 : 1);
+    if (entry.transport === "worker" && entry.windowCount > limit) {
       this.switchOff(entry, "flood");
       return false;
     }
@@ -1275,7 +1282,7 @@ export class ProviderRuntime {
       });
     }
     if (entry.gen !== gen || entry.off || this.stopping || entry.id === null) return;
-    this.options.onResumed?.(entry.id, new Set(entry.sessions.keys()));
+    this.resumed(entry, entry.id);
   }
 
   private markStarted(entry: Entry): void {
@@ -1283,6 +1290,15 @@ export class ProviderRuntime {
     if (entry.timer) clearTimeout(entry.timer);
     entry.timer = null;
     this.publish(entry);
+    // FB-94: a v1 plugin has no `reconcile`: what it reported by `started` is its picture.
+    if (entry.resume && entry.id !== null) this.resumed(entry, entry.id);
+  }
+
+  private resumed(entry: Entry, id: string): void {
+    entry.resuming = false;
+    entry.windowStart = this.now();
+    entry.windowCount = 0;
+    this.options.onResumed?.(id, new Set(entry.sessions.keys()));
   }
 
   /** Resolves when the entry's id is accepted or it is switched off, or after `ms`. */
@@ -1325,10 +1341,19 @@ export class ProviderRuntime {
     } else if (entry.instance) {
       // It is listed before it says hello, so its end shows too.
       this.publish(entry);
-    } else if (entry.resume && reason !== "id_taken") {
-      // FB-94: its sessions were kept live for it and it will not come.
+    } else if (entry.resume && !entry.required) {
+      // FB-94: its sessions were kept live for it and it will not come. Not when another plugin
+      // has that id, and not for a required one: the core stops, the next start (or the release
+      // before) needs its sessions as they are.
       const declared = entry.resolved?.meta.id;
-      if (declared !== undefined) this.options.onOff(declared);
+      const held = this.entries.some(
+        (other) =>
+          other !== entry &&
+          !other.off &&
+          (other.instance?.instance ?? other.id ?? other.pendingId ?? other.resolved?.meta.id) ===
+            declared,
+      );
+      if (declared !== undefined && !held) this.options.onOff(declared);
     }
     this.settle();
   }

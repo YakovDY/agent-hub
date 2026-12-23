@@ -2132,5 +2132,6 @@ Windows' `tar.exe` (libarchive) failed on the one non-ASCII name in the win32 zi
 - An id without a prefix belongs to the listed unprefixed provider, or to nobody. With Claude taken out of `providers` its sessions sleep and its open requests end (before: they stayed live).
 - What the core still does for Claude alone is `packages/core/src/providers/first-party.ts` (`firstPartyBridge`). It is the plan's `claude-seam.ts`, renamed: the boundary test counts an import path as a name, so `main.ts` could not import a file called after Claude.
 - `resume` is open to any plugin: a worker keeps its live sessions over a core restart, and what it does not confirm by its first `reconcile` (which the core sends after `start`) sleeps. Open requests and subagents follow in B2 and B3.
+- A declared id counts for the first listed package that has it, and a default provider's id only for a first-party package: a copy of Claude's `package.json` can neither keep nor put to sleep its sessions. A required plugin that fails to load leaves its stored sessions as they are.
 - A hello whose id differs from the declared one is `bad_hello`. Ids of default providers stay reserved while they are not listed.
 - `packages/core/test/wire-claude-e2e.test.ts` holds the wire of a Claude-only hub against a fixture recorded before the change.

@@ -206,12 +206,14 @@ export default { api: 2, connect(channel, services) { T.push("services:" + (serv
       JSON.stringify({
         name: "broken",
         type: "module",
-        agentHub: { firstParty: true, required: true },
+        agentHub: { firstParty: true, required: true, id: "demo", resume: true },
       }),
     );
     writeFileSync(join(broken, "index.mjs"), `throw new Error("no");`);
     const r = make([join(broken, "index.mjs")]);
     await expect(r.loadFirstParty()).rejects.toBeInstanceOf(RuntimeBootError);
+    // FB-94: the core ends here; the sessions it kept for the plugin stay as they were stored.
+    expect(offs).toEqual([]);
   });
 
   it("does not switch an inline plugin off for flooding, and never restarts it", async () => {

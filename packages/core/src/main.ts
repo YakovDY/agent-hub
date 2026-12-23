@@ -44,7 +44,7 @@ import { buildApi } from "./api/server.ts";
 import { type ControlPort, gatewayControl } from "./api/steer-control.ts";
 import { checkStore } from "./check-store.ts";
 import { type Config, ConfigError, loadConfig } from "./config.ts";
-import { REMOTE_PACKAGE } from "./config-defaults.ts";
+import { defaultProviders, REMOTE_PACKAGE } from "./config-defaults.ts";
 import { coreOs, readCoreInfo } from "./core-info.ts";
 import { ArtifactService } from "./domain/artifacts.ts";
 import { gatewayDelivery, gatewayDetail } from "./domain/attention/gateway-delivery.ts";
@@ -91,7 +91,7 @@ import { ProviderGateway } from "./providers/gateway.ts";
 import { gatewayCommandsPort, gatewayModelsPort } from "./providers/gateway-reads.ts";
 import { LaunchService } from "./providers/launch.ts";
 import { PluginEvents } from "./providers/plugin-events.ts";
-import { declaredProviders, mayBeUnprefixed } from "./providers/runtime/resolve.ts";
+import { declaredProviders, idHolders, mayBeUnprefixed } from "./providers/runtime/resolve.ts";
 import { ProviderRuntime, RuntimeBootError } from "./providers/runtime/runtime.ts";
 import { storedOwnSession } from "./providers/runtime/seed.ts";
 import { UsageService } from "./providers/usage.ts";
@@ -330,7 +330,10 @@ async function boot(): Promise<Running> {
           ];
     });
   // FB-94: what the listed packages declare, known before any plugin loads.
-  const declared = declaredProviders(config.providers);
+  const declared = idHolders(
+    declaredProviders(config.providers),
+    new Set(defaultProviders().flatMap(({ id }) => (id === null ? [] : [id]))),
+  );
   const unprefixed = declared.find(mayBeUnprefixed)?.meta.id ?? null;
   const resumable = declared.flatMap(({ meta }) =>
     meta.resume === true && meta.id !== undefined ? [meta.id] : [],

@@ -106,6 +106,7 @@ function normalize(text: string, folders: ReadonlyArray<[string, string]>): stri
       .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z/g, "<time>")
       .replace(/"(pid|hostPid|bytes|ms)":\d+/g, '"$1":0')
       .replace(/"coreId":"[^"]+"/g, '"coreId":"<core>"')
+      .replace(/"os":"[^"]+"/g, '"os":"<os>"')
       // How many events and polls happened by the read depends on timing.
       .replace(/"seq":\d+/g, '"seq":0')
       .replace(/"lastPollAt":(null|"<time>")/g, '"lastPollAt":"<poll>"')
@@ -337,5 +338,20 @@ describe("the wire of a hub with Claude alone (FB-94)", { timeout: 120_000 }, ()
       token: client.token ?? "",
     });
     expect(history.status).toBe(200);
+    expect(await stopCore(core as unknown as CoreProcess)).toBe(0);
+
+    // Back again, this time by path: the same plugin, and the host's session is live again.
+    await boot({
+      configVersion: 2,
+      providers: [fileURLToPath(new URL("../../provider-claude/src/plugin.ts", import.meta.url))],
+      claudeBin: FAKE_CLAUDE,
+      swttch: { registryDir: join(root, "no-registry") },
+      updates: { check: false },
+    });
+    await client.signIn();
+    await until("the host linked again", async () => {
+      const found = (await snapshot()).sessions.find((s) => s.sessionId === sessionId);
+      return found?.live === true && found.holder === "host";
+    });
   });
 });

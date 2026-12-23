@@ -24,6 +24,7 @@ import type { EventBus } from "../events/bus.ts";
 import type { Logger } from "../log.ts";
 import type { HomePaths } from "../settings.ts";
 import type { Db } from "../store/db.ts";
+import { declaredProviders } from "./runtime/resolve.ts";
 
 /** What the core hands the Claude plugin when it connects it. */
 export interface ClaudeCoreDeps {
@@ -157,7 +158,6 @@ export function absentClaudeWiring(): ClaudeWiring {
   };
 }
 
-const PACKAGE = "@agent-hub/provider-claude";
 const ID = "claude";
 
 export type BridgeWiring = ClaudeWiring;
@@ -183,8 +183,11 @@ export function firstPartyBridge(core: Omit<ClaudeCoreDeps, "expose">) {
   };
   return {
     /** The second argument of `connect`, for the one package that gets it. */
-    services: (specifier: string): ClaudeCoreDeps | undefined =>
-      specifier === PACKAGE ? deps : undefined,
+    services: (specifier: string): ClaudeCoreDeps | undefined => {
+      // By what the package is, not how `providers` spells it: its name or a path.
+      const [one] = declaredProviders([specifier]);
+      return one?.firstParty && one.meta.id === ID ? deps : undefined;
+    },
     /** The plugin's wiring after its `prepare`; else the absent stand-in (AD-117). */
     wiring: (): ClaudeWiring => exposed ?? absent,
     /** Whether the plugin is connected and prepared. */

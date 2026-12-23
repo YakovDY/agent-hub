@@ -3,7 +3,7 @@
  * dir): hello and welcome, session upserts and their memory-only view, negotiation, restart
  * policy, ping health, op calls with the error map, flood, storage limits and event validation.
  */
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ProviderInfo } from "@agent-hub/contract";
@@ -126,6 +126,33 @@ describe("ProviderRuntime with v2 workers", { timeout: 30_000 }, () => {
     expect(resumed).toEqual([["demo", ["demo:kept"]]]);
   });
 
+  it("FB-94: a resume plugin may send a large picture by itself and again for `reconcile`", async () => {
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({ agentHub: { id: "demo", resume: true } }),
+    );
+    const resumed: number[] = [];
+    const path = plugin(
+      "large",
+      `{
+        manifest: manifest("demo"),
+        ops: {
+          start: (args, ctx) => (picture(ctx), {}),
+          reconcile: (args, ctx) => (picture(ctx), { poll: "ok" }),
+        },
+      }`,
+      `const picture = (ctx) => {
+        for (let i = 0; i < 700; i += 1) {
+          ctx.emit("session.upsert", { sessionId: "s" + i, cwd: ROOT, state: "idle" });
+        }
+      };`,
+    );
+    run([path], { onResumed: (_provider, confirmed) => resumed.push(confirmed.size) });
+    await until("settled", () => resumed.length > 0 || off("flood").length > 0);
+    expect(resumed).toEqual([700]);
+    expect(offs).toEqual([]);
+  });
+
   it("FB-94: refuses another id than the package declares, and lets its kept sessions sleep", async () => {
     writeFileSync(
       join(dir, "package.json"),
@@ -134,6 +161,43 @@ describe("ProviderRuntime with v2 workers", { timeout: 30_000 }, () => {
     run([plugin("other", `{ manifest: manifest("other"), ops: { start: () => ({}) } }`)]);
     await until("off", () => off("bad_hello").length > 0);
     expect(offs).toEqual(["demo"]);
+  });
+
+  it("FB-94: a plugin that fails under another's declared id leaves that one's sessions", async () => {
+    const other = join(dir, "copy");
+    mkdirSync(other);
+    for (const folder of [dir, other]) {
+      writeFileSync(
+        join(folder, "package.json"),
+        JSON.stringify({ agentHub: { id: "demo", resume: true } }),
+      );
+    }
+    const real = plugin("real", `{ manifest: manifest("demo"), ops: { start: () => ({}) } }`);
+    run([real, join(other, "missing.mjs")]);
+    await until("off", () => lines.some((l) => l.event === "provider_off"));
+    expect(offs).toEqual([]);
+  });
+
+  it("FB-94: a v1 plugin with `resume` settles when it has started", async () => {
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({ agentHub: { id: "old", resume: true } }),
+    );
+    const path = join(dir, "v1.mjs");
+    writeFileSync(
+      path,
+      `export default {
+        id: "old",
+        name: "Old",
+        start: (hub) => hub.report({ type: "session", sessionId: "a", cwd: ${JSON.stringify(ROOT)}, state: "idle" }),
+      };`,
+    );
+    const resumed: Array<[string, string[]]> = [];
+    run([path], {
+      onResumed: (provider, confirmed) => resumed.push([provider, [...confirmed]]),
+    });
+    await until("settled", () => resumed.length > 0);
+    expect(resumed).toEqual([["old", ["old:a"]]]);
   });
 
   it("hello, welcome, start, and a session upsert admitted with its steer and view", async () => {

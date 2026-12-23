@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ResolveError, resolveProvider } from "./resolve.ts";
+import { declaredProviders, idHolders, ResolveError, resolveProvider } from "./resolve.ts";
 
 describe("resolveProvider", () => {
   let dir: string;
@@ -39,6 +39,20 @@ describe("resolveProvider", () => {
       id: "demo",
       resume: true,
     });
+  });
+
+  it("FB-94: an id counts for its first holder, a reserved one for a first-party package", () => {
+    const meta = { id: "main", resume: true, firstParty: true };
+    const copy = pkg(join(dir, "elsewhere"), "copy", meta);
+    const own = pkg(hub, "provider-main", meta);
+    const demo = pkg(join(dir, "elsewhere"), "demo", { id: "demo" });
+    const twin = pkg(join(dir, "elsewhere"), "twin", { id: "demo" });
+    const holders = (list: string[]) =>
+      idHolders(declaredProviders(list, { hubPackagesDir: hub }), new Set(["main"])).map(
+        (one) => one.specifier,
+      );
+    expect(holders([copy, own, demo, twin])).toEqual([own, demo]);
+    expect(holders([copy])).toEqual([]);
   });
 
   it("is first-party only inside the hub's packages dir and with the package flag", () => {
