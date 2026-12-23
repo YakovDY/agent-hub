@@ -16,7 +16,7 @@ import { getProjectLaunch } from "../api/projects.ts";
 import { setSessionPermissionMode } from "../api/sessions.ts";
 import { session as auth } from "../auth/session.ts";
 import { t } from "../i18n/uk.ts";
-import { can, providerText, type WebProvider } from "../providers/capabilities.ts";
+import { can, type WebProvider } from "../providers/capabilities.ts";
 import { ChipPopover } from "./ChipPopover.tsx";
 import { PermissionModeGlyph } from "./PermissionModeGlyph.tsx";
 import {
