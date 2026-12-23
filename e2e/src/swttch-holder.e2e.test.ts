@@ -32,7 +32,7 @@ import {
   type Session,
   SessionsLaunchAccepted,
 } from "@agent-hub/contract";
-import { SWTTCH_PINNED_ACTIONS } from "@agent-hub/contract/host";
+import { SWTTCH_PINNED_ACTIONS } from "@agent-hub/session-host/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { HarnessSession, writeHarnessSettings } from "./harness.ts";
 import { type DevCore, startDevCore } from "./support/dev-core.ts";

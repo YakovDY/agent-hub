@@ -1,4 +1,6 @@
 /** The host protocol helpers shared by the host and the core (`@agent-hub/contract/host`). */
+
+import { describe, expect, it } from "vitest";
 import {
   CoreToHostFrame,
   encodeFrame,
@@ -6,8 +8,7 @@ import {
   HostToCoreFrame,
   LineSplitter,
   previewJson,
-} from "@agent-hub/contract/host";
-import { describe, expect, it } from "vitest";
+} from "../src/protocol/v1.ts";
 import { parseSpec, sdkEnv } from "../src/spec.ts";
 
 const T = "2026-12-01T10:00:00.000Z";

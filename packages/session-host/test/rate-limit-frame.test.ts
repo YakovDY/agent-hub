@@ -1,6 +1,6 @@
 /** FB-49 P8: the host `rate_limit` frame and the one conversion point of the SDK event. */
 import { describe, expect, it } from "vitest";
-import { HostToCoreFrame, parseRateLimitInfo } from "../src/host/v1.ts";
+import { HostToCoreFrame, parseRateLimitInfo } from "../src/protocol/v1.ts";
 
 describe("parseRateLimitInfo", () => {
   it("converts unifiedWindows fractions and epoch seconds", () => {

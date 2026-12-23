@@ -13,7 +13,8 @@
 //    from npm here, on the host, once.
 // 2. One container (Ubuntu 24.04, systemd as PID 1, user `tester` with a user session, no
 //    network, the bundles mounted read-only) runs the steps a to k and prints one line each.
-//    j1 to j6 are the step from 0.3.1; k is a first install with the SDK's file at hand.
+//    j1 to j6 are the step from 0.3.1; k is a first install with the SDK's file at hand; l is
+//    FB-94: changed settings of Claude's plugin across an update and a rollback.
 // 3. The container and every temporary file are removed, also after a failure, unless --keep.
 import { spawnSync } from "node:child_process";
 import { createHash, createPrivateKey } from "node:crypto";
@@ -40,6 +41,8 @@ const REPO = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const HERE = fileURLToPath(new URL("./rehearsal/", import.meta.url));
 const PLATFORM = "linux-arm64";
 const API = 47800;
+/** A hook port that is not the default: a changed setting. */
+const HOOK = 47855;
 /** The stand-in for the npm registry, inside the container. */
 const REGISTRY = "http://127.0.0.1:8098";
 /** The last version that carried the SDK, and the first of this rehearsal without it. */
@@ -564,6 +567,27 @@ const updateFile = (box) => {
   }
 };
 
+/**
+ * FB-94: two changed settings of Claude's plugin, one at the top level and one under
+ * `providerOptions`, as the running hub applies them: `agent-hub status` names the hook port,
+ * and a second session is refused at `maxHosts` 1.
+ */
+function changedSettingsApply(box, ctx) {
+  const status = box.ex("agent-hub status");
+  assert(status.code === 0 && status.out.includes(`hook ${HOOK}`), `status: ${status.out}`);
+  const projectId = box.drive("get /api/v1/snapshot").body?.projects?.[0]?.projectId;
+  const second = box.drive(
+    `command sessions.launch ${q(JSON.stringify({ projectId, prompt: "Hello", title: "Over the limit", trustFolder: true }))}`,
+  );
+  assert(
+    second.status !== 200 && JSON.stringify(second.body).includes('"maxHosts":1'),
+    `maxHosts 1 did not apply: ${second.status} ${JSON.stringify(second.body)}`,
+  );
+  oldHostAlive(box, ctx);
+}
+
+const configSum = (box) => box.ex(`sha256sum ${STATE}/config.json`).out;
+
 async function runSteps(box, pin, only, keepGoing) {
   const results = [];
   const ctx = { sessionId: "", hostPid: 0, schema0: 0, hits: 0, newPid: 0 };
@@ -996,6 +1020,40 @@ async function runSteps(box, pin, only, keepGoing) {
         assert(sdkIn(box, NEXT) === pin.version, `SDK ${sdkIn(box, NEXT)}`);
         assert(registryHits(box) === hits, "the registry was asked");
         return `install.sh --from copied the file into npm/; core ${NEXT} with SDK ${pin.version}, no request`;
+      },
+    ],
+    [
+      "l",
+      `changed settings of Claude keep applying: ${OLD}, ${NEXT}, rollback`,
+      async () => {
+        wipe(box);
+        registryOn(box);
+        const r = box.ex(
+          `sh /rehearsal/kit/install-old.sh --from /rehearsal/old/${OLD} --yes --no-open`,
+          { timeout: 300_000 },
+        );
+        assert(r.code === 0, `exit ${r.code}\n${r.out.slice(-1200)}`);
+        await waitVersion(box, OLD);
+        const set = box.ex(
+          `python3 - <<'E'\nimport json,os\np=os.path.expanduser('~/.agent-hub/config.json')\nc=json.load(open(p))\nc['hookPort']=${HOOK}\nc.setdefault('providerOptions',{}).setdefault('claude',{})['maxHosts']=1\njson.dump(c,open(p,'w'),indent=2)\nE`,
+        );
+        assert(set.code === 0, set.out);
+        await configure(box);
+        assert(box.drive("pair").status === 200, "pair");
+        Object.assign(ctx, await launch(box, "Changed settings"));
+        const sum = configSum(box);
+        changedSettingsApply(box, ctx);
+        await oneClick(box, NEXT);
+        await current(box, NEXT);
+        changedSettingsApply(box, ctx);
+        const unknown = box.ex(
+          `grep -h config_unknown_key ${STATE}/logs/core-* | grep -E 'hookPort|maxHosts|pollBusyMs|pollIdleMs'`,
+        ).out;
+        assert(unknown === "", `reported as unknown:\n${unknown}`);
+        await rollbackOffline(box);
+        changedSettingsApply(box, ctx);
+        assert(configSum(box) === sum, "config.json changed");
+        return `hook ${HOOK} and maxHosts 1 applied on ${OLD}, ${NEXT} and ${OLD} again, config.json untouched, host kept`;
       },
     ],
   ]);

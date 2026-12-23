@@ -1,7 +1,8 @@
 /** FB-24: sources, cache, timeout, one run per cwd, fallback and privacy of the command lists. */
-import type { CommandsFrame } from "@agent-hub/contract/host";
+
 import { OP_TIMEOUT_MS } from "@agent-hub/contract/provider/v2";
 import { createLogger } from "@agent-hub/core/internal/log";
+import type { CommandsFrame } from "@agent-hub/session-host/protocol";
 import { describe, expect, it } from "vitest";
 import { ListingSessions } from "./listing.ts";
 import {

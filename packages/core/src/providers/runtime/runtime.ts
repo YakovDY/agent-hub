@@ -111,11 +111,20 @@ export class ProviderCallError extends Error {
 /** A first-party plugin the core cannot run without failed to load or prepare (AD-102). */
 export class RuntimeBootError extends Error {
   readonly kind: "lock_held" | "fatal";
-  constructor(kind: "lock_held" | "fatal") {
+  /** `prepare` failed with `bad_options`: whose setting and which one. */
+  readonly badOptions: { provider: string; key: string } | null;
+  constructor(kind: "lock_held" | "fatal", badOptions: RuntimeBootError["badOptions"] = null) {
     super(`provider boot: ${kind}`);
     this.name = "RuntimeBootError";
     this.kind = kind;
+    this.badOptions = badOptions;
   }
+}
+
+/** The key `bad_options` names, as a config key path only (it is logged). */
+function badOptionKey(error: unknown): string {
+  const key = error instanceof ProviderCallError ? error.details?.key : undefined;
+  return typeof key === "string" && /^[A-Za-z0-9_.-]{1,200}$|^\(root\)$/.test(key) ? key : "(root)";
 }
 
 /** The plugin's key-value storage (AD-105), `store/provider-state.ts` in the core. */
@@ -699,7 +708,10 @@ export class ProviderRuntime {
           code,
         });
         if (entry.required)
-          throw new RuntimeBootError(code === "lock_held" ? "lock_held" : "fatal");
+          throw new RuntimeBootError(
+            code === "lock_held" ? "lock_held" : "fatal",
+            code === "bad_options" ? { provider: entry.id, key: badOptionKey(error) } : null,
+          );
         this.switchOff(entry, "prepare_failed");
       }
     }

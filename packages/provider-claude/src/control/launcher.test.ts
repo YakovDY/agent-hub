@@ -1,6 +1,7 @@
 /** The launch spec (E02 story 6): `devMcpServers` reaches a host only from a dev core. */
-import { HostSpec } from "@agent-hub/contract/host";
+
 import { createPaths } from "@agent-hub/platform/paths";
+import { HostSpec } from "@agent-hub/session-host/protocol";
 import { describe, expect, it } from "vitest";
 import { pipeIpc } from "../../../../test-support/pipe-ipc.ts";
 import {

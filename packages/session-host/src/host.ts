@@ -17,31 +17,6 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { isAbsolute } from "node:path";
-import type {
-  AckFrame,
-  CommandsFrame,
-  ContextFrame,
-  EffortLevel,
-  ExitReason,
-  HostCommandFrame,
-  HostSlashCommand,
-  HostSpec,
-  HostState,
-  HostToCoreFrame,
-  LastTurn,
-  PermissionAnswerFrame,
-  PermissionRequestFrame,
-  ReadyFrame,
-} from "@agent-hub/contract/host";
-import {
-  HOST_PROTOCOL_VERSION,
-  HOST_STOP_GRACE_MS,
-  parseContextUsage,
-  parseRateLimitInfo,
-  parseSlashCommands,
-  parseTerminalCommands,
-  previewJson,
-} from "@agent-hub/contract/host";
 import { createProcessLifecycle, type ProcessLifecycle } from "@agent-hub/platform/lifecycle";
 import {
   type CanUseTool,
@@ -57,6 +32,31 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 import { type ImageBlock, readImageBlock } from "./images.ts";
 import type { HostLog } from "./log.ts";
+import type {
+  AckFrame,
+  CommandsFrame,
+  ContextFrame,
+  EffortLevel,
+  ExitReason,
+  HostCommandFrame,
+  HostSlashCommand,
+  HostSpec,
+  HostState,
+  HostToCoreFrame,
+  LastTurn,
+  PermissionAnswerFrame,
+  PermissionRequestFrame,
+  ReadyFrame,
+} from "./protocol/v1.ts";
+import {
+  HOST_PROTOCOL_VERSION,
+  HOST_STOP_GRACE_MS,
+  parseContextUsage,
+  parseRateLimitInfo,
+  parseSlashCommands,
+  parseTerminalCommands,
+  previewJson,
+} from "./protocol/v1.ts";
 import { sdkEnv } from "./spec.ts";
 
 /**

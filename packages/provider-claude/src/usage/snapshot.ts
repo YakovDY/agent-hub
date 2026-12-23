@@ -4,7 +4,7 @@
  * raw state. No account e-mail or organisation ever reaches here.
  */
 import type { UsageRow, UsageSnapshot } from "@agent-hub/contract";
-import type { RateLimitWindow } from "@agent-hub/contract/host";
+import type { RateLimitWindow } from "@agent-hub/session-host/protocol";
 import type { RawUsage, RawWindow } from "./source.ts";
 
 type Tone = "ok" | "warn" | "critical";

@@ -5,14 +5,14 @@
  */
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { connect, type Socket } from "node:net";
+import { afterEach, describe, expect, it } from "vitest";
+import { pipeDial, pipeIpc } from "../../../test-support/pipe-ipc.ts";
 import {
   encodeFrame,
   type HostToCoreFrame,
   LineSplitter,
   type ReadyFrame,
-} from "@agent-hub/contract/host";
-import { afterEach, describe, expect, it } from "vitest";
-import { pipeDial, pipeIpc } from "../../../test-support/pipe-ipc.ts";
+} from "../src/protocol/v1.ts";
 import { HostServer } from "../src/server.ts";
 
 const TOKEN = "k".repeat(40);

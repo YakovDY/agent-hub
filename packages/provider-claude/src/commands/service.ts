@@ -16,12 +16,12 @@
  * stores, logs or counts anything but sizes and sources.
  */
 import type { SessionCommands, SessionCommandsSource } from "@agent-hub/contract";
+import type { Logger } from "@agent-hub/platform/log";
 import {
   type CommandsFrame,
   type HostSlashCommand,
   parseSlashCommands,
-} from "@agent-hub/contract/host";
-import type { Logger } from "@agent-hub/platform/log";
+} from "@agent-hub/session-host/protocol";
 import { deriveCommands } from "./derive.ts";
 import type { ListCommands, ListingSessions } from "./listing.ts";
 

@@ -6,14 +6,14 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSyn
 import { connect, type Socket } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { shortTmpDir } from "../../../test-support/platform.ts";
 import {
   type CoreToHostFrame,
   encodeFrame,
   HOST_PROTOCOL_VERSION,
   type HostSpec,
   LineSplitter,
-} from "@agent-hub/contract/host";
-import { shortTmpDir } from "../../../test-support/platform.ts";
+} from "../src/protocol/v1.ts";
 
 export const HOST_MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
 export const FAKE_CLAUDE = fileURLToPath(new URL("./fake-claude.mjs", import.meta.url));

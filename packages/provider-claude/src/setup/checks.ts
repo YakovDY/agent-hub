@@ -12,8 +12,8 @@ import {
   AGENT_ROW_REQUIRED_KEYS,
   AgentRow,
 } from "@agent-hub/contract";
-import { HOST_PROTOCOL_VERSION } from "@agent-hub/contract/host";
 import { compareVersions } from "@agent-hub/platform/release-manifest";
+import { HOST_PROTOCOL_VERSION } from "@agent-hub/session-host/protocol";
 import { flatItems, mapMessages } from "../transcript/conversation.ts";
 import { type Check, checkFrom } from "./check.ts";
 import { type HookForm, POSIX_FORM } from "./hook-form.ts";

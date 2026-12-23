@@ -4,9 +4,10 @@
  * turn end was seen, or when it never had one) takes it out. Nothing else on the load path
  * (window, ghost rule, ignored folders, history join) hides it.
  */
-import type { ReadyFrame } from "@agent-hub/contract/host";
+
 import { Membership } from "@agent-hub/core/internal/domain/membership";
 import type { SessionRecord } from "@agent-hub/core/internal/store/sessions";
+import type { ReadyFrame } from "@agent-hub/session-host/protocol";
 import { describe, expect, it } from "vitest";
 import { claudeRoster } from "../../core/test/support/claude-roster.ts";
 

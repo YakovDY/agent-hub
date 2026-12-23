@@ -25,7 +25,6 @@ import type {
   Session,
 } from "@agent-hub/contract";
 import { ErrorCodes } from "@agent-hub/contract";
-import type { PermissionClosedFrame, PermissionRequestFrame } from "@agent-hub/contract/host";
 import { CLAUDE_PROVIDER } from "@agent-hub/contract/provider";
 import {
   type OpArgs,
@@ -56,6 +55,10 @@ import { ProviderCallError } from "@agent-hub/core/internal/providers/runtime/ru
 import { type AttentionRow, getAttentionByToolUse } from "@agent-hub/core/internal/store/attention";
 import type { Db } from "@agent-hub/core/internal/store/db";
 import type { Logger } from "@agent-hub/platform/log";
+import type {
+  PermissionClosedFrame,
+  PermissionRequestFrame,
+} from "@agent-hub/session-host/protocol";
 import { ulid } from "ulid";
 import type { Responder } from "../control/approval-responder.ts";
 import type { PluginRoute } from "../control/message-router.ts";

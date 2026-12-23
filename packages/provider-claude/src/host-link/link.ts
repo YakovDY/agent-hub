@@ -9,6 +9,10 @@
  * Nothing here logs frame content: ids, codes and states only (C9).
  */
 import type { Socket } from "node:net";
+import type { CommandResult, HostCommand } from "@agent-hub/core/internal/api/steer-ports";
+import { type Clock, stampOf, systemClock } from "@agent-hub/platform/clock";
+import { ipc as defaultIpc, type Ipc } from "@agent-hub/platform/ipc";
+import type { Logger } from "@agent-hub/platform/log";
 import {
   type CommandsFrame,
   type ContextFrame,
@@ -25,11 +29,7 @@ import {
   type PermissionRequestFrame,
   type RateLimitFrame,
   type ReadyFrame,
-} from "@agent-hub/contract/host";
-import type { CommandResult, HostCommand } from "@agent-hub/core/internal/api/steer-ports";
-import { type Clock, stampOf, systemClock } from "@agent-hub/platform/clock";
-import { ipc as defaultIpc, type Ipc } from "@agent-hub/platform/ipc";
-import type { Logger } from "@agent-hub/platform/log";
+} from "@agent-hub/session-host/protocol";
 import { isAlive as defaultIsAlive } from "../process-probe.ts";
 import type { HostSignal } from "../signals.ts";
 

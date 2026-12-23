@@ -21,11 +21,11 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { HostExitCodes, hostSocketName } from "@agent-hub/contract/host";
 import { fileGuard } from "@agent-hub/platform/fs";
 import { ipc } from "@agent-hub/platform/ipc";
 import { SessionHost } from "./host.ts";
 import { createHostLog, type HostLog } from "./log.ts";
+import { HostExitCodes, hostSocketName } from "./protocol/v1.ts";
 import { HostServer } from "./server.ts";
 import { parseSpec, readStdin } from "./spec.ts";
 import { SwttchHolder } from "./swttch-holder.ts";

@@ -169,6 +169,8 @@ export function setupContext(
     options: isObject(options) ? options : {},
     config,
     manifest,
+    ...(ctx.ipc ? { ipc: ctx.ipc } : {}),
+    ...(ctx.hostStopGraceMs !== undefined ? { agentStopGraceMs: ctx.hostStopGraceMs } : {}),
     files: {
       readState,
       editAtomically: (path, edit) => editAtomically(path, edit),

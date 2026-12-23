@@ -1,6 +1,6 @@
 /** Answer routing for `channel: host` (AD-54): the frame built, and acks mapped to outcomes. */
 import { DEFAULT_DENY_MESSAGE } from "@agent-hub/contract";
-import type { AckFrame } from "@agent-hub/contract/host";
+import type { AckFrame } from "@agent-hub/session-host/protocol";
 import { describe, expect, it } from "vitest";
 import type { CommandResult, HostCommand } from "../host-link/link.ts";
 import type { ControlRequest } from "../swttch/control.ts";

@@ -63,6 +63,32 @@ export interface SetupContext {
   /** The flat install manifest as it was before this run changed it; null when absent or invalid. */
   manifest: Record<string, unknown> | null;
   files: SetupFiles;
+  /** A stand-in for `@agent-hub/platform/ipc` (tests). */
+  ipc?: unknown;
+  /** How long a `stop` of a running agent may take before it is ended (tests; default 10 s). */
+  agentStopGraceMs?: number;
+}
+
+/** The agents of a plugin that outlive the hub, as `uninstall` prints them. */
+export interface RunningAgents {
+  /** One line per running agent. */
+  agents: string[];
+  /**
+   * What these agents need in the state dir, kept while any of them runs: a file name, a folder
+   * name with a trailing `/`, or `name*` for a file and its `name-…` siblings.
+   */
+  keep: string[];
+}
+
+export interface StoppedAgents {
+  agents: Array<{
+    line: string;
+    /** What happened, in a few words. */
+    outcome: string;
+    /** True when the agent may still run. */
+    running: boolean;
+  }>;
+  keep: string[];
 }
 
 export interface PreflightCheck {
@@ -139,6 +165,13 @@ export interface ProviderSetup<State = unknown> {
   ): Promise<void>;
   /** The first directory of the service's PATH (Claude: the dir of its binary), or null. */
   servicePathBin?(ctx: SetupContext, state: State): string | null;
+  /**
+   * Optional: the agents that still run without the hub. `hubRuns` is true while the hub may
+   * still hold their connections, so a busy one is not waited for. Throws when it cannot tell.
+   */
+  runningAgents?(ctx: SetupContext, options: { hubRuns: boolean }): Promise<RunningAgents>;
+  /** Optional: stops them all (`uninstall --stop-hosts`; the hub is stopped). */
+  stopAgents?(ctx: SetupContext): Promise<StoppedAgents>;
   diagnose(ctx: SetupContext, input: DiagnoseInput): Promise<SetupCheck[]>;
   /** Historical check order of the report (ids may name generic checks too). */
   reportLayout?: readonly string[];

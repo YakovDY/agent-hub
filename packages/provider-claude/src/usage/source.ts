@@ -48,7 +48,8 @@ export interface UsageSdk {
 }
 
 export interface SdkUsageOptions {
-  claudeBin: string;
+  /** A function where the binary is known only later (the plugin's options). */
+  claudeBin: string | (() => string);
   /** The hub's state folder: neutral, holds no project. */
   cwd: string;
   listing: ListingSessions;
@@ -176,7 +177,8 @@ function noTurnRunner(
           sessionId,
           persistSession: false,
           settingSources: [...settingSources],
-          pathToClaudeCodeExecutable: options.claudeBin,
+          pathToClaudeCodeExecutable:
+            typeof options.claudeBin === "function" ? options.claudeBin() : options.claudeBin,
           env: cleanHostEnv(options.env ?? process.env, options.cwd),
           stderr: () => {},
         },

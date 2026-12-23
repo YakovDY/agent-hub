@@ -29,6 +29,8 @@ import { declaredProviders } from "./runtime/resolve.ts";
 /** What the core hands the Claude plugin when it connects it. */
 export interface ClaudeCoreDeps {
   config: Config;
+  /** `AGENT_HUB_PORT_OFFSET`: added to the plugin's own port, as to the API's. */
+  portOffset: number;
   paths: HomePaths;
   /** `AGENT_HUB_DEV`: the dev core (session host from sources). */
   dev: boolean;

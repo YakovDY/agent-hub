@@ -2135,3 +2135,9 @@ Windows' `tar.exe` (libarchive) failed on the one non-ASCII name in the win32 zi
 - A declared id counts for the first listed package that has it, and a default provider's id only for a first-party package: a copy of Claude's `package.json` can neither keep nor put to sleep its sessions. A required plugin that fails to load leaves its stored sessions as they are.
 - A hello whose id differs from the declared one is `bad_hello`. Ids of default providers stay reserved while they are not listed.
 - `packages/core/test/wire-claude-e2e.test.ts` holds the wire of a Claude-only hub against a fixture recorded before the change.
+
+## 2026-12-23: FB-94 A2, the plugin owns its options
+
+- Claude's 21 settings live in `packages/provider-claude/src/options.ts` (schema, defaults, port offset, `defaultClaudeBin`). The core lifts the keys each connected package names in `legacyConfigKeys` into `providerOptions.<id>` in both config forms, a written `providerOptions` value first; a key of the core's own schema is never lifted.
+- A wrong value is found in the plugin's `prepare` (`bad_options {key}`), so after the store is opened and migrated, no longer before. The core still exits 1 with `config_invalid` and the key where the user wrote it.
+- Two values differ from the old parser: without `configVersion: 2`, `providerOptions.claude` now applies to these keys too (before, only the gateway's timeouts read it), and a wrong value there stops the core; a `providerOptions` port that the offset takes past 65535 is named with its full path.

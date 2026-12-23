@@ -4,8 +4,13 @@
  * `registry`, story 1.7 `reconcile`; story 1.9 added `sweep` and `historyHealth`.
  */
 import type { Health } from "@agent-hub/contract";
-import type { ExitingFrame, ReadyFrame, StateFrame, TurnFrame } from "@agent-hub/contract/host";
 import type { Stamp } from "@agent-hub/platform/clock";
+import type {
+  ExitingFrame,
+  ReadyFrame,
+  StateFrame,
+  TurnFrame,
+} from "@agent-hub/session-host/protocol";
 import type { AgentRow } from "./agents-poller/row.ts";
 import type {
   BackgroundFields,

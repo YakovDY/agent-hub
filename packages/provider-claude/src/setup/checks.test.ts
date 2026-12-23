@@ -4,7 +4,7 @@
  * (LaunchAgent, node path, `/api/meta`) are the CLI's and are tested there.
  */
 import { readFileSync } from "node:fs";
-import { HOST_PROTOCOL_VERSION } from "@agent-hub/contract/host";
+import { HOST_PROTOCOL_VERSION } from "@agent-hub/session-host/protocol";
 import { describe, expect, it } from "vitest";
 import {
   agentsCensusCheck,

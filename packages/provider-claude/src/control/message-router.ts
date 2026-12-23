@@ -9,7 +9,7 @@
 
 import type { SessionRecord } from "@agent-hub/contract";
 import { ErrorCodes, type SteerCapabilities } from "@agent-hub/contract";
-import { hostTakesSettings } from "@agent-hub/contract/host";
+import { hostTakesSettings } from "@agent-hub/session-host/protocol";
 
 /** What the roster knows about a session's host (memory only). */
 export interface HostView {

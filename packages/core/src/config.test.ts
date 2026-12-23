@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ConfigError, defaultClaudeBin, loadConfig, parseConfig } from "./config.ts";
+import { ConfigError, loadConfig, parseConfig } from "./config.ts";
 import { UPDATE_SOURCE } from "./config-defaults.ts";
 import { readSettings, SettingsError } from "./settings.ts";
 
@@ -28,68 +28,34 @@ describe("config.json", () => {
     expect(unknownKeys).toEqual([]);
     expect(config).toMatchObject({
       apiPort: 47800,
-      hookPort: 47801,
-      pollBusyMs: 4000,
-      pollIdleMs: 15000,
-      pollDebounceMs: 300,
-      pollMinGapMs: 1000,
-      pollTimeoutMs: 4000,
-      reconcilePollTimeoutMs: 2000,
-      hookGraceMs: 1000,
-      endTombstoneMs: 10000,
       wakeJumpMs: 30000,
       wakeTickMs: 1000,
       rosterWindowHours: 24,
       historyDays: 90,
       conversationReadDebounceMs: 300,
       conversationSafetyPollMs: 5000,
-      swttch: {
-        enabled: true,
-        holder: true,
-        registryDir: join(homedir(), ".claude-code-gui/cli-registry"),
-      },
       allowedHosts: [],
       artifactMaxBytes: 20971520,
-      pluginAnswerFallback: true,
     });
-    expect(config.devMcpServers).toBeUndefined();
-    expect(config.claudeBin.length).toBeGreaterThan(0);
   });
 
-  it("reads pluginAnswerFallback (E03 story 4, default on since 3.6)", () => {
-    expect(parseConfig({ pluginAnswerFallback: false }, 0).config.pluginAnswerFallback).toBe(false);
-    expect(failingKey(() => parseConfig({ pluginAnswerFallback: "on" }, 0))).toBe(
-      "pluginAnswerFallback",
-    );
-  });
-
-  it("adds the port offset to both ports", () => {
-    const { config } = parseConfig({ apiPort: 50000 }, 100);
-    expect(config.apiPort).toBe(50100);
-    expect(config.hookPort).toBe(47901);
+  it("adds the port offset to its own port", () => {
+    expect(parseConfig({ apiPort: 50000 }, 100).config.apiPort).toBe(50100);
   });
 
   it("names the failing key path", () => {
     expect(failingKey(() => parseConfig({ apiPort: "x" }, 0))).toBe("apiPort");
-    expect(failingKey(() => parseConfig({ swttch: { enabled: "yes" } }, 0))).toBe("swttch.enabled");
-    expect(failingKey(() => parseConfig({ swttch: { holder: 1 } }, 0))).toBe("swttch.holder");
-    expect(failingKey(() => parseConfig({ pollBusyMs: -1 }, 0))).toBe("pollBusyMs");
+    expect(failingKey(() => parseConfig({ wakeJumpMs: -1 }, 0))).toBe("wakeJumpMs");
     expect(failingKey(() => parseConfig({ allowedHosts: [1] }, 0))).toBe("allowedHosts.0");
     expect(failingKey(() => parseConfig({ apiPort: 65535 }, 1))).toBe("apiPort");
     expect(failingKey(() => parseConfig([], 0))).toBe("(root)");
     expect(failingKey(() => parseConfig({ artifactMaxBytes: 0 }, 0))).toBe("artifactMaxBytes");
-    expect(failingKey(() => parseConfig({ devMcpServers: [] }, 0))).toBe("devMcpServers");
   });
 
-  it("reads artifactMaxBytes and the dev-only devMcpServers (E02 story 6)", () => {
-    const servers = { "agent-hub": { type: "stdio", command: "/bin/node", args: ["main.ts"] } };
-    const { config, unknownKeys } = parseConfig(
-      { artifactMaxBytes: 1024, devMcpServers: servers },
-      0,
-    );
+  it("reads artifactMaxBytes (E02 story 6)", () => {
+    const { config, unknownKeys } = parseConfig({ artifactMaxBytes: 1024 }, 0);
     expect(unknownKeys).toEqual([]);
     expect(config.artifactMaxBytes).toBe(1024);
-    expect(config.devMcpServers).toEqual(servers);
   });
 
   it("refuses a file that is not JSON", () => {
@@ -105,10 +71,10 @@ describe("config.json", () => {
 
   it("ignores unknown keys and reports them by name", () => {
     const path = join(dir, "config.json");
-    writeFileSync(path, JSON.stringify({ hookPort: 50001, future: 1, swttch: { extra: true } }));
+    writeFileSync(path, JSON.stringify({ hookPort: 50001, future: 1, uploads: { extra: true } }));
     const { config, unknownKeys } = loadConfig(path, 0);
-    expect(config.hookPort).toBe(50001);
-    expect(unknownKeys).toEqual(["future", "swttch.extra"]);
+    expect(config.providerOptions.claude).toEqual({ hookPort: 50001 });
+    expect(unknownKeys).toEqual(["future", "uploads.extra"]);
     expect("future" in config).toBe(false);
   });
 });
@@ -194,8 +160,8 @@ describe("watchdog config (E04 req 8)", () => {
   it("AD-117: a legacy config lifts Claude's keys into providerOptions.claude", () => {
     const { config, unknownKeys } = parseConfig({ hookPort: 47901, providers: ["/abs/x.mjs"] }, 10);
     expect(config.providers).toEqual(["@agent-hub/provider-claude", "/abs/x.mjs"]);
+    // As written: the port offset is the plugin's to add.
     expect(config.providerOptions).toEqual({ claude: { hookPort: 47901 } });
-    expect(config.hookPort).toBe(47911);
     expect(unknownKeys).toEqual([]);
   });
 
@@ -204,36 +170,33 @@ describe("watchdog config (E04 req 8)", () => {
     expect(config.providers).toEqual(["@agent-hub/provider-claude", "/abs/x.mjs"]);
   });
 
-  it("AD-117: an invalid lowered value is reported under providerOptions.claude", () => {
-    expect(
-      failingKey(() =>
-        parseConfig({ configVersion: 2, providerOptions: { claude: { hookPort: "x" } } }, 0),
-      ),
-    ).toBe("providerOptions.claude.hookPort");
-    expect(
-      failingKey(() =>
-        parseConfig(
-          { configVersion: 2, providerOptions: { claude: { swttch: { enabled: 1 } } } },
-          0,
-        ),
-      ),
-    ).toBe("providerOptions.claude.swttch.enabled");
-  });
-
-  it("AD-117: a v2 config is read as written and lowered for today's wiring", () => {
-    const { config } = parseConfig(
+  it("AD-117: a v2 config lifts the top-level keys too, providerOptions first", () => {
+    const loaded = parseConfig(
       {
         configVersion: 2,
         hookPort: 1111,
-        providers: ["/abs/x.mjs"],
+        maxHosts: 2,
+        providers: ["@agent-hub/provider-claude"],
         providerOptions: { claude: { hookPort: 47901, claudeBin: "/bin/claude" } },
       },
       0,
     );
-    expect(config.providers).toEqual(["/abs/x.mjs"]);
-    expect(config.hookPort).toBe(47901);
-    expect(config.claudeBin).toBe("/bin/claude");
-    expect(config.providerOptions.claude).toEqual({ hookPort: 47901, claudeBin: "/bin/claude" });
+    expect(loaded.config.providerOptions.claude).toEqual({
+      hookPort: 47901,
+      maxHosts: 2,
+      claudeBin: "/bin/claude",
+    });
+    expect(loaded.writtenOptions.claude).toEqual({ hookPort: 47901, claudeBin: "/bin/claude" });
+    expect(loaded.unknownKeys).toEqual([]);
+  });
+
+  it("FB-94: with Claude not connected, its top-level keys are unknown and lifted nowhere", () => {
+    const loaded = parseConfig(
+      { configVersion: 2, providers: ["/abs/x.mjs"], hookPort: 1, swttch: { enabled: false } },
+      0,
+    );
+    expect(loaded.config.providerOptions).toEqual({});
+    expect(loaded.unknownKeys).toEqual(["hookPort", "swttch"]);
   });
 
   it("req 8: a slow flag is allowed with watchdogAllowSlowFlag", () => {
@@ -369,35 +332,6 @@ describe("uploads config (FB-62)", () => {
     );
     expect(() => parseConfig({ uploads: { maxTotalBytes: 3 * 1024 ** 3 } }, 0)).toThrow();
     expect(parseConfig({ uploads: { nope: 1 } }, 0).unknownKeys).toEqual(["uploads.nope"]);
-  });
-});
-
-describe("X7: defaultClaudeBin", () => {
-  it("POSIX: ~/.local/bin/claude when it exists, else the bare name", () => {
-    expect(defaultClaudeBin({ platform: "darwin", home: "/h", exists: () => true })).toBe(
-      "/h/.local/bin/claude",
-    );
-    expect(defaultClaudeBin({ platform: "darwin", home: "/h", exists: () => false })).toBe(
-      "claude",
-    );
-  });
-  it("win32: claude.exe in ~/.local/bin, else what resolveProgram finds, else the bare name", () => {
-    const home = "C:\\Users\\u";
-    expect(defaultClaudeBin({ platform: "win32", home, exists: () => true })).toBe(
-      "C:\\Users\\u\\.local\\bin\\claude.exe",
-    );
-    const resolveProgram = (name: string) => (name === "claude" ? "C:\\npm\\claude.exe" : null);
-    expect(defaultClaudeBin({ platform: "win32", home, exists: () => false, resolveProgram })).toBe(
-      "C:\\npm\\claude.exe",
-    );
-    expect(
-      defaultClaudeBin({
-        platform: "win32",
-        home,
-        exists: () => false,
-        resolveProgram: () => null,
-      }),
-    ).toBe("claude");
   });
 });
 
