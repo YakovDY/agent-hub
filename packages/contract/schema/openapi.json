@@ -6853,6 +6853,237 @@
         }
       }
     },
+    "/api/v1/commands/sessions.setPermissionMode": {
+      "post": {
+        "operationId": "sessions.setPermissionMode",
+        "tags": [
+          "Starting and steering agents"
+        ],
+        "summary": "Switches the permission mode of a session without a turn.",
+        "description": "Switches the permission mode of a session without a turn. Offer it when `session.steer.permissionMode` is true.",
+        "security": [
+          {
+            "deviceToken": []
+          }
+        ],
+        "x-access": "core",
+        "x-command": "sessions.setPermissionMode",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "commandId": "cmd_01J9Z3K5V7X8Y9Z0A1B2C3D4E5",
+                "sessionId": "5f0c2f6e-8a51-4a0e-9c1d-2b7f0f4f9a10",
+                "mode": "plan"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/SessionsSetPermissionMode"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Accepted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionsSetPermissionModeAccepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error: bad_request.",
+            "x-error-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandRejected"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error: device_unknown, token_expired, unauthenticated.",
+            "x-error-codes": [
+              "device_unknown",
+              "token_expired",
+              "unauthenticated"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandRejected"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error: role_forbidden.",
+            "x-error-codes": [
+              "role_forbidden"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandRejected"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error: session_not_found.",
+            "x-error-codes": [
+              "session_not_found"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandRejected"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error: channel_busy, command_closed, command_id_reused, session_not_live.",
+            "x-error-codes": [
+              "channel_busy",
+              "command_closed",
+              "command_id_reused",
+              "session_not_live"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandRejected"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "421": {
+            "description": "Error: host_not_allowed.",
+            "x-error-codes": [
+              "host_not_allowed"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandRejected"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Error: unsupported.",
+            "x-error-codes": [
+              "unsupported"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandRejected"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error: internal.",
+            "x-error-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandRejected"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Error: channel_failed, machine_unreachable, unknown_outcome.",
+            "x-error-codes": [
+              "channel_failed",
+              "machine_unreachable",
+              "unknown_outcome"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandRejected"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/commands/sessions.markSeen": {
       "post": {
         "operationId": "sessions.markSeen",
@@ -14756,6 +14987,17 @@
               "chosen"
             ]
           },
+          "permissionMode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "context": {
             "anyOf": [
               {
@@ -15436,6 +15678,9 @@
           "setting": {
             "$ref": "#/components/schemas/ConversationSettingChange"
           },
+          "permissionChange": {
+            "$ref": "#/components/schemas/ConversationPermissionChange"
+          },
           "question": {
             "$ref": "#/components/schemas/ConversationQuestion"
           },
@@ -15506,6 +15751,38 @@
         },
         "required": [
           "axis",
+          "from",
+          "to",
+          "source"
+        ]
+      },
+      "ConversationPermissionChange": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "to": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "hub",
+              "elsewhere"
+            ]
+          },
+          "deviceId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
           "from",
           "to",
           "source"
@@ -15774,6 +16051,15 @@
             ],
             "description": "Why `model` and `effort` are false; open list."
           },
+          "permissionMode": {
+            "type": "boolean"
+          },
+          "permissionModeReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "reason": {
             "type": [
               "string",
@@ -15955,6 +16241,26 @@
         "required": [
           "commandId",
           "sessionId"
+        ]
+      },
+      "SessionsSetPermissionMode": {
+        "type": "object",
+        "properties": {
+          "commandId": {
+            "$ref": "#/components/schemas/CommandId"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/PermissionMode",
+            "description": "`bypassPermissions` is refused unless the hub launched the session in it."
+          }
+        },
+        "required": [
+          "commandId",
+          "sessionId",
+          "mode"
         ]
       },
       "SessionsInterrupt": {
@@ -17221,6 +17527,14 @@
               "effort": {
                 "type": "boolean"
               },
+              "switchRunning": {
+                "type": "boolean"
+              }
+            }
+          },
+          "permissionMode": {
+            "type": "object",
+            "properties": {
               "switchRunning": {
                 "type": "boolean"
               }
@@ -20020,6 +20334,41 @@
             "required": [
               "model",
               "effort",
+              "session"
+            ]
+          }
+        },
+        "required": [
+          "commandId",
+          "status",
+          "result"
+        ]
+      },
+      "SessionsSetPermissionModeAccepted": {
+        "type": "object",
+        "properties": {
+          "commandId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "const": "accepted"
+          },
+          "result": {
+            "type": "object",
+            "properties": {
+              "permissionMode": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "session": {
+                "$ref": "#/components/schemas/Session"
+              }
+            },
+            "required": [
+              "permissionMode",
               "session"
             ]
           }

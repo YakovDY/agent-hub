@@ -92,6 +92,7 @@ export const OP_TIMEOUT_MS = Object.freeze({
   "session.launch": null,
   "session.continue": null,
   "session.setModel": null,
+  "session.setPermissionMode": null,
   "attention.answer": 10_000,
   "attention.detail": 10_000,
   "subagent.ask": null,
@@ -496,6 +497,20 @@ export const OpSchemas = {
       delivery: z.string().optional(),
     }),
   },
+  /** FB-110: offered by the capability `permissionMode.switchRunning`; `mode` is the agent's name. */
+  "session.setPermissionMode": {
+    args: z.object({
+      sessionId: OwnSessionId,
+      mode: z.string().min(1).max(64),
+      commandId: ApiCommandId,
+    }),
+    value: z.object({
+      /** The mode really in effect, or the one asked for when the agent does not say. */
+      mode: z.string().max(64),
+      /** The channel that took the switch. */
+      delivery: z.string().optional(),
+    }),
+  },
   "attention.answer": { args: AttentionAnswerArgs, value: AttentionAnswerValue },
   /**
    * FB-83: the content of an `onDemand` request. `gone`: the plugin no longer holds this key
@@ -822,6 +837,8 @@ const SessionUpsert = z.object({
   model: SessionModel.nullable().optional(),
   effort: EffortLevel.nullable().optional(),
   effortSource: z.enum(["default", "chosen"]).optional(),
+  /** FB-110: the permission mode, under the agent's own name; memory only, like `model`. */
+  permissionMode: z.string().max(64).nullable().optional(),
   backgroundTasks: z.array(BackgroundTask).optional(),
   toolErrorAt: Time.nullable().optional(),
   context: SessionContext.nullable().optional(),

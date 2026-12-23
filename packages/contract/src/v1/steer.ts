@@ -82,6 +82,20 @@ export const ConversationSettingChange = z.object({
 });
 export type ConversationSettingChange = z.infer<typeof ConversationSettingChange>;
 
+/**
+ * FB-110: one switch of the session's permission mode made in the hub, on a `setting_change` item
+ * that carries no `setting` (an older client draws nothing for it). Modes are the agent's own
+ * names (open strings); `from: null` when the mode before was not known.
+ */
+export const ConversationPermissionChange = z.object({
+  from: z.string().nullable(),
+  to: z.string(),
+  source: z.enum(["hub", "elsewhere"]),
+  /** Hub switches only: the device that made it. */
+  deviceId: z.string().nullable().optional(),
+});
+export type ConversationPermissionChange = z.infer<typeof ConversationPermissionChange>;
+
 /** FB-85: one option of a question. */
 export const ConversationQuestionOption = z.object({
   label: z.string(),
@@ -218,6 +232,8 @@ export const ConversationItem = z.object({
     .optional(),
   /** `setting_change` only (FB-72). */
   setting: ConversationSettingChange.optional(),
+  /** `setting_change` only (FB-110): a permission mode switch; `setting` is then absent. */
+  permissionChange: ConversationPermissionChange.optional(),
   /** `question` only (FB-85). */
   question: ConversationQuestion.optional(),
   /** `unrecognized` only: the SDK message type and the subtype (or block type). */
@@ -378,6 +394,18 @@ export const SteerCapabilities = z.object({
    * `background_session`. Null when both can be switched; absent from an older core.
    */
   settingsReason: z.string().nullable().optional(),
+  /**
+   * FB-110: the permission mode can be switched now (`sessions.setPermissionMode`): a hub-hosted
+   * live session, a PhpStorm one whose plugin offers it, or a not-live one that
+   * `sessions.continue` would resume (the choice rides the continue). Absent = false.
+   */
+  permissionMode: z.boolean().optional(),
+  /**
+   * FB-110: why `permissionMode` is false (open enum): `plugin_no_set_permission_mode`,
+   * `terminal_session`, `background_session`, `watch_only`, `host_unreachable`,
+   * `plugin_route_failing`. Null when it can be switched; absent from an older core.
+   */
+  permissionModeReason: z.string().nullable().optional(),
   /**
    * Why `message`/`interrupt` are false (open enum): `not_live`, `terminal_session`,
    * `background_session`, `plugin_route_missing`, `plugin_route_failing`, `host_unreachable`,

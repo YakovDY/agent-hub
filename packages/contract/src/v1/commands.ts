@@ -85,6 +85,7 @@ export const CommandNames = {
   sessionsStop: "sessions.stop",
   sessionsContinue: "sessions.continue",
   sessionsSetModel: "sessions.setModel",
+  sessionsSetPermissionMode: "sessions.setPermissionMode",
   providersRefreshUsage: "providers.refreshUsage",
   updatesCheck: "updates.check",
   updatesInstall: "updates.install",
@@ -594,6 +595,25 @@ export const SessionsSetModelAccepted = CommandAccepted(
   }),
 );
 export type SessionsSetModelAccepted = z.infer<typeof SessionsSetModelAccepted>;
+
+/**
+ * `sessions.setPermissionMode` (FB-110): switches the permission mode of a live session without a
+ * turn, also mid-turn; a request already waiting stays open. Where `steer.permissionMode` is true.
+ * The accepted result carries the mode really in effect (the agent may apply another one than
+ * asked) and the session's wire form. Rejections: `session_not_found` 404, `session_not_live`
+ * 409, `unsupported` 422 (`details.reason` as `steer.permissionModeReason`), `bad_request` 400
+ * (`bypassPermissions`, unless the hub launched the session in it; a mode the agent does not
+ * accept), `channel_failed` 502.
+ */
+export const SessionsSetPermissionMode = CommandBase.extend({
+  sessionId: z.string(),
+  mode: PermissionMode,
+});
+export type SessionsSetPermissionMode = z.infer<typeof SessionsSetPermissionMode>;
+export const SessionsSetPermissionModeAccepted = CommandAccepted(
+  z.object({ permissionMode: z.string().nullable(), session: Session }),
+);
+export type SessionsSetPermissionModeAccepted = z.infer<typeof SessionsSetPermissionModeAccepted>;
 
 /**
  * `providers.refreshUsage` (FB-49, AD-113): asks the plugin for fresh usage limits

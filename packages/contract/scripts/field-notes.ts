@@ -160,6 +160,8 @@ export const FIELD_NOTES: Readonly<Record<string, string>> = {
   "sessions.launch.model": "A `ProjectModel.value`.",
   "sessions.launch.trustFolder": "The user trusts the folder.",
   "sessions.continue.takeOver": "Move an idle session from the IDE into the hub.",
+  "sessions.setPermissionMode.mode":
+    "`bypassPermissions` is refused unless the hub launched the session in it.",
   "sessions.setModel.model": "Null: back to the project's default.",
   "sessions.setModel.effort": "Null: back to the model's default.",
   "sessions.markSeen.turnEndAt": "The session's `unseenTurnEndAt`.",
