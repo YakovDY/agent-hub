@@ -29,7 +29,7 @@ of the repository.
 - [Devices](#devices): [`GET /api/v1/devices`](#get-apiv1devices), [`GET /api/v1/pair/requests`](#get-apiv1pairrequests), [`devices.createPairingCode`](#command-devicescreatepairingcode), [`devices.revoke`](#command-devicesrevoke), [`devices.answerPairRequest`](#command-devicesanswerpairrequest), [`devices.requestRights`](#command-devicesrequestrights), [`devices.setRights`](#command-devicessetrights), [`device.paired`](#event-devicepaired), [`device.updated`](#event-deviceupdated), [`device.revoked`](#event-devicerevoked), [`pairRequests.changed`](#event-pairrequestschanged)
 - [Other computers](#other-computers): [`GET /api/v1/machines`](#get-apiv1machines), [`GET /api/v1/machines/discover`](#get-apiv1machinesdiscover), [`GET /api/v1/machines/:id/folders`](#get-apiv1machinesidfolders), [`machines.pair`](#command-machinespair), [`machines.cancelPairing`](#command-machinescancelpairing), [`machines.rename`](#command-machinesrename), [`machines.reconnect`](#command-machinesreconnect), [`machines.remove`](#command-machinesremove), [`machines.registerProject`](#command-machinesregisterproject), [`machines.requestRights`](#command-machinesrequestrights), [`machines.changed`](#event-machineschanged)
 - [Remote address and phone notifications](#remote-address-and-phone-notifications): [`GET /api/v1/push/key`](#get-apiv1pushkey), [`GET /api/v1/remote`](#get-apiv1remote), [`remote.enable`](#command-remoteenable), [`remote.disable`](#command-remotedisable), [`push.subscribe`](#command-pushsubscribe), [`push.unsubscribe`](#command-pushunsubscribe), [`push.test`](#command-pushtest)
-- [Updates and metrics](#updates-and-metrics): [`GET /api/v1/metrics/weekly`](#get-apiv1metricsweekly), [`GET /api/v1/metrics/trend`](#get-apiv1metricstrend), [`GET /api/v1/updates`](#get-apiv1updates), [`updates.check`](#command-updatescheck), [`updates.install`](#command-updatesinstall), [`updates.rollback`](#command-updatesrollback), [`updates.changed`](#event-updateschanged)
+- [Updates and metrics](#updates-and-metrics): [`GET /api/v1/metrics/weekly`](#get-apiv1metricsweekly), [`GET /api/v1/metrics/trend`](#get-apiv1metricstrend), [`GET /api/v1/updates`](#get-apiv1updates), [`updates.check`](#command-updatescheck), [`updates.install`](#command-updatesinstall), [`updates.configure`](#command-updatesconfigure), [`updates.rollback`](#command-updatesrollback), [`updates.changed`](#event-updateschanged)
 - [Event socket](#event-socket)
 - [Errors](#errors)
 - [Data types](#data-types)
@@ -1928,6 +1928,32 @@ Result:
 
 Errors: 409 `update_busy`, `update_changed`, `update_settings_consent`; 422 `unsupported`.
 
+### Command `updates.configure`
+
+Turns on or off installing a downloaded version by itself while nobody uses the hub. Ask the user first.
+
+`POST /api/v1/commands/updates.configure`. Who may call: the user's devices.
+
+```json
+{
+  "commandId": "cmd_01J9Z3K5V7X8Y9Z0A1B2C3D4E5",
+  "autoInstall": true
+}
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `commandId` | [CommandId](#commandid) | yes |  |
+| `autoInstall` | boolean | yes | True: install by itself once the hub is free. |
+
+Result:
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `updates` | [UpdateStatus](#updatestatus) | yes |  |
+
+Errors: 422 `unsupported`.
+
 ### Command `updates.rollback`
 
 Goes back to the previous version of the hub. Ask the user first.
@@ -3210,6 +3236,12 @@ list of object.
 | `previous.losesData` | boolean | yes |  |
 | `previous.settingsChanged` | boolean |  |  |
 | `devicesUnchecked` | boolean |  |  |
+| `autoInstall` | boolean |  |  |
+| `autoBlocked` | boolean |  |  |
+| `lastInstalled` | object |  |  |
+| `lastInstalled.from` | string | yes |  |
+| `lastInstalled.to` | string | yes |  |
+| `lastInstalled.at` | [Time](#time) | yes |  |
 
 ### Upload
 

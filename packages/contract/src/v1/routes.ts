@@ -1225,6 +1225,16 @@ export const COMMANDS = {
       422: ["unsupported"],
     },
   },
+  [N.updatesConfigure]: {
+    summary:
+      "Turns on or off installing a downloaded version by itself while nobody uses the hub. Ask the user first.",
+    topic: "updates",
+    access: "person",
+    body: C.UpdatesConfigure,
+    accepted: C.UpdatesConfigureAccepted,
+    example: { autoInstall: true },
+    errors: { 422: ["unsupported"] },
+  },
   [N.updatesRollback]: {
     summary: "Goes back to the previous version of the hub. Ask the user first.",
     topic: "updates",

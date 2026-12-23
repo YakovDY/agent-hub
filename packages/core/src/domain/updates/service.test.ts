@@ -8,6 +8,9 @@ import {
 } from "@agent-hub/platform/update-file";
 import { describe, expect, it } from "vitest";
 import {
+  AUTO_GAP_MS,
+  AUTO_LOOK_MS,
+  AUTO_QUIET_MS,
   CHECK_EVERY_MS,
   FIRST_CHECK_MAX_MS,
   FIRST_CHECK_MIN_MS,
@@ -58,6 +61,12 @@ function setup(over: Partial<UpdateDeps> = {}, file: Partial<UpdateFile> = {}) {
     fetched: [] as string[],
     fetchFails: null as UpdateFailure | null,
     held: null as "approval" | "launch" | null,
+    /** Held on another computer only. */
+    heldAway: null as "approval" | null,
+    busy: null as string | null,
+    looks: 0,
+    saved: [] as boolean[],
+    saveFails: false,
     started: [] as RunRequest[],
     startFails: false,
     alive: true,
@@ -75,7 +84,7 @@ function setup(over: Partial<UpdateDeps> = {}, file: Partial<UpdateFile> = {}) {
   const deps: UpdateDeps = {
     version: "1.0.0",
     enabled: true,
-    config: { auto: true, source: "src" },
+    config: { auto: true, source: "src", autoInstall: false },
     platform: "linux-x64",
     source: {
       async fetchManifest() {
@@ -100,7 +109,15 @@ function setup(over: Partial<UpdateDeps> = {}, file: Partial<UpdateFile> = {}) {
       hasVersion: (v) => world.versions.has(v),
     },
     schema: () => world.schema,
-    held: () => world.held,
+    held: (automatic) => world.held ?? (automatic ? null : world.heldAway),
+    busy: () => {
+      world.looks += 1;
+      return world.busy;
+    },
+    saveAutoInstall(value) {
+      if (world.saveFails) throw new Error("no");
+      world.saved.push(value);
+    },
     async startRun(request) {
       if (world.startFails) throw new Error("no");
       world.started.push(request);
@@ -187,7 +204,7 @@ describe("UpdateService", () => {
     const next = world.timers.find((t) => t.on);
     expect(next?.at).toBe(world.now + CHECK_EVERY_MS);
 
-    const off = setup({ config: { auto: false, source: "src" } });
+    const off = setup({ config: { auto: false, source: "src", autoInstall: false } });
     off.world.manifest = manifest("1.0.0");
     off.service.start();
     expect(off.world.timers).toHaveLength(0);
@@ -556,5 +573,183 @@ describe("UpdateService", () => {
     service.start();
     service.stop();
     expect(world.timers.every((t) => !t.on)).toBe(true);
+  });
+});
+
+describe("UpdateService: installing by itself (FB-108)", () => {
+  /** When the watch installs a version that was ready all along on a free hub. */
+  const DUE = AUTO_LOOK_MS + AUTO_QUIET_MS;
+
+  async function ready(
+    over: Partial<ReturnType<typeof setup>["world"]> = {},
+    file: Partial<UpdateFile> = {},
+    autoInstall = true,
+  ) {
+    const made = setup({ config: { auto: false, source: "src", autoInstall } }, file);
+    Object.assign(made.world, over);
+    await full(made.service);
+    return made;
+  }
+
+  const result = (over: Partial<UpdateResult>): UpdateResult => ({
+    at: new Date(T0 - 1000).toISOString(),
+    kind: "update",
+    from: "1.0.0",
+    to: "1.1.0",
+    result: "ok",
+    reason: null,
+    ...over,
+  });
+
+  it("installs after ten free minutes, as the click does", async () => {
+    const { service, world, advance } = await ready();
+    expect(service.status()).toMatchObject({ state: "ready", autoInstall: true });
+    await advance(DUE - 1);
+    expect(world.started).toHaveLength(0);
+    await advance(1);
+    expect(world.started).toEqual([
+      { kind: "update", from: "1.0.0", to: "1.1.0", acceptSettings: false },
+    ]);
+    expect(service.status().state).toBe("installing");
+  });
+
+  it("is off by default: nothing is watched", async () => {
+    const { world, advance } = await ready({}, {}, false);
+    await advance(3 * DUE);
+    expect(world.looks).toBe(0);
+    expect(world.started).toHaveLength(0);
+  });
+
+  it("any use breaks the ten minutes", async () => {
+    const { world, advance } = await ready();
+    await advance(DUE - 2 * AUTO_LOOK_MS);
+    world.busy = "work";
+    await advance(AUTO_LOOK_MS);
+    world.busy = null;
+    await advance(AUTO_QUIET_MS);
+    expect(world.started).toHaveLength(0);
+    await advance(AUTO_LOOK_MS);
+    expect(world.started).toHaveLength(1);
+  });
+
+  it("starts the ten minutes again after the computer slept", async () => {
+    const { world, advance } = await ready();
+    await advance(5 * AUTO_LOOK_MS);
+    // The clock jumps; the timer that was due fires once the computer is awake.
+    world.now += AUTO_GAP_MS + 60_000;
+    await advance(AUTO_QUIET_MS - AUTO_LOOK_MS);
+    expect(world.started).toHaveLength(0);
+    await advance(2 * AUTO_LOOK_MS);
+    expect(world.started).toHaveLength(1);
+  });
+
+  it("never installs a version that changes settings", async () => {
+    const { service, world, advance } = await ready({ bundleSettings: "older" });
+    await advance(3 * DUE);
+    expect(world.looks).toBe(0);
+    expect(world.started).toHaveLength(0);
+    expect(service.status().autoBlocked).toBeUndefined();
+  });
+
+  it.each([
+    ["failed", result({ result: "failed", reason: "health" })],
+    ["was rolled back", result({ result: "rolled_back", reason: "start" })],
+    ["was returned from", result({ kind: "rollback", from: "1.1.0", to: "1.0.0" })],
+  ])("never installs a version whose last run %s; a click still does", async (_, last) => {
+    const { service, world, advance } = await ready({}, { last });
+    expect(service.status()).toMatchObject({ state: "ready", autoBlocked: true });
+    await advance(3 * DUE);
+    expect(world.started).toHaveLength(0);
+    expect((await service.install({ version: "1.1.0" })).ok).toBe(true);
+    expect(world.started).toHaveLength(1);
+  });
+
+  it("installs a newer version than the one that failed", async () => {
+    const { world, advance } = await ready({}, { last: result({ to: "1.0.5", result: "failed" }) });
+    await advance(DUE);
+    expect(world.started).toHaveLength(1);
+  });
+
+  it("tries a version only once: a start that fails is not repeated", async () => {
+    const { service, world, advance } = await ready({ startFails: true });
+    await advance(DUE);
+    expect(service.status()).toMatchObject({ state: "failed", reason: "start" });
+    world.startFails = false;
+    await full(service);
+    expect(service.status()).toMatchObject({ state: "ready", autoBlocked: true });
+    await advance(3 * DUE);
+    expect(world.started).toHaveLength(0);
+  });
+
+  it("applies the switch at once, in both directions, and writes it", async () => {
+    const { service, world, advance } = await ready({}, {}, false);
+    expect(service.configure(true)).toMatchObject({ ok: true, status: { autoInstall: true } });
+    expect(world.published.at(-1)).toMatchObject({ autoInstall: true });
+    await advance(DUE - AUTO_LOOK_MS);
+    expect(service.configure(false)).toMatchObject({ ok: true });
+    await advance(3 * DUE);
+    expect(world.started).toHaveLength(0);
+    // On again: the ten minutes start over.
+    service.configure(true);
+    await advance(DUE - 1);
+    expect(world.started).toHaveLength(0);
+    await advance(1);
+    expect(world.started).toHaveLength(1);
+    expect(world.saved).toEqual([true, false, true]);
+  });
+
+  it("keeps the switch as it was when the file cannot be written; a checkout has none", async () => {
+    const { service } = await ready({ saveFails: true }, {}, false);
+    expect(service.configure(true)).toMatchObject({ ok: false, httpStatus: 500 });
+    expect(service.status().autoInstall).toBe(false);
+    const checkout = setup({ enabled: false }).service;
+    expect(checkout.configure(true)).toMatchObject({ ok: false, httpStatus: 422 });
+    expect(checkout.status().autoInstall).toBeUndefined();
+  });
+
+  it("held in the last moment: keeps watching, never waits to start later", async () => {
+    const { service, world, advance } = await ready({ held: "launch" });
+    await advance(DUE);
+    expect(service.status().state).toBe("ready");
+    world.held = null;
+    // The launch is over: nothing starts until ten more free minutes have passed.
+    await advance(WAIT_POLL_MS * 2);
+    expect(world.started).toHaveLength(0);
+    await advance(AUTO_QUIET_MS);
+    expect(world.started).toHaveLength(0);
+    await advance(AUTO_LOOK_MS);
+    expect(world.started).toHaveLength(1);
+  });
+
+  it("does not wait for another computer's request, as a click does", async () => {
+    const { world, advance } = await ready({ heldAway: "approval" });
+    await advance(DUE);
+    expect(world.started).toHaveLength(1);
+  });
+
+  it("starts nothing by itself over a run that was left behind", async () => {
+    const { world, advance } = await ready({}, { run: run() });
+    await advance(3 * DUE);
+    expect(world.started).toHaveLength(0);
+  });
+
+  it("stop ends the watch", async () => {
+    const { service, world, advance } = await ready();
+    service.stop();
+    await advance(3 * DUE);
+    expect(world.looks).toBe(0);
+  });
+
+  it("tells which update brought the running version", () => {
+    const at = new Date(T0 - 1000).toISOString();
+    const status = (last: UpdateResult) => setup({}, { last }).service.status();
+    expect(status(result({ from: "0.9.0", to: "1.0.0" })).lastInstalled).toEqual({
+      from: "0.9.0",
+      to: "1.0.0",
+      at,
+    });
+    expect(status(result({ to: "1.0.0", result: "failed" })).lastInstalled).toBeUndefined();
+    expect(status(result({ kind: "rollback", to: "1.0.0" })).lastInstalled).toBeUndefined();
+    expect(status(result({ to: "1.1.0" })).lastInstalled).toBeUndefined();
   });
 });

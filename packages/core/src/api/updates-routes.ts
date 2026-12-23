@@ -1,6 +1,6 @@
 /**
- * FB-64 D4: `GET /api/v1/updates` and the commands `updates.check`, `updates.install` and
- * `updates.rollback`. Needs `ctx.updates`; without it nothing is registered. The commands are
+ * FB-64 D4: `GET /api/v1/updates` and the commands `updates.check`, `updates.install`,
+ * `updates.rollback` and `updates.configure` (FB-108). Needs `ctx.updates`; without it nothing is registered. The commands are
  * async and idempotent by `commandId` like the steer commands; of an install only the answer is
  * stored, never an address or a path.
  */
@@ -8,6 +8,7 @@ import {
   CommandNames,
   type UpdateStatus,
   UpdatesCheck,
+  UpdatesConfigure,
   UpdatesInstall,
   UpdatesRollback,
 } from "@agent-hub/contract";
@@ -31,6 +32,7 @@ export interface UpdatesPort {
     acceptDataLoss?: boolean | undefined;
     acceptSettings?: boolean | undefined;
   }): Promise<UpdateOutcome>;
+  configure(autoInstall: boolean): UpdateOutcome;
 }
 
 function answer(commandId: string, outcome: UpdateOutcome) {
@@ -75,5 +77,10 @@ export function registerUpdatesRoutes(app: FastifyInstance, ctx: ApiContext): vo
           acceptSettings: body.acceptSettings,
         }),
       ),
+  });
+  registerAsyncCommand(app, ctx, {
+    name: CommandNames.updatesConfigure,
+    schema: UpdatesConfigure,
+    run: async (body) => answer(body.commandId, updates.configure(body.autoInstall)),
   });
 }

@@ -14,7 +14,8 @@
 // 2. One container (Ubuntu 24.04, systemd as PID 1, user `tester` with a user session, no
 //    network, the bundles mounted read-only) runs the steps a to k and prints one line each.
 //    j1 to j6 are the step from 0.3.1; k is a first install with the SDK's file at hand; l is
-//    FB-94: changed settings of Claude's plugin across an update and a rollback.
+//    FB-94: changed settings of Claude's plugin across an update and a rollback; m is FB-108:
+//    an update that installs itself (about 14 minutes, only with `--only m`).
 // 3. The container and every temporary file are removed, also after a failure, unless --keep.
 import { spawnSync } from "node:child_process";
 import { createHash, createPrivateKey } from "node:crypto";
@@ -591,11 +592,14 @@ function changedSettingsApply(box, ctx) {
 
 const configSum = (box) => box.ex(`sha256sum ${STATE}/config.json`).out;
 
+/** Steps that run only when `--only` names them: `m` waits more than 10 minutes. */
+const ONLY_NAMED = new Set(["m"]);
+
 async function runSteps(box, pin, only, keepGoing) {
   const results = [];
   const ctx = { sessionId: "", hostPid: 0, schema0: 0, hits: 0, newPid: 0 };
   const step = async (id, title, fn) => {
-    if (only && !only.includes(id)) return true;
+    if (only ? !only.includes(id) : ONLY_NAMED.has(id)) return true;
     const started = Date.now();
     try {
       const facts = await fn();
@@ -1057,6 +1061,41 @@ async function runSteps(box, pin, only, keepGoing) {
         changedSettingsApply(box, ctx);
         assert(configSum(box) === sum, "config.json changed");
         return `hook ${HOOK} and maxHosts 1 applied on ${OLD}, ${NEXT} and ${OLD} again, config.json untouched, host kept`;
+      },
+    ],
+    [
+      "m",
+      "0.1.2 installs itself, without a click, once nobody uses the hub (FB-108)",
+      async () => {
+        wipe(box);
+        registryOn(box);
+        const r = box.ex(
+          `AGENT_HUB_NPM_REGISTRY=${REGISTRY} sh /rehearsal/kit/install.sh --from /rehearsal/releases/0.1.1 --yes --no-open`,
+          { timeout: 300_000 },
+        );
+        assert(r.code === 0, `exit ${r.code}\n${r.out.slice(-1200)}`);
+        await waitVersion(box, "0.1.1");
+        await configure(box);
+        assert(box.drive("pair").status === 200, "pair");
+        assert(box.updates()?.autoInstall === false, "the switch is not off at first");
+        Object.assign(ctx, await launch(box, "Automatic"));
+        const on = box.drive(`command updates.configure ${q('{"autoInstall":true}')}`);
+        assert(on.status === 200, `configure ${on.status} ${JSON.stringify(on.body)}`);
+        await checkAndOffer(box, "0.1.2");
+        // The last thing a person does; from here on only `/api/meta` and `GET /updates` are read.
+        const last = Date.now();
+        assert(box.drive("command updates.check '{}'").status === 200, "check");
+        await until("0.1.2 runs", 17 * 60_000, () => box.meta()?.coreVersion === "0.1.2" || null);
+        const waited = Date.now() - last;
+        assert(waited >= 10 * 60_000, `it waited only ${Math.round(waited / 1000)} s`);
+        const s = await current(box, "0.1.2");
+        assert(
+          s.lastInstalled?.from === "0.1.1",
+          `lastInstalled ${JSON.stringify(s.lastInstalled)}`,
+        );
+        assert(s.autoInstall === true, "the switch was lost on the way");
+        oldHostAlive(box, ctx);
+        return `updated by itself ${Math.round(waited / 1000)} s after the last action; the switch stayed on, the session's host lived on`;
       },
     ],
   ]);

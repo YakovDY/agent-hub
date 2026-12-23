@@ -89,6 +89,7 @@ export const CommandNames = {
   updatesCheck: "updates.check",
   updatesInstall: "updates.install",
   updatesRollback: "updates.rollback",
+  updatesConfigure: "updates.configure",
   attentionAnswer: "attention.answer",
   subagentsAskStatus: "subagents.askStatus",
   subagentsMarkFalseAlarm: "subagents.markFalseAlarm",
@@ -647,3 +648,15 @@ export const UpdatesRollback = CommandBase.extend({
 export type UpdatesRollback = z.infer<typeof UpdatesRollback>;
 export const UpdatesRollbackAccepted = CommandAccepted(z.object({ updates: UpdateStatus }));
 export type UpdatesRollbackAccepted = z.infer<typeof UpdatesRollbackAccepted>;
+
+/**
+ * `updates.configure` (FB-108): whether a downloaded version installs itself while nobody uses
+ * the hub. Kept in `config.json` (`updates.autoInstall`) and applied at once. 422 `unsupported`
+ * in a checkout.
+ */
+export const UpdatesConfigure = CommandBase.extend({
+  autoInstall: z.boolean(),
+});
+export type UpdatesConfigure = z.infer<typeof UpdatesConfigure>;
+export const UpdatesConfigureAccepted = CommandAccepted(z.object({ updates: UpdateStatus }));
+export type UpdatesConfigureAccepted = z.infer<typeof UpdatesConfigureAccepted>;

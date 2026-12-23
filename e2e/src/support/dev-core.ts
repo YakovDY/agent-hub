@@ -190,7 +190,11 @@ export async function startDevCore(
     } catch {
       // not up yet
     }
-    if (Date.now() > deadline) throw new Error("dev core did not answer /api/meta in 10 s");
+    if (Date.now() > deadline) {
+      // Left running, a slow core would keep this process alive for ever.
+      child.kill("SIGTERM");
+      throw new Error("dev core did not answer /api/meta in 10 s");
+    }
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   const stop = async () => {

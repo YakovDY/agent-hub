@@ -115,7 +115,8 @@ describe("owner routing (FB-83, AD-119)", () => {
       // The hub's own files and packages.
       "core/src/api/admin-listen.ts": 2,
       "core/src/providers/runtime/resolve.ts": 2,
-      "core/src/remote-access.ts": 3,
+      // `config.json` only (FB-99, FB-108).
+      "core/src/config-write.ts": 3,
       "core/src/store/retention.ts": 1,
       // The upload store (no upload is kept for a machine's session).
       "core/src/domain/attachments.ts": 1,

@@ -37,6 +37,7 @@ function render(extra: Partial<UpdateStatus>, props: Partial<UpdatesCardViewProp
       settingsAsking={false}
       rollbackAsking={false}
       onCheck={noop}
+      onAutoInstall={noop}
       onInstall={noop}
       onAcceptSettings={noop}
       onDeclineSettings={noop}
@@ -84,6 +85,7 @@ describe("UpdatesCardView", () => {
         settingsAsking={false}
         rollbackAsking={false}
         onCheck={() => {}}
+        onAutoInstall={() => {}}
         onInstall={() => {}}
         onAcceptSettings={() => {}}
         onDeclineSettings={() => {}}
@@ -136,6 +138,22 @@ describe("UpdatesCardView", () => {
     );
     expect(html).toContain("Перевірити");
     expect(html).not.toContain(t("updates.settings.accept"));
+  });
+
+  it("has the automatic install switch only when the core says whether it is on", () => {
+    expect(render({})).not.toContain('role="switch"');
+    const off = render({ autoInstall: false });
+    expect(off).toContain('role="switch" aria-checked="false"');
+    expect(off).toContain(t("updates.auto"));
+    expect(off).toContain(t("updates.auto.hint"));
+    expect(render({ autoInstall: true })).toContain('role="switch" aria-checked="true"');
+    expect(render({ state: "off", autoInstall: true })).not.toContain('role="switch"');
+  });
+
+  it("says when the running version came by an update", () => {
+    const html = render({ lastInstalled: { from: "0.7.0", to: "0.8.0", at: AT } });
+    expect(html).toContain("Оновлено з 0.7.0, ");
+    expect(render({})).not.toContain("Оновлено з");
   });
 
   it("shows a refusal of the core in words", () => {

@@ -355,14 +355,18 @@ describe("uploads config (FB-62)", () => {
 describe("updates config (FB-64)", () => {
   it("defaults to automatic checks of the latest GitHub release", () => {
     const { config, unknownKeys } = parseConfig({}, 0);
-    expect(config.updates).toEqual({ auto: true, source: UPDATE_SOURCE });
+    expect(config.updates).toEqual({ auto: true, autoInstall: false, source: UPDATE_SOURCE });
     expect(UPDATE_SOURCE).toMatch(/^https:\/\/github\.com\/.+\/releases\/latest\/download$/);
     expect(unknownKeys).toEqual([]);
   });
 
   it("takes a source and a switch, and names an unknown nested key", () => {
     const loaded = parseConfig({ updates: { auto: false, source: "/tmp/releases", x: 1 } }, 0);
-    expect(loaded.config.updates).toEqual({ auto: false, source: "/tmp/releases" });
+    expect(loaded.config.updates).toEqual({
+      auto: false,
+      autoInstall: false,
+      source: "/tmp/releases",
+    });
     expect(loaded.unknownKeys).toEqual(["updates.x"]);
     expect(() => parseConfig({ updates: { auto: "yes" } }, 0)).toThrow(/boolean/);
   });

@@ -200,7 +200,7 @@ An install from the code runs from this folder, so keep the folder. It does not 
 - **Each device has its own key.** You pair it with a code that works once and for 5 minutes. You can revoke a device in the settings.
 - **A paired device can do everything.** It can read all sessions, launch agents and approve commands. Pair only devices you trust, and lock your phone. A linked *hub* of another computer gets less: it cannot open files through the hub, add projects or manage devices. It can still read sessions, start and write to agents and approve their commands, so link only computers of your own.
 - **Notifications** go through your browser maker's push service (Google, Apple, Mozilla or Microsoft). It learns that a notification was sent. The text you see is made on your device.
-- **Updates** are signed. The hub asks GitHub once a day whether there is a newer version and sends nothing about you. You can switch this off.
+- **Updates** are signed. The hub asks GitHub once a day whether there is a newer version and sends nothing about you. You can switch this off. A new version is installed after your click, or, if you turn that on, by itself while nobody uses the hub.
 - **Plugins run with your rights.** Connect only those you have read.
 
 Details and how to report a problem: [SECURITY.md](SECURITY.md).

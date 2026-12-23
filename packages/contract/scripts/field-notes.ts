@@ -170,6 +170,7 @@ export const FIELD_NOTES: Readonly<Record<string, string>> = {
   "projects.update.ignoredFolders": "Replaces the list.",
   "updates.install.version": "`offer.version`, so that nothing newer slips in.",
   "updates.install.acceptSettings": "The user saw the list of settings changes.",
+  "updates.configure.autoInstall": "True: install by itself once the hub is free.",
   "updates.rollback.acceptDataLoss": "The user accepts that newer data is lost.",
 
   "EventEnvelope.data": "Depends on `type`.",

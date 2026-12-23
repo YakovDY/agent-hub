@@ -30,6 +30,31 @@ const view = (extra: Partial<UpdateStatus>) =>
     ReturnType<typeof updateView>
   >;
 
+describe("updateView: a ready version and the automatic install", () => {
+  const line = (extra: Partial<UpdateStatus>) =>
+    view({ state: "ready", offer: OFFER, ...extra }).line;
+
+  it("says what the switch does with it", () => {
+    expect(line({})).toBe("Доступна нова версія 0.9.0.");
+    expect(line({ autoInstall: false })).toBe("Доступна нова версія 0.9.0.");
+    expect(line({ autoInstall: true })).toBe(
+      "Версія 0.9.0 встановиться сама, щойно хаб буде вільний.",
+    );
+    expect(
+      line({
+        autoInstall: true,
+        offer: { ...OFFER, settingsChanged: true, settingsPlan: "plan" },
+      }),
+    ).toContain("лише після натискання кнопки");
+    expect(line({ autoInstall: true, autoBlocked: true })).toContain("Сама вона не встановиться");
+  });
+
+  it("keeps the install button while the switch is on", () => {
+    const v = view({ state: "ready", offer: OFFER, autoInstall: true });
+    expect(v.button).toEqual({ kind: "install", version: "0.9.0" });
+  });
+});
+
 describe("updateView: one line per state", () => {
   it("shows nothing before the first answer and one quiet line for an old core", () => {
     expect(updateView({ status: null, support: "unknown" })).toBeNull();

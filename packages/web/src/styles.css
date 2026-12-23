@@ -4680,6 +4680,10 @@ a.row-action:hover {
   justify-content: flex-start;
 }
 
+.update-auto p {
+  margin: var(--space-1) 0 0;
+}
+
 .update-notes {
   margin: var(--space-1) 0 0;
   padding: var(--space-2);

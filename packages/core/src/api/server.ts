@@ -23,6 +23,7 @@ import type { OwnInterface } from "../domain/interface-child.ts";
 import type { MachineFiles } from "../domain/machine-bytes.ts";
 import type { Metrics } from "../domain/metrics/index.ts";
 import type { Roster } from "../domain/roster.ts";
+import type { HubUse } from "../domain/updates/busy.ts";
 import type { UploadService } from "../domain/uploads.ts";
 import type { WatchdogApi } from "../domain/watchdog/watchdog.ts";
 import type { EventBus } from "../events/bus.ts";
@@ -185,6 +186,8 @@ export interface ApiContext {
   remote?: RemoteAccessPort;
   /** FB-64: the hub's own update (`GET /updates`, `updates.*`); absent: no route. */
   updates?: UpdatesPort;
+  /** FB-108: told of requests and running commands, so an update waits for a free hub. */
+  use?: HubUse;
   /** FB-83: the machines (other hubs): `/machines*` and `machines.*`; absent: no route. */
   machines?: MachinesPort;
   /** FB-104: folders and projects of another computer; absent: no route. */
@@ -271,6 +274,21 @@ export async function buildApi(ctx: ApiContext): Promise<FastifyInstance> {
   app.decorateRequest("deviceRole", null);
   // Before any route is registered, so every one gets it.
   app.addHook("preHandler", recheckDevice(ctx));
+  const { use } = ctx;
+  if (use) {
+    // After the token and role are known; the raw `close` also comes for a broken upload.
+    app.addHook("preHandler", async (request, reply) => {
+      use.request(
+        {
+          method: request.method,
+          route: request.routeOptions.url ?? "",
+          role: request.deviceRole,
+          query: (request.query ?? {}) as Record<string, unknown>,
+        },
+        (done) => reply.raw.once("close", done),
+      );
+    });
+  }
   const { onRoute } = ctx;
   if (onRoute) {
     app.addHook("onRoute", (route) => {
