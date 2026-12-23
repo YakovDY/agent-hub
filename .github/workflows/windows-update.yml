@@ -10,8 +10,8 @@ on:
   workflow_dispatch:
     inputs:
       from:
-        description: Version to install first
-        default: "0.3.1"
+        description: Version to install first (this repository publishes from 0.6.3 on)
+        default: "0.6.3"
       to:
         description: Version to update to (for example 0.4.0-rc.1)
         required: true

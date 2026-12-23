@@ -8,8 +8,8 @@
 // 1. A temporary clone of HEAD gets throwaway test keys (never ~/.agent-hub-release), is built
 //    once, and the release code packs and signs five linux-arm64 bundles from it: 0.1.1, 0.1.2
 //    (one more migration), 0.1.3 (its core exits at once), 0.1.4 (answers for 20 s, then exits),
-//    0.1.5 (a different settings fingerprint); and 0.4.0, HEAD as it is. A second clone at tag
-//    v0.3.1 builds that version with its own release code. The pinned SDK file is downloaded
+//    0.1.5 (a different settings fingerprint); and 0.4.0, HEAD as it is. A second clone at
+//    0.3.1's commit builds that version with its own release code. The pinned SDK file is downloaded
 //    from npm here, on the host, once.
 // 2. One container (Ubuntu 24.04, systemd as PID 1, user `tester` with a user session, no
 //    network, the bundles mounted read-only) runs the steps a to k and prints one line each.
@@ -47,6 +47,8 @@ const HOOK = 47855;
 const REGISTRY = "http://127.0.0.1:8098";
 /** The last version that carried the SDK, and the first of this rehearsal without it. */
 const OLD = "0.3.1";
+// Its commit in this history: the tag v0.3.1 stayed in the first, private repository.
+const OLD_COMMIT = "27e201e6bf0c9397c33af6fbe8e9da791f78d4fe";
 const NEXT = "0.4.0";
 const USER = "tester";
 const UID = 1500;
@@ -197,7 +199,8 @@ async function buildOld(T, log, keysHome, signKey) {
   const old = join(T, "old");
   const started = Date.now();
   rmSync(old, { recursive: true, force: true });
-  hostOk("git", ["clone", "-q", "--no-hardlinks", "--branch", `v${OLD}`, REPO, old]);
+  hostOk("git", ["clone", "-q", "--no-hardlinks", "--no-checkout", REPO, old]);
+  hostOk("git", ["-C", old, "checkout", "-q", "--detach", OLD_COMMIT]);
   const publics = KEY_FILES.map((file) =>
     publicRaw(createPrivateKey(readFileSync(join(keysHome, file)))),
   );
