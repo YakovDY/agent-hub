@@ -6,6 +6,7 @@
 import type { Health } from "@agent-hub/contract";
 import type { Stamp } from "@agent-hub/platform/clock";
 import type {
+  BackgroundTasksFrame,
   ExitingFrame,
   ReadyFrame,
   StateFrame,
@@ -151,7 +152,13 @@ export interface LinkLostFrame {
 }
 
 /** The host frames that change roster state, plus the link's own loss. */
-export type HostSignalFrame = ReadyFrame | StateFrame | TurnFrame | ExitingFrame | LinkLostFrame;
+export type HostSignalFrame =
+  | ReadyFrame
+  | StateFrame
+  | TurnFrame
+  | BackgroundTasksFrame
+  | ExitingFrame
+  | LinkLostFrame;
 
 /** One frame from a session host's link (rows HL1–HL4, story 2.2). */
 export interface HostSignal {

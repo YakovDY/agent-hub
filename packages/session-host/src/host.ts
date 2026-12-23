@@ -30,10 +30,12 @@ import {
   type SpawnedProcess,
   type SpawnOptions,
 } from "@anthropic-ai/claude-agent-sdk";
+import { BackgroundTasks } from "./background.ts";
 import { type ImageBlock, readImageBlock } from "./images.ts";
 import type { HostLog } from "./log.ts";
 import type {
   AckFrame,
+  BackgroundTasksFrame,
   CommandsFrame,
   ContextFrame,
   EffortLevel,
@@ -64,8 +66,9 @@ import { sdkEnv } from "./spec.ts";
  * 0.3.0: FB-72 `set_model`, `set_effort` and `settings` frames.
  * 0.4.0: FB-49 P8 rate_limit frame (shipped without the context frame).
  * 0.5.0: FB-49 P11 `context` frame (window fill from `getContextUsage({detail: "summary"})`).
+ * 0.7.0: FB-80 `background_tasks` frame.
  */
-export const HOST_VERSION = "0.6.0";
+export const HOST_VERSION = "0.7.0";
 /** Closed request ids remembered for `already_closed` acks. */
 const CLOSED_IDS_MAX = 256;
 /** After SIGTERM, the CLI gets this long before the host gives up waiting. */
@@ -214,6 +217,8 @@ export class SessionHost {
   /** FB-24: the session's command list (memory only; replaced on `commands_changed`). */
   private commandList: HostSlashCommand[] | null = null;
   private terminalOnly: string[] | null = null;
+  /** FB-80: the background tasks the SDK stream names (memory only). */
+  private readonly background = new BackgroundTasks();
   /** P11: the last context frame (replayed to a new connection). */
   private lastContext: ContextFrame | null = null;
   /** P11: a turn started or ended in this process (the window settles with it). */
@@ -336,6 +341,11 @@ export class SessionHost {
       terminalOnly: this.terminalOnly,
       at: iso(this.now()),
     };
+  }
+
+  /** FB-80: the background tasks as a frame (replayed to a new connection), or null. */
+  backgroundFrame(): BackgroundTasksFrame | null {
+    return this.background.frame(iso(this.now()));
   }
 
   /** P11: the last context frame (replayed to a new connection), or null. */
@@ -950,6 +960,11 @@ export class SessionHost {
       if (system.subtype === "init" || system.subtype === "status") {
         if (typeof system.permissionMode === "string") this.streamMode = system.permissionMode;
         this.noteMode(system.permissionMode);
+      }
+      // FB-80: a task that ends without a new turn is told by the stream only.
+      if (this.background.take(message)) {
+        const frame = this.backgroundFrame();
+        if (frame !== null) this.options.send(frame);
       }
       if (system.subtype === "commands_changed") {
         this.setCommands(system.commands);
