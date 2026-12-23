@@ -113,6 +113,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-109 | The chat shows only the time of a message; the date should show on hover, and the chat should be divided by days, as in Telegram | Web conversation view (desktop and `/m/`): item time, day dividers, `i18n/format.ts` | From the user 2026-12-23; on the user's word |
 | FB-110 | Switch the agent's permission mode from the chat | Contract (session `permissionMode`, a `sessions.setPermissionMode` command), core and the Claude plugin (host frame `set_permission_mode` exists; Swttch lists `set_permission_mode`), web chat (desktop and `/m/`) | From the user 2026-12-23; on the user's word |
 | FB-111 | Permissions granted in the hub for a PhpStorm session in auto mode were denied ("Дозвіл не надійшов") | Claude plugin `control/approval-responder.ts` (hook decision body) | Fixed 2026-12-23 on the user's word, released in 0.7.1; awaiting the user's look |
+| FB-112 | An update in WSL stopped the hub and could not start it again; "Remote access is off, Tailscale not found on this Mac" | Update run (`packages/platform/src/update-run.ts`, `packages/cli/src/install/update-deps.ts`), doctor, web banner texts | From the user 2026-12-23; building |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -916,3 +917,14 @@ To build (a plan first, a short spike for Swttch and the terminal): (1) the sess
 From the user: in one of their projects they granted a git command in the hub several times, and the agent said twice that the permission did not arrive; investigate and fix.
 
 Found (orchestrator): the core answered every held `PermissionRequest` hook with `allow` within milliseconds, yet the tool results were denials ("This Bash command contains multiple operations. The following parts require approval: …", "you haven't granted it yet"); the one prompt answered in PhpStorm ran. The session runs in `--permission-mode auto`. Probe `spikes/fb111-probe`: an `allow` with `updatedInput` is checked again as a new call, and under an `ask` rule or auto mode's own ask it is denied; without `updatedInput` it runs (2.1.352 to 2.1.357). Fixed: the hook decision carries `updatedInput` only for a question's answers (`docs/decisions.md`, 2026-12-23).
+
+## FB-112 — An update in WSL that could not start the hub again (2026-12-23)
+
+From the user: the update to 0.7.0 in WSL left the hub not running; `agent-hub doctor` said the core is not reachable, the logon task "is not registered, or PowerShell could not ask", and Tailscale is not found; before that the hub said "Віддалений доступ вимкнено". It works again since the restart of WSL.
+
+Found by the code: the WSL hub is started by a Windows logon task, so starting it needs Windows programs (`schtasks.exe`, `powershell.exe` under `/mnt/c`). When the distro cannot call them, the update still stops the core (it asks the core itself), then can start neither the new version nor the old one. Why WSL lost Windows is not known (the logs were not kept).
+
+To build:
+1. An update or rollback asks the service manager first whether it can start the core again (`ServiceManager.problem()` plus "is the task there"), before anything is stopped; otherwise it ends as `failed` with its own reason code, the old core keeps running, and both the CLI and the update card say what to do. The same for `agent-hub restart`. Where it cannot be told for certain that starting is impossible, nothing changes.
+2. `doctor` in WSL says it in one line when Windows programs cannot be called (`wsl --shutdown` in PowerShell, then start again; `[interop]`, `[automount]` in `/etc/wsl.conf`) instead of `agent-hub install --yes`; the Tailscale rows of a hub with a remote address say WARN "not found", not SKIP "not set up", and in WSL that the Tailscale of Windows is used and none is needed in the distro.
+3. The banner names the right system: "на цьому Mac" only on a Mac; in WSL a hint about Windows.
