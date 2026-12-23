@@ -44,12 +44,12 @@ The [comparison](#similar-projects) names projects that do these things.
 - Can show an interface of your own in place of ours, with a [guide](docs/interface/README.md), a library and an example.
 - Sessions started from the hub keep running when the hub restarts or updates itself.
 - Runs on macOS, Windows, Linux and WSL.
-- Can show the projects of your other computers that run a hub too: read their sessions and answer their requests.
+- Can show the projects of your [other computers](#from-your-phone-and-other-computers) that run a hub too: read their sessions, answer their requests, launch agents there, write to them, open their files. Both hubs need a recent version.
+- Can be installed [as a desktop app](#as-a-desktop-app-with-chrome) and on the phone's home screen.
 
-**Not built, or in work**
-- Launching, writing to sessions and adding projects on *another* computer: in work.
-- Files and shared artifacts of another computer: planned.
-- An English interface: not started.
+**Not built**
+- An English interface.
+- Agents other than Claude Code, except through a [plugin](#extend-it) you write.
 
 ## How it looks
 
@@ -115,16 +115,67 @@ agent-hub rollback    # back to the previous version
 agent-hub uninstall   # remove it and its data, and put Claude Code's settings back
 ```
 
-### On your phone
+### As a desktop app, with Chrome
 
-The phone reaches your computer through your own private network. The hub is made to work with [Tailscale](https://tailscale.com):
+The hub is a web page, but it does not have to live in a tab. Google Chrome can install it as an app: its own window without an address bar, its own icon in the Dock, the Start menu or the taskbar.
 
-1. Install Tailscale on the computer and the phone, and sign in on both.
-2. On the computer run `agent-hub remote setup`. It prints the exact commands for your system; run them.
-3. Run `agent-hub pair --remote --phone` and scan the code with the phone.
-4. Add the page to the home screen and allow notifications.
+1. Open the hub in Chrome: `http://localhost:47800` (`agent-hub status` shows the port if yours is different). On another computer open the hub's Tailscale address instead, see [below](#from-your-phone-and-other-computers).
+2. Pair the browser first, if the page asks for it.
+3. Press the install icon at the right end of the address bar, or open the menu **⋮ → Cast, save, and share → Install page as app…**, and confirm.
+4. For messages from the system when an agent waits for you, open the hub's settings and turn on **Сповіщення на робочому столі** (desktop notifications).
+
+To start it when you sign in, open `chrome://apps`, right-click the hub and choose **Launch at startup**.
+
+Good to know:
+
+- The app is only a window. The hub itself runs in the background, so closing the window stops neither the hub nor your agents.
+- The app shares its data with the Chrome profile you installed it from, so it is already paired. If you uninstall it with "Also delete data from Chrome", you have to pair again.
+- Each hub is an app of its own. With one hub on Windows and one in WSL you can install both: their ports differ.
+
+Chrome's own page about this: [Use web apps](https://support.google.com/chrome/answer/9658361).
+
+### From your phone and other computers
+
+The hub listens only on its own computer. To reach it from a phone or another computer, you connect your devices into one private network with [Tailscale](https://tailscale.com). Devices in that network find each other by name and talk over an encrypted connection, at home and away, with no open port on your router. Such a private network is called a *tailnet*. Tailscale has a free plan for personal use.
+
+There are two steps: first the devices join the network, then each one is paired with the hub. Being in the network is not enough to open the hub.
+
+**1. Put your devices into one private network**
+
+1. Create an account at [tailscale.com](https://tailscale.com) and [install Tailscale](https://tailscale.com/download) on the computer where the hub runs. With WSL install it on Windows, not inside WSL: the hub in WSL uses the Windows one.
+2. Install it on the phone and the other computers and sign in **with the same account**. All of them now stand in the list of [machines](https://login.tailscale.com/admin/machines).
+3. In that list, give the hub's computer a neutral name, such as `desk`. The HTTPS certificate puts this name into a public register, so it should not name a person, a client or a project.
+4. On the [DNS page](https://login.tailscale.com/admin/dns) check that **MagicDNS** is on, and under **HTTPS Certificates** press **Enable HTTPS**. Phones need HTTPS for notifications and for the app on the home screen.
+
+**2. Give the hub an address in that network**
+
+On the hub's computer open the hub's settings and turn on **Доступ з інших комп’ютерів** (access from other computers). The hub sets up Tailscale's `serve` itself and shows its address, for example `https://desk.tail1234.ts.net:47843`. Only devices of your tailnet can open it. If something is missing, the page says what and how to fix it.
+
+You prefer the terminal? `agent-hub remote setup` prints the same steps as commands and runs nothing.
+
+**3. Pair each device**
+
+1. In the hub's settings, under **Пристрої** (devices), press **Спарити інший пристрій** (pair another device). A QR code and a link appear. They work once and for 5 minutes.
+2. On the phone, with Tailscale on, scan the QR code. On another computer open the link in the browser.
+3. On the phone, add the page to the home screen and allow notifications. On a computer you can install it [as an app](#as-a-desktop-app-with-chrome).
+
+The same code in a terminal: `agent-hub pair --remote`, for a phone `agent-hub pair --remote --phone`. A lost device is removed in the same list with **Відкликати** (revoke); remove it from Tailscale too.
 
 This was tested on Android. Notifications on iPhone were not tested.
+
+**Several computers with a hub each.** Turn on the access on each of them. Then in the settings of one hub, under **Комп’ютери** (computers), press **Додати комп’ютер** (add a computer): it finds the other hubs in your network, both screens show the same six digits, and you confirm on the other one. From then on one page shows the projects and agents of all of them.
+
+**If it does not work**
+
+| What you see | What to do |
+|---|---|
+| The address does not open on the phone | Turn Tailscale on there. Check that both devices are in the same account and that the hub's computer is awake. |
+| «У вашій мережі Tailscale ще не ввімкнено HTTPS» (HTTPS is not on in your tailnet) | Press **Enable HTTPS** on the [DNS page](https://login.tailscale.com/admin/dns), then turn the access on again. |
+| On Linux, Tailscale refuses without administrator rights | Run once: `sudo tailscale set --operator=$USER` |
+| It worked for months and stopped | Tailscale asks each device to sign in again, by default after 180 days. Sign in on it. For the hub's computer you can [turn this off](https://tailscale.com/docs/features/access-control/key-expiry). |
+| Anything else | `agent-hub doctor` checks Tailscale and the hub's address, and prints the fix. |
+
+Never turn on Tailscale **Funnel** for the hub: it opens the address to the whole internet.
 
 ### From the code
 
