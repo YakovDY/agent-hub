@@ -41,6 +41,7 @@ import {
   type Root,
 } from "@agent-hub/core/internal/domain/membership";
 import type { Logger } from "@agent-hub/platform/log";
+import type { BackgroundTasksFrame } from "@agent-hub/session-host/protocol";
 import { hostTellsPermissionMode } from "@agent-hub/session-host/protocol";
 import { alertOfError, type ClaudeAccount } from "./account.ts";
 import type { AgentRow } from "./agents-poller/row.ts";
@@ -125,6 +126,9 @@ export class RecentIds {
   }
   has(id: string): boolean {
     return this.ids.has(id);
+  }
+  delete(id: string): void {
+    this.ids.delete(id);
   }
   add(id: string): void {
     this.ids.delete(id);
@@ -220,6 +224,11 @@ export interface ClaudeEntry {
   /** FB-54: when `background` last went from empty to non-empty (wall ms). */
   backgroundSince: number;
   /**
+   * FB-80: the ids the host's SDK stream told ended (memory only): a hook read later does not
+   * bring one back.
+   */
+  backgroundEnded: RecentIds;
+  /**
    * FB-88 follow-up (memory only, never stored): the record's times before a process started on
    * a resting (not live) session, kept until the process does work. A process that starts and
    * ends with no work (the IDE plugin's short `claude` for an old tab) must not move
@@ -272,6 +281,9 @@ export const BACKGROUND_GRACE_MS = 60_000;
 
 /** FB-54: most pending background items kept per session. */
 const BACKGROUND_MAX = 32;
+
+/** FB-80: most ids of stream-ended items remembered per session. */
+const BACKGROUND_ENDED_MAX = 128;
 
 /** FB-5: the memory-only title sources of one session; null = none seen. */
 export interface TitleSources {
@@ -1645,6 +1657,12 @@ export class ClaudeSessions {
         entry.record.lastActivityAt = now;
         break;
       }
+      case "background_tasks": {
+        if (!entry || !this.hostHolds(entry.record)) break;
+        this.own.touch(entry, touched, now);
+        this.streamBackground(entry, frame, now);
+        break;
+      }
       case "exiting":
         this.hostEnded(sessionId, signal, touched);
         break;
@@ -1991,6 +2009,36 @@ export class ClaudeSessions {
   }
 
   /**
+   * FB-80: the background tasks of a hub-hosted session as the SDK stream tells them. An ended
+   * task leaves the set at once. A listed one the hooks have not shown yet is added without a
+   * description (a passive one, or one of another kind, is not). Scheduled wakes are no tasks of
+   * the stream, and an item it never named (a second writer's) stays as the hooks left it.
+   */
+  private streamBackground(entry: ClaudeEntry, frame: BackgroundTasksFrame, now: number): void {
+    const set = entry.background;
+    const wasEmpty = set.size === 0;
+    for (const id of frame.ended) {
+      entry.backgroundEnded.add(id);
+      set.delete(id);
+    }
+    for (const task of frame.tasks) {
+      entry.backgroundEnded.delete(task.id);
+      const kind = streamKind(task.type);
+      if (kind === null || task.passive === true) continue;
+      if (set.has(task.id) || set.size >= BACKGROUND_MAX) continue;
+      set.set(task.id, {
+        id: task.id,
+        kind,
+        description: "",
+        since: now,
+        wakeAt: null,
+        endsAt: null,
+      });
+    }
+    if (wasEmpty && set.size > 0) entry.backgroundSince = now;
+  }
+
+  /**
    * FB-54: the main agent's pending background work from the hook's derived fields. `Stop`
    * replaces the set (authoritative; ids already present keep their `since` and `wakeAt`, a new
    * scheduled wake takes the time of a wake a `ScheduleWakeup` showed under a synthetic id);
@@ -2008,6 +2056,7 @@ export class ClaudeSessions {
       const next = new Map<string, BackgroundEntry>();
       for (const item of b.snapshot) {
         if (next.size >= BACKGROUND_MAX) break;
+        if (entry.backgroundEnded.has(item.id)) continue;
         const known = set.get(item.id);
         let since = known?.since ?? now;
         let wakeAt = known?.wakeAt ?? item.wakeAt ?? null;
@@ -2034,7 +2083,11 @@ export class ClaudeSessions {
       set.clear();
       for (const [id, item] of next) set.set(id, item);
     }
-    if (b.started && (set.has(b.started.id) || set.size < BACKGROUND_MAX)) {
+    if (
+      b.started &&
+      !entry.backgroundEnded.has(b.started.id) &&
+      (set.has(b.started.id) || set.size < BACKGROUND_MAX)
+    ) {
       const known = set.get(b.started.id);
       set.set(b.started.id, {
         id: b.started.id,
@@ -2708,6 +2761,15 @@ function moveState(
   record.waitingFor = state === "waiting" ? waitingFor : null;
 }
 
+/**
+ * FB-80: the background kind of an SDK `task_type`; null for one the hub does not add from the
+ * stream (a subagent's, or a type it does not know).
+ */
+function streamKind(type: string): string | null {
+  if (type === "local_bash") return "shell";
+  return type.includes("monitor") ? "monitor" : null;
+}
+
 /** FB-80: when a freshly started background item ends by itself; null when it never does. */
 function endsAtOf(item: BackgroundItem, now: number): number | null {
   if (item.type === "monitor") return item.timeoutMs === undefined ? null : now + item.timeoutMs;
@@ -2760,6 +2822,7 @@ function newEntry(record: SessionRecord): ClaudeEntry {
     toolErrorAt: null,
     background: new Map(),
     backgroundSince: 0,
+    backgroundEnded: new RecentIds(BACKGROUND_ENDED_MAX),
     rest: null,
   };
 }
