@@ -441,10 +441,60 @@ describe("reference plugin", { timeout: 30_000 }, () => {
       event: "reference_welcomed",
       fields: { boots: 3 },
     });
-    await script("script.emit", { event: { ev: "commands", session: "s1" } });
+    await script("script.emit", { event: { ev: "commands", id: "s1" } });
     await until("commands", () => events("commands.changed").length > 0);
     const census = await call("census", {});
     expect(census.ok && census.value).toEqual({ sessions: expect.any(Number) });
+  });
+
+  it("takes the hub's session id and names a file the agent reads from the text", async () => {
+    const own = "0b9c2f4e-6d1a-4c57-9a3e-2f6b8d1c4e70";
+    const file = {
+      uploadId: "upl_01ARZ3NDEKTSV4RRFFQ69G5FAW",
+      name: "notes.txt",
+      kind: "text",
+      mime: "text/plain",
+      bytes: 3,
+      path: "/u/notes.txt",
+      expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+    };
+    const launched = await call("session.launch", {
+      projectRoot: ROOT,
+      prompt: "read the notes",
+      attachments: [file],
+      sessionId: own,
+      sessionUploads: "/u",
+      hubMessageId: "msg_first",
+      options: {},
+    });
+    expect(launched.ok && launched.value.sessionId).toBe(own);
+    const whole = "read the notes\n\n[files]\n/u/notes.txt";
+    const promptHash = createHash("sha256").update(whole).digest("hex");
+    expect(events("message.composed")).toContainEqual({
+      sessionId: own,
+      hubMessageId: "msg_first",
+      promptHash,
+    });
+    await until("turn.started", () =>
+      events("turn.started").some((d) => (d as { promptHash?: string }).promptHash === promptHash),
+    );
+    const inbox = ((await script("script.inbox")) as { inbox: Array<Record<string, unknown>> })
+      .inbox;
+    expect(inbox.find((r) => r.id === own)).toMatchObject({ prompt: whole, uploads: "/u" });
+    // The chat shows what the user wrote; the chip names the file.
+    const page = await call("conversation.page", { sessionId: own, limit: 5 });
+    expect(page.ok && page.value.items[0]).toMatchObject({
+      text: "read the notes",
+      origin: "hub",
+    });
+    const next = await call("session.message", {
+      sessionId: own,
+      text: "again",
+      attachments: [],
+      origin: "user",
+      hubMessageId: "msg_next",
+    });
+    expect(next.ok && next.value.agentMessageId).toMatch(/^m-/);
   });
 
   it("every event it sent validates against the contract", () => {
@@ -467,6 +517,7 @@ describe("reference plugin", { timeout: 30_000 }, () => {
         "capabilities.changed",
         "conversation.changed",
         "storage.put",
+        "message.composed",
       ]),
     );
   });

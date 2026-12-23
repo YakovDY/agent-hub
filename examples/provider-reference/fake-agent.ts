@@ -214,8 +214,9 @@ function handle(socket: Socket, request: Record<string, unknown>): Record<string
         usage: usageNow(),
       };
     case "launch": {
+      // The caller may name the session (the hub does, so its files are in place before).
       counter += 1;
-      const id = `ag-${counter}`;
+      const id = typeof request.id === "string" ? request.id : `ag-${counter}`;
       publish({
         ev: "session",
         id,
@@ -264,6 +265,8 @@ function handle(socket: Socket, request: Record<string, unknown>): Record<string
       else if (sess.status !== "gone") return fail("live");
       if (typeof request.model === "string")
         publish({ ev: "session", id: sess.id, model: request.model });
+      if (typeof request.effort === "string")
+        publish({ ev: "session", id: sess.id, effort: request.effort });
       publish({ ev: "session", id: sess.id, status: "idle" });
       startTurn(
         sess,

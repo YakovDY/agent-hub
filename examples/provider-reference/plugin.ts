@@ -31,6 +31,7 @@ import {
   type EventData,
   type EventName,
   type Manifest,
+  type OpArgs,
   type OpValue,
   type PluginAttentionDetail,
   type ProviderContext,
@@ -181,6 +182,14 @@ const manifest: Manifest = {
       agentSocket: { type: "string", description: "Socket of a running agent; default: start one" },
     },
   },
+  // How the hub drives this agent (optional; leave the key out and nothing changes).
+  hub: {
+    // The hub names a session before it launches it (`session.launch` `sessionId`), so the files
+    // of the first message already lie in that session's own folder (`sessionUploads`).
+    proposedIds: true,
+    // The agent forgets an effort on resume: `session.continue` carries the one last chosen.
+    reapplyEffort: true,
+  },
   // Files that show a project is set up for this agent; rank only, never hide (AD-111).
   projectMarkers: MARKERS,
 };
@@ -277,6 +286,11 @@ function upsertOf(s: AgentSession): EventData<"session.upsert"> {
     model: { value: s.model, displayName: s.model === "smart" ? "Smart One" : "Fast One" },
     effort: s.effort as EventData<"session.upsert">["effort"],
     effortSource: "chosen",
+    // What the running process applies: the hub composes it with the effort the user chose.
+    applied: {
+      model: { value: s.model, displayName: s.model === "smart" ? "Smart One" : "Fast One" },
+      effort: s.effort as EventData<"session.upsert">["effort"] & string,
+    },
   };
 }
 
@@ -284,7 +298,8 @@ function publishSession(s: AgentSession): void {
   known.set(s.id, s);
   if (s.status === "gone") {
     // A gone session may be continued: say so (steer) before it goes asleep.
-    emit("session.upsert", { sessionId: s.id, steer: steerOf(s) });
+    // No process reports a model or an effort any more.
+    emit("session.upsert", { sessionId: s.id, steer: steerOf(s), applied: null });
     emit("session.ended", { sessionId: s.id, state: "asleep" });
     return;
   }
@@ -486,7 +501,8 @@ function onAgentEvent(e: Record<string, unknown>): void {
     case "turn":
       // A turn starts and ends; the hub matches `promptHash` against the messages it sent (so
       // the user's own typing at the terminal is never counted as the hub's). The hash is of
-      // the prompt exactly as the hub's op carried it; the text itself never leaves here.
+      // the prompt as the agent got it: as the hub's op carried it, or the composed one announced
+      // by `message.composed`. The text itself never leaves here.
       if (e.edge === "start") {
         emit("turn.started", {
           sessionId: id,
@@ -758,7 +774,7 @@ function itemsOf(line: AgentLine, sent: ReadonlySet<string> = new Set()): Conver
       ...base,
       itemId: `${line.n}:0`,
       kind: line.role === "user" ? ("user_text" as const) : ("assistant_text" as const),
-      text: line.text,
+      text: line.role === "user" && line.attachments?.length ? written(line.text) : line.text,
       ...(line.role === "user"
         ? {
             origin:
@@ -784,6 +800,31 @@ async function linesOf(sessionId: string): Promise<{ lines: AgentLine[]; live: b
  * The agent announced the session before the launch reply named it, so the first upsert said
  * `cli`; once known as the hub's own, say it again (an upsert is idempotent).
  */
+/**
+ * This agent reads images from `attachments`, but any other file only where the text names it. A
+ * plugin that adds to the text says so BEFORE it hands the text over (`message.composed`, the
+ * hash of the whole text), so the hub knows the turn and the message as its own.
+ */
+function composed(
+  sessionId: string | undefined,
+  hubMessageId: string | undefined,
+  text: string,
+  attachments: OpArgs<"session.message">["attachments"],
+): string {
+  const files = attachments.filter((a) => a.kind !== "image");
+  if (files.length === 0) return text;
+  const whole = `${text}${FILES_BLOCK}${files.map((a) => a.path).join("\n")}`;
+  if (sessionId !== undefined && hubMessageId !== undefined) {
+    emit("message.composed", { sessionId, hubMessageId, promptHash: hashOf(whole) });
+  }
+  return whole;
+}
+
+const FILES_BLOCK = "\n\n[files]\n";
+
+/** The text the user wrote: the chips under the message name the files already. */
+const written = (text: string): string => text.split(FILES_BLOCK)[0] ?? text;
+
 function claimForHub(sessionId: string): void {
   hubLaunched.add(sessionId);
   const session = known.get(sessionId);
@@ -865,11 +906,12 @@ export default defineProvider({
     "session.message": async (args) => {
       const reply = await link.ask("message", {
         session: args.sessionId,
-        text: args.text,
-        // The files go beside the text, never folded into it: the hub hashes the text.
+        text: composed(args.sessionId, args.hubMessageId, args.text, args.attachments),
         attachments: args.attachments,
       });
-      return { delivery: "reference-agent", messageId: String(reply.messageId ?? "") };
+      const messageId = String(reply.messageId ?? "");
+      // `agentMessageId`: the agent's own id of the message, when it has one.
+      return { delivery: "reference-agent", messageId, agentMessageId: messageId || undefined };
     },
     "session.interrupt": async (args) => {
       await link.ask("interrupt", { session: args.sessionId });
@@ -885,8 +927,12 @@ export default defineProvider({
       const reply = await link.ask(
         "launch",
         {
+          // `proposedIds`: the hub's id for the session, and the one folder of uploads the
+          // agent may read without asking.
+          id: args.sessionId,
+          uploads: args.sessionUploads,
           cwd: args.projectRoot,
-          prompt: args.prompt,
+          prompt: composed(args.sessionId, args.hubMessageId, args.prompt, args.attachments),
           attachments: args.attachments,
           model: args.model,
           effort: args.effort,
@@ -903,9 +949,12 @@ export default defineProvider({
         "continue",
         {
           session: args.sessionId,
-          text: args.text,
+          text: composed(args.sessionId, args.hubMessageId, args.text, args.attachments),
+          uploads: args.sessionUploads,
           attachments: args.attachments,
           model: args.model,
+          // `reapplyEffort`: the effort last chosen for this session, when there is one.
+          effort: args.effort,
           takeOver: args.takeOver === true,
         },
         20_000,
