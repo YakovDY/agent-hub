@@ -3,6 +3,14 @@
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
 
+## 2026-12-23 — FB-110: the permission mode is switched from the chat
+
+- **One command** `sessions.setPermissionMode` through the gateway to a new provider op `session.setPermissionMode`, with its own capability `permissionMode.switchRunning`, `steer.permissionMode`/`permissionModeReason` and `Session.permissionMode` (an open string, null = unknown, never guessed). Sources: the session host for hub sessions (spec, ack, the stream's own `init`/`status`), the main agent's hooks for the others; a subagent's hook never sets it. Host 0.6.0 tells its mode; an older host takes the switch and the asked mode is shown.
+- **`bypassPermissions`** is refused by the plugin and again by the session host unless the hub launched that session in it, never through the IDE plugin, and is never a choice in the chip.
+- **The conversation item is a separate optional `permissionChange`** on `setting_change`, not a third `setting.axis`: an older hub reading a newer one replaces an unknown enum value and would label it a model switch. No schema migration: the settings events table takes the new axis as text. A core rolled back below this version would show such a stored event as an effort switch.
+- **The plugin keeps the last mode of 200 sessions** in its storage (`permissionModes`), beyond the plan, so an ended or quiet session still shows its mode after a core restart.
+- **The composer row does not wrap:** below a 520 px wide composer the mode shows as its shield only; the word stays in the tooltip, the accessible name and the sheet.
+
 ## 2026-12-23 — FB-111: a hub `allow` on the hook carries no `updatedInput`
 
 - **Decision:** `hookDecisionBody` (`provider-claude/src/control/approval-responder.ts`) writes `updatedInput` only when the routed request is `edited` (a question with the user's answers); a plain permission `allow` is `{behavior: "allow"}` plus the chosen suggestion as `updatedPermissions`. The host and route channels are unchanged.

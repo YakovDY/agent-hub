@@ -58,6 +58,7 @@ Three levels; a lower level can only narrow a higher one: plugin (`manifest.capa
 | `subagents.reported` | the same tree with your own watchdog's verdicts (`subagent.report`); never together with `subagents.watchdog` |
 | `commands` | composer autocomplete |
 | `models` (`effort`, `switchRunning`) | the model and effort pickers (launch form, chat chip); `switchRunning` allows changing them in a running session. An empty or absent list hides the pickers |
+| `permissionMode` (`switchRunning`) | the permission mode chip beside the model chip; `switchRunning` allows `session.setPermissionMode` on a running session. Without the key there is no chip. The chip's choices are the `permissions` option of your `launch.describe`, and its short words the texts `permission_mode.<mode in snake_case>` (else the mode's name). `bypassPermissions` is never offered; refuse it yourself where the session was not started with it |
 | `uploads` (`images`, `files`) | the attach, drop and paste controls and the accept list |
 | `artifacts` | files the agent shares |
 | `usage` | the usage indicator (a battery and a short label at the right of the chat header's first line, left of the status) and its panel. The indicator should be the session-limit share; when it is another window, say so in the label (at most 12 characters, e.g. `63% week`) |
@@ -65,7 +66,7 @@ Three levels; a lower level can only narrow a higher one: plugin (`manifest.capa
 | `activity` (`toolErrors`, `background`) | the tool-error flinch, background-task markers |
 | `diagnose` | nothing yet: the op is in the protocol, but no part of the hub calls it. `agent-hub doctor` shows the checks of a plugin's [setup module](#7a-set-up-and-check-the-agent-from-the-cli-optional-setup-module) only |
 
-Per session, `steer` (`message`, `interrupt`, `continue`, `stop`, `takeOver`, `model`, `effort`, `reason`, `settingsReason`) enables the controls of that session; `reason` and `settingsReason` are codes the web looks up in your `texts`. Nothing in the web checks which agent it is.
+Per session, `steer` (`message`, `interrupt`, `continue`, `stop`, `takeOver`, `model`, `effort`, `reason`, `settingsReason`, `permissionMode`, `permissionModeReason`) enables the controls of that session; `reason`, `settingsReason` and `permissionModeReason` are codes the web looks up in your `texts` (under `steer_reason.`, `settings_reason.` and `mode_reason.`). Nothing in the web checks which agent it is.
 
 ## 4. Operations and events
 
@@ -86,6 +87,7 @@ Every message is JSON only (no functions, `Date`, `Buffer`). Session ids inside 
 | `session.launch` | `{projectRoot, prompt, attachments[], title?, model?, effort?, options, commandId?, trustFolder?}` to `{sessionId}` | `launch` | `launchTimeoutMs` (default 20 s) plus 20 s |
 | `session.continue` | `{sessionId, text, attachments[], model?, effort?, options, takeOver?, commandId?, at?}` to `{sessionId}` | `continue` | same |
 | `session.setModel` | `{sessionId, model?, effort?, commandId?}` to the applied `{model?, effort?}` | `models.switchRunning` | as `session.message` |
+| `session.setPermissionMode` | `{sessionId, mode, commandId?}` to `{mode, delivery?}`, the mode now in effect; a mode your agent refuses is a `refused` result (400) | `permissionMode.switchRunning` | as `session.message` |
 | `session.forget` (note) | `{sessionId}`: the user removed it in the hub | always | one-way |
 | `attention.answer` | `{key, behavior, message?, answers?, suggestionId?, rev?}` to `{}`, `{gone: {code, resolvedBy}}` or `{failed: {why}}` | `attention` | 10 s |
 | `attention.detail` | `{key, rev?}` to `{detail}` or `{gone: true}` | `attention` (only for `onDemand` requests) | 10 s |
@@ -121,7 +123,7 @@ When the Mac wakes, the hub sends `reconcile {trigger: "wake", budgetMs}` to eve
 
 | Event | Data | Notes |
 |---|---|---|
-| `session.upsert` | `{sessionId, cwd?, state?, waitingFor?, activity?, title?, pid?, live?, origin?, holder?, steer?, model?, effort?, effortSource?, backgroundTasks?, toolErrorAt?, context?, endReason?, warning?, startedAt?}` | an absent field is unchanged, `null` clears it; the first upsert of a session needs `cwd` and `state`; an upsert with a `state` other than `asleep`/`ended` and no `live` means live. While working, an absent `activity` means `thinking`. The web has words for these `waitingFor` values: `permission_prompt` or `permission`, `question`, `input_needed`, `idle_prompt`; any other reads as another reason |
+| `session.upsert` | `{sessionId, cwd?, state?, waitingFor?, activity?, title?, pid?, live?, origin?, holder?, steer?, model?, effort?, effortSource?, permissionMode?, backgroundTasks?, toolErrorAt?, context?, endReason?, warning?, startedAt?}` | an absent field is unchanged, `null` clears it; the first upsert of a session needs `cwd` and `state`; an upsert with a `state` other than `asleep`/`ended` and no `live` means live. While working, an absent `activity` means `thinking`. The web has words for these `waitingFor` values: `permission_prompt` or `permission`, `question`, `input_needed`, `idle_prompt`; any other reads as another reason |
 | `session.ended` | `{sessionId, state: asleep\|ended, endReason?}` | |
 | `turn.started` / `turn.ended` | `{sessionId, at, promptHash?}` | see [Turns](#turns) |
 | `subagent.upsert` | `{sessionId, agentId, agentType?, shape?, parentToolUseId?, state: running\|finished, endReason?, openTool?}` | see [Subagents](#subagents) |
