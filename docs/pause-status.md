@@ -2,7 +2,25 @@
 
 Where work stopped and how the next session resumes. Delete this file once its items are picked up. The durable records stay in the ticket tree (`tickets.py status`), `docs/decisions.md` and `docs/backlog.md`.
 
-## Morning list, 2026-12-19 (start here)
+## Morning list, 2026-12-23 (start here)
+
+The run of 2026-12-22 evening to 2026-12-23 07:00 built everything open in the backlog that needs no decision of the user. The Mac's hub runs 0.6.0; the PC's two hubs still run 0.3.1.
+
+**1. Update the PC (Windows and WSL), then check. The repository is private, so the files come from a folder.** From release v0.6.0 on GitHub download `manifest.json`, `manifest.sig`, `agent-hub-0.6.0-win32-x64.zip` and `agent-hub-0.6.0-linux-x64.tar.gz` into the folder that is set as the update source, replacing the old manifest; in each hub Налаштування → Оновлення → "Перевірити", then update. The step from 0.3.1 fetches the Agent SDK from npm, so the PC needs the internet. A session that was live before the update keeps running.
+
+**2. The check list for the PC:** `_bmad-output/initiative-agent-hub-mvp/plan-fb-83-r6-r8.md`, section 8, twelve steps in Ukrainian (files both ways, launching, writing, adding a project there). Besides it: a file over 50 MB that is not a video says "too large"; one permission of an agent on Windows answered from the Mac; a folder may ask for trust once more; adding a project of the PC asks for a confirmation there once.
+
+**3. On the Mac, about 5 minutes:** Історія and old conversations (they now go the way every plugin's do), "Ви" marks on your messages, launching, continuing, a permission. `agent-hub doctor`: no failures. One's own interface: `agent-hub interface create ~/my-interface`, then `agent-hub interface try ~/my-interface/site` (nothing of the daily hub changes); the interface that another agent built from the kit is in `~/Library/Logs/agent-hub-overnight/kit-trial/`.
+
+**4. Decisions only the user can make:**
+- How to open the repository. Recommended: a **new** public repository from the cleaned copy, the present one renamed and kept private, because GitHub keeps serving old commits by their hash after a force push.
+- The licence. Recommended: MIT (short, usual) or Apache 2.0 (adds a patent clause). Without one nobody may reuse the code, the start kit included.
+- The e-mail in the commits. Recommended: GitHub's noreply address.
+- Smaller, with the recommendation: private vulnerability reports on GitHub (yes, when opening); removal of the old releases that carry the Agent SDK (yes, once all computers are updated); the full name in the README's credits (as it is now); npm packages for the client library (not now); an English interface before opening (the pages are Ukrainian only); publishing `_bmad-output/analysis-e2e-scaling/`, the usage figures of `spikes/p8-probe` and the fb-76 charts (harmless, but the user's own numbers); the interface from the trial as a second example (yes).
+
+**5. Changed from the accepted design:** section 2.4 of FB-83 (one usage reading merged from two computers) was dropped. Equal reset times do not prove the same account, so each chat shows the reading of its own computer with its age.
+
+## Earlier lists, 2026-12-19 to 2026-12-22
 
 Everything below is in `master` and runs on the user's hub; `main` equals `master` since 2026-12-19 14:05 (accepted by the user; full verification: `npm test` 4478, gate 54/54, vitest e2e 35 files / 180; the user's database is at schema 26, the copy before it is `~/.agent-hub/backup/hub-pre-0026.db`). Details per item are in the run log further down.
 
@@ -45,7 +63,7 @@ Everything below is in `master` and runs on the user's hub; `main` equals `maste
 - **Released as 0.5.0, on the Mac since 01:48 and on GitHub (private repository):** FB-83 R5 with FB-104 and R6, R7, R8 without the PC; FB-102, FB-103; FB-105 (no Agent SDK in the archives, it comes from npm and is checked); FB-106 whole (described API, `/own/`, client library, start kit, example, guide, `agent-hub interface try`); FB-107 (audit fixes). Database schema 31, the copy before the update `~/.agent-hub/backup/hub-update-0.4.0-to-0.5.0.db`.
 - **Checked on that code:** `npm test` 5755; gate 54/54; vitest e2e 31 files (117 + 66 tests) and `machines-old`; the release smoke with a real hook on Windows, macOS (here) and Linux; real Windows updated from 0.3.1 to 0.5.0-rc.1.
 - **Trial of the interface kit:** an agent that saw only the kit built another interface (one matter at a time, for a tablet) in seven minutes; the result and its pictures are in `~/Library/Logs/agent-hub-overnight/kit-trial/`.
-- **In work, for 0.6.0:** FB-94 A1 (review), A2, A3, then A4. Not tonight by the plan: A5, B1 to B3, C1, C2 (each needs days of use).
+- **Released as 0.6.0, on the Mac since 03:25:** FB-94 part A without A5 (default provider as data, Claude's settings, session host, history and conversation in its plugin; one bridge file left in the core). No migration; the copy before the update is `~/.agent-hub/backup/hub-update-0.5.0-to-0.6.0.db`. Checked: gate 54/54, vitest e2e 41 files / 256 tests, `npm test` 5909 (three failures under heavy load, green three times alone), the rehearsal in Docker with an update from 0.3.1 (one step ran out of its 90 s under load, all eight of that part green on the repeat), release smoke on macOS.
 - **Audit:** report outside the repository in `~/security-audit-skill/agent-hub/run-1`: nothing critical or high, 6 medium, 3 low; `npm audit` clean.
 - **History and opening:** the repository is private again since the evening of 2026-12-22; the clean-up of the history was rehearsed (1 347 commits, the same tree as `master`, no private data left in any object; the tools and tables are in `~/Library/Logs/agent-hub-overnight/fb105/`: `rehearse.sh <folder> [email]`, `scan-history.py`). Recommended way to open: a **new** public repository from the clean copy, the present one renamed and kept private, because GitHub keeps serving old commits by their hash after a force push. Nothing is pushed without the user's word (FB-105). The user decides: the push of the cleaned history, the licence, the email in the commits. Asking Anthropic is not a condition (user, 2026-12-22).
 
