@@ -65,6 +65,7 @@ export const UPDATE_REASONS = [
   "files",
   "node",
   "prepare",
+  "service_unavailable",
   "migration",
   "stop",
   "backup",

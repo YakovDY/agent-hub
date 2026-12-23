@@ -113,7 +113,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-109 | The chat shows only the time of a message; the date should show on hover, and the chat should be divided by days, as in Telegram | Web conversation view (desktop and `/m/`): item time, day dividers, `i18n/format.ts` | From the user 2026-12-23; on the user's word |
 | FB-110 | Switch the agent's permission mode from the chat | Contract (session `permissionMode`, a `sessions.setPermissionMode` command), core and the Claude plugin (host frame `set_permission_mode` exists; Swttch lists `set_permission_mode`), web chat (desktop and `/m/`) | From the user 2026-12-23; on the user's word |
 | FB-111 | Permissions granted in the hub for a PhpStorm session in auto mode were denied ("Дозвіл не надійшов") | Claude plugin `control/approval-responder.ts` (hook decision body) | Fixed 2026-12-23 on the user's word, released in 0.7.1; awaiting the user's look |
-| FB-112 | An update in WSL stopped the hub and could not start it again; "Remote access is off, Tailscale not found on this Mac" | Update run (`packages/platform/src/update-run.ts`, `packages/cli/src/install/update-deps.ts`), doctor, web banner texts | From the user 2026-12-23; building |
+| FB-112 | An update in WSL stopped the hub and could not start it again; "Remote access is off, Tailscale not found on this Mac" | Update run (`packages/platform/src/update-run.ts`, `packages/cli/src/install/update-deps.ts`), doctor, web banner texts | From the user 2026-12-23; built, not released |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 

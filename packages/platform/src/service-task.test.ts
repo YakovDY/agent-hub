@@ -424,3 +424,96 @@ describe("taskAction", () => {
     expect(wsl.args).toContain('wsl.exe" -d "Ubuntu 24" -u me --exec');
   });
 });
+
+describe("startProblem (FB-112)", () => {
+  const RECORDED = { recordedLabel: "agent-hub-core-wsl-Ubuntu", recordedPath: "/x/task.xml" };
+  const unexecutable = failure("ENOEXEC", "spawn ENOEXEC");
+
+  async function wsl(script: Script, extra: Partial<Parameters<typeof depsOf>[1]> = {}) {
+    const rec = recorder((file, args) => {
+      const name = file.split("/").at(-1) ?? file;
+      if (file === "wslpath") {
+        return {
+          stdout: args[0] === "-u" ? "/mnt/c/Windows/System32\n" : "C:\\Windows\\System32\n",
+        };
+      }
+      return script(name, args);
+    });
+    const manager = await serviceManager(
+      "wsl-task",
+      depsOf(tempDir(), {
+        platform: "linux",
+        env: { USER: "u", WSL_DISTRO_NAME: "Ubuntu" },
+        release: () => "6.6-microsoft-standard-WSL2",
+        exists: () => true,
+        run: rec.run,
+        ...RECORDED,
+        ...extra,
+      }),
+    );
+    return { problem: await manager.startProblem(), calls: rec.calls };
+  }
+  const psCalls = (calls: string[]) => calls.filter((call) => call.includes("powershell.exe"));
+
+  it("a registered task: nothing holds back", async () => {
+    const found = await wsl((name) =>
+      name === "powershell.exe" ? { stdout: "4\r\n" } : undefined,
+    );
+    expect(found.problem).toBeNull();
+  });
+
+  it("no Windows folder at all: windows", async () => {
+    const found = await wsl(() => undefined, { exists: () => false });
+    expect(found.problem?.kind).toBe("windows");
+    expect(found.problem?.fix).toContain("wsl --shutdown");
+  });
+
+  it("a task that is certainly not there: unregistered", async () => {
+    const found = await wsl((name) =>
+      name === "powershell.exe" ? { stdout: "none\r\n" } : undefined,
+    );
+    expect(found.problem).toMatchObject({ kind: "unregistered" });
+  });
+
+  it("neither PowerShell nor schtasks can be executed: windows, after a second try", async () => {
+    for (const result of [unexecutable, failure("1", "<3>WSL (12) ERROR: UtilConnectUnix: 111")]) {
+      const found = await wsl((name) =>
+        name === "powershell.exe" || name === "schtasks.exe" ? result : undefined,
+      );
+      expect(found.problem?.kind).toBe("windows");
+      expect(psCalls(found.calls)).toHaveLength(2);
+    }
+  });
+
+  it("anything less certain goes on: a time limit, an exit code, schtasks that answers", async () => {
+    const timeout = { ...failure("error", ""), timedOut: true };
+    const cases: Script[] = [
+      (name) => (name.endsWith(".exe") ? timeout : undefined),
+      (name) => (name.endsWith(".exe") ? failure("1", "denied") : undefined),
+      (name) => (name === "powershell.exe" ? unexecutable : undefined),
+      (name) =>
+        name === "powershell.exe" ? timeout : name === "schtasks.exe" ? unexecutable : undefined,
+    ];
+    for (const script of cases) expect((await wsl(script)).problem).toBeNull();
+  });
+
+  it("native Windows: only a certain 'no task' holds back", async () => {
+    const ask = async (
+      stdout: Partial<ReturnType<typeof failure>>,
+      script: Script = () => undefined,
+    ) => {
+      const rec = native((file, args) => (file === "powershell.exe" ? stdout : script(file, args)));
+      const manager = await serviceManager(
+        "task-scheduler",
+        depsOf(tempDir(), { platform: "win32", runnerPath: "C:\\hub\\r.js", run: rec.run }),
+      );
+      return manager.startProblem();
+    };
+    expect((await ask({ stdout: "none\r\n" }))?.kind).toBe("unregistered");
+    expect(await ask(unexecutable)).toBeNull();
+    // No SID and no recorded label: the name asked for may be wrong.
+    expect(
+      await ask({ stdout: "none\r\n" }, (file) => (file === "whoami.exe" ? failure() : undefined)),
+    ).toBeNull();
+  });
+});

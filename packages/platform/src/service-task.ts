@@ -19,10 +19,30 @@ import {
   type ServiceManager,
   type ServiceResult,
   type ServiceSpec,
+  type StartProblem,
   type ToolResult,
 } from "./service.ts";
 
 export const TASK_FILE = "agent-hub-core.task.xml";
+
+/** FB-112: what a WSL distro that lost Windows says; `agent-hub doctor` shows the same words. */
+export const WINDOWS_NOT_CALLABLE: StartProblem = {
+  kind: "windows",
+  why: "Windows programs cannot be called from this distro",
+  fix:
+    'In PowerShell run "wsl --shutdown", then open the distro again and run agent-hub restart ' +
+    "(or log on to Windows again); /etc/wsl.conf needs [interop] enabled=true and [automount] " +
+    "enabled=true.",
+};
+
+/**
+ * True when the program did not run at all: the spawn failed (`ENOENT`, `ENOEXEC`, `EIO`, …) or
+ * WSL's interop reported that it could not hand it to Windows. A time limit is not this.
+ */
+function notExecutable(result: ToolResult): boolean {
+  if (result.ok || result.timedOut) return false;
+  return !/^-?\d+$/.test(result.code) || /WSL \(\d+[^)]*\) ERROR/.test(result.stderr);
+}
 
 /** True in a WSL distro (the kernel release names `microsoft`). */
 export function isWsl(deps: ResolvedDeps): boolean {
@@ -274,19 +294,21 @@ export async function taskManager(
    * `[int]State` (4 = running; the words of `schtasks` are localised), "none" when it was asked
    * and there is no such task, null when it cannot be told (PowerShell failed).
    */
-  async function taskState(): Promise<number | "none" | null> {
+  async function askTask(): Promise<{ state: number | "none" | null; result: ToolResult }> {
     const result = await deps.run(powershell, [
       "-NoProfile",
       "-NonInteractive",
       "-Command",
       `$t = Get-ScheduledTask -TaskName '${label}' -ErrorAction SilentlyContinue; if ($t) {[int]$t.State} else {'none'}`,
     ]);
-    if (!result.ok) return null;
+    if (!result.ok) return { state: null, result };
     const text = result.stdout.trim();
-    if (text === "none") return "none";
+    if (text === "none") return { state: "none", result };
     const state = Number.parseInt(text, 10);
-    return Number.isInteger(state) ? state : null;
+    return { state: Number.isInteger(state) ? state : null, result };
   }
+
+  const taskState = async () => (await askTask()).state;
 
   /**
    * `IgnoreNew` drops a `/Run` that comes while the old instance still ends: wait for idle.
@@ -359,6 +381,26 @@ export async function taskManager(
         if (distro === "") return "cannot tell the WSL distro name";
       }
       return spec === undefined ? null : taskSpecProblem(spec);
+    },
+    async startProblem() {
+      // `wslpath` gets a second chance; without the Windows folder nothing can start the task.
+      if (wsl && tools === null && (await wslTools(deps)) === null) return WINDOWS_NOT_CALLABLE;
+      let asked = await askTask();
+      if (asked.state === null) {
+        await deps.sleep(1000);
+        asked = await askTask();
+      }
+      if (asked.state === "none") {
+        // Without a recorded label and the SID, the name asked for may not be the task's.
+        if (deps.recordedLabel == null && sid === "") return null;
+        return {
+          kind: "unregistered",
+          why: `the service (Task Scheduler task ${label}) is not registered`,
+          fix: "Run agent-hub install to register it again.",
+        };
+      }
+      if (asked.state !== null || !wsl || !notExecutable(asked.result)) return null;
+      return notExecutable(await call("/Query", "/TN", label)) ? WINDOWS_NOT_CALLABLE : null;
     },
     planInstall(spec) {
       const { command, args } = action(spec);

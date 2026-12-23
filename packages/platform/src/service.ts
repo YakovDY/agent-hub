@@ -13,6 +13,7 @@ import { launchdManager } from "./service-launchd.ts";
 
 export { buildPlist, LAUNCHD_LABEL, launchdPath } from "./service-launchd.ts";
 export { definitionNodePath } from "./service-read.ts";
+export { WINDOWS_NOT_CALLABLE } from "./service-task.ts";
 
 import { systemdManager } from "./service-systemd.ts";
 import { isWsl, taskManager, wslTools } from "./service-task.ts";
@@ -40,6 +41,17 @@ export interface ServiceStatus {
   running: boolean | null;
 }
 
+/**
+ * FB-112: why the core certainly could not be started again once it is stopped. `windows`: a WSL
+ * distro that cannot call Windows programs; `unregistered`: no task or unit; `unreachable`: the
+ * service manager itself does not answer. `why` is the fact, `fix` what the user does.
+ */
+export interface StartProblem {
+  kind: "windows" | "unregistered" | "unreachable";
+  why: string;
+  fix: string;
+}
+
 export interface ServiceManager {
   kind: ServiceKind;
   label: string;
@@ -47,6 +59,11 @@ export interface ServiceManager {
   path: string;
   /** Why it cannot be used here, or null. launchd: always null, no call. */
   problem(spec?: ServiceSpec): Promise<string | null>;
+  /**
+   * Asked before a running core is stopped (FB-112). Null when it can be started again, and also
+   * when that cannot be told: only a certain "no" holds anything back. launchd: always null.
+   */
+  startProblem(): Promise<StartProblem | null>;
   planInstall(spec: ServiceSpec): string[];
   planUninstall(): string[];
   /** `onStep` names the step about to run, for "failed at <step>". */
@@ -70,6 +87,8 @@ export interface ToolResult {
   code: string;
   stdout: string;
   stderr: string;
+  /** The runner ended it at its time limit: it may work another time. */
+  timedOut?: boolean;
 }
 
 export interface ToolOptions {
@@ -104,6 +123,7 @@ export function runTool(
             code: String(error.code ?? "error"),
             stdout: String(stdout),
             stderr: String(stderr).trim(),
+            ...(error.killed === true ? { timedOut: true } : {}),
           });
         },
       );

@@ -223,6 +223,12 @@ export async function buildRunDeps(ctx: InstallContext): Promise<RunDeps> {
     backupPath: (from, to) => join(paths.backupDir, `hub-update-${from}-to-${to}.db`),
     currentVersion: () => readCurrent(root)?.version ?? null,
     async prepare(to, back) {
+      // FB-112: a core that could not be started again is never stopped.
+      const blocked = await service.startProblem();
+      if (blocked !== null) {
+        log(`the core could not be started again: ${blocked.why}. ${blocked.fix}`);
+        return "service_unavailable";
+      }
       // The new version, and the one to return to: each folder is there and its node starts.
       for (const version of [to, back]) {
         if (!listVersions(root).includes(version)) return "files";

@@ -6,8 +6,8 @@
  * (`update.lock`: pid and start time). Every wait has a limit. All outside work goes through
  * `RunDeps`, so every step and every failure is tested with injected parts.
  *
- * Steps (the record in `update.json` is written before each step's work): prepare (free space,
- * the new folder and its node; a copy of the store passes the new version's `--check-store`),
+ * Steps (the record in `update.json` is written before each step's work): prepare (the service
+ * can start the core again (FB-112), free space, the new folder and its node; a copy of the store passes the new version's `--check-store`),
  * stop (the service manager; the core must really be gone), backup (the store copied),
  * switch (`current`), settings (`install --yes` of the new version, only when accepted), start,
  * watch (the new version answers within 150 s, the same epoch for 60 s, the providers are on;
@@ -77,8 +77,9 @@ export interface RunDeps {
   /** The version `current` points to, or null. */
   currentVersion(): string | null;
   /**
-   * Step 1: free space, the new folder valid and its node starts, and the same for `back` (the
-   * version to return to). A code (`space`, `files`, `node`) or null.
+   * Step 1: the service manager can start the core again (FB-112), free space, the new folder
+   * valid and its node starts, and the same for `back` (the version to return to). A code
+   * (`service_unavailable`, `space`, `files`, `node`) or null.
    */
   prepare(to: string, back: string): Promise<string | null>;
   /** `agent-hub install --dry-run` of `version` (the settings step would pass its preflight). */

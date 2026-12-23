@@ -4,10 +4,12 @@
  * Windows exists here. Samples marked "from knowledge" are written from the documented formats,
  * not recorded on that OS (no Windows PC or Linux host was available).
  */
+
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AclInspect, WinAcl } from "@agent-hub/platform/acl";
 import { createFileGuard } from "@agent-hub/platform/fs";
+import { WINDOWS_NOT_CALLABLE } from "@agent-hub/platform/service";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { aclCheck } from "../src/doctor/acl.ts";
 import { type ServiceFacts, serviceChecks } from "../src/doctor/checks.ts";
@@ -646,6 +648,21 @@ describe("serviceChecks", () => {
     expect(serviceChecks(unreadable, "task-scheduler")[1]?.details).toEqual([
       "the task file's action cannot be read",
     ]);
+  });
+});
+
+describe("FB-112: WSL that cannot call Windows programs", () => {
+  it("the service row names the way out instead of an install", () => {
+    const blocked = `${WINDOWS_NOT_CALLABLE.why}. ${WINDOWS_NOT_CALLABLE.fix}`;
+    const facts = { launchctlPrintOk: false, nodePathExists: true, metaOk: false, blocked };
+    const [row] = serviceChecks(facts, "wsl-task");
+    expect(row?.status).toBe("fail");
+    expect(row?.details).toEqual([blocked]);
+    for (const part of ["wsl --shutdown", "[interop] enabled=true", "[automount] enabled=true"]) {
+      expect(blocked).toContain(part);
+    }
+    expect(blocked).not.toContain("agent-hub install");
+    expect(blocked).not.toContain("\n");
   });
 });
 

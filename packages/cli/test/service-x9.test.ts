@@ -240,7 +240,12 @@ gated.describe("install, restart and uninstall on an injected host", { timeout: 
     const restarted = await cli(ctx, ["restart"]);
     expect(restarted.code, restarted.text).toBe(0);
     expect(restarted.text).toContain("restarted at http://localhost:");
-    expect(rec.calls).toEqual(["systemctl --user restart agent-hub-core.service"]);
+    // FB-112: first asked whether systemd could start it again.
+    expect(rec.calls).toEqual([
+      "systemctl --user show-environment",
+      "systemctl --user show agent-hub-core.service --property=LoadState",
+      "systemctl --user restart agent-hub-core.service",
+    ]);
     rec.calls.length = 0;
 
     if (core) expect(await stopCore(core)).toBe(0);
@@ -537,6 +542,23 @@ gated.describe("install, restart and uninstall on an injected host", { timeout: 
     expect(removed.code, removed.text).toBe(0);
     expect(existsSync(taskFile)).toBe(false);
     expect(rec.calls).toContain(`${sys32}/schtasks.exe /Delete /TN ${label} /F`);
+  });
+
+  it("FB-112: restart leaves the core alone when systemd does not answer", async () => {
+    let broken = false;
+    const rec = recorder(() =>
+      broken ? { ok: false, code: "1", stderr: "Failed to connect to bus" } : undefined,
+    );
+    const service = { platform: "linux", release: () => "6.1.0", run: rec.run };
+    const ctx = testContext(t, offset, { service });
+    expect((await withCore(ctx, ["install", "--yes"])).code).toBe(0);
+    rec.calls.length = 0;
+    broken = true;
+    const refused = await cli(ctx, ["restart"]);
+    expect(refused.code, refused.text).toBe(1);
+    expect(refused.text).toContain("the core was not stopped");
+    expect(rec.calls).toEqual(["systemctl --user show-environment"]);
+    expect(core?.child.exitCode).toBeNull();
   });
 
   it("restart waits on the port the service was installed with, not this shell's offset", async () => {

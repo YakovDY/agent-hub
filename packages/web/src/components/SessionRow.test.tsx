@@ -353,6 +353,24 @@ describe("healthToasts", () => {
     expect(visibleToasts([down], dismissed)).toEqual([down]);
   });
 
+  it("FB-112: the remote toast names a Mac only for a core on macOS; WSL gets its hint", () => {
+    const words = (reason: "cliMissing" | "notRunning", os: HealthBannerProps["os"]) =>
+      renderToStaticMarkup(
+        remoteToast({ state: "down", reason, fix: null, checkedAt: at(0) }, os ?? null)?.body,
+      );
+    for (const reason of ["cliMissing", "notRunning"] as const) {
+      expect(words(reason, "macos")).toContain("Mac");
+      for (const os of ["windows", "linux", null] as const) {
+        expect(words(reason, os)).toContain("комп’ютер");
+        expect(words(reason, os)).not.toContain("Mac");
+        expect(words(reason, os)).not.toContain("WSL");
+      }
+      expect(words(reason, "wsl")).toContain("Windows");
+      expect(words(reason, "wsl")).toContain("wsl --shutdown");
+      expect(words(reason, "wsl")).not.toContain("Mac");
+    }
+  });
+
   it("shows the no-hook banner when sessions are live and no hook came for 10 minutes", () => {
     const live = [session("a")];
     // Counted from the core's start while no hook has arrived yet.

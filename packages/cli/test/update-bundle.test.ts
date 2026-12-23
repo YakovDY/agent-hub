@@ -19,7 +19,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { listVersions, readCurrent } from "@agent-hub/platform/layout";
 import { startTimeOf } from "@agent-hub/platform/lifecycle";
-import type { ServiceManager } from "@agent-hub/platform/service";
+import type { ServiceManager, StartProblem } from "@agent-hub/platform/service";
 import { fetchManifest, fetchVersion } from "@agent-hub/platform/update-fetch";
 import { editUpdateFile, readUpdateFile } from "@agent-hub/platform/update-file";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -73,6 +73,9 @@ suite("agent-hub update, rollback and the run", { timeout: 180_000 }, () => {
   let checkStore: InstallContext["updateParts"] extends infer P ? never : never;
   void checkStore;
   let checkResult: { schema: number } | { code: string } | null;
+  /** FB-112: what the service manager says before a stop, and how often it was stopped. */
+  let startProblem: StartProblem | null;
+  let stops: number;
   let planText: string | null;
   let apiPort: number;
 
@@ -85,6 +88,9 @@ suite("agent-hub update, rollback and the run", { timeout: 180_000 }, () => {
       label: "test",
       path: join(t.root, "svc"),
       restartHint: null,
+      async startProblem() {
+        return startProblem;
+      },
       async start() {
         const version = readCurrent(installRoot)?.version ?? "";
         await beforeStart?.(version);
@@ -109,6 +115,7 @@ suite("agent-hub update, rollback and the run", { timeout: 180_000 }, () => {
         return { ok: true };
       },
       async stop() {
+        stops += 1;
         const live = child;
         child = null;
         if (live !== null && live.exitCode === null) {
@@ -204,6 +211,8 @@ suite("agent-hub update, rollback and the run", { timeout: 180_000 }, () => {
     installed = [];
     beforeStart = null;
     checkResult = null;
+    startProblem = null;
+    stops = 0;
     planText = "  settings.json: hook block changes\n";
     running = [];
     const pair = generateKeyPairSync("ed25519");
@@ -466,6 +475,39 @@ suite("agent-hub update, rollback and the run", { timeout: 180_000 }, () => {
       result: "rolled_back",
       reason: "health",
     });
+  });
+
+  const NO_WINDOWS: StartProblem = {
+    kind: "windows",
+    why: "Windows programs cannot be called from this distro",
+    fix: "wsl --shutdown",
+  };
+
+  it("FB-112: an update and a rollback that could not start the core again stop nothing", async () => {
+    makeRelease("9.9.2");
+    const ok = await cli(["update", "--from", release, "--yes"]);
+    expect(ok.code, ok.text).toBe(0);
+    makeRelease("9.9.3");
+    const epoch = (await meta())?.epoch;
+    startProblem = NO_WINDOWS;
+    stops = 0;
+    for (const [args, to] of [
+      [["update", "--from", release, "--yes"], "9.9.3"],
+      [["rollback", "--yes"], "9.9.1"],
+    ] as const) {
+      const result = await cli([...args]);
+      expect(result.code, result.text).toBe(1);
+      expect(result.text).toContain("(service_unavailable)");
+      expect(result.text).toContain("wsl --shutdown");
+      expect(readUpdateFile(t.stateDir).last).toMatchObject({
+        result: "failed",
+        reason: "service_unavailable",
+        to,
+      });
+    }
+    expect(stops).toBe(0);
+    expect(readCurrent(installRoot)?.version).toBe("9.9.2");
+    expect((await meta())?.epoch).toBe(epoch);
   });
 
   it("a store that fails its check: nothing is stopped or switched", async () => {

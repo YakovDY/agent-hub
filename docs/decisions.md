@@ -3,6 +3,13 @@
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
 
+## 2026-12-23: FB-112, nothing is stopped that could not be started again
+
+- **`ServiceManager.startProblem()`** is asked in the `prepare` step of an update and a rollback, and by `agent-hub restart`, before the core is stopped. It says no only when certain: the WSL distro has no Windows folder, or PowerShell (tried twice) and `schtasks.exe` both cannot be executed; the task or unit is not registered; `systemctl --user` refuses. A time limit, an exit code of a program that ran, or a task name that may be wrong (no recorded label and no SID) lets the run go on. launchd is never asked. A failed `whoami` alone is not a reason on Windows, unlike in `problem()` at install.
+- **Reason code `service_unavailable`**, result `failed`, the old core untouched. `reason` is a free string in the contract, so an older page shows it as an unknown reason with its name.
+- **Automatic installs:** the cause is the computer, not the version, so this failure does not block the version. The same process tries again after 6 hours at the earliest (in practice after the next daily check); a restarted core may try once at once. Nothing is stopped by a try, so a repeated one costs only its log lines.
+- **Not covered:** interop that works while the core runs and is lost once it is stopped. The update run inherits the core's `WSL_INTEROP`; why the distro lost Windows in the user's case is not known.
+
 ## 2026-12-23 — FB-111: a hub `allow` on the hook carries no `updatedInput`
 
 - **Decision:** `hookDecisionBody` (`provider-claude/src/control/approval-responder.ts`) writes `updatedInput` only when the routed request is `edited` (a question with the user's answers); a plain permission `allow` is `{behavior: "allow"}` plus the chosen suggestion as `updatedPermissions`. The host and route channels are unchanged.

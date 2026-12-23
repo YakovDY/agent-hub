@@ -32,6 +32,10 @@ export function outcomeText(outcome: RunOutcome): string {
   if (outcome.status === "rolled_back") {
     return `Version ${to} did not work (${outcome.reason}); agent-hub ${from} runs again.${settingsNote(outcome.result)}`;
   }
+  if (outcome.reason === "service_unavailable") {
+    const not = kind === "rollback" ? `Going back to ${to}` : `The update to ${to}`;
+    return `${not} was not done (service_unavailable): this computer could not start agent-hub again after stopping it, so agent-hub ${from} was not stopped and keeps running. agent-hub doctor says what is wrong (in WSL: run wsl --shutdown in PowerShell, open the distro again and run agent-hub restart); then try again. The details are in logs/update-run.log.`;
+  }
   return outcome.reason === "return"
     ? `The update to ${to} failed and agent-hub ${from} did not come back by itself (return). Point current at versions/${from}, restore backup/hub-update-${from}-to-${to}.db if the schema differs, and run agent-hub restart; the log is logs/update-run.log.${settingsNote(outcome.result)}`
     : `The update to ${to} was not done (${outcome.reason}); agent-hub ${from} keeps running.`;
