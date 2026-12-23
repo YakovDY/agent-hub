@@ -11,6 +11,14 @@ Newest first. Each entry: date, decision, reason. Supersede an entry by adding a
 - **The plugin keeps the last mode of 200 sessions** in its storage (`permissionModes`), beyond the plan, so an ended or quiet session still shows its mode after a core restart.
 - **The composer row does not wrap:** below a 520 px wide composer the mode shows as its shield only; the word stays in the tooltip, the accessible name and the sheet.
 
+## 2026-12-23 — FB-109: dates in the chat
+
+- **Full date** ("23 грудня 2026, 14:05:09") over a message's time, in a small tooltip of its own, not a `title`: it has to show on keyboard focus and on a long press too. It is placed when shown, inside the chat's scroll area: above the time, below it at the top edge, never past a side. The long press (500 ms, touch and pen) is on the time alone, so selecting message text is as before; a move over 10 px or the browser taking the pointer for a scroll cancels it, and the tooltip goes with the user's next tap, wheel or key, or after 4 s (not with the chat's own scrolling). On a coarse pointer the time cannot be selected and its target grows upwards, with the same line height.
+- **One tab stop for the times of a list**, on the newest one; after keyboard focus the arrows, Home and End move between them (a mouse click leaves the arrows to scrolling). A stop per message would make a long chat slow to pass by keyboard.
+- **Day dividers** come from one pure function over all loaded visible items (`web/src/state/conversation-days.ts`), so a day has one divider however many pages it spans. Only a later day than any before opens one. An "Actions" group is not split and counts for the day of its first item with a time; a day that starts inside a group gets its divider before the next part of the flow. A message that opens a day is located at its divider, for jumps and previous / next.
+- **The day** is the device's local one. A page left open changes its labels at the next local midnight (the timer looks at least every 10 minutes) and when it becomes visible, focused or shown again.
+- The words are the history list's "Сьогодні" and "Вчора".
+
 ## 2026-12-23 — FB-111: a hub `allow` on the hook carries no `updatedInput`
 
 - **Decision:** `hookDecisionBody` (`provider-claude/src/control/approval-responder.ts`) writes `updatedInput` only when the routed request is `edited` (a question with the user's answers); a plain permission `allow` is `{behavior: "allow"}` plus the chosen suggestion as `updatedPermissions`. The host and route channels are unchanged.
