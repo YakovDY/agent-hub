@@ -232,13 +232,17 @@ describe("reference plugin", { timeout: 30_000 }, () => {
     });
     expect(elsewhere.ok && elsewhere.value.items.map((i) => i.sessionId)).toEqual([sessionId]);
     // What the hub says it sent is marked so, by the hash of its text.
-    const hash = createHash("sha256").update("again").digest("hex");
+    await script("script.line", { session: sessionId, role: "user", text: "typed there" });
+    const hash = createHash("sha256").update("typed there").digest("hex");
     const marked = await call("conversation.page", {
       sessionId,
       limit: 50,
       hub: { messages: { hashes: [hash], ids: [] }, answers: {}, uploads: {} },
     });
-    expect(marked.ok).toBe(true);
+    expect(marked.ok && marked.value.items.at(-1)).toMatchObject({
+      text: "typed there",
+      origin: "hub",
+    });
     const resumed = await call("session.continue", {
       sessionId,
       text: "again",

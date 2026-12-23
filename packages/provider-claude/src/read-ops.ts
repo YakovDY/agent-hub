@@ -6,7 +6,7 @@
  * (or the core's test harness) can call them without a channel. Results are content-bearing and
  * never logged here (AD-18).
  */
-import { toTime } from "@agent-hub/contract";
+import { isAbsoluteAnyOs, toTime } from "@agent-hub/contract";
 import type { OpArgs, OpValue } from "@agent-hub/contract/provider/v2";
 import { ProviderError } from "@agent-hub/contract/provider/v2";
 import type { ProjectModelsService } from "./commands/models.ts";
@@ -119,9 +119,12 @@ export function createReadOps(side: () => ReadSide | null): ReadOps {
       let listing = held?.dirs === key ? held.listing : undefined;
       if (listing === undefined) {
         try {
-          listing = (await listSessionsIn(transcriptReader, dirs)).sort(
-            (a, b) => b.lastModified - a.lastModified || (a.sessionId < b.sessionId ? -1 : 1),
-          );
+          // One transcript with a folder that is no absolute path must not refuse the whole page.
+          listing = (await listSessionsIn(transcriptReader, dirs))
+            .filter((entry) => isAbsoluteAnyOs(entry.cwd))
+            .sort(
+              (a, b) => b.lastModified - a.lastModified || (a.sessionId < b.sessionId ? -1 : 1),
+            );
         } catch {
           onHistory(false);
           throw new ProviderError("internal", "history unavailable");

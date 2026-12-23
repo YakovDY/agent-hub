@@ -92,12 +92,13 @@ describe("owner routing (FB-83, AD-119)", () => {
       "core/src/api/steer-control.ts": 1,
       "core/src/domain/artifacts.ts": 1,
       "core/src/domain/conversation.ts": 2,
-      "core/src/domain/history.ts": 7,
+      "core/src/domain/history.ts": 4,
       // Which provider a session is, and what only the bridged one does.
-      "core/src/main.ts": 14,
+      "core/src/main.ts": 13,
       "core/src/providers/first-party.ts": 3,
-      // Project lists: main and the route pass a machine as the provider for its projects.
-      "core/src/providers/gateway-reads.ts": 2,
+      // Project lists: main and the route pass a machine as the provider for its projects. The
+      // history's first provider: the unprefixed one keeps its place while it is off (FB-94).
+      "core/src/providers/gateway-reads.ts": 4,
       "core/src/providers/runtime/runtime.ts": 1,
       // Inside Claude's own plugin: its own id.
       "provider-claude/src/attention/domain.ts": 3,

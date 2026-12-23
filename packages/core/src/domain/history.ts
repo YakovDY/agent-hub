@@ -8,7 +8,8 @@
  *
  * 1. `folders` are every distinct stored session `cwd` of the project under its root, ignored
  *    ones left out. Its list is cached 30 s per project, a read in flight is shared, and a
- *    failure is not cached and is `history_unavailable`.
+ *    failure (all pages together may take `FIRST_READ_MS`) is not cached and is
+ *    `history_unavailable`.
  * 2. Per request the list is joined with the hub index: live sessions are dropped, except a
  *    removed one (FB-90, `live: true`); `state`, `removed` and `origin` come from the hub
  *    (unknown → `asleep`, `false`, `null`); `lastActivityAt` is the later of the two; items
@@ -48,6 +49,8 @@ const HISTORY_PAGE = 200;
 const LOCATE_PARALLEL = 4;
 /** All pages of one plugin read must end within this. */
 export const PLUGIN_READ_MS = 20_000;
+/** All pages of the first provider's read must end within this (a request waits for them). */
+export const FIRST_READ_MS = 60_000;
 /** A request waits this long for the other providers beyond the first one's list. */
 export const PLUGIN_WAIT_MS = 1500;
 
@@ -144,6 +147,8 @@ export interface ProjectHistoryOptions {
   defaultProvider: string | null;
   /** Overall deadline of one other provider's read (tests inject a short one). */
   pluginReadMs?: number;
+  /** Overall deadline of the first provider's read (tests inject a short one). */
+  firstReadMs?: number;
   /** How long a request waits for the other providers beyond the first list (tests inject one). */
   pluginWaitMs?: number;
 }
@@ -205,6 +210,7 @@ interface SourceView {
 
 /** The first provider's list of one project. */
 interface Cached {
+  provider: string;
   dirsKey: string;
   expiresAt: number;
   merged: Merged[];
@@ -358,8 +364,9 @@ export class ProjectHistory {
 
   /** A provider went away: its kept lists are dropped and its reads in flight are ended. */
   forgetProvider(provider: string): void {
-    // The unprefixed provider's short cache simply runs out.
-    if (provider !== this.options.defaultProvider) this.cache.clear();
+    for (const [projectId, cached] of [...this.cache]) {
+      if (cached.provider === provider) this.cache.delete(projectId);
+    }
     for (const [key, source] of [...this.sources]) {
       if (!key.endsWith(`\u0000${provider}`)) continue;
       if (source.token) source.token.ended = true;
@@ -444,24 +451,16 @@ export class ProjectHistory {
     const token: ReadToken = { ended: false };
     source.token = token;
     const key = `${project.projectId}\u0000${provider}`;
-    let timer: NodeJS.Timeout | undefined;
-    const deadline = new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(() => {
-        token.ended = true;
-        reject(new Error("timeout"));
-      }, this.options.pluginReadMs ?? PLUGIN_READ_MS);
-      timer.unref();
-    });
-    const running: Promise<void> = Promise.race([
+    const running: Promise<void> = within(
+      this.options.pluginReadMs ?? PLUGIN_READ_MS,
+      token,
       this.pages(project, provider, {
         folders: this.dirsOf(project, provider),
         token,
         stopAtCutoff: true,
       }),
-      deadline,
-    ]).then(
+    ).then(
       (merged) => {
-        clearTimeout(timer);
         if (this.sources.get(key) === source && !token.ended) {
           source.merged = merged;
           source.expiresAt =
@@ -470,7 +469,6 @@ export class ProjectHistory {
         }
       },
       (error: unknown) => {
-        clearTimeout(timer);
         token.ended = true;
         if (this.sources.get(key) !== source) return;
         source.failedUntil =
@@ -507,7 +505,7 @@ export class ProjectHistory {
   private async pages(
     project: HistoryProject,
     provider: string,
-    read: { folders: string[]; token?: ReadToken; stopAtCutoff?: boolean },
+    read: { folders: string[]; token: ReadToken; stopAtCutoff?: boolean },
   ): Promise<Merged[]> {
     const { plugins } = this.options;
     const { folders, token } = read;
@@ -517,17 +515,18 @@ export class ProjectHistory {
     let cursor: string | undefined;
     let pages = 0;
     let seen = 0;
+    let truncated = false;
     let newestFirst = true;
     let previous = Number.POSITIVE_INFINITY;
     for (;;) {
-      if (token?.ended) throw new Error("ended");
+      if (token.ended) throw new Error("ended");
       const page = await plugins.list(provider, {
         projectRoot: project.rootPath,
         ...(folders.length > 0 ? { folders } : {}),
         ...(cursor === undefined ? {} : { cursor }),
         limit: HISTORY_PAGE,
       });
-      if (token?.ended) throw new Error("ended");
+      if (token.ended) throw new Error("ended");
       pages += 1;
       seen += page.items.length;
       let last = Number.POSITIVE_INFINITY;
@@ -548,7 +547,10 @@ export class ProjectHistory {
       const next = page.nextCursor;
       if (next === null || next === "" || cursors.has(next) || page.items.length === 0) break;
       cursors.add(next);
-      if (pages >= HISTORY_MAX_PAGES || seen >= HISTORY_MAX_ITEMS) break;
+      if (pages >= HISTORY_MAX_PAGES || seen >= HISTORY_MAX_ITEMS) {
+        truncated = true;
+        break;
+      }
       // Newest first so far, and this page already reaches past `historyDays`: nothing newer follows.
       if (read.stopAtCutoff && newestFirst && last < cutoff) break;
       cursor = next;
@@ -561,6 +563,7 @@ export class ProjectHistory {
       pages,
       listed: seen,
       items: merged.length,
+      ...(truncated ? { truncated } : {}),
     });
     return merged;
   }
@@ -638,10 +641,16 @@ export class ProjectHistory {
     }
     const running = this.inFlight.get(projectId);
     if (running && running.dirsKey === dirsKey) return running.promise;
-    const promise = this.pages(project, provider, { folders }).then(
+    const token: ReadToken = { ended: false };
+    const promise = within(
+      this.options.firstReadMs ?? FIRST_READ_MS,
+      token,
+      this.pages(project, provider, { folders, token }),
+    ).then(
       (merged) => {
         const at = (this.options.clock ?? Date.now)();
         this.cache.set(projectId, {
+          provider,
           dirsKey,
           expiresAt: at + (this.options.cacheMs ?? HISTORY_CACHE_MS),
           merged,
@@ -677,13 +686,13 @@ export class ProjectHistory {
     const items: Array<{ t: number; item: SessionHistoryItem }> = [];
     // With another history provider connected every item names its provider (an absent one is
     // read by the web as the first provider of the list); with the default provider alone the wire is unchanged.
-    const named = this.options.plugins
-      .providers()
-      .some((id) => id !== this.options.defaultProvider);
+    const defaultProvider = this.options.defaultProvider;
+    const named = this.options.plugins.providers().some((id) => id !== defaultProvider);
     const foreign = project.owner != null;
     const under = foreign ? foreignIsUnder : isUnder;
     for (const { entry, provider, state } of merged) {
       const record = this.options.session(entry.sessionId);
+      const shownProvider = provider ?? (named ? defaultProvider : null);
       // Known to the hub under another project: it belongs to that project's history.
       if (record && record.projectId !== project.projectId) continue;
       // FB-90: a live session is listed only when removed (it has no other way back).
@@ -711,11 +720,7 @@ export class ProjectHistory {
           createdAt: entry.createdAt === null ? null : toTime(entry.createdAt),
           origin: record ? record.origin : null,
           gitBranch: entry.gitBranch,
-          ...(provider !== undefined
-            ? { provider }
-            : named && this.options.defaultProvider !== null
-              ? { provider: this.options.defaultProvider }
-              : {}),
+          ...(shownProvider === null ? {} : { provider: shownProvider }),
         },
       });
     }
@@ -726,6 +731,19 @@ export class ProjectHistory {
     );
     return items.map(({ item }) => item);
   }
+}
+
+/** `run`, or a `timeout` failure after `ms`; its page loop then ends too. */
+function within<T>(ms: number, token: ReadToken, run: Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const deadline = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      token.ended = true;
+      reject(new Error("timeout"));
+    }, ms);
+    timer.unref();
+  });
+  return Promise.race([run, deadline]).finally(() => clearTimeout(timer));
 }
 
 /** The path is already in its normal form (a trailing separator aside). */

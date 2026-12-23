@@ -9,6 +9,7 @@ import { ApiError } from "../api/errors.ts";
 import {
   BadConversationCursor,
   ConversationService,
+  type ConversationServiceOptions,
   type GatewayTarget,
   SessionNotFound,
   SubagentNotFound,
@@ -186,6 +187,37 @@ describe("ConversationService on the gateway", () => {
         throw new HistoryUnavailable();
       }).locateListed("ref:h1"),
     ).rejects.toBeInstanceOf(TranscriptUnavailable);
+  });
+
+  it("FB-94: reads once more when the hub sent or answered something while the provider read", async () => {
+    type Records = NonNullable<ReturnType<NonNullable<ConversationServiceOptions["hubRecords"]>>>;
+    const records = (hashes: string[], answers: Records["answers"] = {}): Records => ({
+      messages: { hashes, ids: [] },
+      answers,
+      uploads: {},
+    });
+    const run = async (states: Records[]) => {
+      const fake = plugin([item("i0", 0)]);
+      let n = 0;
+      const svc = new ConversationService({
+        defaultProvider: () => "claude",
+        gateway: fake.gateway as never,
+        session: (() => record()) as never,
+        project: () => ({ projectId: "prj", rootPath: "/p" }),
+        projects: () => [],
+        history: { locate: async () => null } as never,
+        hubRecords: () => states[Math.min(n++, states.length - 1)] as Records,
+      });
+      await svc.pageAfter("s1", "i0", 5);
+      return fake.calls.map((call) => call.args.hub);
+    };
+    const [one, two] = [records(["a"]), records(["a", "b"])];
+    expect(await run([one, two])).toEqual([one, two]);
+    const answered = records(["a"], { toolu: "hub" });
+    expect(await run([one, answered])).toEqual([one, answered]);
+    // Nothing new, or a send that failed meanwhile: one read.
+    expect(await run([one, one])).toEqual([one]);
+    expect(await run([two, one])).toEqual([two]);
   });
 
   it("maps plugin failures to the domain's errors", async () => {

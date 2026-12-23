@@ -6,10 +6,16 @@
  * (`?provider=`, P14) that is unknown or not connected;
  * a provider that lacks the capability is the gateway's 422 `unsupported`.
  */
-import { ErrorCodes, type ProjectModels, type SessionCommands } from "@agent-hub/contract";
+import {
+  ErrorCodes,
+  type ProjectModels,
+  type ProviderInfo,
+  type SessionCommands,
+} from "@agent-hub/contract";
 import type { OpArgs, OpName, OpValue } from "@agent-hub/contract/provider/v2";
 import { ApiError } from "../api/errors.ts";
 import type { ProjectModelsPort, SessionCommandsPort } from "../api/steer-ports.ts";
+import type { HistoryPlugins } from "../domain/history.ts";
 import type { GatewayTarget } from "./gateway.ts";
 
 /** The part of `ProviderGateway` and the runtime these ports use. */
@@ -69,6 +75,44 @@ export function gatewayModelsPort(options: GatewayReadsOptions): ProjectModelsPo
         ...(options?.sessionId === undefined ? {} : { sessionId: options.sessionId }),
       });
     },
+  };
+}
+
+/** The history reads (`ProjectHistory`) of the connected plugins that declare `history`. */
+export function gatewayHistory(options: {
+  gateway: ReadGateway;
+  runtime: {
+    info(): readonly ProviderInfo[];
+    unprefixedProvider(): string | null;
+    coreSessionId(provider: string, ownId: string): string;
+    ownSessionId(provider: string, coreId: string): string | null;
+  };
+}): HistoryPlugins {
+  const { gateway, runtime } = options;
+  const declared = () => runtime.info().filter((info) => info.capabilities.history === true);
+  return {
+    // The one a request waits for: the first of this computer that is on. The unprefixed one
+    // keeps the place while it is off, so that its failure says the history cannot be read.
+    first() {
+      const unprefixed = runtime.unprefixedProvider();
+      const found = declared().find(
+        (info) => info.machine === undefined && (info.state === "on" || info.id === unprefixed),
+      );
+      return found?.id ?? null;
+    },
+    // FB-83: a local project is read from this computer's providers, a machine's from it alone.
+    providers: (owner) =>
+      declared()
+        .filter(
+          (info) =>
+            info.state === "on" &&
+            (owner === undefined ||
+              (owner === null ? info.machine === undefined : info.id === owner)),
+        )
+        .map((info) => info.id),
+    list: (provider, args) => gateway.call({ provider }, "history.list", args),
+    coreId: (provider, ownId) => runtime.coreSessionId(provider, ownId),
+    ownId: (provider, coreId) => runtime.ownSessionId(provider, coreId),
   };
 }
 

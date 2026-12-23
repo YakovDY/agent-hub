@@ -213,6 +213,17 @@ describe("read ops: conversation and history", () => {
             gitBranch: null,
             cwd: "/p",
           },
+          // Broken metadata: left out, or the hub would refuse the whole page.
+          {
+            sessionId: "relative",
+            title: null,
+            customTitle: null,
+            summary: null,
+            lastModified: 9500,
+            createdAt: null,
+            gitBranch: null,
+            cwd: "p/sub",
+          },
         ],
       },
       heldTitle: (id) => (id === "c" ? "Held" : null),

@@ -165,7 +165,6 @@ export function getAttention(db: Db, id: string): AttentionRow | null {
   return raw ? fromRaw(raw) : null;
 }
 
-/** The row of one tool call of a session (unique while `tool_use_id` is set). */
 /** FB-94: the session's requests that were answered, by the tool use they asked about. */
 export function answeredToolUses(
   db: Db,
@@ -183,6 +182,7 @@ export function answeredToolUses(
   }>;
 }
 
+/** The row of one tool call of a session (unique while `tool_use_id` is set). */
 export function getAttentionByToolUse(
   db: Db,
   sessionId: string,

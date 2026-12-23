@@ -89,7 +89,11 @@ import {
   isBridged,
 } from "./providers/first-party.ts";
 import { ProviderGateway } from "./providers/gateway.ts";
-import { gatewayCommandsPort, gatewayModelsPort } from "./providers/gateway-reads.ts";
+import {
+  gatewayCommandsPort,
+  gatewayHistory,
+  gatewayModelsPort,
+} from "./providers/gateway-reads.ts";
 import { LaunchService } from "./providers/launch.ts";
 import { PluginEvents } from "./providers/plugin-events.ts";
 import { declaredProviders, idHolders, mayBeUnprefixed } from "./providers/runtime/resolve.ts";
@@ -1116,8 +1120,6 @@ async function boot(): Promise<Running> {
 
   // Project history: every provider that declares it is asked with `history.list`, on request
   // only (never at start or on a timer).
-  const historyProviders = () =>
-    runtime.info().filter((info) => info.capabilities.history === true);
   const history = new ProjectHistory({
     defaultProvider: runtime.unprefixedProvider(),
     project: (projectId) => {
@@ -1127,29 +1129,7 @@ async function boot(): Promise<Running> {
     knownCwds: (projectId, provider) => projectSessionCwds(db, projectId, provider),
     session: (sessionId) => roster.entry(sessionId)?.record,
     historyMs,
-    plugins: {
-      // The one a request waits for: the first of this computer that is on. The unprefixed one
-      // keeps the place while it is off, so that its failure says the history cannot be read.
-      first: () =>
-        historyProviders().find(
-          (info) =>
-            info.machine === undefined &&
-            (info.state === "on" || info.id === runtime.unprefixedProvider()),
-        )?.id ?? null,
-      // FB-83: a local project is read from this computer's providers, a machine's from it alone.
-      providers: (owner) =>
-        historyProviders()
-          .filter(
-            (info) =>
-              info.state === "on" &&
-              (owner === undefined ||
-                (owner === null ? info.machine === undefined : info.id === owner)),
-          )
-          .map((info) => info.id),
-      list: (provider, args) => gateway.call({ provider }, "history.list", args),
-      coreId: (provider, ownId) => runtime.coreSessionId(provider, ownId),
-      ownId: (provider, coreId) => runtime.ownSessionId(provider, coreId),
-    },
+    plugins: gatewayHistory({ gateway, runtime }),
     log,
   });
 

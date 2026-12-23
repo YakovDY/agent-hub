@@ -6,7 +6,12 @@ import { ErrorCodes, type ProjectModels, type SessionCommands } from "@agent-hub
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../api/errors.ts";
 import type { GatewayTarget } from "./gateway.ts";
-import { gatewayCommandsPort, gatewayModelsPort, type ReadGateway } from "./gateway-reads.ts";
+import {
+  gatewayCommandsPort,
+  gatewayHistory,
+  gatewayModelsPort,
+  type ReadGateway,
+} from "./gateway-reads.ts";
 
 const COMMANDS: SessionCommands = {
   source: "listing",
@@ -26,6 +31,50 @@ function fake(failWith?: ApiError) {
   };
   return { gateway, calls };
 }
+
+describe("gateway-backed history (FB-94)", () => {
+  type Row = { id: string; state?: string; history?: boolean; machine?: true };
+  const history = (rows: Row[], unprefixed: string | null = "main") =>
+    gatewayHistory({
+      gateway: fake().gateway,
+      runtime: {
+        info: () =>
+          rows.map(({ id, state = "on", history = true, machine }) => ({
+            id,
+            state,
+            capabilities: { history },
+            ...(machine ? { machine: { label: id } } : {}),
+          })) as never,
+        unprefixedProvider: () => unprefixed,
+        coreSessionId: (_provider, id) => id,
+        ownSessionId: (_provider, id) => id,
+      },
+    });
+
+  it("waits for the first of this computer in order that is on and declares history", () => {
+    const other: Row = { id: "other" };
+    expect(history([other, { id: "main" }]).first()).toBe("other");
+    expect(history([{ id: "pc", machine: true }, { id: "main" }, other]).first()).toBe("main");
+    expect(history([{ id: "mute", history: false }, other]).first()).toBe("other");
+    expect(history([{ id: "down", state: "off" }, other]).first()).toBe("other");
+  });
+
+  it("the unprefixed one keeps its place while it is off; a hub without it goes on normally", () => {
+    const off = history([{ id: "main", state: "off" }, { id: "other" }]);
+    expect(off.first()).toBe("main");
+    expect(off.providers(null)).toEqual(["other"]);
+    expect(history([{ id: "other" }], null).first()).toBe("other");
+    expect(history([{ id: "other" }]).first()).toBe("other");
+    expect(history([], null).first()).toBeNull();
+  });
+
+  it("asks a machine for its own projects only", () => {
+    const all = history([{ id: "main" }, { id: "pc", machine: true }, { id: "tv", machine: true }]);
+    expect(all.providers(null)).toEqual(["main"]);
+    expect(all.providers("pc")).toEqual(["pc"]);
+    expect(all.providers()).toEqual(["main", "pc", "tv"]);
+  });
+});
 
 describe("gateway-backed listing ports", () => {
   it("reads a session's commands through its own provider", async () => {

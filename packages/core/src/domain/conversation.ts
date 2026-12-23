@@ -190,6 +190,20 @@ function sessionInfo(
   return { projectId: located.projectId, title: located.title ?? held ?? null };
 }
 
+/** Whether `later` marks something `before` did not: a new message, answer or file. */
+function gained(before: HubRecords, later: HubRecords): boolean {
+  const more = (known: readonly string[], now: readonly string[]) => {
+    const seen = new Set(known);
+    return now.some((one) => !seen.has(one));
+  };
+  return (
+    more(before.messages.hashes, later.messages.hashes) ||
+    more(before.messages.ids, later.messages.ids) ||
+    more(Object.keys(before.answers), Object.keys(later.answers)) ||
+    more(Object.keys(before.uploads), Object.keys(later.uploads))
+  );
+}
+
 export class ConversationService {
   private readonly options: ConversationServiceOptions;
 
@@ -262,13 +276,6 @@ export class ConversationService {
     return { at: { projectRoot: project.rootPath, cwd: located.dir } };
   }
 
-  /** `at` and the hub's records; a machine's session takes neither. */
-  private context(located: LocatedSession): { at?: SessionPlace; hub?: HubRecords } {
-    const place = this.placeOf(located);
-    const hub = place.at ? this.options.hubRecords?.(located.sessionId) : undefined;
-    return { ...place, ...(hub === undefined ? {} : { hub }) };
-  }
-
   /**
    * FB-49 P14: whether a plugin's history lists `sessionId` in a registered, not ignored place
    * (no conversation capability needed). Throws `SessionNotFound` or `TranscriptUnavailable`.
@@ -324,6 +331,31 @@ export class ConversationService {
     }
   }
 
+  /**
+   * A read whose items the provider marks by the hub's records. They are taken before the provider
+   * reads: when a message was sent or a question answered meanwhile, the transcript may hold it
+   * already and the records sent did not, so the read is done once more with the new ones.
+   */
+  private async marked<O extends "conversation.page" | "conversation.outline">(
+    located: LocatedSession,
+    op: O,
+    args: Omit<OpArgs<O>, "at" | "hub">,
+  ): Promise<OpValue<O>> {
+    const { sessionId } = located;
+    const place = this.placeOf(located);
+    const hub = place.at ? this.options.hubRecords?.(sessionId) : undefined;
+    const ask = (records: HubRecords | undefined) =>
+      this.call(sessionId, op, {
+        ...args,
+        ...place,
+        ...(records === undefined ? {} : { hub: records }),
+      } as OpArgs<O>);
+    const value = await ask(hub);
+    if (hub === undefined) return value;
+    const later = this.options.hubRecords?.(sessionId);
+    return later !== undefined && gained(hub, later) ? ask(later) : value;
+  }
+
   /** One page of the session's conversation, with the hub's setting records merged in. */
   async page(sessionId: string, request: PageRequest): Promise<ConversationPage> {
     const located = await this.locate(sessionId);
@@ -332,11 +364,10 @@ export class ConversationService {
       CONVERSATION_PAGE_LIMIT.max,
       Math.max(CONVERSATION_PAGE_LIMIT.min, request.limit),
     );
-    const page = await this.call(sessionId, "conversation.page", {
+    const page = await this.marked(located, "conversation.page", {
       sessionId,
       ...(cursor === null ? {} : { before: cursor.inner }),
       limit,
-      ...this.context(located),
     });
     // The window of setting records this page owns: from its first timed item (unbounded when
     // nothing is older) up to where the newer page began (unbounded for the newest page).
@@ -389,11 +420,10 @@ export class ConversationService {
     after: string | null,
     limit: number,
   ): Promise<OpValue<"conversation.page">> {
-    return this.call(located.sessionId, "conversation.page", {
+    return this.marked(located, "conversation.page", {
       sessionId: located.sessionId,
       ...(after === null ? {} : { after }),
       limit: Math.min(CONVERSATION_PAGE_LIMIT.max, Math.max(CONVERSATION_PAGE_LIMIT.min, limit)),
-      ...this.context(located),
     });
   }
 
@@ -419,10 +449,9 @@ export class ConversationService {
   /** The outline (or the matches of `query`) over the whole transcript; nothing is kept. */
   async outline(sessionId: string, query: string | null): Promise<ConversationOutline> {
     const located = await this.locate(sessionId);
-    const outline = await this.call(sessionId, "conversation.outline", {
+    const outline = await this.marked(located, "conversation.outline", {
       sessionId,
       ...(query === null ? {} : { q: query }),
-      ...this.context(located),
     });
     // Setting records are no outline entries (neither user nor assistant text): nothing to merge.
     return { ...outline, sessionId };

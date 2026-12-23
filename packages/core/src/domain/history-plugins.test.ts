@@ -58,7 +58,15 @@ interface Rig {
   page(): Promise<{ ids: string[]; incomplete?: string[]; loading?: string[] }>;
 }
 
-function setup(options: { readMs?: number; waitMs?: number; unprefixed?: string[] } = {}): Rig {
+function setup(
+  options: {
+    readMs?: number;
+    waitMs?: number;
+    unprefixed?: string[];
+    first?: string;
+    firstReadMs?: number;
+  } = {},
+): Rig {
   const reader = new FakeTranscriptReader();
   const pages = new Map<string, (args: OpArgs<"history.list">) => Promise<Listed>>();
   const connected = ["ref"];
@@ -68,7 +76,7 @@ function setup(options: { readMs?: number; waitMs?: number; unprefixed?: string[
   const unprefixed = new Set(options.unprefixed ?? []);
   const claude = claudeHistory(reader);
   const plugins: HistoryPlugins = {
-    first: () => "claude",
+    first: () => options.first ?? "claude",
     providers: () => ["claude", ...connected],
     list: (provider, args) => {
       if (provider === "claude") return claude.list(provider, args);
@@ -98,6 +106,7 @@ function setup(options: { readMs?: number; waitMs?: number; unprefixed?: string[
     plugins,
     pluginWaitMs: options.waitMs ?? 20,
     ...(options.readMs === undefined ? {} : { pluginReadMs: options.readMs }),
+    ...(options.firstReadMs === undefined ? {} : { firstReadMs: options.firstReadMs }),
   });
   const rig: Rig = {
     history,
@@ -191,6 +200,7 @@ describe("history of other providers (FB-49 P14)", () => {
     });
     await r.ids();
     expect(r.calls.length).toBe(HISTORY_MAX_ITEMS / 200);
+    expect(r.logs.join("\n")).toContain('"truncated":true');
   });
 
   it("stops early once a newest-first page reaches back past historyDays", async () => {
@@ -338,6 +348,35 @@ describe("history of other providers (FB-49 P14)", () => {
     r.clock.now += HOUR_PAST_CACHE;
     await r.ids();
     expect(r.calls.length).toBe(3);
+  });
+
+  it("FB-94: the first provider's whole read has one deadline, then the others still show", async () => {
+    r = setup({ first: "ref", firstReadMs: 60 });
+    r.reader.set(ROOT, [claudeEntry("c1", 2000)]);
+    let calls = 0;
+    r.pages.set("ref", async () => {
+      calls += 1;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      return { items: [row(`s${calls}`, calls * 1000)], nextCursor: `c${calls}` };
+    });
+    expect(await r.page()).toEqual({ ids: ["c1"], incomplete: ["ref"] });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const after = calls;
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(calls).toBe(after);
+    expect(r.logs.join("\n")).toContain("timeout");
+  });
+
+  it("FB-94: a provider that goes away drops its own first list, and no other's", async () => {
+    r = setup({ first: "ref" });
+    r.pages.set("ref", once([row("p1", 1000)]));
+    await r.ids();
+    r.history.forgetProvider("claude");
+    await r.ids();
+    expect(r.calls.length).toBe(1);
+    r.history.forgetProvider("ref");
+    await r.ids();
+    expect(r.calls.length).toBe(2);
   });
 
   it("shares one read between concurrent requests", async () => {
