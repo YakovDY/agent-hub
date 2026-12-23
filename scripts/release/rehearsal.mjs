@@ -434,6 +434,8 @@ function setFeed(box, version) {
 
 async function checkAndOffer(box, version) {
   setFeed(box, version);
+  // For up to 2 s after a run the core still says `installing`, and a check is then passed over.
+  await until("the last run is over", 30_000, () => box.updates()?.state !== "installing");
   const checked = box.drive("command updates.check '{}'");
   assert(
     checked.status === 200,
