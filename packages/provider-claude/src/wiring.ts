@@ -5,7 +5,8 @@
  * - `prepare` — takes the exclusive resource: the hook token, then the hook port (the second
  *   single-instance lock, AD-1); the ingress applies hooks from this moment. A bound port is
  *   `lock_held`. It then builds the attention domain, the host links, the Swttch registry, the
- *   poller, the probe and the rest, and builds its session store from the core's seed.
+ *   poller, the probe and the rest, builds its session store from the core's seed and, when all
+ *   of it stands, writes `hook.url`; it answers with the bound port.
  * - `reconcile` — the registry rescan, the agents poll, the process probe and the host link
  *   step (`ClaudeReconcileSteps`); the core settles subagents, attention and waits after it.
  * - `start` — the schedulers (registry, poller, probe, watchdog, host watcher, titles).
@@ -16,7 +17,7 @@
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { EventTypes, toTime } from "@agent-hub/contract";
+import type { AdminCensus } from "@agent-hub/contract";
 import { CLAUDE_PROVIDER } from "@agent-hub/contract/provider";
 import {
   type EventData,
@@ -25,12 +26,12 @@ import {
   ProviderError,
   type StoredOwnSession,
 } from "@agent-hub/contract/provider/v2";
-import { buildCensus } from "@agent-hub/core/internal/api/census";
 import type { ClaudeCoreDeps, ClaudeWiring } from "@agent-hub/core/internal/providers/first-party";
 import { getMeta, setMeta } from "@agent-hub/core/internal/store/db";
 import { getProject, listProjects, localRoot } from "@agent-hub/core/internal/store/projects";
 import { stampOf, systemClock } from "@agent-hub/platform/clock";
 import { ipc } from "@agent-hub/platform/ipc";
+import type { Logger } from "@agent-hub/platform/log";
 import {
   type ContextFrame,
   HOST_PROTOCOL_VERSION,
@@ -39,6 +40,7 @@ import {
 import type { ClaudeAccount } from "./account.ts";
 import { AgentsPoller, runAgentsJson } from "./agents-poller/poller.ts";
 import { AttentionDomain } from "./attention/domain.ts";
+import { buildCensus } from "./census.ts";
 import { createSdkListing, ListingSessions, withoutListingRows } from "./commands/listing.ts";
 import { ProjectModelsService } from "./commands/models.ts";
 import { SessionCommandsService } from "./commands/service.ts";
@@ -50,6 +52,7 @@ import { TakeOver } from "./control/take-over.ts";
 import type { ControlSide } from "./control-ops.ts";
 import { ClaudeConversation } from "./conversation.ts";
 import { defaultTranscriptRoot } from "./conversation-watch.ts";
+import { dataPaths, writeHookUrl } from "./data-dir.ts";
 import type { HookGapWatch } from "./hook-gap.ts";
 import { HookCensus } from "./hook-ingress/census.ts";
 import {
@@ -97,6 +100,10 @@ import { locateTranscript } from "./transcript/stitch.ts";
 import { TitleRefresher } from "./transcript/titles.ts";
 import { subagentKey, WatchdogDomain } from "./watchdog/domain.ts";
 
+/** The plugin's storage keys of what Swttch told (FB-94; `meta` holds them too). */
+const SWTTCH_PIN_KEY = "swttchHolderPin";
+const SWTTCH_CAPABILITIES_KEY = "swttchCapabilities";
+
 /** The reconcile step budget when the core passes none (never in practice). */
 const DEFAULT_RECONCILE_BUDGET_MS = 5000;
 
@@ -112,7 +119,9 @@ export class ClaudePrepareError extends Error {
 
 /** The phases the plugin's ops call; built once per connect, nothing is bound until `prepare`. */
 export interface ClaudePhases {
-  prepare(options: ClaudeOptions): Promise<void>;
+  prepare(options: ClaudeOptions): Promise<{ hookPort: number }>;
+  /** Op `census`: what doctor's drift checks read; null until `prepare` has built the parts. */
+  census(): Promise<AdminCensus> | null;
   /** The registered projects changed: the sessions of a project that is gone leave the store. */
   projectsSet(registered: readonly string[]): void;
   /** `sessions.resend` (P4b-3): sends these sessions whole again; a no-op before `prepare`. */
@@ -157,8 +166,27 @@ function errorCode(error: unknown): string {
   return String((error as NodeJS.ErrnoException | null)?.code ?? "unknown");
 }
 
+/** What `welcome` said of the hub's computer (FB-94). */
+export interface ClaudeHost {
+  dataDir: string;
+  uploadsDir: string;
+  dev: boolean;
+}
+
 /** What the hook path tells the plugin's event side (FB-49 P5): both go out as v2 events. */
 export interface ClaudePluginEvents {
+  /** The plugin's lines in the hub's log (`log` events). */
+  log: Logger;
+  /** From `welcome`; null when it gave no folder. */
+  host(): ClaudeHost | null;
+  /** `health.changed`. */
+  health(data: EventData<"health.changed">): void;
+  /** `commands.changed`. */
+  commandsChanged(sessionId: string, fetchedAt: number): void;
+  /** `load.sample`: a poll's CPU, an admitted hook. */
+  loadSample(data: EventData<"load.sample">): void;
+  /** The roots of this computer's registered projects, in the core's order. */
+  projectRoots(): readonly string[];
   /** The batch of one signal goes to the core as a `session.batch` event (P4b-2b). */
   sessionBatch(batch: EventData<"session.batch">): void;
   /** The plugin's own storage (`welcome.storage`, `storage.put`/`storage.delete`): hosts and the census. */
@@ -190,10 +218,9 @@ export interface ClaudePluginEvents {
 }
 
 export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEvents): ClaudePhases {
+  const { log } = events;
   const {
     config,
-    paths,
-    log,
     db,
     bus,
     epoch,
@@ -220,10 +247,22 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
     titles: TitleRefresher;
     sources: { start(): void; stop(): void };
     wiring: ClaudeWiring;
+    census: () => Promise<AdminCensus>;
     readSide: ReadSide;
     controlSide: ControlSide;
     attention: AttentionDomain;
   }
+
+  /**
+   * What Swttch told, as JSON text, or null. The hub's `meta` first: both places are written, but
+   * a release before FB-94 writes `meta` alone, so after a rollback the storage's copy is the older.
+   */
+  const swttchTold = (metaKey: string, key: string): string | null => {
+    const inMeta = getMeta(db, metaKey);
+    if (inMeta) return inMeta;
+    const value = events.storage.get(key);
+    return value === undefined ? null : JSON.stringify(value);
+  };
 
   /** Stops the sources and gives every held hook 204, once (`core.stop` and the `stop` op both call). */
   const stopSources = (): void => {
@@ -240,7 +279,14 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
   };
 
   /** `options`: the plugin's own settings; `config` holds the core's. */
-  async function prepare(options: ClaudeOptions): Promise<void> {
+  async function prepare(options: ClaudeOptions): Promise<{ hookPort: number }> {
+    const host = events.host();
+    if (host === null) {
+      log.error("provider_prepare_failed", { code: "no_data_dir" });
+      throw new ClaudePrepareError("prepare_failed");
+    }
+    const paths = dataPaths(host.dataDir);
+    const { dev, uploadsDir } = host;
     const claude = new ClaudeSessions({
       roots,
       membership: roster.membership,
@@ -357,6 +403,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
       bus,
       log,
       census: hookCensus,
+      report: (data) => events.health(data),
       onPollSoon: () => poller?.requestSoon(),
       metrics,
       watchdog,
@@ -373,7 +420,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
     const applyHook = (signal: HookSignal): boolean => {
       const admitted = applyAndCommit(sink, signal).some((change) => change.kind === "hookSeen");
       if (admitted) {
-        metrics.hookEvent();
+        events.loadSample({ events: 1 });
         events.conversationNotify(signal.meta.session_id, signal.meta.transcript_path ?? null);
         if (signal.share && signal.event === "PostToolUse") {
           events.artifactShared({
@@ -411,7 +458,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
         maxHeld: options.attentionMaxHeld,
         onHeldClosed: (holdId) => attentionRef?.connectionClosed(holdId),
         log,
-        dev: deps.dev,
+        dev,
         recorder,
       });
     } catch (error) {
@@ -428,7 +475,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
     // Before any hook can arrive: an installed script of an older version cannot reach this core.
     try {
       const replaced = refreshInstalledShims(paths.home);
-      if (replaced.length > 0) log.info("hook_shim_replaced", { files: replaced.join(" ") });
+      if (replaced.length > 0) log.info("hook_shim_replaced", { files: replaced.join(",") });
     } catch (error) {
       log.error("hook_shim_replace_failed", { code: errorCode(error) });
     }
@@ -438,6 +485,8 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
 
     try {
       await buildRest();
+      // Only once the port is bound and everything behind it stands.
+      writeHookUrl(paths.hookUrl, hookAddress);
     } catch (error) {
       // The ingress is bound but the rest could not be built: release the port before failing.
       await closeIngress().catch(() => undefined);
@@ -445,6 +494,9 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
       log.error("provider_prepare_failed", { code: errorCode(error) });
       throw new ClaudePrepareError("prepare_failed");
     }
+    // From here on this plugin's health is the hub's, also before the first signal.
+    events.health({ health: claude.health, quiet: true });
+    return { hookPort };
 
     async function buildRest(): Promise<void> {
       let pairedHostLinks: HostLinks | null = null;
@@ -556,11 +608,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
         listing: listingSessions,
         log,
         projectIdOf: (cwd) => listProjects(db).find((row) => localRoot(row) === cwd)?.id ?? null,
-        onChanged: (sessionId, fetchedAt) =>
-          bus.publish(EventTypes.sessionCommandsChanged, {
-            sessionId,
-            fetchedAt: toTime(fetchedAt),
-          }),
+        onChanged: (sessionId, fetchedAt) => events.commandsChanged(sessionId, fetchedAt),
       });
       commandsRef = sessionCommands;
       const projectModels = new ProjectModelsService({
@@ -576,7 +624,10 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
         dir: swttch.registryDir,
         roots,
         onSignal: (signal) => applyAndCommit(sink, signal),
+        // FB-94: the plugin's storage, and the hub's `meta`, where a release before this one
+        // reads them; both are written while a rollback may need that.
         onCapabilities: (backends) => {
+          events.storage.put(SWTTCH_CAPABILITIES_KEY, { backends });
           try {
             setMeta(db, "swttch_capabilities", JSON.stringify({ backends }));
           } catch (error) {
@@ -584,13 +635,14 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
           }
         },
         onPin: (pin) => {
+          events.storage.put(SWTTCH_PIN_KEY, pin);
           try {
             setMeta(db, "swttch_holder_pin", JSON.stringify(pin));
           } catch (error) {
             log.error("swttch_pin_store_failed", { code: errorCode(error) });
           }
         },
-        initialPin: readHolderPin(getMeta(db, "swttch_holder_pin")),
+        initialPin: readHolderPin(swttchTold("swttch_holder_pin", SWTTCH_PIN_KEY)),
         log,
       });
       attentionPlugin = registry;
@@ -616,7 +668,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
         log,
         config: options,
         paths: { hosts: paths.hosts, hostToken: paths.hostToken, logs: paths.logs },
-        coreDev: deps.dev,
+        coreDev: dev,
         uploads,
         onSignal: hostSignal,
         answers: metrics.answers,
@@ -658,7 +710,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
         minGapMs: options.pollMinGapMs,
         // FB-24: a listing run's own session never becomes a roster row.
         onSignal: (signal) => applyAndCommit(sink, withoutListingRows(signal, listingSessions)),
-        onRun: (cpuMs) => metrics.pollRun(cpuMs),
+        onRun: (cpuMs) => events.loadSample({ cpuMs }),
         log,
       });
       poller = agentsPoller;
@@ -720,7 +772,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
       const unrecognizedCensus = new UnrecognizedCensus();
       const transcriptReader = createSdkTranscriptReader();
       const conversationReader = createSdkConversationReader(undefined, {
-        uploadsRoot: uploads.root,
+        uploadsRoot: uploadsDir,
         onUnrecognized: (type, subtype) => unrecognizedCensus.add(type, subtype),
       });
 
@@ -759,9 +811,25 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
         pollTimeoutMs: options.reconcilePollTimeoutMs,
       });
 
+      const census = () =>
+        buildCensus({
+          hookFields: () => hookCensus.toJSON(),
+          hookFieldSeen: () => hookCensus.seenJSON(),
+          unrecognized: () => unrecognizedCensus.toJSON(),
+          hostProtocol: HOST_PROTOCOL_VERSION,
+          lastRowKeys: () => agentsPoller.lastRowKeys,
+          unknownStatuses: () => claude.unknownStatusCensus,
+          swttchHealth: () => claude.health.swttch,
+          subagentMetaKeys: () => watchdog.metaKeys(),
+          swttchCapabilities: () => swttchTold("swttch_capabilities", SWTTCH_CAPABILITIES_KEY),
+          firstRoot: () => events.projectRoots()[0] ?? null,
+          // The core puts the registered projects' names here: a plugin does not know them.
+          projectNames: () => [],
+          sessionKeys: (dir) => sessionKeys(dir),
+          log,
+        });
+
       const wiring: ClaudeWiring = {
-        hookPort,
-        hookAddress,
         watchdog,
         steer: {
           launcher,
@@ -769,8 +837,6 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
           sender,
           expectInterrupt: (sessionId) => claude.expectInterrupt(sessionId),
         },
-        health: () => claude.health,
-        setRemoteHealth: (remote) => claude.setRemoteHealth(remote),
         sessionsCommitted: (changes) => sessionsCommitted(sink, changes),
         modelName: (sessionId, modelId) => {
           const record = claude.entry(sessionId)?.record;
@@ -778,22 +844,6 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
           const root = roots().find((r) => r.projectId === record.projectId)?.rootPath;
           return projectModelsRef?.displayName(record.cwd, modelId, root) ?? modelId;
         },
-        census: () =>
-          buildCensus({
-            hookFields: () => hookCensus.toJSON(),
-            hookFieldSeen: () => hookCensus.seenJSON(),
-            unrecognized: () => unrecognizedCensus.toJSON(),
-            hostProtocol: HOST_PROTOCOL_VERSION,
-            lastRowKeys: () => agentsPoller.lastRowKeys,
-            unknownStatuses: () => claude.unknownStatusCensus,
-            swttchHealth: () => claude.health.swttch,
-            subagentMetaKeys: () => watchdog.metaKeys(),
-            swttchCapabilities: () => getMeta(db, "swttch_capabilities"),
-            firstRoot: () => listProjects(db).flatMap((row) => localRoot(row) ?? [])[0] ?? null,
-            projectNames: () => listProjects(db).map((row) => row.name),
-            sessionKeys: (dir) => sessionKeys(dir),
-            log,
-          }),
         start: () => start(),
         stop: () => stopSources(),
         closeIngress,
@@ -811,6 +861,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
           },
         },
         wiring,
+        census,
         attention,
         controlSide: {
           sender,
@@ -876,6 +927,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
   return {
     listing: listingSessions,
     prepare,
+    census: () => built?.census() ?? null,
     projectsSet: (registered) => built?.claude.forgetProject(registered),
     resend: (sessionIds) => built?.claude.resend(sessionIds, Date.now()),
     accountSignedIn: () => built?.claude.accountSignedIn(Date.now()),

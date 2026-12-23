@@ -55,6 +55,7 @@ import { ArtifactService } from "../../src/domain/artifacts.ts";
 import type { Clock } from "../../src/domain/clock.ts";
 import { ConversationService } from "../../src/domain/conversation.ts";
 import { ConversationHub, type ConversationHubOptions } from "../../src/domain/conversation-hub.ts";
+import { HealthState } from "../../src/domain/health.ts";
 import { ProjectHistory } from "../../src/domain/history.ts";
 import { hubRecords } from "../../src/domain/hub-records.ts";
 import { Metrics } from "../../src/domain/metrics/index.ts";
@@ -370,6 +371,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
   });
   roster.setSubagentCounter((sessionId) => watchdog.counts(sessionId));
   watchdog.boot();
+  const healthState = new HealthState(bus);
   const sink: RosterSink = {
     roster,
     bus,
@@ -378,6 +380,8 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     watchdog,
     // The batch is committed inside `apply`: the observers follow at once.
     schedule: (run) => run(),
+    // As the core: what the plugin reports of its health is merged and published.
+    report: (data) => healthState.apply(data),
     // As the core: the attention domain sees every signal after the roster and the watchdog.
     afterApply: (signal) => attentionRef?.signal(signal),
   };

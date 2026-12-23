@@ -4,11 +4,13 @@
  * strings never reach `hub.db`, logs, events or the snapshot), outside hooks leaving no trace,
  * the field census and dev record mode.
  */
+
 import { createHash } from "node:crypto";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type EventEnvelope, ProjectsRegisterAccepted, Snapshot } from "@agent-hub/contract";
+import { HealthState } from "@agent-hub/core/internal/domain/health";
 import { createLogger } from "@agent-hub/core/internal/log";
 import type { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -341,7 +343,9 @@ describe("hook ingress through the roster (whitelist end to end)", () => {
       bus: api.bus,
       log: api.log,
       census,
+      report: (data) => health.apply(data),
     };
+    const health = new HealthState(api.bus);
     events = [];
     api.bus.subscribe((event) => events.push(event));
     recordDir = mkdtempSync(join(tmpdir(), "ah-record-"));

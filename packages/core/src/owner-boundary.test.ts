@@ -93,8 +93,9 @@ describe("owner routing (FB-83, AD-119)", () => {
       "core/src/domain/artifacts.ts": 1,
       "core/src/domain/conversation.ts": 2,
       "core/src/domain/history.ts": 4,
-      // Which provider a session is, and what only the bridged one does.
-      "core/src/main.ts": 13,
+      // Which provider a session is, what only the bridged one does, and doctor's census, which
+      // is asked of the unprefixed one (FB-94; this computer's only).
+      "core/src/main.ts": 14,
       "core/src/providers/first-party.ts": 3,
       // Project lists: main and the route pass a machine as the provider for its projects. The
       // history's first provider: the unprefixed one keeps its place while it is off (FB-94).

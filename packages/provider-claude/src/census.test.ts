@@ -1,6 +1,6 @@
 import { AdminCensus } from "@agent-hub/contract";
+import { createLogger } from "@agent-hub/core/internal/log";
 import { describe, expect, it } from "vitest";
-import { createLogger } from "../log.ts";
 import { buildCensus, type CensusDeps, censusBackends } from "./census.ts";
 
 function deps(overrides: Partial<CensusDeps> = {}): { deps: CensusDeps; logLines: string[] } {

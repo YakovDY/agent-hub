@@ -5,6 +5,8 @@ The Claude Code plugin. It finds Claude Code sessions, reads conversations, and 
 | Where                                    | What                                                                                                                                |
 | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `src/plugin.ts`                          | the plugin: manifest, operations, events                                                                                            |
+| `src/data-dir.ts`, `src/log.ts`          | the plugin's files in `welcome.dataDir` (the hub's home), `hook.url` among them; its log lines, sent as `log` events                |
+| `src/census.ts`                          | what `agent-hub doctor` reads of the plugin's signals (op `census`)                                                                 |
 | `src/hook-ingress/`                      | receives what Claude Code's hooks report                                                                                            |
 | `src/agents-poller/`                     | asks Claude Code for its running sessions                                                                                           |
 | `src/conversation.ts`, `src/transcript/` | reads conversations and the history list; marks them by what the hub sends with the read (`hub`)                                    |

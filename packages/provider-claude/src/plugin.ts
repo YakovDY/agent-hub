@@ -17,7 +17,7 @@
  * private store, boots from the core's `sessions.seed` notes and follows `projects.set`.
  */
 
-import type { UsageSnapshot } from "@agent-hub/contract";
+import { toTime, type UsageSnapshot } from "@agent-hub/contract";
 import {
   defineProvider,
   type EventData,
@@ -36,6 +36,7 @@ import { createControlOps } from "./control-ops.ts";
 import { ConversationWatcher } from "./conversation-watch.ts";
 import { folderTrustOf } from "./folder-trust.ts";
 import { createHookGapNotice } from "./hook-gap.ts";
+import { eventLogger } from "./log.ts";
 import {
   type ClaudeOptions,
   ClaudeOptionsError,
@@ -47,7 +48,7 @@ import { MapStorage } from "./storage.ts";
 import { CLAUDE_TEXTS } from "./texts.ts";
 import { ClaudeUsage } from "./usage/service.ts";
 import { createSdkSignedOutCheck, createSdkUsage } from "./usage/source.ts";
-import { ClaudePrepareError, createClaudePhases } from "./wiring.ts";
+import { type ClaudeHost, ClaudePrepareError, createClaudePhases } from "./wiring.ts";
 
 export const PACKAGE_VERSION = "0.1.0";
 
@@ -97,9 +98,13 @@ function isDeps(value: unknown): value is ClaudeCoreDeps {
 export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
   // Events leave through the channel's `ctx.emit`, known once the first op or note arrives.
   let context: ProviderContext | null = null;
+  const log = eventLogger((data) => context?.emit("log", data));
+  // From `welcome` and `projects.set`.
+  let host: ClaudeHost | null = null;
+  let projectRoots: string[] = [];
   const watcher = new ConversationWatcher({
     emit: (sessionId) => context?.emit("conversation.changed", { sessionId }),
-    log: deps.log,
+    log,
   });
   // `sessions.seed` chunks arrive before `prepare` (the runtime sends them right after `welcome`).
   const seed: StoredOwnSession[] = [];
@@ -116,7 +121,7 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
     // accepts them, and a context change is no fact of the session's state.
     onChange: (sessionId, value) => context?.emit("session.upsert", { sessionId, context: value }),
     persistWindows: (value) => context?.emit("storage.put", { key: "contextWindows", value }),
-    log: deps.log,
+    log,
   });
   let emitNotice: ((data: EventData<"notice">) => void) | null = null;
   // `no-hooks`: set while a session has turned busy with no hook (hook-gap.ts). A change before
@@ -125,7 +130,22 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
   const hookGap = hookNotice.watch;
   // FB-95: the sign-in state (memory only); a no-turn run reads it, sessions tell how turns end.
   let account: ClaudeAccount | null = null;
+  // `poll_failing` mirrors `health.agentsPoll`; the v1 banner keeps reading the health field.
+  let pollFailing = false;
   const phases = createClaudePhases(deps, {
+    log,
+    host: () => host,
+    health: (data) => {
+      context?.emit("health.changed", data);
+      const failing = data.health.agentsPoll === "failing";
+      if (failing === pollFailing) return;
+      pollFailing = failing;
+      emitNotice?.({ code: "poll_failing", tone: "error", active: failing });
+    },
+    commandsChanged: (sessionId, fetchedAt) =>
+      context?.emit("commands.changed", { sessionId, fetchedAt: toTime(fetchedAt) }),
+    loadSample: (data) => context?.emit("load.sample", data),
+    projectRoots: () => projectRoots,
     hookGap,
     account: {
       turnFailed: (alert) => account?.turnFailed(alert),
@@ -150,39 +170,36 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
   // `welcome.options`, parsed by `prepare`.
   let given: Record<string, unknown> = {};
   let options: ClaudeOptions | null = null;
-  const noTurn = {
+  // The folder of the no-turn runs is known from `welcome`, so it is read per run.
+  const noTurn = () => ({
     claudeBin: () => claudeExe(options?.claudeBin ?? defaultClaudeBin()),
-    cwd: deps.paths.home,
+    get cwd() {
+      return host?.dataDir ?? "";
+    },
     listing: phases.listing,
-  };
+  });
   account = new ClaudeAccount({
-    check: createSdkSignedOutCheck(noTurn),
+    check: createSdkSignedOutCheck(noTurn()),
     onSignedIn: () => phases.accountSignedIn(),
   });
   usage = new ClaudeUsage({
-    read: createSdkUsage({ ...noTurn, onAccount: (signedOut) => account?.report(signedOut) }),
+    read: createSdkUsage(
+      Object.assign(noTurn(), {
+        onAccount: (signedOut: boolean | null) => account?.report(signedOut),
+      }),
+    ),
     emit: (snapshot) => context?.emit("usage.updated", snapshot),
     persist: (raw) =>
       raw === null
         ? context?.emit("storage.delete", { key: "usage" })
         : context?.emit("storage.put", { key: "usage", value: raw }),
-    log: deps.log,
+    log,
   });
   let restored: UsageSnapshot | null = null;
   const read = createReadOps(() => phases.readSide());
   const control = createControlOps(() => phases.controlSide(), {
     account,
     folderTrust: (root) => folderTrustOf(root),
-  });
-  let pollFailing: boolean | null = null;
-  // `poll_failing` mirrors `health.agentsPoll`; the v1 banner keeps reading the health field.
-  deps.bus.subscribe((event) => {
-    if (event.type !== "health.updated") return;
-    const health = (event.data as { health?: { agentsPoll?: string } }).health;
-    const failing = health?.agentsPoll === "failing";
-    if (failing === pollFailing) return;
-    pollFailing = failing;
-    emitNotice?.({ code: "poll_failing", tone: "error", active: failing });
   });
   return defineProvider({
     manifest,
@@ -191,9 +208,14 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
         context = ctx;
         try {
           const parsed = parseClaudeOptions(given, deps.portOffset);
-          for (const key of parsed.unknownKeys) deps.log.warn("config_unknown_key", { key });
+          // The user's own word: what a log code may not hold is masked, so the hint still names it.
+          for (const key of parsed.unknownKeys) {
+            log.warn("config_unknown_key", {
+              key: key.replace(/[^A-Za-z0-9_.:,+-]/g, "_").slice(0, 128),
+            });
+          }
           options = parsed.options;
-          await phases.prepare(options);
+          return await phases.prepare(options);
         } catch (error) {
           if (error instanceof ClaudeOptionsError) {
             throw new ProviderError("bad_options", error.message, { details: { key: error.key } });
@@ -201,7 +223,13 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
           if (error instanceof ClaudePrepareError) throw new ProviderError(error.code);
           throw error;
         }
-        return {};
+      },
+      census: async () => {
+        const census = phases.census();
+        if (census === null) {
+          throw new ProviderError("not_live", "The Claude provider is not ready.");
+        }
+        return { ...(await census) };
       },
       reconcile: (args) => {
         // The Mac slept: the time asleep is no silence of the hooks.
@@ -212,7 +240,7 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
         context = ctx;
         emitNotice = (data) => ctx.emit("notice", data);
         // A poll that began failing during the start reconcile was seen before this op.
-        if (pollFailing === true) emitNotice({ code: "poll_failing", tone: "error", active: true });
+        if (pollFailing) emitNotice({ code: "poll_failing", tone: "error", active: true });
         hookNotice.start(emitNotice);
         phases.start();
         if (restored !== null) ctx.emit("usage.updated", restored);
@@ -253,11 +281,17 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
         phases.resend(args.sessionIds);
       },
       "projects.set": (args) => {
+        projectRoots = args.projects.map((project) => project.root);
         phases.projectsSet(args.projects.map((project) => project.projectId));
       },
       welcome: (args, ctx) => {
         context = ctx;
         given = args.options;
+        projectRoots = args.projects.map((project) => project.root);
+        host =
+          args.dataDir === undefined || args.uploadsDir === undefined
+            ? null
+            : { dataDir: args.dataDir, uploadsDir: args.uploadsDir, dev: args.dev === true };
         storage.load(args.storage);
         usage?.setLocale(args.locale);
         restored = usage?.restore(args.storage.usage) ?? null;

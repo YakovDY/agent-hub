@@ -9,9 +9,10 @@
  * Exit codes: 0 clean shutdown, 1 fatal (config, migration, bind), 75 another core,
  * 78 store too new.
  */
-import { mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import {
+  type AdminCensus,
   CORE_BYTES_FEATURE,
   CORE_CONTROL_FEATURE,
   CORE_LINK_FEATURE,
@@ -59,6 +60,7 @@ import {
   type ForeignProjectsDeps,
   forgetMachineProjects,
 } from "./domain/foreign-projects.ts";
+import { HealthState } from "./domain/health.ts";
 import { ProjectHistory } from "./domain/history.ts";
 import { hubRecords } from "./domain/hub-records.ts";
 import { InterfaceReader } from "./domain/interface-child.ts";
@@ -210,13 +212,6 @@ function prepareHome(paths: HomePaths): void {
   mkdirSync(paths.logs, { recursive: true, mode: 0o700 });
   mkdirSync(paths.backup, { recursive: true, mode: 0o700 });
   fileGuard.secureDirSync(paths.hosts);
-}
-
-/** Step: `hook.url`, written atomically on every start (the shim reads it per hook). */
-function writeHookUrl(paths: HomePaths, address: string): void {
-  const tmp = `${paths.hookUrl}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${address}\n`, { mode: 0o600 });
-  renameSync(tmp, paths.hookUrl);
 }
 
 async function boot(): Promise<Running> {
@@ -618,13 +613,12 @@ async function boot(): Promise<Running> {
     now: Date.now,
     added: (projectId) => owners.remember(projectId),
   };
+  // What the plugins report about their sources, plus the core's own tunnel check.
+  const health = new HealthState(bus);
   const bridge = firstPartyBridge({
     config,
     portOffset: settings.portOffset,
-    paths,
-    dev: settings.dev,
     hookRecordDir: settings.hookRecordDir,
-    log,
     db,
     bus,
     epoch,
@@ -647,6 +641,12 @@ async function boot(): Promise<Running> {
     restartDelaysMs: devRestartDelays(settings.dev, process.env.AGENT_HUB_PROVIDER_RESTART_MS),
     log,
     coreVersion: info.coreVersion,
+    dirs: { home: paths.home, uploads: paths.uploads, dev: settings.dev },
+    onHealth: (_provider, data) => health.apply(data),
+    onLoad: (_provider, data) => {
+      if (data.cpuMs !== undefined) metrics.pollRun(data.cpuMs);
+      for (let i = 0; i < (data.events ?? 0); i += 1) metrics.hookEvent();
+    },
     projects: projectInfos,
     storage: {
       load: (provider) => loadProviderState(db, provider),
@@ -739,6 +739,11 @@ async function boot(): Promise<Running> {
         conversationHub?.changed(data.sessionId as string, {
           ...(typeof data.agentId === "string" ? { agentId: data.agentId } : {}),
           ...(data.reset === true ? { reset: true } : {}),
+        });
+      } else if (ev === "commands.changed") {
+        bus.publish(EventTypes.sessionCommandsChanged, {
+          sessionId: data.sessionId,
+          fetchedAt: data.fetchedAt,
         });
       } else if (ev === "artifact.shared") {
         void artifacts
@@ -903,7 +908,7 @@ async function boot(): Promise<Running> {
   // The bridged plugin handed its wiring back from `prepare`; without it the hub runs with no
   // agent that can launch or steer (AD-117: connecting is the only switch).
   const agent = bridge.wiring();
-  const hookPort = agent.hookPort;
+  const hookPort = runtime.hookPort();
   const ownStartTime = await ownStartTimeRead;
   const lock: LockInfo = {
     pid: process.pid,
@@ -912,7 +917,6 @@ async function boot(): Promise<Running> {
     ...(ownStartTime === null ? {} : { startTime: ownStartTime }),
   };
   writeLock(paths.lock, lock);
-  if (bridge.connected()) writeHookUrl(paths, agent.hookAddress);
   // FB-49 P12: one watchdog API over the bridged and the other plugins' subagents.
   const watchdogApi = routedWatchdog({
     primary: agent.watchdog,
@@ -1041,9 +1045,8 @@ async function boot(): Promise<Running> {
     apiPort: () => apiPort,
     pathEnv: process.env.PATH,
     onChange: (remote) => {
-      agent.setRemoteHealth(remote);
       log.info("remote_check", { state: remote.state, reason: remote.reason });
-      bus.publish(EventTypes.healthUpdated, { health: agent.health() });
+      health.setRemote(remote);
     },
   });
   // FB-64: the hub's own update. Off in a checkout; in a bundle the core holds the schedule and
@@ -1308,7 +1311,7 @@ async function boot(): Promise<Running> {
       projects: { homeDir: homedir(), rosterWindowMs },
       // Set by `reconcile(start)` above, before this API binds; later wake reconciles move it.
       snapshotCore,
-      health: () => agent.health(),
+      health: () => health.current(),
       roster,
       history,
       historyName: () =>
@@ -1384,7 +1387,18 @@ async function boot(): Promise<Running> {
     machines: () => machines.list().items,
     onClockJump: (ms) => wake.injectJump(ms),
     ...(loseAnswers ? { loseAnswers } : {}),
-    census: () => agent.census(),
+    // Doctor's drift checks: what the unprefixed plugin has seen, and the names of the
+    // projects, which only the core knows.
+    census: async () => {
+      const provider = runtime.unprefixedProvider();
+      if (provider === null) throw new Error("no provider to ask");
+      const census = await runtime.call(provider, "census", {});
+      const projectNames = listProjects(db)
+        .map((row) => row.name)
+        .filter((name) => name.length > 0 && name.length <= 64)
+        .slice(0, 200);
+      return { ...census, projectNames } as AdminCensus;
+    },
     shutdown: {
       ready: () => requestStop !== null,
       run: () => requestStop?.("admin"),

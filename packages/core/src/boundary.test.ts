@@ -101,8 +101,8 @@ const rel = (path: string): string => relative(SRC, path);
  */
 const KNOWN_IMPORTS = new Set(["api/steer-control.ts", "api/steer-ports.ts"]);
 
-/** Check 2: files that still name Claude: the bridge to its plugin, the census and roster sink (A5). */
-const KNOWN_NAMES = new Set(["api/census.ts", "domain/roster-sink.ts", "providers/first-party.ts"]);
+/** Check 2: files that still name Claude: the bridge to its plugin. */
+const KNOWN_NAMES = new Set(["providers/first-party.ts"]);
 
 /**
  * Check 4: the core modules the Claude package's non-test files still import (`@agent-hub/core/
@@ -111,7 +111,6 @@ const KNOWN_NAMES = new Set(["api/census.ts", "domain/roster-sink.ts", "provider
  * contract), and the list only shrinks.
  */
 const KNOWN_CLAUDE_IMPORTS = new Set([
-  "api/census",
   "api/steer-control",
   "api/steer-ports",
   "domain/attachments",

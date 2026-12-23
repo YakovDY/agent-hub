@@ -35,6 +35,7 @@ import {
   ActivityKind,
   BackgroundTask,
   EndReason,
+  Health,
   Holder,
   Origin,
   SessionModel,
@@ -70,6 +71,9 @@ export const PROVIDER_V2_LIMITS = Object.freeze({
   /** FB-83 R6: artifacts of one session a machine reports in `artifacts.list`. */
   artifactItems: 500,
   contextMinIntervalMs: 10_000,
+  /** FB-94: `log` lines per 10 s of a plugin that is not first-party; the rest are dropped. */
+  logLinesPer10s: 100,
+  logFields: 24,
   usageRefreshMinIntervalMs: 30_000,
 });
 
@@ -108,6 +112,8 @@ export const OP_TIMEOUT_MS = Object.freeze({
   "bytes.open": 10_000,
   "artifacts.list": 10_000,
   "upload.remove": 10_000,
+  // Below doctor's own 10 s, so it hears that the plugin failed and not that the hub is away.
+  census: 8_000,
 } as const satisfies Record<string, number | null>);
 
 /** Result codes a plugin may return (AD-106); any other code reaches the API as `channel_failed`. */
@@ -191,6 +197,11 @@ export const ProviderPackageMeta = z.object({
    * core; those the plugin does not report again by its first `reconcile` go asleep.
    */
   resume: z.boolean().optional(),
+  /**
+   * FB-94, first-party only: `welcome.dataDir` is the hub's home itself, not
+   * `<home>/plugins/<id>`: the plugin's files stay where what is already installed looks for them.
+   */
+  dataDir: z.literal("home").optional(),
 });
 export type ProviderPackageMeta = z.infer<typeof ProviderPackageMeta>;
 
@@ -390,7 +401,11 @@ const EpisodeId = z.string().regex(/^epi_[0-9A-HJKMNP-TV-Z]{26}$/);
 
 /** Args and value of every op (AD-99). Values are what `result.value` carries on success. */
 export const OpSchemas = {
-  prepare: { args: NoArgs, value: NoArgs },
+  /** FB-94: `hookPort` is the port the plugin's hooks arrive on (inline plugins only). */
+  prepare: {
+    args: NoArgs,
+    value: z.object({ hookPort: z.number().int().min(0).max(65535).optional() }),
+  },
   reconcile: {
     args: z.object({ trigger: z.enum(["start", "wake"]), budgetMs: z.number().int().min(0) }),
     value: z.object({ poll: z.enum(["ok", "failed", "skipped"]) }),
@@ -664,6 +679,12 @@ export const OpSchemas = {
     args: z.object({ sessionId: OwnSessionId }),
     value: z.object({ items: z.array(Artifact).max(PROVIDER_V2_LIMITS.artifactItems) }),
   },
+  /**
+   * FB-94: what the plugin has seen of its sources, for its own `diagnose` in `agent-hub doctor`
+   * (`GET /admin/v1/census`, asked of the unprefixed provider). One JSON object of names, keys,
+   * counts and times: never paths, titles or content.
+   */
+  census: { args: NoArgs, value: z.record(z.string(), z.unknown()) },
   /** FB-83 R6, `machine` packages: drops a file this hub uploaded there and did not send. */
   "upload.remove": {
     args: z.object({ uploadId: UploadId, sessionId: OwnSessionId.optional() }),
@@ -724,6 +745,16 @@ export const NoteSchemas = {
     options: z.record(z.string(), z.unknown()),
     /** The plugin's own storage (AD-105): key -> JSON value. */
     storage: z.record(z.string(), z.unknown()),
+    /**
+     * FB-94: a private folder for the plugin's files, made by the core (`<home>/plugins/<id>`;
+     * the hub's home for a first-party package that says `dataDir: "home"`). Absent for an
+     * instance (another computer) and when it could not be made.
+     */
+    dataDir: z.string().optional(),
+    /** FB-94: the hub's upload store: the paths of delivered attachments lie inside it. */
+    uploadsDir: z.string().optional(),
+    /** FB-94: a development core (`AGENT_HUB_DEV`). */
+    dev: z.boolean().optional(),
   }),
   "projects.set": z.object({ projects: z.array(ProjectInfo) }),
   "session.forget": z.object({ sessionId: OwnSessionId }),
@@ -1032,11 +1063,54 @@ export const EventSchemas = {
   /** Metadata only (AD-18, AD-105); JSON value at most `storageValueBytes`. */
   "storage.put": z.object({ key: z.string().min(1).max(200), value: z.unknown() }),
   "storage.delete": z.object({ key: z.string().min(1).max(200) }),
-  /** CPU of children the plugin ran, for the hub load budget. */
-  "load.sample": z.object({ cpuMs: z.number().min(0) }),
+  /**
+   * The hub load budget. `cpuMs`: one run of a child of the plugin and its CPU (`null`: not
+   * measured); `events`: signals of the agent the plugin took in (FB-94). The hub's own weekly
+   * figures count those of first-party plugins only.
+   */
+  "load.sample": z.object({
+    cpuMs: z.number().min(0).nullable().optional(),
+    events: z.number().int().min(1).optional(),
+  }),
+  /**
+   * FB-94: a part of `Health`, merged over what the core holds; the core publishes
+   * `health.updated` unless `quiet` (a change clients need not hear of at once, e.g. the time of
+   * the last poll). `remote` is the core's own and ignored. From a first-party package only:
+   * `Health` has the fields of the first agent; others show a `notice`.
+   */
+  "health.changed": z.object({
+    health: Health.partial(),
+    quiet: z.boolean().optional(),
+    /** What caused it, for the freshness figures. */
+    cause: z.object({ source: z.string().min(1).max(64), at: Time }).optional(),
+  }),
+  /** FB-94: the session's commands were listed again; a client reads them when it wants them. */
+  "commands.changed": z.object({ sessionId: OwnSessionId, fetchedAt: Time }),
+  /**
+   * FB-94: one line of the hub's log. A string value is kept only when it is a code (`LOG_CODE`:
+   * no spaces, no path separators), so a line never carries text or paths; any other string field
+   * is dropped. Lines of a plugin that is not first-party are written as `plugin_log` with
+   * `provider` and `pluginEvent`, at most `logLinesPer10s`.
+   */
+  log: z.object({
+    level: z.enum(["debug", "info", "warn", "error"]),
+    event: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/),
+    fields: z
+      .record(
+        z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,39}$/),
+        z.union([z.string().max(4096), z.number(), z.boolean(), z.null()]).optional(),
+      )
+      .refine((fields) => Object.keys(fields).length <= PROVIDER_V2_LIMITS.logFields, {
+        message: "too many fields",
+      })
+      .optional(),
+  }),
 } as const;
 export type EventName = keyof typeof EventSchemas;
 export type EventData<E extends EventName> = z.infer<(typeof EventSchemas)[E]>;
+
+/** FB-94: what a string value of a `log` field may look like. */
+export const LOG_CODE = /^[A-Za-z0-9_.:,+-]{0,128}$/;
 
 // --- envelope ------------------------------------------------------------------------------
 

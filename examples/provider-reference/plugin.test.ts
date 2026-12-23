@@ -5,7 +5,7 @@
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -102,6 +102,7 @@ describe("reference plugin", { timeout: 30_000 }, () => {
         projects: [{ projectId: "prj_A", root: ROOT, ignoredFolders: [], active: true }],
         options: { agentSocket: socketPath },
         storage: { boots: 2 },
+        dataDir: dir,
       },
     });
     await until("boots", () => events("storage.put").length > 0);
@@ -431,6 +432,19 @@ describe("reference plugin", { timeout: 30_000 }, () => {
     await script("script.emit", { event: { ev: "caps", patch: { usage: false } } });
     await until("caps", () => events("capabilities.changed").length > 0);
     expect(events("notice")[0]).toEqual({ code: "notice.quota", tone: "warn", active: true });
+  });
+
+  it("keeps a file in its own folder, logs codes, lists its census (FB-94)", async () => {
+    expect(readFileSync(join(dir, "boots"), "utf8")).toBe("3\n");
+    expect(events("log")[0]).toEqual({
+      level: "info",
+      event: "reference_welcomed",
+      fields: { boots: 3 },
+    });
+    await script("script.emit", { event: { ev: "commands", session: "s1" } });
+    await until("commands", () => events("commands.changed").length > 0);
+    const census = await call("census", {});
+    expect(census.ok && census.value).toEqual({ sessions: expect.any(Number) });
   });
 
   it("every event it sent validates against the contract", () => {

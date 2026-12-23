@@ -1,0 +1,1351 @@
+=== healthy
+--- status
+exit 0
+agent-hub core <version> (API v1)
+epoch    <epoch>
+pid <pid>, started <time>
+ports    api <api>, hook <hook>
+counts   devices 1, projects 1, sessions 1, sockets 0
+health   store ok, push (enabled true, subscriptions 0, failingForDay 0), remote notConfigured
+providers claude <version> (api 2, on)
+
+--- doctor
+exit 1
+PASS  versions  Claude Code and Swttch versions
+      claude <version> is supported
+      swttch <version> is supported
+PASS  core  Core census over admin.sock
+      the census answered over admin.sock
+PASS  agents.live  claude agents --json rows against AgentRow
+      1 key set(s) match AgentRow
+PASS  agents.census  Last polled row keys against AgentRow
+      1 key set(s) match AgentRow
+FAIL  hooks.fields  Hook fields against events.json requiredFields
+      SessionStart: missing transcript_path
+      SessionEnd: not observed
+      UserPromptSubmit: not observed
+      PreToolUse: not observed
+      PostToolUse: not observed
+      PostToolUseFailure: not observed
+      PermissionDenied: not observed
+      PermissionRequest: not observed
+      Notification: not observed
+      Stop: not observed
+      StopFailure: not observed
+      SubagentStart: not observed
+      SubagentStop: not observed
+PASS  swttch.capabilities  Swttch capabilities
+      1 backend(s) list send_message, interrupt, answer_tool, activity
+WARN  history.sdk  SDK listSessions keys
+      the first project has no session
+WARN  subagents.trace  Subagent meta.json keys
+      not observed (no subagent started yet)
+WARN  permission.prompt  can_use_tool request keys
+      no recorded can_use_tool request for this Claude Code version
+PASS  sdk.version  Installed Agent SDK version
+      sdk <version> is supported
+PASS  conversation.sdk  SDK conversation message shapes
+      10 message(s) hold the keys the mapper reads
+PASS  conversation.census  Conversation items the core could not map
+      every conversation item the core read was mapped
+PASS  host.protocol  Session host protocol version
+      host protocol 1
+PASS  push.delivery  Push subscriptions deliver
+      0 push subscription(s), none failing for a day
+WARN  install.block  Hook block equals events.json
+      not installed in this home
+WARN  install.launchagent  LaunchAgent is loaded
+      not installed in this home
+WARN  install.node  Plist node path exists
+      not installed in this home
+WARN  install.meta  /api/meta answers
+      not installed in this home
+WARN  install.shim  Hook shim is executable
+      not installed in this home
+WARN  install.mcp  Share MCP server and allow rule are in place
+      not installed in this home
+WARN  install.hold  PermissionRequest is held 24 h
+      not installed in this home
+SKIP  remote.tailscale  Tailscale CLI and state
+      not set up (tailscale CLI not found)
+SKIP  remote.serve  Tailscale serve maps only the API port
+      not set up (tailscale CLI not found)
+SKIP  remote.funnel  Tailscale Funnel is off
+      not set up (tailscale CLI not found)
+SKIP  remote.origin  remoteOrigin matches the tailnet name
+      not set up (tailscale CLI not found)
+SKIP  remote.name  Machine name carries no project name
+      not set up (tailscale CLI not found)
+WARN  remote.listen  Core listens on loopback only
+      no listening sockets found for the core
+doctor: 1 failed, 11 warnings
+
+--- doctor --json
+exit 1
+{
+  "mode": "live",
+  "exitCode": 1,
+  "checks": [
+    {
+      "id": "versions",
+      "title": "Claude Code and Swttch versions",
+      "status": "pass",
+      "details": [
+        "claude <version> is supported",
+        "swttch <version> is supported"
+      ]
+    },
+    {
+      "id": "core",
+      "title": "Core census over admin.sock",
+      "status": "pass",
+      "details": [
+        "the census answered over admin.sock"
+      ]
+    },
+    {
+      "id": "agents.live",
+      "title": "claude agents --json rows against AgentRow",
+      "status": "pass",
+      "details": [
+        "1 key set(s) match AgentRow"
+      ]
+    },
+    {
+      "id": "agents.census",
+      "title": "Last polled row keys against AgentRow",
+      "status": "pass",
+      "details": [
+        "1 key set(s) match AgentRow"
+      ]
+    },
+    {
+      "id": "hooks.fields",
+      "title": "Hook fields against events.json requiredFields",
+      "status": "fail",
+      "details": [
+        "SessionStart: missing transcript_path",
+        "SessionEnd: not observed",
+        "UserPromptSubmit: not observed",
+        "PreToolUse: not observed",
+        "PostToolUse: not observed",
+        "PostToolUseFailure: not observed",
+        "PermissionDenied: not observed",
+        "PermissionRequest: not observed",
+        "Notification: not observed",
+        "Stop: not observed",
+        "StopFailure: not observed",
+        "SubagentStart: not observed",
+        "SubagentStop: not observed"
+      ]
+    },
+    {
+      "id": "swttch.capabilities",
+      "title": "Swttch capabilities",
+      "status": "pass",
+      "details": [
+        "1 backend(s) list send_message, interrupt, answer_tool, activity"
+      ]
+    },
+    {
+      "id": "history.sdk",
+      "title": "SDK listSessions keys",
+      "status": "warn",
+      "details": [
+        "the first project has no session"
+      ]
+    },
+    {
+      "id": "subagents.trace",
+      "title": "Subagent meta.json keys",
+      "status": "warn",
+      "details": [
+        "not observed (no subagent started yet)"
+      ]
+    },
+    {
+      "id": "permission.prompt",
+      "title": "can_use_tool request keys",
+      "status": "warn",
+      "details": [
+        "no recorded can_use_tool request for this Claude Code version"
+      ]
+    },
+    {
+      "id": "sdk.version",
+      "title": "Installed Agent SDK version",
+      "status": "pass",
+      "details": [
+        "sdk <version> is supported"
+      ]
+    },
+    {
+      "id": "conversation.sdk",
+      "title": "SDK conversation message shapes",
+      "status": "pass",
+      "details": [
+        "10 message(s) hold the keys the mapper reads"
+      ]
+    },
+    {
+      "id": "conversation.census",
+      "title": "Conversation items the core could not map",
+      "status": "pass",
+      "details": [
+        "every conversation item the core read was mapped"
+      ]
+    },
+    {
+      "id": "host.protocol",
+      "title": "Session host protocol version",
+      "status": "pass",
+      "details": [
+        "host protocol 1"
+      ]
+    },
+    {
+      "id": "push.delivery",
+      "title": "Push subscriptions deliver",
+      "status": "pass",
+      "details": [
+        "0 push subscription(s), none failing for a day"
+      ]
+    },
+    {
+      "id": "install.block",
+      "title": "Hook block equals events.json",
+      "status": "warn",
+      "details": [
+        "not installed in this home"
+      ]
+    },
+    {
+      "id": "install.launchagent",
+      "title": "LaunchAgent is loaded",
+      "status": "warn",
+      "details": [
+        "not installed in this home"
+      ]
+    },
+    {
+      "id": "install.node",
+      "title": "Plist node path exists",
+      "status": "warn",
+      "details": [
+        "not installed in this home"
+      ]
+    },
+    {
+      "id": "install.meta",
+      "title": "/api/meta answers",
+      "status": "warn",
+      "details": [
+        "not installed in this home"
+      ]
+    },
+    {
+      "id": "install.shim",
+      "title": "Hook shim is executable",
+      "status": "warn",
+      "details": [
+        "not installed in this home"
+      ]
+    },
+    {
+      "id": "install.mcp",
+      "title": "Share MCP server and allow rule are in place",
+      "status": "warn",
+      "details": [
+        "not installed in this home"
+      ]
+    },
+    {
+      "id": "install.hold",
+      "title": "PermissionRequest is held 24 h",
+      "status": "warn",
+      "details": [
+        "not installed in this home"
+      ]
+    },
+    {
+      "id": "remote.tailscale",
+      "title": "Tailscale CLI and state",
+      "status": "skip",
+      "details": [
+        "not set up (tailscale CLI not found)"
+      ]
+    },
+    {
+      "id": "remote.serve",
+      "title": "Tailscale serve maps only the API port",
+      "status": "skip",
+      "details": [
+        "not set up (tailscale CLI not found)"
+      ]
+    },
+    {
+      "id": "remote.funnel",
+      "title": "Tailscale Funnel is off",
+      "status": "skip",
+      "details": [
+        "not set up (tailscale CLI not found)"
+      ]
+    },
+    {
+      "id": "remote.origin",
+      "title": "remoteOrigin matches the tailnet name",
+      "status": "skip",
+      "details": [
+        "not set up (tailscale CLI not found)"
+      ]
+    },
+    {
+      "id": "remote.name",
+      "title": "Machine name carries no project name",
+      "status": "skip",
+      "details": [
+        "not set up (tailscale CLI not found)"
+      ]
+    },
+    {
+      "id": "remote.listen",
+      "title": "Core listens on loopback only",
+      "status": "warn",
+      "details": [
+        "no listening sockets found for the core"
+      ]
+    }
+  ]
+}
+
+--- census
+200 {
+ "hookFields": {
+  "SessionStart": [
+   "cwd",
+   "hook_event_name",
+   "session_id",
+   "source"
+  ]
+ },
+ "hookFieldSeen": {
+  "SessionStart": {
+   "cwd": "<time>",
+   "hook_event_name": "<time>",
+   "session_id": "<time>",
+   "source": "<time>"
+  }
+ },
+ "conversation": {
+  "unrecognized": []
+ },
+ "hostProtocol": 1,
+ "poll": {
+  "at": "<time>",
+  "rowKeySets": [
+   [
+    "cwd",
+    "kind",
+    "name",
+    "pid",
+    "sessionId",
+    "startedAt",
+    "status"
+   ]
+  ],
+  "unknownStatuses": []
+ },
+ "swttch": {
+  "health": "ok",
+  "backends": [
+   {
+    "actions": [
+     "interrupt",
+     "send_message",
+     "answer_tool",
+     "activity",
+     "set_model"
+    ],
+    "version": "<version>"
+   }
+  ]
+ },
+ "projectNames": [
+  "proj"
+ ],
+ "subagentMetaKeys": [],
+ "history": {
+  "status": "empty",
+  "keys": []
+ }
+}
+--- health
+{"agentsPoll":"ok","swttch":"ok","history":"ok","lastPollAt":"<time>","lastHookAt":"<time>","remote":{"state":"notConfigured","reason":null,"fix":null,"checkedAt":"<time>"}}
+--- hook.url
+unix:hook.sock
+--- log
+info admin_listening 
+info command name,commandId,deviceId,status
+info core_ready epoch,apiPort,hookPort,pid
+info core_starting pid,coreVersion,staleLock,dev
+info core_stopped exitCode
+info core_stopping signal
+info device_paired deviceId
+info device_signed_in deviceId
+info health_changed {"agentsPoll":"ok","swttch":"ok","history":"ok"}
+info hosts_reconciled trigger,linked,relinked,vanished,ms
+info pairing_code_created expiresAt,target
+info provider_prepared provider,hookPort
+info provider_started provider
+info reconcile_finished trigger,ms,poll
+info reconcile_started trigger
+info remote_check state,reason
+info retention_done commands,commandStarts,loadSamples,freshnessHourly,metricEvents,hubMessages,sessions,attentionRequests,attentionDetailsCleared,backupWritten,backupsRemoved,logsRemoved,logsTruncated,failedSteps
+info store_backup_written kind,version
+info store_migrated version
+info subagents_loaded subagents,sessions
+info vapid_created subscriptionsDropped
+warn config_unknown_key key
+=== failing agents poll
+--- status
+exit 0
+agent-hub core <version> (API v1)
+epoch    <epoch>
+pid <pid>, started <time>
+ports    api <api>, hook <hook>
+counts   devices 1, projects 1, sessions 1, sockets 0
+health   store ok, push (enabled true, subscriptions 0, failingForDay 0), remote notConfigured
+providers claude <version> (api 2, on)
+
+--- doctor
+exit 1
+PASS  versions  Claude Code and Swttch versions
+      claude <version> is supported
+      swttch <version> is supported
+PASS  core  Core census over admin.sock
+      the census answered over admin.sock
+FAIL  agents.live  claude agents --json rows against AgentRow
+      claude agents --json failed (1)
+WARN  agents.census  Last polled row keys against AgentRow
+      not observed
+FAIL  hooks.fields  Hook fields against events.json requiredFields
+      SessionStart: missing transcript_path
+      SessionEnd: not observed
+      UserPromptSubmit: not observed
+      PreToolUse: not observed
+      PostToolUse: not observed
+      PostToolUseFailure: not observed
+      PermissionDenied: not observed
+      PermissionRequest: not observed
+      Notification: not observed
+      Stop: not observed
+      StopFailure: not observed
+      SubagentStart: not observed
+      SubagentStop: not observed
+PASS  swttch.capabilities  Swttch capabilities
+      1 backend(s) list send_message, interrupt, answer_tool, activity
+WARN  history.sdk  SDK listSessions keys
+      the first project has no session
+WARN  subagents.trace  Subagent meta.json keys
+      not observed (no subagent started yet)
+WARN  permission.prompt  can_use_tool request keys
+      no recorded can_use_tool request for this Claude Code version
+PASS  sdk.version  Installed Agent SDK version
+      sdk <version> is supported
+PASS  conversation.sdk  SDK conversation message shapes
+      10 message(s) hold the keys the mapper reads
+PASS  conversation.census  Conversation items the core could not map
+      every conversation item the core read was mapped
+PASS  host.protocol  Session host protocol version
+      host protocol 1
+PASS  push.delivery  Push subscriptions deliver
+      0 push subscription(s), none failing for a day
+WARN  install.block  Hook block equals events.json
+      not installed in this home
+WARN  install.launchagent  LaunchAgent is loaded
+      not installed in this home
+WARN  install.node  Plist node path exists
+      not installed in this home
+WARN  install.meta  /api/meta answers
+      not installed in this home
+WARN  install.shim  Hook shim is executable
+      not installed in this home
+WARN  install.mcp  Share MCP server and allow rule are in place
+      not installed in this home
+WARN  install.hold  PermissionRequest is held 24 h
+      not installed in this home
+SKIP  remote.tailscale  Tailscale CLI and state
+      not set up (tailscale CLI not found)
+SKIP  remote.serve  Tailscale serve maps only the API port
+      not set up (tailscale CLI not found)
+SKIP  remote.funnel  Tailscale Funnel is off
+      not set up (tailscale CLI not found)
+SKIP  remote.origin  remoteOrigin matches the tailnet name
+      not set up (tailscale CLI not found)
+SKIP  remote.name  Machine name carries no project name
+      not set up (tailscale CLI not found)
+WARN  remote.listen  Core listens on loopback only
+      no listening sockets found for the core
+doctor: 2 failed, 12 warnings
+
+--- doctor --json
+exit 1
+{
+  "mode": "live",
+  "exitCode": 1,
+  "checks": [
+    {
+      "id": "versions",
+      "title": "Claude Code and Swttch versions",
+      "status": "pass",
+      "details": [
+        "claude <version> is supported",
+        "swttch <version> is supported"
+      ]
+    },
+    {
+      "id": "core",
+      "title": "Core census over admin.sock",
+      "status": "pass",
+      "details": [
+        "the census answered over admin.sock"
+      ]
+    },
+    {
+      "id": "agents.live",
+      "title": "claude agents --json rows against AgentRow",
+      "status": "fail",
+      "details": [
+        "claude agents --json failed (1)"
+      ]
+    },
+    {
+      "id": "agents.census",
+      "title": "Last polled row keys against AgentRow",
+      "status": "warn",
+      "details": [
+        "not observed"
+      ]
+    },
+    {
+      "id": "hooks.fields",
+      "title": "Hook fields against events.json requiredFields",
+      "status": "fail",
+      "details": [
+        "SessionStart: missing transcript_path",
+        "SessionEnd: not observed",
+        "UserPromptSubmit: not observed",
+        "PreToolUse: not observed",
+        "PostToolUse: not observed",
+        "PostToolUseFailure: not observed",
+        "PermissionDenied: not observed",
+        "PermissionRequest: not observed",
+        "Notification: not observed",
+        "Stop: not observed",
+        "StopFailure: not observed",
+        "SubagentStart: not observed",
+        "SubagentStop: not observed"
+      ]
+    },
+    {
+      "id": "swttch.capabilities",
+      "title": "Swttch capabilities",
+      "status": "pass",
+      "details": [
+        "1 backend(s) list send_message, interrupt, answer_tool, activity"
+      ]
+    },
+    {
+      "id": "history.sdk",
+      "title": "SDK listSessions keys",
+      "status": "warn",
+      "details": [
+        "the first project has no session"
+      ]
+    },
+    {
+      "id": "subagents.trace",
+      "title": "Subagent meta.json keys",
+      "status": "warn",
+      "details": [
+        "not observed (no subagent started yet)"
+      ]
+    },
+    {
+      "id": "permission.prompt",
+      "title": "can_use_tool request keys",
+      "status": "warn",
+      "details": [
+        "no recorded can_use_tool request for this Claude Code version"
+      ]
+    },
+    {
+      "id": "sdk.version",
+      "title": "Installed Agent SDK version",
+      "status": "pass",
+      "details": [
+        "sdk <version> is supported"
+      ]
+    },
+    {
+      "id": "conversation.sdk",
+      "title": "SDK conversation message shapes",
+      "status": "pass",
+      "details": [
+        "10 message(s) hold the keys the mapper reads"
+      ]
+    },
+    {
+      "id": "conversation.census",
+      "title": "Conversation items the core could not map",
+      "status": "pass",
+      "details": [
+        "every conversation item the core read was mapped"
+      ]
+    },
+    {
+      "id": "host.protocol",
+      "title": "Session host protocol version",
+      "status": "pass",
+      "details": [
+        "host protocol 1"
+      ]
+    },
+    {
+      "id": "push.delivery",
+      "title": "Push subscriptions deliver",
+      "status": "pass",
+      "details": [
+        "0 push subscription(s), none failing for a day"
+      ]
+    },
+    {
+      "id": "install.block",
+      "title": "Hook block equals events.json",
+      "status": "warn",
+      "details": [
+        "not installed in this home"
+      ]
+    },
+    {
+      "id": "install.launchagent",
+      "title": "LaunchAgent is loaded",
+      "status": "warn",
+      "details": [
+        "not installed in this home"
+      ]
+    },
+    {
+      "id": "install.node",
+      "title": "Plist node path exists",
+      "status": "warn",
+      "details": [
+        "not installed in this home"
+      ]
+    },
+    {
+      "id": "install.meta",
+      "title": "/api/meta answers",
+      "status": "warn",
+      "details": [
+        "not installed in this home"
+      ]
+    },
+    {
+      "id": "install.shim",
+      "title": "Hook shim is executable",
+      "status": "warn",
+      "details": [
+        "not installed in this home"
+      ]
+    },
+    {
+      "id": "install.mcp",
+      "title": "Share MCP server and allow rule are in place",
+      "status": "warn",
+      "details": [
+        "not installed in this home"
+      ]
+    },
+    {
+      "id": "install.hold",
+      "title": "PermissionRequest is held 24 h",
+      "status": "warn",
+      "details": [
+        "not installed in this home"
+      ]
+    },
+    {
+      "id": "remote.tailscale",
+      "title": "Tailscale CLI and state",
+      "status": "skip",
+      "details": [
+        "not set up (tailscale CLI not found)"
+      ]
+    },
+    {
+      "id": "remote.serve",
+      "title": "Tailscale serve maps only the API port",
+      "status": "skip",
+      "details": [
+        "not set up (tailscale CLI not found)"
+      ]
+    },
+    {
+      "id": "remote.funnel",
+      "title": "Tailscale Funnel is off",
+      "status": "skip",
+      "details": [
+        "not set up (tailscale CLI not found)"
+      ]
+    },
+    {
+      "id": "remote.origin",
+      "title": "remoteOrigin matches the tailnet name",
+      "status": "skip",
+      "details": [
+        "not set up (tailscale CLI not found)"
+      ]
+    },
+    {
+      "id": "remote.name",
+      "title": "Machine name carries no project name",
+      "status": "skip",
+      "details": [
+        "not set up (tailscale CLI not found)"
+      ]
+    },
+    {
+      "id": "remote.listen",
+      "title": "Core listens on loopback only",
+      "status": "warn",
+      "details": [
+        "no listening sockets found for the core"
+      ]
+    }
+  ]
+}
+
+--- census
+200 {
+ "hookFields": {
+  "SessionStart": [
+   "cwd",
+   "hook_event_name",
+   "session_id",
+   "source"
+  ]
+ },
+ "hookFieldSeen": {
+  "SessionStart": {
+   "cwd": "<time>",
+   "hook_event_name": "<time>",
+   "session_id": "<time>",
+   "source": "<time>"
+  }
+ },
+ "conversation": {
+  "unrecognized": []
+ },
+ "hostProtocol": 1,
+ "poll": {
+  "at": null,
+  "rowKeySets": [],
+  "unknownStatuses": []
+ },
+ "swttch": {
+  "health": "ok",
+  "backends": [
+   {
+    "actions": [
+     "interrupt",
+     "send_message",
+     "answer_tool",
+     "activity",
+     "set_model"
+    ],
+    "version": "<version>"
+   }
+  ]
+ },
+ "projectNames": [
+  "proj"
+ ],
+ "subagentMetaKeys": [],
+ "history": {
+  "status": "empty",
+  "keys": []
+ }
+}
+--- health
+{"agentsPoll":"failing","swttch":"ok","history":"ok","lastPollAt":null,"lastHookAt":"<time>","remote":{"state":"notConfigured","reason":null,"fix":null,"checkedAt":"<time>"}}
+--- hook.url
+unix:hook.sock
+--- log
+info admin_listening 
+info command name,commandId,deviceId,status
+info core_ready epoch,apiPort,hookPort,pid
+info core_starting pid,coreVersion,staleLock,dev
+info core_stopped exitCode
+info core_stopping signal
+info device_paired deviceId
+info device_signed_in deviceId
+info health_changed {"agentsPoll":"failing","swttch":"absent","history":"ok"}
+info health_changed {"agentsPoll":"failing","swttch":"ok","history":"ok"}
+info hosts_reconciled trigger,linked,relinked,vanished,ms
+info pairing_code_created expiresAt,target
+info provider_prepared provider,hookPort
+info provider_started provider
+info reconcile_finished trigger,ms,poll
+info reconcile_started trigger
+info remote_check state,reason
+info retention_done commands,commandStarts,loadSamples,freshnessHourly,metricEvents,hubMessages,sessions,attentionRequests,attentionDetailsCleared,backupWritten,backupsRemoved,logsRemoved,logsTruncated,failedSteps
+info store_backup_written kind,version
+info store_migrated version
+info subagents_loaded subagents,sessions
+info vapid_created subscriptionsDropped
+warn agents_poll_failed reason,code
+warn config_unknown_key key
+=== without Swttch
+--- status
+exit 0
+agent-hub core <version> (API v1)
+epoch    <epoch>
+pid <pid>, started <time>
+ports    api <api>, hook <hook>
+counts   devices 1, projects 1, sessions 1, sockets 0
+health   store ok, push (enabled true, subscriptions 0, failingForDay 0), remote notConfigured
+providers claude <version> (api 2, on)
+
+--- doctor
+exit 1
+WARN  versions  Claude Code and Swttch versions
+      swttch version unknown
+PASS  core  Core census over admin.sock
+      the census answered over admin.sock
+PASS  agents.live  claude agents --json rows against AgentRow
+      1 key set(s) match AgentRow
+PASS  agents.census  Last polled row keys against AgentRow
+      1 key set(s) match AgentRow
+FAIL  hooks.fields  Hook fields against events.json requiredFields
+      SessionStart: missing transcript_path
+      SessionEnd: not observed
+      UserPromptSubmit: not observed
+      PreToolUse: not observed
+      PostToolUse: not observed
+      PostToolUseFailure: not observed
+      PermissionDenied: not observed
+      PermissionRequest: not observed
+      Notification: not observed
+      Stop: not observed
+      StopFailure: not observed
+      SubagentStart: not observed
+      SubagentStop: not observed
+WARN  swttch.capabilities  Swttch capabilities
+      no backend answered capabilities (health.swttch=absent)
+WARN  history.sdk  SDK listSessions keys
+      the first project has no session
+WARN  subagents.trace  Subagent meta.json keys
+      not observed (no subagent started yet)
+WARN  permission.prompt  can_use_tool request keys
+      no recorded can_use_tool request for this Claude Code version
+PASS  sdk.version  Installed Agent SDK version
+      sdk <version> is supported
+PASS  conversation.sdk  SDK conversation message shapes
+      10 message(s) hold the keys the mapper reads
+PASS  conversation.census  Conversation items the core could not map
+      every conversation item the core read was mapped
+PASS  host.protocol  Session host protocol version
+      host protocol 1
+PASS  push.delivery  Push subscriptions deliver
+      0 push subscription(s), none failing for a day
+WARN  install.block  Hook block equals events.json
+      not installed in this home
+WARN  install.launchagent  LaunchAgent is loaded
+      not installed in this home
+WARN  install.node  Plist node path exists
+      not installed in this home
+WARN  install.meta  /api/meta answers
+      not installed in this home
+WARN  install.shim  Hook shim is executable
+      not installed in this home
+WARN  install.mcp  Share MCP server and allow rule are in place
+      not installed in this home
+WARN  install.hold  PermissionRequest is held 24 h
+      not installed in this home
+SKIP  remote.tailscale  Tailscale CLI and state
+      not set up (tailscale CLI not found)
+SKIP  remote.serve  Tailscale serve maps only the API port
+      not set up (tailscale CLI not found)
+SKIP  remote.funnel  Tailscale Funnel is off
+      not set up (tailscale CLI not found)
+SKIP  remote.origin  remoteOrigin matches the tailnet name
+      not set up (tailscale CLI not found)
+SKIP  remote.name  Machine name carries no project name
+      not set up (tailscale CLI not found)
+WARN  remote.listen  Core listens on loopback only
+      no listening sockets found for the core
+doctor: 1 failed, 13 warnings
+
+--- doctor --json
+exit 1
+{
+  "mode": "live",
+  "exitCode": 1,
+  "checks": [
+    {
+      "id": "versions",
+      "title": "Claude Code and Swttch versions",
+      "status": "warn",
+      "details": [
+        "swttch version unknown"
+      ]
+    },
+    {
+      "id": "core",
+      "title": "Core census over admin.sock",
+      "status": "pass",
+      "details": [
+        "the census answered over admin.sock"
+      ]
+    },
+    {
+      "id": "agents.live",
+      "title": "claude agents --json rows against AgentRow",
+      "status": "pass",
+      "details": [
+        "1 key set(s) match AgentRow"
+      ]
+    },
+    {
+      "id": "agents.census",
+      "title": "Last polled row keys against AgentRow",
+      "status": "pass",
+      "details": [
+        "1 key set(s) match AgentRow"
+      ]
+    },
+    {
+      "id": "hooks.fields",
+      "title": "Hook fields against events.json requiredFields",
+      "status": "fail",
+      "details": [
+        "SessionStart: missing transcript_path",
+        "SessionEnd: not observed",
+        "UserPromptSubmit: not observed",
+        "PreToolUse: not observed",
+        "PostToolUse: not observed",
+        "PostToolUseFailure: not observed",
+        "PermissionDenied: not observed",
+        "PermissionRequest: not observed",
+        "Notification: not observed",
+        "Stop: not observed",
+        "StopFailure: not observed",
+        "SubagentStart: not observed",
+        "SubagentStop: not observed"
+      ]
+    },
+    {
+      "id": "swttch.capabilities",
+      "title": "Swttch capabilities",
+      "status": "warn",
+      "details": [
+        "no backend answered capabilities (health.swttch=absent)"
+      ]
+    },
+    {
+      "id": "history.sdk",
+      "title": "SDK listSessions keys",
+      "status": "warn",
+      "details": [
+        "the first project has no session"
+      ]
+    },
+    {
+      "id": "subagents.trace",
+      "title": "Subagent meta.json keys",
+      "status": "warn",
+      "details": [
+        "not observed (no subagent started yet)"
+      ]
+    },
+    {
+      "id": "permission.prompt",
+      "title": "can_use_tool request keys",
+      "status": "warn",
+      "details": [
+        "no recorded can_use_tool request for this Claude Code version"
+      ]
+    },
+    {
+      "id": "sdk.version",
+      "title": "Installed Agent SDK version",
+      "status": "pass",
+      "details": [
+        "sdk <version> is supported"
+      ]
+    },
+    {
+      "id": "conversation.sdk",
+      "title": "SDK conversation message shapes",
+      "status": "pass",
+      "details": [
+        "10 message(s) hold the keys the mapper reads"
+      ]
+    },
+    {
+      "id": "conversation.census",
+      "title": "Conversation items the core could not map",
+      "status": "pass",
+      "details": [
+        "every conversation item the core read was mapped"
+      ]
+    },
+    {
+      "id": "host.protocol",
+      "title": "Session host protocol version",
+      "status": "pass",
+      "details": [
+        "host protocol 1"
+      ]
+    },
+    {
+      "id": "push.delivery",
+      "title": "Push subscriptions deliver",
+      "status": "pass",
+      "details": [
+        "0 push subscription(s), none failing for a day"
+      ]
+    },
+    {
+      "id": "install.block",
+      "title": "Hook block equals events.json",
+      "status": "warn",
+      "details": [
+        "not installed in this home"
+      ]
+    },
+    {
+      "id": "install.launchagent",
+      "title": "LaunchAgent is loaded",
+      "status": "warn",
+      "details": [
+        "not installed in this home"
+      ]
+    },
+    {
+      "id": "install.node",
+      "title": "Plist node path exists",
+      "status": "warn",
+      "details": [
+        "not installed in this home"
+      ]
+    },
+    {
+      "id": "install.meta",
+      "title": "/api/meta answers",
+      "status": "warn",
+      "details": [
+        "not installed in this home"
+      ]
+    },
+    {
+      "id": "install.shim",
+      "title": "Hook shim is executable",
+      "status": "warn",
+      "details": [
+        "not installed in this home"
+      ]
+    },
+    {
+      "id": "install.mcp",
+      "title": "Share MCP server and allow rule are in place",
+      "status": "warn",
+      "details": [
+        "not installed in this home"
+      ]
+    },
+    {
+      "id": "install.hold",
+      "title": "PermissionRequest is held 24 h",
+      "status": "warn",
+      "details": [
+        "not installed in this home"
+      ]
+    },
+    {
+      "id": "remote.tailscale",
+      "title": "Tailscale CLI and state",
+      "status": "skip",
+      "details": [
+        "not set up (tailscale CLI not found)"
+      ]
+    },
+    {
+      "id": "remote.serve",
+      "title": "Tailscale serve maps only the API port",
+      "status": "skip",
+      "details": [
+        "not set up (tailscale CLI not found)"
+      ]
+    },
+    {
+      "id": "remote.funnel",
+      "title": "Tailscale Funnel is off",
+      "status": "skip",
+      "details": [
+        "not set up (tailscale CLI not found)"
+      ]
+    },
+    {
+      "id": "remote.origin",
+      "title": "remoteOrigin matches the tailnet name",
+      "status": "skip",
+      "details": [
+        "not set up (tailscale CLI not found)"
+      ]
+    },
+    {
+      "id": "remote.name",
+      "title": "Machine name carries no project name",
+      "status": "skip",
+      "details": [
+        "not set up (tailscale CLI not found)"
+      ]
+    },
+    {
+      "id": "remote.listen",
+      "title": "Core listens on loopback only",
+      "status": "warn",
+      "details": [
+        "no listening sockets found for the core"
+      ]
+    }
+  ]
+}
+
+--- census
+200 {
+ "hookFields": {
+  "SessionStart": [
+   "cwd",
+   "hook_event_name",
+   "session_id",
+   "source"
+  ]
+ },
+ "hookFieldSeen": {
+  "SessionStart": {
+   "cwd": "<time>",
+   "hook_event_name": "<time>",
+   "session_id": "<time>",
+   "source": "<time>"
+  }
+ },
+ "conversation": {
+  "unrecognized": []
+ },
+ "hostProtocol": 1,
+ "poll": {
+  "at": "<time>",
+  "rowKeySets": [
+   [
+    "cwd",
+    "kind",
+    "name",
+    "pid",
+    "sessionId",
+    "startedAt",
+    "status"
+   ]
+  ],
+  "unknownStatuses": []
+ },
+ "swttch": {
+  "health": "absent",
+  "backends": []
+ },
+ "projectNames": [
+  "proj"
+ ],
+ "subagentMetaKeys": [],
+ "history": {
+  "status": "empty",
+  "keys": []
+ }
+}
+--- health
+{"agentsPoll":"ok","swttch":"absent","history":"ok","lastPollAt":"<time>","lastHookAt":"<time>","remote":{"state":"notConfigured","reason":null,"fix":null,"checkedAt":"<time>"}}
+--- hook.url
+unix:hook.sock
+--- log
+info admin_listening 
+info command name,commandId,deviceId,status
+info core_ready epoch,apiPort,hookPort,pid
+info core_starting pid,coreVersion,staleLock,dev
+info core_stopped exitCode
+info core_stopping signal
+info device_paired deviceId
+info device_signed_in deviceId
+info hosts_reconciled trigger,linked,relinked,vanished,ms
+info pairing_code_created expiresAt,target
+info provider_prepared provider,hookPort
+info provider_started provider
+info reconcile_finished trigger,ms,poll
+info reconcile_started trigger
+info remote_check state,reason
+info retention_done commands,commandStarts,loadSamples,freshnessHourly,metricEvents,hubMessages,sessions,attentionRequests,attentionDetailsCleared,backupWritten,backupsRemoved,logsRemoved,logsTruncated,failedSteps
+info store_backup_written kind,version
+info store_migrated version
+info subagents_loaded subagents,sessions
+info vapid_created subscriptionsDropped
+warn config_unknown_key key
+=== Claude switched off
+--- status
+exit 0
+agent-hub core <version> (API v1)
+epoch    <epoch>
+pid <pid>, started <time>
+ports    api <api>, hook 0
+counts   devices 1, projects 1, sessions 0, sockets 0
+health   store ok, push (enabled true, subscriptions 0, failingForDay 0), remote notConfigured
+
+--- doctor
+exit 0
+SKIP  push.delivery  Push subscriptions deliver
+      core not reachable
+WARN  install.launchagent  LaunchAgent is loaded
+      not installed in this home
+WARN  install.node  Plist node path exists
+      not installed in this home
+WARN  install.meta  /api/meta answers
+      not installed in this home
+SKIP  remote.tailscale  Tailscale CLI and state
+      not set up (tailscale CLI not found)
+SKIP  remote.serve  Tailscale serve maps only the API port
+      not set up (tailscale CLI not found)
+SKIP  remote.funnel  Tailscale Funnel is off
+      not set up (tailscale CLI not found)
+SKIP  remote.origin  remoteOrigin matches the tailnet name
+      not set up (tailscale CLI not found)
+SKIP  remote.name  Machine name carries no project name
+      not set up (tailscale CLI not found)
+WARN  remote.listen  Core listens on loopback only
+      no listening sockets found for the core
+doctor: 0 failed, 4 warnings
+
+--- doctor --json
+exit 0
+{
+  "mode": "live",
+  "exitCode": 0,
+  "checks": [
+    {
+      "id": "push.delivery",
+      "title": "Push subscriptions deliver",
+      "status": "skip",
+      "details": [
+        "core not reachable"
+      ]
+    },
+    {
+      "id": "install.launchagent",
+      "title": "LaunchAgent is loaded",
+      "status": "warn",
+      "details": [
+        "not installed in this home"
+      ]
+    },
+    {
+      "id": "install.node",
+      "title": "Plist node path exists",
+      "status": "warn",
+      "details": [
+        "not installed in this home"
+      ]
+    },
+    {
+      "id": "install.meta",
+      "title": "/api/meta answers",
+      "status": "warn",
+      "details": [
+        "not installed in this home"
+      ]
+    },
+    {
+      "id": "remote.tailscale",
+      "title": "Tailscale CLI and state",
+      "status": "skip",
+      "details": [
+        "not set up (tailscale CLI not found)"
+      ]
+    },
+    {
+      "id": "remote.serve",
+      "title": "Tailscale serve maps only the API port",
+      "status": "skip",
+      "details": [
+        "not set up (tailscale CLI not found)"
+      ]
+    },
+    {
+      "id": "remote.funnel",
+      "title": "Tailscale Funnel is off",
+      "status": "skip",
+      "details": [
+        "not set up (tailscale CLI not found)"
+      ]
+    },
+    {
+      "id": "remote.origin",
+      "title": "remoteOrigin matches the tailnet name",
+      "status": "skip",
+      "details": [
+        "not set up (tailscale CLI not found)"
+      ]
+    },
+    {
+      "id": "remote.name",
+      "title": "Machine name carries no project name",
+      "status": "skip",
+      "details": [
+        "not set up (tailscale CLI not found)"
+      ]
+    },
+    {
+      "id": "remote.listen",
+      "title": "Core listens on loopback only",
+      "status": "warn",
+      "details": [
+        "no listening sockets found for the core"
+      ]
+    }
+  ]
+}
+
+--- census
+500 
+--- health
+{"agentsPoll":"ok","swttch":"absent","history":"ok","lastPollAt":null,"lastHookAt":null}
+--- hook.url
+
+--- log
+error request_failed route,code
+info admin_listening 
+info command name,commandId,deviceId,status
+info core_ready epoch,apiPort,hookPort,pid
+info core_starting pid,coreVersion,staleLock,dev
+info core_stopped exitCode
+info core_stopping signal
+info device_paired deviceId
+info device_signed_in deviceId
+info pairing_code_created expiresAt,target
+info reconcile_finished trigger,ms,poll
+info reconcile_started trigger
+info remote_check state,reason
+info retention_done commands,commandStarts,loadSamples,freshnessHourly,metricEvents,hubMessages,sessions,attentionRequests,attentionDetailsCleared,backupWritten,backupsRemoved,logsRemoved,logsTruncated,failedSteps
+info store_backup_written kind,version
+info store_migrated version
+info subagents_loaded subagents,sessions
+info vapid_created subscriptionsDropped
+warn config_unknown_key key

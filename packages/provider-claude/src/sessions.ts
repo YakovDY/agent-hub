@@ -434,8 +434,6 @@ export class ClaudeSessions {
   /** Receive time (wall) of the last admitted hook. */
   private lastHookAt: number | null = null;
   private history: Health["history"] = "ok";
-  /** FB-65: the tunnel check's verdict, set by the core's monitor (not by a signal). */
-  private remote: Health["remote"];
   private readonly unknownStatuses = new Set<string>();
   /** `health.swttch` as the last registry signal reported it. */
   private swttch: Health["swttch"] = DEFAULT_HEALTH.swttch;
@@ -868,11 +866,6 @@ export class ClaudeSessions {
     this.emitIds([sessionId], this.lastNow, hostOrigin(this.lastNow));
   }
 
-  /** Stores the tunnel check's verdict; the caller publishes `health.updated`. */
-  setRemoteHealth(remote: Health["remote"]): void {
-    this.remote = remote;
-  }
-
   get health(): Health {
     return {
       ...DEFAULT_HEALTH,
@@ -881,7 +874,6 @@ export class ClaudeSessions {
       history: this.history,
       lastPollAt: this.lastPollAt === null ? null : toTime(this.lastPollAt),
       lastHookAt: this.lastHookAt === null ? null : toTime(this.lastHookAt),
-      ...(this.remote ? { remote: this.remote } : {}),
     };
   }
 

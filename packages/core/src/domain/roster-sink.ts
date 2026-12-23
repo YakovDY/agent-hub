@@ -33,9 +33,9 @@ export function commitChanges(
   after: () => void = () => {},
 ): void {
   const { db, bus, log, metrics } = sink;
+  // FB-94: health comes from the plugin as `health.changed`, never from the roster.
   const own = changes.filter(
-    (change): change is Change =>
-      change.kind === "session" || change.kind === "health" || change.kind === "removed",
+    (change): change is Change => change.kind === "session" || change.kind === "removed",
   );
   const sessions = own.filter((change) => change.kind === "session");
   try {
@@ -52,29 +52,21 @@ export function commitChanges(
     });
   }
   if (!metrics) {
-    publish(bus, log, own);
+    publish(bus, own);
     after();
     return;
   }
   metrics.observe(signal, own);
   bus.withOrigin(metrics.originOf(signal), () => {
-    publish(bus, log, own);
+    publish(bus, own);
     after();
   });
 }
 
 /** Publishes the committed changes. */
-function publish(bus: EventBus, log: Logger, changes: readonly Change[]): void {
+function publish(bus: EventBus, changes: readonly Change[]): void {
   for (const change of changes) {
     switch (change.kind) {
-      case "health":
-        log.info("health_changed", {
-          agentsPoll: change.health.agentsPoll,
-          swttch: change.health.swttch,
-          history: change.health.history,
-        });
-        bus.publish(EventTypes.healthUpdated, { health: change.health });
-        break;
       case "session":
         if (change.event === "added") {
           bus.publish(EventTypes.sessionAdded, { session: change.session });
