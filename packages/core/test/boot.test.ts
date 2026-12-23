@@ -422,9 +422,13 @@ describe("agent-hub-core boot (real process)", { timeout: 30_000 }, () => {
     await new Promise<void>((resolve) =>
       blocker.listen({ port: BASE_HOOK + offset, host: "127.0.0.1" }, resolve),
     );
+    // FB-94: the plugin writes `hook.url` only once its port is bound: the holder's line stays.
+    mkdirSync(home, { recursive: true });
+    writeFileSync(join(home, "hook.url"), "the holder's line\n");
     try {
       const core = launch();
       expect(await withTimeout(core.exit, 10_000, "core exit")).toBe(75);
+      expect(readFileSync(join(home, "hook.url"), "utf8")).toBe("the holder's line\n");
       expect(existsSync(join(home, "core.lock"))).toBe(false);
       expect(await canBind(BASE_API + offset)).toBe(true);
       // The Claude plugin's `prepare` fails with `lock_held` before anything else runs (AD-102).

@@ -8,6 +8,7 @@
 import { chmodSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, request as httpRequest, type Server } from "node:http";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { AdminPairingCode, Snapshot } from "@agent-hub/contract";
 import { afterEach, describe, expect, it } from "vitest";
@@ -262,6 +263,17 @@ describe.runIf(process.platform === "darwin")(
         const health = (await snapshot()).health;
         expect(await stopCore(core)).toBe(0);
         const hookUrl = scenario.off ? "" : readFileSync(join(home, "hook.url"), "utf8");
+        if (scenario.name === "healthy") {
+          // What Swttch told is in the plugin's storage, and in `meta` for an older release.
+          const db = new DatabaseSync(join(home, "hub.db"), { readOnly: true });
+          const value = (sql: string) => (db.prepare(sql).get() as { v: string } | undefined)?.v;
+          const own = value(
+            "SELECT value_json AS v FROM provider_state WHERE provider = 'claude' AND key = 'swttchCapabilities'",
+          );
+          const meta = value("SELECT value AS v FROM meta WHERE key = 'swttch_capabilities'");
+          db.close();
+          expect(JSON.parse(own ?? "null")).toEqual(JSON.parse(meta ?? "{}"));
+        }
 
         const record = normalize(
           [

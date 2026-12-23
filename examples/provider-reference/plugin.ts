@@ -18,6 +18,7 @@
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import { writeFileSync } from "node:fs";
 import { createConnection, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -567,6 +568,10 @@ function onAgentEvent(e: Record<string, unknown>): void {
       });
       break;
     }
+    case "commands":
+      // The session's command list changed: clients read it again with `commands.list`.
+      emit("commands.changed", { sessionId: id, fetchedAt: nowIso() });
+      break;
     case "notice":
       emit("notice", {
         code: String(e.code),
@@ -797,6 +802,12 @@ export default defineProvider({
       // Storage is metadata only (AD-105): a boot counter shows what survives a restart.
       const boots = Number((storage.boots as number | undefined) ?? 0) + 1;
       emit("storage.put", { key: "boots", value: boots });
+      // `dataDir` is this plugin's own folder: the place for files it must keep (a token, a
+      // socket, a cache). Never guess where the hub lives.
+      if (args.dataDir !== undefined) writeFileSync(join(args.dataDir, "boots"), `${boots}\n`);
+      // One line in the hub's log: ids, codes and numbers only, never text or paths. The hub
+      // writes it as `plugin_log`, marked with this plugin's id.
+      emit("log", { level: "info", event: "reference_welcomed", fields: { boots } });
       link.onEvent = onAgentEvent;
       ready = connectAgent().then(resync);
       await ready.catch(() => {});
@@ -1074,6 +1085,10 @@ export default defineProvider({
         nextCursor: reply.next === null ? null : String(reply.next),
       };
     },
+
+    // What this plugin has seen of its agent, for its own `diagnose` in `agent-hub doctor`
+    // (names, counts and times only). The hub asks the unprefixed provider only.
+    census: () => ({ sessions: known.size }),
 
     // --- capability commands (composer autocomplete) ------------------------------------------
     "commands.list": async () => {
