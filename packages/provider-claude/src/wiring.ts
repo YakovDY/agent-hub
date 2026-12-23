@@ -253,8 +253,13 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
     attention: AttentionDomain;
   }
 
-  /** A value of the plugin's storage as the JSON text it was put as, or null. */
-  const stored = (key: string): string | null => {
+  /**
+   * What Swttch told, as JSON text, or null. The hub's `meta` first: both places are written, but
+   * a release before FB-94 writes `meta` alone, so after a rollback the storage's copy is the older.
+   */
+  const swttchTold = (metaKey: string, key: string): string | null => {
+    const inMeta = getMeta(db, metaKey);
+    if (inMeta) return inMeta;
     const value = events.storage.get(key);
     return value === undefined ? null : JSON.stringify(value);
   };
@@ -489,6 +494,8 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
       log.error("provider_prepare_failed", { code: errorCode(error) });
       throw new ClaudePrepareError("prepare_failed");
     }
+    // From here on this plugin's health is the hub's, also before the first signal.
+    events.health({ health: claude.health, quiet: true });
     return { hookPort };
 
     async function buildRest(): Promise<void> {
@@ -617,8 +624,8 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
         dir: swttch.registryDir,
         roots,
         onSignal: (signal) => applyAndCommit(sink, signal),
-        // FB-94: the plugin's storage first, then the hub's `meta`, where a release before this
-        // one reads them; both are written while a rollback may need that.
+        // FB-94: the plugin's storage, and the hub's `meta`, where a release before this one
+        // reads them; both are written while a rollback may need that.
         onCapabilities: (backends) => {
           events.storage.put(SWTTCH_CAPABILITIES_KEY, { backends });
           try {
@@ -635,8 +642,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
             log.error("swttch_pin_store_failed", { code: errorCode(error) });
           }
         },
-        initialPin:
-          readHolderPin(stored(SWTTCH_PIN_KEY)) ?? readHolderPin(getMeta(db, "swttch_holder_pin")),
+        initialPin: readHolderPin(swttchTold("swttch_holder_pin", SWTTCH_PIN_KEY)),
         log,
       });
       attentionPlugin = registry;
@@ -815,8 +821,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
           unknownStatuses: () => claude.unknownStatusCensus,
           swttchHealth: () => claude.health.swttch,
           subagentMetaKeys: () => watchdog.metaKeys(),
-          swttchCapabilities: () =>
-            stored(SWTTCH_CAPABILITIES_KEY) ?? getMeta(db, "swttch_capabilities"),
+          swttchCapabilities: () => swttchTold("swttch_capabilities", SWTTCH_CAPABILITIES_KEY),
           firstRoot: () => events.projectRoots()[0] ?? null,
           // The core puts the registered projects' names here: a plugin does not know them.
           projectNames: () => [],

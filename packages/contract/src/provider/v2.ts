@@ -112,7 +112,8 @@ export const OP_TIMEOUT_MS = Object.freeze({
   "bytes.open": 10_000,
   "artifacts.list": 10_000,
   "upload.remove": 10_000,
-  census: 10_000,
+  // Below doctor's own 10 s, so it hears that the plugin failed and not that the hub is away.
+  census: 8_000,
 } as const satisfies Record<string, number | null>);
 
 /** Result codes a plugin may return (AD-106); any other code reaches the API as `channel_failed`. */
@@ -678,13 +679,13 @@ export const OpSchemas = {
     args: z.object({ sessionId: OwnSessionId }),
     value: z.object({ items: z.array(Artifact).max(PROVIDER_V2_LIMITS.artifactItems) }),
   },
-  /** FB-83 R6, `machine` packages: drops a file this hub uploaded there and did not send. */
   /**
    * FB-94: what the plugin has seen of its sources, for its own `diagnose` in `agent-hub doctor`
    * (`GET /admin/v1/census`, asked of the unprefixed provider). One JSON object of names, keys,
    * counts and times: never paths, titles or content.
    */
   census: { args: NoArgs, value: z.record(z.string(), z.unknown()) },
+  /** FB-83 R6, `machine` packages: drops a file this hub uploaded there and did not send. */
   "upload.remove": {
     args: z.object({ uploadId: UploadId, sessionId: OwnSessionId.optional() }),
     value: NoArgs,

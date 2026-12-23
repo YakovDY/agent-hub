@@ -208,7 +208,12 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
         context = ctx;
         try {
           const parsed = parseClaudeOptions(given, deps.portOffset);
-          for (const key of parsed.unknownKeys) log.warn("config_unknown_key", { key });
+          // The user's own word: what a log code may not hold is masked, so the hint still names it.
+          for (const key of parsed.unknownKeys) {
+            log.warn("config_unknown_key", {
+              key: key.replace(/[^A-Za-z0-9_.:,+-]/g, "_").slice(0, 128),
+            });
+          }
           options = parsed.options;
           return await phases.prepare(options);
         } catch (error) {

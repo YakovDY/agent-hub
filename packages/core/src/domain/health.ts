@@ -1,6 +1,7 @@
 /**
  * `Health` as the core serves it (FB-94): what plugins report with `health.changed`, merged over
- * the default without naming a field, and the core's own `remote` (the tunnel check).
+ * the default without naming a field, and the core's own `remote` (the tunnel check). A hub where
+ * no plugin reports health answers the default alone, as every release before did.
  */
 import {
   DEFAULT_HEALTH,
@@ -21,6 +22,7 @@ export interface HealthReport {
 export class HealthState {
   private health: Health = DEFAULT_HEALTH;
   private remote: RemoteHealth | undefined;
+  private reported = false;
   private readonly bus: EventBus;
 
   constructor(bus: EventBus) {
@@ -28,12 +30,13 @@ export class HealthState {
   }
 
   current(): Health {
-    return { ...this.health, ...(this.remote ? { remote: this.remote } : {}) };
+    return { ...this.health, ...(this.reported && this.remote ? { remote: this.remote } : {}) };
   }
 
   apply(report: HealthReport): void {
     const { remote: _coreOwned, ...part } = report.health;
     this.health = { ...this.health, ...part };
+    this.reported = true;
     if (report.quiet === true) return;
     const { cause } = report;
     const origin = cause ? { source: cause.source, sourceAt: Date.parse(cause.at) } : null;
