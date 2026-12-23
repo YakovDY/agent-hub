@@ -110,6 +110,8 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-106 | A client can build a completely different interface from zero, by hand or with AI, through a described API of the core | `packages/contract` (routes), core config and CLI (folder of one's own interface), a client library, `examples/`, a guide | Corrected by the user 2026-12-22 (no settings, no tie to the meadow or the sidebar). S1 to S3 in 0.4.0: the API description, `/own/`, `agent-hub interface`. **S4 to S7 built 2026-12-22**: the client library, the start kit, the example, the guide `docs/interface/README.md` with a brief for an AI. The trial by an agent that saw only the kit succeeded and its corrections are in 0.5.0. Left: the user's check (plan `plan-fb-106-own-interface.md`) |
 | FB-107 | A security audit of the whole code with the user's `security-audit` skill, and the fixes | All packages, installers, updates, the link between hubs, `/own/` | From the user 2026-12-22. **Done, all confirmed findings fixed in 0.5.0** (nothing critical or high; 6 medium, 3 low). Four low leftovers below |
 | FB-108 | Updates install themselves while nobody uses the hub | `core`, `contract`, `web` | From the user 2026-12-23. **Built 2026-12-23; awaits the user's look.** A switch in the Оновлення card, off by default; design below |
+| FB-109 | The chat shows only the time of a message; the date should show on hover, and the chat should be divided by days, as in Telegram | Web conversation view (desktop and `/m/`): item time, day dividers, `i18n/format.ts` | From the user 2026-12-23; on the user's word |
+| FB-110 | Switch the agent's permission mode from the chat | Contract (session `permissionMode`, a `sessions.setPermissionMode` command), core and the Claude plugin (host frame `set_permission_mode` exists; Swttch lists `set_permission_mode`), web chat (desktop and `/m/`) | From the user 2026-12-23; on the user's word |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -892,3 +894,18 @@ Design:
 - The switch, the 60 s watch and the return to the old version are those of a clicked update.
 - The card says that the version will be installed by itself, and after an update from which version and when.
 
+## FB-109 — Dates in the chat: on hover and as day dividers (2026-12-23)
+
+From the user: add the date to the time of a message, shown only on mouse hover, and divide the chat by date, as Telegram does.
+
+Today (orchestrator, by the code): every item shows `formatTime` ("14:05") in a `<time dateTime=…>`; the date is nowhere.
+
+To build: (1) hover (and keyboard focus, and a long press on the phone) on a time shows the full date and time, e.g. "23 грудня 2026, 14:05:09", through the `title` of the `<time>` or the existing tooltip pattern; (2) a centred divider before the first item of each local calendar day: "Сьогодні", "Учора", else "21 грудня", with the year when it is not the current one; dividers also between pages loaded further back, never two for one day, and they stay outside "Дії" groups and the outline navigation; (3) the day follows the device's time zone and changes at its midnight, also on a page left open overnight. Tests: the day boundary across a page edge, midnight, the year, a long press on the phone.
+
+## FB-110 — Switch the permission mode from the chat (2026-12-23)
+
+From the user: in the chat, make it possible to switch the agent's mode of work.
+
+Today (orchestrator, by the code): the mode is chosen only in the launch form (`option.permissions`: ask, accept edits, plan, auto). The session host already has a `set_permission_mode` frame that calls the SDK's `setPermissionMode` and keeps the mode, but no core command sends it, and the session on the wire carries no mode. Swttch's `capabilities` list `set_permission_mode` too (seen 2026-12-03 and 2026-12-15, never tried). Claude Code's hook payloads carry `permission_mode`, so a mode changed in the terminal (Shift+Tab) can be seen; check that in the fixtures.
+
+To build (a plan first, a short spike for Swttch and the terminal): (1) the session carries its current mode, from the host for hub sessions and from hooks for the others; (2) a `sessions.setPermissionMode` command through the gateway as a Claude plugin op (like `sessions.setModel`, FB-72), with the plugin's option list and texts (the launch form's `option.permissions` codes), refused with a reason where it cannot work (a terminal session; PhpStorm until the spike proves Swttch's route); (3) the chat shows the mode as a chip beside the model chip, opening the same choices as the launch form, desktop and `/m/`, read-only with the reason where it cannot be changed; a resting session takes the choice with its continue; (4) a setting-change item in the conversation, as for a model switch; (5) "bypass permissions" stays out unless the session was launched with it. Tests: hub session, resting session, PhpStorm, terminal, refusal texts.
