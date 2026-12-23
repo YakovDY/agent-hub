@@ -82,7 +82,7 @@ function release({
 }
 
 /** A `gh` that logs its arguments. `tagSha` is what the tag lookup answers. */
-function fakeGh({ signedIn = true, exists = false, tagSha = "" } = {}) {
+function fakeGh({ signedIn = true, exists = false, tagSha = "", tag = "v1.0.0" } = {}) {
   const bin = tmp("rel-gh-");
   dirs.push(bin);
   const log = join(bin, "calls.log");
@@ -94,7 +94,7 @@ case "$1 $2" in
   "auth status") exit ${signedIn ? 0 : 1};;
   "release view") exit ${exists ? 0 : 1};;
 esac
-if [ "$1" = api ]; then echo "${tagSha}"; exit 0; fi
+if [ "$1" = api ]; then echo "${tagSha && `refs/tags/${tag} ${tagSha}`}"; exit 0; fi
 echo "https://example.invalid/release"
 `,
   );
@@ -202,6 +202,9 @@ describe.skipIf(process.platform === "win32")("release:publish", () => {
     expect(await publish({ out: release(), yes: true, keys })).toBe(1);
     expect(creates(calls)).toEqual([]);
     calls = fakeGh({ tagSha: COMMIT });
+    expect(await publish({ out: release(), yes: true, keys })).toBe(0);
+    // GitHub answers by the beginning of the name: a prerelease's tag is another one.
+    calls = fakeGh({ tagSha: "d".repeat(40), tag: "v1.0.0-rc.1" });
     expect(await publish({ out: release(), yes: true, keys })).toBe(0);
   });
 });
