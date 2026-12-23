@@ -155,6 +155,12 @@ export class MessageSender {
         if (request.action === "set_model" && result.status === 400) {
           return refused(400, ErrorCodes.badRequest, "The IDE plugin does not accept this model.");
         }
+        if (request.action === "set_permission_mode") {
+          // FB-110: 400 unknown mode, 409 the CLI's input is closed (that one comes as "busy").
+          if (result.status === 400) {
+            return refused(400, ErrorCodes.badRequest, "The IDE plugin does not accept this mode.");
+          }
+        }
         return refused(
           502,
           ErrorCodes.channelFailed,

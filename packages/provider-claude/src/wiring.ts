@@ -73,6 +73,7 @@ import { HostWatcher } from "./host-link/watch.ts";
 import { HostStore } from "./host-store.ts";
 import { claudeProvider } from "./index.ts";
 import type { ClaudeOptions } from "./options.ts";
+import { PermissionModes } from "./permission-modes.ts";
 import { isAlive, ProcessProbe } from "./process-probe.ts";
 import type { ReadSide } from "./read-ops.ts";
 import { ClaudeReconcileSteps } from "./reconcile-steps.ts";
@@ -309,6 +310,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
       // The attention domain is created below (AD-55 row P5′).
       hasOpenQuestion: (sessionId) => attentionRef?.hasOpenQuestion(sessionId) ?? false,
       ...(events.hookGap ? { hookGap: events.hookGap } : {}),
+      modes: new PermissionModes(events.storage),
       ...(events.account ? { account: events.account } : {}),
     });
     // The plugin's own stored sessions arrive as `sessions.seed`; the open host records (plugin
@@ -560,6 +562,10 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
       const hostSignal = (signal: HostSignal) => {
         applyAndCommit(sink, signal);
       };
+      // FB-110: a mode a host told, or one a switch of the hub applied.
+      const modeApplied = (sessionId: string, mode: string): void => {
+        applyAndCommit(sink, { kind: "mode", sessionId, mode, at: stampOf(systemClock) });
+      };
 
       // Session hosts (E02 AD-39, AD-44): the host token, the links and the watcher exist
       // before `reconcile(start)`, whose `hosts` step links every running host. Hosts never
@@ -602,6 +608,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
             model: applied.model,
             effort: applied.effort ?? null,
           }),
+        onPermissionMode: (sessionId, mode) => modeApplied(sessionId, mode),
         onEnded: (sessionId, reason) => {
           commandsRef?.forget(sessionId);
           events.contextHostEnded(sessionId);
@@ -884,6 +891,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
           models: projectModels,
           cwdOf: (sessionId) => roster.entry(sessionId)?.record.cwd ?? null,
           launcher,
+          modeApplied,
           projectIdOf: (root) =>
             listProjects(db).find((row) => localRoot(row) === root)?.id ?? null,
           rosterHas: (sessionId) => roster.entry(sessionId) !== undefined,

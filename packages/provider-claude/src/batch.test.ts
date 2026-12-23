@@ -114,6 +114,7 @@ describe("session batches", () => {
         "live",
         "model",
         "effort",
+        "permissionMode",
         "title",
         "pid",
         "origin",

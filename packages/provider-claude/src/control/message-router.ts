@@ -92,6 +92,33 @@ export const PLUGIN_SET_MODEL_VERIFIED = true;
 
 type SettingsSteer = Pick<SteerCapabilities, "model" | "effort" | "settingsReason">;
 
+type ModeSteer = Pick<SteerCapabilities, "permissionMode" | "permissionModeReason">;
+
+/**
+ * FB-110: whether the permission mode can be switched. Every host takes `set_permission_mode`; a
+ * not-live session that `continue` would resume carries the choice into the continued run; the
+ * IDE plugin's route only when it lists the action.
+ */
+function permissionModeOf(
+  record: SteerInput,
+  view: HostView | undefined,
+  registryListed: boolean,
+  plugin: PluginRoute | undefined,
+): ModeSteer {
+  const no = (permissionModeReason: string): ModeSteer => ({
+    permissionMode: false,
+    permissionModeReason,
+  });
+  const yes: ModeSteer = { permissionMode: true, permissionModeReason: null };
+  if (!record.live) return registryListed ? no("plugin_no_set_permission_mode") : yes;
+  if (record.holder === "host") return view?.linked ? yes : no("host_unreachable");
+  if (record.holder === "plugin") {
+    if (plugin?.state === "failing") return no("plugin_route_failing");
+    return listed(plugin, "set_permission_mode") ? yes : no("plugin_no_set_permission_mode");
+  }
+  return no(noneReason(record));
+}
+
 /**
  * FB-72: whether the model and the effort can be switched (design matrix §3.1). A not-live
  * session that `continue` would resume carries the choice into the continued run.
@@ -142,6 +169,7 @@ export function steerOf(
   return inSchemaOrder({
     ...messageSteerOf(record, view, registryListed, plugin),
     ...settingsOf(record, view, registryListed, plugin),
+    ...permissionModeOf(record, view, registryListed, plugin),
   });
 }
 
@@ -155,6 +183,8 @@ const STEER_KEYS = [
   "model",
   "effort",
   "settingsReason",
+  "permissionMode",
+  "permissionModeReason",
   "reason",
 ] as const;
 
@@ -206,7 +236,7 @@ function messageSteerOf(
   return { ...NOTHING, reason: noneReason(record) };
 }
 
-export type RouteCommand = "sendMessage" | "interrupt" | "stop" | "setModel";
+export type RouteCommand = "sendMessage" | "interrupt" | "stop" | "setModel" | "setPermissionMode";
 
 export type Route =
   | { ok: true; channel: "host" | "plugin" }
@@ -270,6 +300,17 @@ export function route(
     }
     return refuse(422, ErrorCodes.unsupported, "This session's model cannot be switched here.", {
       reason: steer.settingsReason ?? "terminal_session",
+    });
+  }
+  if (command === "setPermissionMode") {
+    if (steer.permissionMode === true) {
+      return { ok: true, channel: record.holder === "plugin" ? "plugin" : "host" };
+    }
+    if (record.holder === "host") {
+      return refuse(502, ErrorCodes.channelFailed, "The session host is not reachable.");
+    }
+    return refuse(422, ErrorCodes.unsupported, "This session's mode cannot be switched here.", {
+      reason: steer.permissionModeReason ?? "terminal_session",
     });
   }
   if (record.holder === "host" && view?.linked) {
