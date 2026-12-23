@@ -1,5 +1,13 @@
 # Pause status — handover of 2026-12-14 evening (temporary)
 
+**2026-12-23, evening: 0.8.0 = FB-109** (dates in the chat), **FB-110** (the permission mode switched from the chat) **and FB-112** (an update in WSL never stops a hub it could not start again; a slow Tailscale is not reported as stopped).
+
+To check, about 10 minutes:
+1. A chat: day dividers; the full date when the mouse is on a time; on the phone a long press on a time.
+2. The shield chip beside the model chip: switch a running session to "Лише план" and back; a resting session continues in the mode the chip shows.
+3. A PhpStorm session (not one with important work): switch the mode from the hub. The route was read in the plugin's code and never tried on a live session; PhpStorm's own selector may keep showing the old mode.
+4. In WSL after the update: `agent-hub doctor`. If WSL loses Windows programs again, the update must refuse and leave the hub running; `~/.agent-hub/logs/update-run.log` shows it.
+
 **2026-12-23: 0.7.1 = FB-111** (permissions granted in the hub for a PhpStorm session in auto mode were denied: the hook `allow` no longer carries `updatedInput`; probe `spikes/fb111-probe`) **and Claude Code 2.1.357 checked** (fixtures, shapes, `testedUpTo`). `npm test` 5979, gate 54/54, vitest e2e 32 files / 196. To check: grant a git command for a PhpStorm session in auto mode from the hub; it runs.
 
 Where work stopped and how the next session resumes. Delete this file once its items are picked up. The durable records stay in the ticket tree (`tickets.py status`), `docs/decisions.md` and `docs/backlog.md`.
