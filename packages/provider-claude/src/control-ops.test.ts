@@ -1,6 +1,6 @@
 /**
- * FB-49 P6: the control ops route through the sender and the host link, record the interrupt,
- * and carry every refusal as the API's own status and code.
+ * FB-49 P6: the control ops route through the sender and the host link and carry every refusal
+ * as the API's own status and code.
  */
 import { ErrorCodes } from "@agent-hub/contract";
 import { describe, expect, it, vi } from "vitest";
@@ -29,14 +29,7 @@ function side(over: Partial<ControlSide> = {}, link?: Link): ControlSide & { cal
         messageId: "msg_1",
       })),
     },
-    answers: {
-      interrupt: vi.fn((d) => calls.push(`answer:${d.channel}:${d.deviceId}`)) as never,
-      commit: vi.fn((_p, d) => calls.push(`commit:${d.kind}:${d.deviceId}`)) as never,
-      abort: vi.fn(() => calls.push("abort")) as never,
-      now: () => 1,
-    },
     expectInterrupt: (id) => calls.push(`expect:${id}`),
-    projectOf: () => "p1",
     models: {
       get: async () => ({
         source: "listing" as const,
@@ -81,7 +74,7 @@ describe("control ops", () => {
       }),
     ).resolves.toEqual({ delivery: "host", messageId: "msg_1" });
     expect(built.sender.send).toHaveBeenCalledWith(
-      expect.objectContaining({ messageId: "msg_core", deviceId: "d1", origin: "user" }),
+      expect.objectContaining({ hubMessageId: "msg_core", origin: "user" }),
     );
   });
 
@@ -124,14 +117,14 @@ describe("control ops", () => {
     });
   });
 
-  it("interrupts a host: expects the turn end first, then records the answer", async () => {
+  it("interrupts a host: expects the turn end first", async () => {
     const link = { command: vi.fn(async () => ({ kind: "ack", ack: { ok: true } })) };
     const built = side({}, link);
     const ops = createControlOps(() => built);
     await expect(ops["session.interrupt"]({ sessionId: "s", deviceId: "d" })).resolves.toEqual({
       delivery: "host",
     });
-    expect(built.calls).toEqual(["expect:s", "answer:host:d"]);
+    expect(built.calls).toEqual(["expect:s"]);
   });
 
   it("maps not_accepting to session_not_working and a dead link to channel_failed", async () => {
@@ -147,13 +140,13 @@ describe("control ops", () => {
     ).rejects.toMatchObject({ details: { status: 502, code: ErrorCodes.channelFailed } });
   });
 
-  it("interrupts through the IDE route and records it", async () => {
+  it("interrupts through the IDE route", async () => {
     const built = side();
     const ops = createControlOps(() => built);
     await expect(ops["session.interrupt"]({ sessionId: "s" })).resolves.toEqual({
       delivery: "plugin",
     });
-    expect(built.calls).toEqual(["answer:plugin:null"]);
+    expect(built.calls).toEqual([]);
   });
 
   it("stops a host with the interrupt flag and refuses a plugin-held session", async () => {
@@ -208,13 +201,12 @@ describe("control ops", () => {
     });
   });
 
-  it("launches in the registered project, mapping permissions, and commits the answer", async () => {
+  it("launches in the registered project under the hub's id, mapping permissions", async () => {
     const built = side();
     (built.launcher.launch as ReturnType<typeof vi.fn>).mockResolvedValue({
       ok: true,
       sessionId: "new",
-      firstUuid: null,
-      answer: { pending: {}, kind: "launch", sdkUuid: "u", projectId: "p1" },
+      firstUuid: "u",
     });
     const ops = createControlOps(() => built);
     await expect(
@@ -224,13 +216,21 @@ describe("control ops", () => {
         attachments,
         options: { permissions: "plan" },
         model: "opus",
-        deviceId: "d",
+        sessionId: "new",
+        sessionUploads: "/u/new",
+        hubMessageId: "msg_core",
       }),
-    ).resolves.toEqual({ sessionId: "new" });
+    ).resolves.toEqual({ sessionId: "new", agentMessageId: "u" });
     expect(built.launcher.launch).toHaveBeenCalledWith(
-      expect.objectContaining({ projectId: "p1", permissionMode: "plan", model: "opus" }),
+      expect.objectContaining({
+        projectId: "p1",
+        permissionMode: "plan",
+        model: "opus",
+        sessionId: "new",
+        sessionUploads: "/u/new",
+        hubMessageId: "msg_core",
+      }),
     );
-    expect(built.calls).toEqual(["commit:launch:d"]);
   });
 
   it("refuses an unknown root, a bad mode, a refused launch and a session that never came up", async () => {
@@ -258,15 +258,13 @@ describe("control ops", () => {
       ok: true,
       sessionId: "z",
       firstUuid: null,
-      answer: { pending: {}, kind: "launch", sdkUuid: null, projectId: "p1" },
     });
     await expect(
       createControlOps(() => gone)["session.launch"]({ ...base, projectRoot: "/p" }),
     ).rejects.toMatchObject({ details: { status: 502, details: { stage: "init" } } });
-    expect(gone.calls).toEqual(["abort"]);
   });
 
-  it("continues with takeOver and the device, and describes the launch options", async () => {
+  it("continues with takeOver, and describes the launch options", async () => {
     const built = side();
     const ops = createControlOps(() => built);
     await expect(
@@ -276,11 +274,10 @@ describe("control ops", () => {
         attachments,
         options: {},
         takeOver: true,
-        deviceId: "d",
       }),
     ).resolves.toEqual({ sessionId: "old" });
     expect(built.launcher.continue).toHaveBeenCalledWith(
-      expect.objectContaining({ takeOver: true, deviceId: "d" }),
+      expect.objectContaining({ takeOver: true }),
     );
     await expect(ops["launch.describe"]({ projectRoot: "/p" })).resolves.toMatchObject({
       available: true,

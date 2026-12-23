@@ -187,7 +187,7 @@ export interface RuntimeOptions {
    * FB-94: the hub's home and upload store, for `welcome.dataDir` and `uploadsDir`; `dev` for
    * `welcome.dev`. Absent: `welcome` carries none of them.
    */
-  dirs?: { home: string; uploads: string; dev: boolean };
+  dirs?: { home: string; uploads: string; uploadsTtlHours?: number; dev: boolean };
   /** FB-94: `health.changed` of a first-party plugin. */
   onHealth?: (provider: string, data: EventData<"health.changed">) => void;
   /** FB-94: `load.sample` of a first-party plugin. */
@@ -1273,7 +1273,11 @@ export class ProviderRuntime {
   private dirsFor(entry: Entry): { dataDir?: string; uploadsDir?: string; dev?: boolean } {
     const dirs = this.options.dirs;
     if (!dirs || entry.id === null || entry.instance !== null) return {};
-    const rest = { uploadsDir: dirs.uploads, dev: dirs.dev };
+    const rest = {
+      uploadsDir: dirs.uploads,
+      dev: dirs.dev,
+      ...(dirs.uploadsTtlHours === undefined ? {} : { uploadsTtlHours: dirs.uploadsTtlHours }),
+    };
     if (this.isFirstParty(entry) && entry.resolved?.meta.dataDir === "home") {
       return { dataDir: dirs.home, ...rest };
     }
@@ -1769,6 +1773,11 @@ export class ProviderRuntime {
             entry.id === null ? undefined : settings(entry.id, coreId, modelRead, effortRead)
         : undefined,
     );
+  }
+
+  /** FB-94: `manifest.hub` of a connected plugin. */
+  traits(provider: string): NonNullable<Manifest["hub"]> {
+    return this.find(provider)?.manifest?.hub ?? {};
   }
 
   // --- storage (write-behind, AD-105) ----------------------------------------------------

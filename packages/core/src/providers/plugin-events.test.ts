@@ -60,7 +60,7 @@ describe("PluginEvents", () => {
       providerGone: vi.fn(),
       watchdogGone: vi.fn(),
     };
-    turns = { started: vi.fn(), ended: vi.fn(), sessionGone: vi.fn() };
+    turns = { started: vi.fn(), ended: vi.fn(), composed: vi.fn(), sessionGone: vi.fn() };
     events = new PluginEvents({
       log,
       hasOwnProducer: () => own,
@@ -127,14 +127,27 @@ describe("PluginEvents", () => {
     ]);
   });
 
-  it("ignores events of a provider with its own producer and of a plugin that is off", () => {
+  it("ignores requests of a provider with its own producer and events of a plugin that is off", () => {
     own = true;
-    events.onEvent("ref", "turn.ended", { sessionId: SES, at: "t" });
+    events.onEvent("ref", "attention.open", open());
+    expect(connected).toBe(0);
     own = false;
     caps = null;
     events.onEvent("ref", "turn.ended", { sessionId: SES, at: "t" });
     events.onEvent("ref", "conversation.changed" as never, {});
     expect(turns.ended).not.toHaveBeenCalled();
+  });
+
+  it("turns and composed messages are the core's also beside an own producer", () => {
+    own = true;
+    events.onEvent("ref", "turn.ended", { sessionId: SES, at: "t", mark: false });
+    expect(turns.ended).toHaveBeenCalledWith("ref", SES, "t", false);
+    events.onEvent("ref", "message.composed", {
+      sessionId: SES,
+      hubMessageId: "msg_1",
+      promptHash: "h",
+    });
+    expect(turns.composed).toHaveBeenCalledWith("ref", SES, "msg_1", "h");
   });
 
   it("an exception hurts only that event: logged with a name, never content", () => {

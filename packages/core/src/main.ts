@@ -625,7 +625,6 @@ async function boot(): Promise<Running> {
     roster,
     roots,
     metrics,
-    uploads,
     attentionRequests,
     sessionSettings,
     watchdogAsk: (sessionId, text) =>
@@ -641,7 +640,12 @@ async function boot(): Promise<Running> {
     restartDelaysMs: devRestartDelays(settings.dev, process.env.AGENT_HUB_PROVIDER_RESTART_MS),
     log,
     coreVersion: info.coreVersion,
-    dirs: { home: paths.home, uploads: paths.uploads, dev: settings.dev },
+    dirs: {
+      home: paths.home,
+      uploads: paths.uploads,
+      uploadsTtlHours: uploads.ttlHours,
+      dev: settings.dev,
+    },
     onHealth: (_provider, data) => health.apply(data),
     onLoad: (_provider, data) => {
       if (data.cpuMs !== undefined) metrics.pollRun(data.cpuMs);
@@ -1217,8 +1221,14 @@ async function boot(): Promise<Running> {
       project: (projectId) => owners.ofProject(projectId),
       session: (sessionId) => owners.ofSession(sessionId),
     },
-    // FB-49 P12: the in-process provider keeps its own ledger; any other plugin's is the core's.
-    ledger: (provider) => (isBridged(provider) ? null : pluginTurns.ledgerFor(provider)),
+    ledger: (provider) => pluginTurns.ledgerFor(provider),
+    traits: {
+      of: (provider) => runtime.traits(provider),
+      coreSessionId: (provider, own) => runtime.coreSessionId(provider, own),
+    },
+    effort: sessionSettings,
+    log,
+    shown: (sessionId) => roster.wireSession(sessionId) !== null,
     defaultProvider: () => runtime.unprefixedProvider(),
     locate: (sessionId) => conversation.locateListed(sessionId),
     // The provider looks itself (and says why not) when the hub finds no place.
@@ -1320,7 +1330,6 @@ async function boot(): Promise<Running> {
       conversationHub: hub,
       metrics,
       steer: {
-        ...agent.steer,
         settings: sessionSettings,
         control,
       },

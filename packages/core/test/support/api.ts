@@ -16,6 +16,7 @@ import { SessionCommandsService } from "@agent-hub/provider-claude/commands/serv
 import { ApprovalResponder } from "@agent-hub/provider-claude/control/approval-responder";
 import { Launcher, type LauncherOptions } from "@agent-hub/provider-claude/control/launcher";
 import { MessageSender } from "@agent-hub/provider-claude/control/message-sender";
+import type { PluginChannel } from "@agent-hub/provider-claude/control/ports";
 import { ClaudeConversation } from "@agent-hub/provider-claude/conversation";
 import { HeldHooks } from "@agent-hub/provider-claude/hook-ingress/held";
 import { HostLinks } from "@agent-hub/provider-claude/host-link/link";
@@ -49,7 +50,6 @@ import type { WsTimings } from "../../src/api/events-socket.ts";
 import { endpointProblem } from "../../src/api/push/endpoint.ts";
 import { PushSender } from "../../src/api/push/sender.ts";
 import { type ApiContext, buildApi } from "../../src/api/server.ts";
-import type { PluginChannel } from "../../src/api/steer-commands.ts";
 import type { ControlPort } from "../../src/api/steer-control.ts";
 import { ArtifactService } from "../../src/domain/artifacts.ts";
 import type { Clock } from "../../src/domain/clock.ts";
@@ -59,6 +59,7 @@ import { HealthState } from "../../src/domain/health.ts";
 import { ProjectHistory } from "../../src/domain/history.ts";
 import { hubRecords } from "../../src/domain/hub-records.ts";
 import { Metrics } from "../../src/domain/metrics/index.ts";
+import { PluginTurns } from "../../src/domain/plugin-turns.ts";
 import { commitChanges } from "../../src/domain/roster-sink.ts";
 import { SessionSettings } from "../../src/domain/session-settings.ts";
 import { UploadService, type UploadServiceOptions } from "../../src/domain/uploads.ts";
@@ -75,6 +76,7 @@ import {
   recordPushOk,
 } from "../../src/store/push.ts";
 import { projectSessionCwds } from "../../src/store/sessions.ts";
+import { claudeControl } from "./claude-control.ts";
 import { claudeRoster, type ClaudeRoster as Roster } from "./claude-roster.ts";
 import { checkAnswer, checkEvent } from "./contract.ts";
 import { type Http, injectHttp } from "./device-client.ts";
@@ -343,6 +345,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
   // attention domain is created below, so the read is late-bound.
   let attentionRef: AttentionDomain | null = null;
   let sender: MessageSender | null = null;
+  let controlRef: ControlPort | null = null;
   const watchdog = new WatchdogDomain({
     db,
     bus,
@@ -355,8 +358,8 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     send:
       options.watchdogSend ??
       ((sessionId, text) =>
-        sender
-          ? sender.send({ sessionId, text, origin: "watchdog" })
+        controlRef
+          ? controlRef.message({ sessionId, text, origin: "watchdog" })
           : Promise.reject(new Error("message sender not ready"))),
     cliPid: (sessionId) => roster.cliPid(sessionId),
     openAgentWaits: () => {
@@ -372,7 +375,20 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
   roster.setSubagentCounter((sessionId) => watchdog.counts(sessionId));
   watchdog.boot();
   const healthState = new HealthState(bus);
+  const turns: PluginTurns = new PluginTurns({
+    answers: metrics.answers,
+    roster: { entry: (sessionId) => roster.store.entry(sessionId) },
+    setTurnEnd: () => {},
+    drop: () => {},
+  });
+  const composed = (sessionId: string, hubMessageId: string, promptHash: string) =>
+    turns.composed("claude", sessionId, hubMessageId, promptHash);
   const sink: RosterSink = {
+    turn: (ev, data) => {
+      const { sessionId, at } = data;
+      if (ev === "turn.ended") turns.ended("claude", sessionId, at, false);
+      else turns.started("claude", sessionId, at, data.promptHash);
+    },
     roster,
     bus,
     log: capture,
@@ -548,9 +564,9 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     },
     paths: { hosts: hostHome.hosts, hostToken: hostHome.hostToken, logs: hostHome.logs },
     coreDev: false,
-    uploads,
+    uploadsTtlHours: () => uploads.ttlHours,
+    composed,
     onSignal: hostSignal,
-    answers: metrics.answers,
     ...(options.hostEnv ? { env: options.hostEnv } : {}),
     ...(options.swttchHolder ? { swttchHolder: options.swttchHolder } : {}),
     ...(options.takeOver ? { takeOver: options.takeOver } : {}),
@@ -589,8 +605,8 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     store: roster.store,
     links,
     plugin,
-    answers: metrics.answers,
-    uploads,
+    composed,
+    uploadsTtlHours: () => uploads.ttlHours,
   });
   const pushSend = new FakeSend();
   const pushTimers = new FakeTimers();
@@ -657,6 +673,35 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     now,
   });
   modelsRef = models;
+  const control = claudeControl({
+    side: {
+      sender,
+      expectInterrupt: (sessionId) => roster.expectInterrupt(sessionId),
+      models,
+      cwdOf: (sessionId) => roster.store.entry(sessionId)?.record.cwd ?? null,
+      launcher,
+      projectIdOf: (root) => listProjects(db).find((row) => localRoot(row) === root)?.id ?? null,
+      rosterHas: (sessionId) => roster.store.entry(sessionId) !== undefined,
+      claudeUsable: () => true,
+    },
+    turns,
+    providerOf: (sessionId) => roster.store.entry(sessionId)?.record.provider ?? null,
+    uploads,
+    launch: options.launch ?? { pick: async () => "claude" },
+    rootOf: (projectId) => {
+      const row = getProject(db, projectId);
+      return row ? localRoot(row) : null;
+    },
+    effort: settings,
+    log: capture,
+    shown: (sessionId) => roster.wireSession(sessionId) !== null,
+    placeOf: (sessionId) =>
+      conversation.locate(sessionId).then(
+        (located) => conversation.placeOf(located),
+        () => ({}),
+      ),
+  });
+  controlRef = control;
   let port = FAKE_API_PORT;
   const context: ApiContext = {
     meta: options.meta ?? (() => meta),
@@ -688,15 +733,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     conversation,
     conversationHub,
     metrics,
-    steer: {
-      launcher,
-      links,
-      plugin,
-      sender,
-      expectInterrupt: (sessionId) => roster.expectInterrupt(sessionId),
-      settings,
-      ...(options.control ? { control: options.control } : {}),
-    },
+    steer: { settings, control: options.control ?? control },
     ...(options.machineCommands ? { machineCommands: options.machineCommands } : {}),
     attention,
     watchdog,

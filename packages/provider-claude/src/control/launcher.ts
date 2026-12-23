@@ -20,21 +20,7 @@ import { delimiter, isAbsolute, join, posix, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type EffortLevel, ErrorCodes, type PermissionMode } from "@agent-hub/contract";
 import { ProviderError, type SessionPlace } from "@agent-hub/contract/provider/v2";
-import {
-  type ContinueInput,
-  type LaunchAnswer,
-  type LaunchInput,
-  type LaunchOutcome,
-  SAFE_MODEL,
-} from "@agent-hub/core/internal/api/steer-ports";
-import {
-  AttachmentDelivery,
-  type PreparedAttachments,
-  uploadRefusal,
-} from "@agent-hub/core/internal/domain/attachments";
 import { isUnder } from "@agent-hub/core/internal/domain/membership";
-import type { AnswerLedger, PendingAnswer } from "@agent-hub/core/internal/domain/metrics/answers";
-import { UploadError, type UploadService } from "@agent-hub/core/internal/domain/uploads";
 import type { Db } from "@agent-hub/core/internal/store/db";
 import { getProject, localRoot } from "@agent-hub/core/internal/store/projects";
 import { stampOf, systemClock } from "@agent-hub/platform/clock";
@@ -55,6 +41,14 @@ import { PROBE_TIMEOUT_MS, probeHostSocket, type SocketProbe } from "../host-lin
 import type { HostStore } from "../host-store.ts";
 import type { ClaudeSessions } from "../sessions.ts";
 import type { HostSignal } from "../signals.ts";
+import { composeMessageText, inlineImages, UPLOAD_TTL_HOURS } from "./attachment-text.ts";
+import {
+  type ContinueInput,
+  type Delivered,
+  type LaunchInput,
+  type LaunchOutcome,
+  SAFE_MODEL,
+} from "./ports.ts";
 import type { TakeOverOutcome } from "./take-over.ts";
 
 /** macOS `sun_path` holds 104 bytes including the terminating NUL. */
@@ -205,13 +199,7 @@ export function launchSpecOf(args: {
   };
 }
 
-export {
-  type ContinueInput,
-  type LaunchAnswer,
-  type LaunchInput,
-  type LaunchOutcome,
-  SAFE_MODEL,
-} from "@agent-hub/core/internal/api/steer-ports";
+export { type ContinueInput, type LaunchInput, type LaunchOutcome, SAFE_MODEL } from "./ports.ts";
 
 /**
  * What the continue guard reads besides the roster (set once at boot, after these exist):
@@ -231,7 +219,7 @@ export interface ContinueSources {
 }
 
 /** How `run` starts a host: a new session at the root, or a resumed one in its cwd. */
-interface RunPlan {
+interface RunPlan extends Delivered {
   mode: "launch" | "continue";
   projectRoot: string;
   cwd: string;
@@ -240,18 +228,8 @@ interface RunPlan {
   model?: string | undefined;
   effort?: EffortLevel | undefined;
   title: string | null;
-  /** FB-62: upload ids of the first message (composed into `firstMessage` by `prepareUploads`). */
-  attachments?: readonly string[] | undefined;
-  /** FB-62: the checked and bound uploads, set by `prepareUploads`. */
-  prepared?: PreparedAttachments;
-  /** FB-62: the session's own uploads folder, passed to the host as `additionalDirectories`. */
-  additionalDirectories?: string[];
-  /** The host acked the first message: its uploads are delivered and marked sent. */
+  /** The host acked the first message: whatever fails now, the agent has it. */
   delivered?: boolean;
-  /** The first message's id, set by `run`. */
-  messageId?: string;
-  /** The answer ledger entry of the first message (AD-46), set by `run` before it is sent. */
-  pending?: PendingAnswer;
   /** The first message's ack uuid, set by `run`. */
   firstUuid?: string | null;
 }
@@ -276,20 +254,10 @@ export interface LauncherOptions {
   paths: { hosts: string; hostToken: string; logs: string };
   /** The core runs with `AGENT_HUB_DEV=1`. */
   coreDev: boolean;
-  /** FB-62: the upload store; absent = no uploads folder is passed and attachments are refused. */
-  uploads?: UploadService;
-  /**
-   * FB-72: the stored effort of a session is re-applied on every host start (Claude Code does not
-   * keep it across a resume); a launch's own effort is stored.
-   */
-  settings?: {
-    effortForStart(
-      sessionId: string,
-      explicit: EffortLevel | undefined,
-      deviceId?: string | null,
-    ): EffortLevel | undefined;
-    launched(sessionId: string, effort: EffortLevel | undefined): void;
-  };
+  /** How long the hub keeps an uploaded file. */
+  uploadsTtlHours?: () => number;
+  /** `message.composed`: the hash of the first message's text where files came with it. */
+  composed?: (sessionId: string, hubMessageId: string, promptHash: string) => void;
   /** FB-7: the holder gate, read at each spawn (null: the host does not announce itself). */
   swttchHolder?: () => { registryDir: string } | null;
   /** FB-7 part 2: the take-over phase of `continue` with `takeOver` (absent: not offered). */
@@ -299,8 +267,6 @@ export interface LauncherOptions {
   };
   /** Applies a host signal (HL4 for a launch that failed after `ready`). */
   onSignal: (signal: HostSignal) => void;
-  /** Records the first message as a hub launch or continue (AD-46). */
-  answers?: AnswerLedger;
   env?: NodeJS.ProcessEnv;
   /** Process lifecycle (tests inject a fake); default: this OS's. */
   lifecycle?: ProcessLifecycle;
@@ -323,11 +289,6 @@ class LaunchFailure extends Error {
   }
 }
 
-function uploadRefused(error: UploadError): LaunchOutcome {
-  const { status, code, message } = uploadRefusal(error);
-  return { ok: false, status, code, message };
-}
-
 function takeOverBusy(): LaunchOutcome {
   return {
     ok: false,
@@ -343,7 +304,6 @@ export class Launcher {
   /** Launches and continues running now, by session id. */
   private readonly inFlight = new Set<string>();
   private sources: ContinueSources | null = null;
-  private readonly delivery: AttachmentDelivery | null;
   private readonly lifecycle: ProcessLifecycle;
   private readonly platform: string;
   private readonly ipc: Ipc;
@@ -353,7 +313,6 @@ export class Launcher {
     this.ipc = options.ipc ?? defaultIpc;
     this.platform = options.platform ?? process.platform;
     this.lifecycle = options.lifecycle ?? createProcessLifecycle({ platform: this.platform });
-    this.delivery = options.uploads ? new AttachmentDelivery(options.uploads) : null;
   }
 
   /** Gives the continue guard its sources (boot: after history and the registry exist). */
@@ -400,7 +359,7 @@ export class Launcher {
     }
     const refused = this.admissionRefusal(input.permissionMode);
     if (refused) return refused;
-    const sessionId = randomUUID();
+    const sessionId = input.sessionId ?? randomUUID();
     const title = input.title?.trim() ? input.title.trim() : null;
     this.inFlight.add(sessionId);
     return this.start(sessionId, project.id, {
@@ -409,6 +368,8 @@ export class Launcher {
       cwd: root,
       firstMessage: input.prompt,
       attachments: input.attachments,
+      sessionUploads: input.sessionUploads,
+      hubMessageId: input.hubMessageId,
       permissionMode: input.permissionMode,
       model: input.model,
       effort: input.effort,
@@ -441,16 +402,6 @@ export class Launcher {
       message: "Unknown session.",
     };
     if (!SESSION_ID_PATTERN.test(sessionId)) return notFound;
-    // FB-62: refuse bad uploads before anything irreversible (a take-over releases PhpStorm).
-    if (input.attachments && input.attachments.length > 0) {
-      if (!this.delivery) return uploadRefused(new UploadError("bad_request"));
-      try {
-        await this.delivery.precheck(sessionId, input.attachments);
-      } catch (error) {
-        if (error instanceof UploadError) return uploadRefused(error);
-        throw error;
-      }
-    }
     // Fast path: a session the roster already shows held needs no SDK read.
     // A take-over of this session runs: no other continue may start a host meanwhile.
     if (this.options.takeOver?.inProgress(sessionId)) return takeOverBusy();
@@ -510,27 +461,17 @@ export class Launcher {
     const refused = this.admissionRefusal(input.permissionMode);
     if (refused) return refused;
     this.inFlight.add(sessionId);
-    // FB-72: the effort is not kept by Claude Code across a resume: the hub's stored one (or this
-    // call's choice, which is then stored and recorded as a switch) goes into the host's spec.
-    let effort: EffortLevel | undefined;
-    try {
-      effort = this.options.settings?.effortForStart(sessionId, input.effort, input.deviceId);
-    } catch (error) {
-      this.options.log.warn("continue_effort_failed", {
-        sessionId,
-        name: error instanceof Error ? error.name : "unknown",
-      });
-      effort = input.effort;
-    }
     return this.start(sessionId, project.id, {
       mode: "continue",
       projectRoot: root,
       cwd: located.dir,
       firstMessage: input.text,
       attachments: input.attachments,
+      sessionUploads: input.sessionUploads,
+      hubMessageId: input.hubMessageId,
       permissionMode: input.permissionMode,
       model: input.model,
-      effort,
+      effort: input.effort,
       title: null,
     });
   }
@@ -645,26 +586,10 @@ export class Launcher {
     const started = Date.now();
     this.options.roster.expectHost(sessionId, { title: plan.title, projectId });
     try {
-      await this.prepareUploads(sessionId, plan);
       await this.run(sessionId, plan);
       log.info(`${kind}_accepted`, { sessionId, projectId, ms: Date.now() - started });
-      const firstUuid = plan.firstUuid ?? null;
-      const answer: LaunchAnswer | undefined = plan.pending
-        ? { pending: plan.pending, kind, sdkUuid: firstUuid, projectId }
-        : undefined;
-      return { ok: true, sessionId, firstUuid, ...(answer ? { answer } : {}) };
+      return { ok: true, sessionId, firstUuid: plan.firstUuid ?? null };
     } catch (error) {
-      // A launch that failed records nothing: the pending hash goes (AD-46).
-      if (plan.pending) this.options.answers?.abort(plan.pending);
-      // The new session never existed: its uploads are staged again, so a retry can bind them.
-      if (plan.prepared && plan.mode === "launch" && !plan.delivered) {
-        await this.delivery?.release(plan.prepared, sessionId);
-      }
-      if (error instanceof UploadError) {
-        const { status, code, message } = uploadRefusal(error);
-        log.info(`${kind}_refused`, { sessionId, code });
-        return { ok: false, status, code, message };
-      }
       // Another host answered on the socket and holds the session: it is live, not a failure.
       if (error instanceof LaunchFailure && error.message === SOCKET_HELD) {
         return this.refuse(sessionId, { holder: "host" });
@@ -682,41 +607,11 @@ export class Launcher {
         status: 502,
         code: ErrorCodes.launchFailed,
         message: `The agent could not be started (${stage}).`,
-        details: { stage },
+        details: { stage, ...(plan.delivered ? { delivered: true } : {}) },
       };
     } finally {
-      if (plan.prepared) this.delivery?.finish(plan.prepared);
       this.inFlight.delete(sessionId);
       this.options.roster.forgetExpected(sessionId);
-    }
-  }
-
-  /**
-   * FB-62: creates the session's own uploads folder (the host's `additionalDirectories`: never
-   * the uploads root or the state dir) and, when the first message carries uploads, checks and
-   * binds them and composes the text. An upload refusal is an `UploadError` the caller maps.
-   */
-  private async prepareUploads(sessionId: string, plan: RunPlan): Promise<void> {
-    const { uploads, log } = this.options;
-    if (!uploads) {
-      if (plan.attachments && plan.attachments.length > 0) throw new UploadError("bad_request");
-      return;
-    }
-    // A session id that is not a UUID (never one Claude Code made) has no uploads folder.
-    try {
-      plan.additionalDirectories = [await uploads.prepareSessionDir(sessionId)];
-    } catch (error) {
-      // Without attachments the folder is a convenience: launch without it (log the code only).
-      if (plan.attachments && plan.attachments.length > 0) throw error;
-      const code =
-        error instanceof UploadError
-          ? error.code
-          : String((error as NodeJS.ErrnoException).code ?? "unknown");
-      log.warn("uploads_dir_failed", { sessionId, code });
-    }
-    if (plan.attachments && plan.attachments.length > 0 && this.delivery) {
-      plan.prepared = await this.delivery.prepare(sessionId, plan.attachments, plan.firstMessage);
-      plan.firstMessage = plan.prepared.text;
     }
   }
 
@@ -762,7 +657,8 @@ export class Launcher {
       ...(plan.model ? { model: plan.model } : {}),
       ...(plan.effort ? { effort: plan.effort } : {}),
       ...(plan.title ? { title: plan.title } : {}),
-      ...(plan.additionalDirectories ? { additionalDirectories: plan.additionalDirectories } : {}),
+      // FB-62: the session's own uploads folder, never the uploads root or the state dir.
+      ...(plan.sessionUploads ? { additionalDirectories: [plan.sessionUploads] } : {}),
     };
     const entry = config.sessionHostEntry ?? defaultHostEntry();
     let child: ChildProcess;
@@ -888,9 +784,6 @@ export class Launcher {
         });
       }
 
-      // FB-72: a launch's own effort is kept for the session's later continues.
-      if (plan.mode === "launch") this.options.settings?.launched(sessionId, plan.effort);
-
       // Watch frames before the first message, so a quick `turn started` is not missed.
       let turnStarted = false;
       let ended = false;
@@ -907,21 +800,28 @@ export class Launcher {
           resolve();
         });
       });
-      // Registered before the send: the hook can beat the ack (AD-46).
-      if (this.options.answers) {
-        plan.pending = this.options.answers.begin(
+      const messageId = plan.hubMessageId ?? `msg_${ulid()}`;
+      const files = plan.attachments ?? [];
+      const text = composeMessageText(
+        plan.firstMessage,
+        files,
+        this.options.uploadsTtlHours?.() ?? UPLOAD_TTL_HOURS,
+      );
+      // Told before the send: the hook can beat the ack (AD-46).
+      if (text !== plan.firstMessage) {
+        this.options.composed?.(
           sessionId,
-          createHash("sha256").update(plan.firstMessage, "utf8").digest("hex"),
+          messageId,
+          createHash("sha256").update(text, "utf8").digest("hex"),
         );
       }
       // The first message's ack is bounded by the launch deadline too.
-      plan.messageId = `msg_${ulid()}`;
-      const images = plan.prepared?.images ?? [];
+      const images = inlineImages(files);
       const result = await link.command(
         {
           t: "message",
-          text: plan.firstMessage,
-          msgId: plan.messageId,
+          text,
+          msgId: messageId,
           ...(images.length > 0 && hostTakesUploads(link.hostVersion) ? { images } : {}),
         },
         Math.max(1, Math.min(this.options.links.options.commandTimeoutMs, deadline - Date.now())),
@@ -937,11 +837,8 @@ export class Launcher {
       }
       const ackedUuid = result.ack.detail?.uuid;
       plan.firstUuid = typeof ackedUuid === "string" ? ackedUuid : null;
-      // Delivered: whatever happens next (no turn in time), the uploads must not be released.
-      if (plan.prepared) {
-        this.delivery?.markSent(plan.prepared, plan.messageId ?? "");
-        plan.delivered = true;
-      }
+      // Delivered: whatever happens next (no turn in time), its files stay the session's.
+      plan.delivered = true;
       if (Date.now() >= deadline && !turnStarted) throw new LaunchFailure("timeout", "no_turn");
       const remaining = deadline - Date.now();
       if (!turnStarted && !ended) {

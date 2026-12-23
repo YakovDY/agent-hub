@@ -160,6 +160,15 @@ export const Manifest = z.object({
   texts: TextCatalogue,
   /** Subset of JSON Schema for the plugin's `providerOptions`; validated by the plugin. */
   options: z.record(z.string(), z.unknown()).optional(),
+  /** FB-94: how the hub drives this agent; absent: as before these existed. */
+  hub: z
+    .object({
+      /** `session.launch` takes the hub's `sessionId`; ops carry `sessionUploads`. */
+      proposedIds: z.boolean().optional(),
+      /** The agent forgets an effort on resume: `session.continue` carries the one last chosen. */
+      reapplyEffort: z.boolean().optional(),
+    })
+    .optional(),
   /** May only lower the core's default. */
   limits: z.object({ eventsPer10s: z.number().int().min(1).optional() }).optional(),
   /** Root-relative names or one-level globs; rank only, never hide (AD-111). */
@@ -220,7 +229,18 @@ export type DeliveredAttachment = z.infer<typeof DeliveredAttachment>;
 
 const Options = z.record(z.string(), z.string());
 const Attachments = z.array(DeliveredAttachment);
-const Delivery = z.object({ delivery: z.string(), messageId: z.string().nullable() });
+/** FB-94: the agent's own id of the user message the op delivered (the hub marks it as its own). */
+const AgentMessageId = z.string().min(1).max(200).optional();
+const Delivery = z.object({
+  delivery: z.string(),
+  messageId: z.string().nullable(),
+  agentMessageId: AgentMessageId,
+});
+/**
+ * FB-94: the session's own folder in the hub's upload store (`proposedIds` packages): the agent
+ * may read it without asking, and no other session's.
+ */
+const SessionUploads = absolutePath().optional();
 const NoArgs = z.object({});
 
 /**
@@ -419,6 +439,7 @@ export const OpSchemas = {
       uploadIds: MachineUploadIds,
       origin: z.enum(["user", "watchdog", "meadow"]),
       hubMessageId: z.string(),
+      sessionUploads: SessionUploads,
       /** The device that asked (recorded with the answer entry); P6, additive. */
       deviceId: z.string().nullable().optional(),
       commandId: ApiCommandId,
@@ -447,6 +468,14 @@ export const OpSchemas = {
       prompt: z.string(),
       attachments: Attachments,
       uploadIds: MachineUploadIds,
+      /**
+       * FB-94, `proposedIds` packages: the id the hub proposes for the session (a UUID); its
+       * upload folder and message records are keyed by it before the launch.
+       */
+      sessionId: OwnSessionId.optional(),
+      sessionUploads: SessionUploads,
+      /** FB-94: the hub's id of the first message (`message.composed`). */
+      hubMessageId: z.string().optional(),
       title: z.string().optional(),
       model: z.string().optional(),
       effort: EffortLevel.optional(),
@@ -460,7 +489,7 @@ export const OpSchemas = {
        */
       trustFolder: z.boolean().optional(),
     }),
-    value: z.object({ sessionId: OwnSessionId }),
+    value: z.object({ sessionId: OwnSessionId, agentMessageId: AgentMessageId }),
   },
   "session.continue": {
     args: z.object({
@@ -476,8 +505,10 @@ export const OpSchemas = {
       commandId: ApiCommandId,
       /** FB-94: where the hub found the session, when it did. */
       at: SessionPlace.optional(),
+      sessionUploads: SessionUploads,
+      hubMessageId: z.string().optional(),
     }),
-    value: z.object({ sessionId: OwnSessionId }),
+    value: z.object({ sessionId: OwnSessionId, agentMessageId: AgentMessageId }),
   },
   "session.setModel": {
     /** `null`: back to the agent's default (the plugin resolves it); absent: unchanged. */
@@ -752,6 +783,8 @@ export const NoteSchemas = {
     dataDir: z.string().optional(),
     /** FB-94: the hub's upload store: the paths of delivered attachments lie inside it. */
     uploadsDir: z.string().optional(),
+    /** FB-94: how long the hub keeps an uploaded file, in hours. */
+    uploadsTtlHours: z.number().min(0).optional(),
     /** FB-94: a development core (`AGENT_HUB_DEV`). */
     dev: z.boolean().optional(),
   }),
@@ -997,7 +1030,23 @@ export const EventSchemas = {
     at: Time,
     promptHash: PromptHash.optional(),
   }),
-  "turn.ended": z.object({ sessionId: OwnSessionId, at: Time, promptHash: PromptHash.optional() }),
+  "turn.ended": z.object({
+    sessionId: OwnSessionId,
+    at: Time,
+    promptHash: PromptHash.optional(),
+    /** FB-94: `false`: the session's own `lastTurnEndAt` says what is unseen; do not set it. */
+    mark: z.boolean().optional(),
+  }),
+  /**
+   * FB-94: the text of the hub message `hubMessageId` reaches the agent as one with this SHA-256
+   * (the plugin added to it, e.g. a block naming the files). Sent before the text is handed over,
+   * so the turn it opens is known as the hub's. Absent: the agent gets the text as the op had it.
+   */
+  "message.composed": z.object({
+    sessionId: OwnSessionId,
+    hubMessageId: z.string().min(1).max(200),
+    promptHash: PromptHash,
+  }),
   "subagent.upsert": z.object({
     sessionId: OwnSessionId,
     agentId: PluginKey,

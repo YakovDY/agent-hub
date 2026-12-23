@@ -41,7 +41,8 @@ export type AnswerChannel = "host" | "plugin";
 export interface PendingAnswer {
   readonly id: string;
   readonly sessionId: string;
-  readonly sha: string;
+  /** The plugin may replace it while the send is in flight (`message.composed`). */
+  sha: string;
   readonly createdAt: number;
   matched: boolean;
   matchedAt: number | null;

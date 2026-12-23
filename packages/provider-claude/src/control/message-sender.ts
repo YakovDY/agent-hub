@@ -1,43 +1,37 @@
 /**
- * The router-backed sender (E02 AD-40, E04 AD-66): the one send path of `sessions.sendMessage`
- * and of the watchdog's status ask. It picks the channel with `route()` (table unchanged), sends
- * through the host link or the plugin route and writes the answer ledger entry. `origin` `user`
- * (default) is the user's command and records kind `message` (an `answer.message` metric);
- * `watchdog` records kind `watchdog` (the `hub_messages` row only, so the parent's matching
- * `UserPromptSubmit` is hub, but OKR-1 never counts it). The text is hashed and sent, never
- * logged or stored.
+ * The router-backed sender (E02 AD-40, E04 AD-66): the one send path of the hub's messages, the
+ * watchdog's status ask included. It picks the channel with `route()` (table unchanged) and sends
+ * through the host link or the plugin route. What the agent gets differs from what the op carried
+ * when files come with it: the hub is told the hash of that text before it is handed over
+ * (`message.composed`), and records the message itself (FB-94). The text is never logged or stored.
  */
 import { createHash, randomUUID } from "node:crypto";
+import { dirname } from "node:path";
 import type { SessionRecord } from "@agent-hub/contract";
 import { ErrorCodes } from "@agent-hub/contract";
-import type {
-  ChannelTarget,
-  PluginChannel,
-  SendOrigin,
-  SendOutcome,
-  SendRefused,
-} from "@agent-hub/core/internal/api/steer-ports";
-import {
-  AttachmentDelivery,
-  type PreparedAttachments,
-  uploadRefusal,
-} from "@agent-hub/core/internal/domain/attachments";
-import type { AnswerLedger } from "@agent-hub/core/internal/domain/metrics/answers";
-import { UploadError, type UploadService } from "@agent-hub/core/internal/domain/uploads";
 import { hostTakesUploads } from "@agent-hub/session-host/protocol";
 import { ulid } from "ulid";
 import type { HostLinks } from "../host-link/link.ts";
 import type { ClaudeSessions } from "../sessions.ts";
 import type { ControlRequest } from "../swttch/control.ts";
+import { composeMessageText, inlineImages, UPLOAD_TTL_HOURS } from "./attachment-text.ts";
 import { type RouteCommand, route } from "./message-router.ts";
+import type {
+  ChannelTarget,
+  MessageInput,
+  PluginChannel,
+  SendOutcome,
+  SendRefused,
+} from "./ports.ts";
 
 export type {
+  ChannelTarget,
   PluginChannel,
   SendAccepted,
   SendOrigin,
   SendOutcome,
   SendRefused,
-} from "@agent-hub/core/internal/api/steer-ports";
+} from "./ports.ts";
 
 const refused = (
   status: number,
@@ -54,23 +48,16 @@ const channelFailed = (): SendRefused =>
 const channelError = (): SendRefused =>
   refused(502, ErrorCodes.channelFailed, "The session host failed the command.");
 
-export type { ChannelTarget } from "@agent-hub/core/internal/api/steer-ports";
-
 export interface MessageSenderDeps {
   roster: ClaudeSessions;
   /** The session store: every provider's sessions, so a watch-only one is refused as such. */
   store: { entry(sessionId: string): { record: SessionRecord } | undefined };
   links: HostLinks;
   plugin: PluginChannel;
-  answers: AnswerLedger;
-  /** FB-62: the upload store; absent = attachments are refused. */
-  uploads?: UploadService;
-}
-
-/** The refusal of an upload error, in the command shape. */
-export function uploadRefused(error: UploadError): SendRefused {
-  const { status, code, message } = uploadRefusal(error);
-  return refused(status, code, message);
+  /** `message.composed`: the hash of the text the agent gets in place of the op's. */
+  composed?: (sessionId: string, hubMessageId: string, promptHash: string) => void;
+  /** How long the hub keeps an uploaded file. */
+  uploadsTtlHours?: () => number;
 }
 
 export class MessageSender {
@@ -78,11 +65,8 @@ export class MessageSender {
   /** Links already told the session's uploads folder (`set_additional_directories`). */
   private readonly granted = new WeakSet<object>();
 
-  private readonly attachments: AttachmentDelivery | null;
-
   constructor(deps: MessageSenderDeps) {
     this.deps = deps;
-    this.attachments = deps.uploads ? new AttachmentDelivery(deps.uploads) : null;
   }
 
   /** The channel for a routed command (the host link or the plugin route), or the refusal. */
@@ -168,105 +152,60 @@ export class MessageSender {
     }
   }
 
-  /** Sends `text` to the session's agent; see the file header for `origin`. */
-  async send(input: {
-    sessionId: string;
-    text: string;
-    origin?: SendOrigin;
-    deviceId?: string | null;
-    /** FB-62: upload ids; the core composes the paths into the text. */
-    attachments?: readonly string[];
-    /** P6: the id the core minted (`hubMessageId`); default: a fresh one. */
-    messageId?: string;
-  }): Promise<SendOutcome> {
-    const { answers, roster } = this.deps;
+  /** Sends `text` to the session's agent; see the file header. */
+  async send(input: MessageInput): Promise<SendOutcome> {
+    const { composed, uploadsTtlHours } = this.deps;
     const { sessionId } = input;
-    let text = input.text;
-    const kind = input.origin === "watchdog" ? "watchdog" : "message";
     const target = this.channelFor("sendMessage", sessionId);
     if (!target.ok) return target;
-    const messageId = input.messageId ?? `msg_${ulid()}`;
-    let prepared: PreparedAttachments | null = null;
-    if (input.attachments !== undefined && input.attachments.length > 0) {
-      const { attachments } = this;
-      if (!attachments)
-        return refused(400, ErrorCodes.badRequest, "Attachments are not available.");
-      try {
-        prepared = await attachments.prepare(sessionId, input.attachments, input.text);
-      } catch (error) {
-        if (error instanceof UploadError) return uploadRefused(error);
-        throw error;
-      }
-      text = prepared.text;
+    const messageId = input.hubMessageId ?? `msg_${ulid()}`;
+    const files = input.attachments ?? [];
+    const text = composeMessageText(input.text, files, uploadsTtlHours?.() ?? UPLOAD_TTL_HOURS);
+    // AD-46: the hub has the hash before the channel call (the hook can beat the return).
+    if (text !== input.text) {
+      composed?.(sessionId, messageId, createHash("sha256").update(text, "utf8").digest("hex"));
     }
-    // AD-46: the hash is registered before the channel call (the hook can beat the return)
-    // and dropped when the send fails; only accepted sends are recorded.
-    const pending = answers.begin(
-      sessionId,
-      createHash("sha256").update(text, "utf8").digest("hex"),
-    );
-    const record = (channel: "host" | "plugin", sdkUuid: string | null) =>
-      answers.commit(pending, {
-        kind,
-        channel,
-        sdkUuid,
-        projectId: roster.entry(sessionId)?.record.projectId ?? null,
-        at: answers.now(),
-        deviceId: input.deviceId,
-      });
-    try {
-      if (target.channel === "plugin") {
-        const messageUuid = randomUUID();
-        const outcome = await this.viaPlugin(
-          sessionId,
-          target.pid,
-          { action: "send_message", text, messageUuid },
-          messageId,
-        );
-        if (outcome.ok) {
-          record("plugin", messageUuid);
-          if (prepared) this.attachments?.markSent(prepared, messageId);
-        } else answers.abort(pending);
-        return outcome;
-      }
-      // FB-62: a host of 0.2.0 or newer is told the session's uploads folder once (idempotent;
-      // a failure only means the agent's first read raises a normal permission card) and gets
-      // the images by path; an older one gets the text with the paths.
-      const modern = prepared !== null && hostTakesUploads(target.link.hostVersion);
-      if (prepared !== null && modern && !this.granted.has(target.link)) {
-        const granted = await target.link.command({
-          t: "set_additional_directories",
-          directories: [prepared.dir],
-        });
-        if (granted.kind === "ack" && granted.ack.ok) this.granted.add(target.link);
-      }
-      const result = await target.link.command({
-        t: "message",
-        text,
-        msgId: messageId,
-        ...(prepared !== null && modern && prepared.images.length > 0
-          ? { images: prepared.images }
-          : {}),
-      });
-      if (result.kind === "failed") {
-        answers.abort(pending);
-        return channelFailed();
-      }
-      if (!result.ack.ok) {
-        answers.abort(pending);
-        if (result.ack.code !== "not_accepting") return channelError();
-        return refused(409, ErrorCodes.channelBusy, "The session host is not accepting input.");
-      }
-      const uuid = result.ack.detail?.uuid;
-      record("host", typeof uuid === "string" ? uuid : null);
-      if (prepared) this.attachments?.markSent(prepared, messageId);
-      return { ok: true, delivery: "host", messageId };
-    } catch (error) {
-      answers.abort(pending);
-      throw error;
-    } finally {
-      if (prepared) this.attachments?.finish(prepared);
+    if (target.channel === "plugin") {
+      const messageUuid = randomUUID();
+      const outcome = await this.viaPlugin(
+        sessionId,
+        target.pid,
+        { action: "send_message", text, messageUuid },
+        messageId,
+      );
+      return outcome.ok ? { ...outcome, agentMessageId: messageUuid } : outcome;
     }
+    // FB-62: a host of 0.2.0 or newer is told the session's uploads folder once (idempotent;
+    // a failure only means the agent's first read raises a normal permission card) and gets
+    // the images by path; an older one gets the text with the paths.
+    const first = files[0];
+    const modern = first !== undefined && hostTakesUploads(target.link.hostVersion);
+    if (modern && !this.granted.has(target.link)) {
+      const granted = await target.link.command({
+        t: "set_additional_directories",
+        directories: [input.sessionUploads ?? dirname(first.path)],
+      });
+      if (granted.kind === "ack" && granted.ack.ok) this.granted.add(target.link);
+    }
+    const images = modern ? inlineImages(files) : [];
+    const result = await target.link.command({
+      t: "message",
+      text,
+      msgId: messageId,
+      ...(images.length > 0 ? { images } : {}),
+    });
+    if (result.kind === "failed") return channelFailed();
+    if (!result.ack.ok) {
+      if (result.ack.code !== "not_accepting") return channelError();
+      return refused(409, ErrorCodes.channelBusy, "The session host is not accepting input.");
+    }
+    const uuid = result.ack.detail?.uuid;
+    return {
+      ok: true,
+      delivery: "host",
+      messageId,
+      ...(typeof uuid === "string" ? { agentMessageId: uuid } : {}),
+    };
   }
 }
 

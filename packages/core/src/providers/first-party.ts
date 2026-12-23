@@ -10,14 +10,13 @@
  * core's side of it. Later FB-94 stories replace each part with protocol messages and delete this file.
  */
 import { ErrorCodes } from "@agent-hub/contract";
-import type { LauncherPort, PluginChannel, SenderPort, SendOutcome } from "../api/steer-ports.ts";
+import type { SendOutcome } from "../api/steer-ports.ts";
 import type { Config } from "../config.ts";
 import type { AttentionRequests } from "../domain/attention/requests.ts";
 import type { Root } from "../domain/membership.ts";
 import type { Metrics } from "../domain/metrics/index.ts";
 import type { Roster, Change as StoreChange } from "../domain/roster.ts";
 import type { SessionSettings } from "../domain/session-settings.ts";
-import type { UploadService } from "../domain/uploads.ts";
 import type { WatchdogApi } from "../domain/watchdog/watchdog.ts";
 import type { EventBus } from "../events/bus.ts";
 import type { Db } from "../store/db.ts";
@@ -36,7 +35,6 @@ export interface ClaudeCoreDeps {
   roster: Roster;
   roots: () => readonly Root[];
   metrics: Metrics;
-  uploads: UploadService;
   attentionRequests: AttentionRequests;
   sessionSettings: SessionSettings;
   /**
@@ -57,12 +55,6 @@ export interface WatchdogPort extends WatchdogApi {
 /** What the core still reads from the Claude plugin after `prepare` (P5/P6 remove each). */
 export interface ClaudeWiring {
   readonly watchdog: WatchdogPort;
-  readonly steer: {
-    launcher: LauncherPort;
-    plugin: PluginChannel;
-    sender: SenderPort;
-    expectInterrupt(sessionId: string): void;
-  };
   /**
    * P4b-2b: the core committed a Claude `session.batch` (inside the delivery microtask): its
    * changes join the plugin's post-commit observers.
@@ -100,19 +92,6 @@ export function absentClaudeWiring(): ClaudeWiring {
       reconcile: () => {},
       askStatus: async () => refused,
       markFalseAlarm: () => ({ ok: false, status: 404, code: ErrorCodes.sessionNotFound }),
-    },
-    steer: {
-      launcher: { launch: async () => refused, continue: async () => refused },
-      plugin: {
-        send: async () => ({ ok: false, kind: "missing" }),
-        rescan: async () => undefined,
-      },
-      sender: {
-        channelFor: () => refused,
-        viaPlugin: async () => refused,
-        send: async () => refused,
-      },
-      expectInterrupt: () => {},
     },
     sessionsCommitted: () => {},
     modelName: (_sessionId, modelId) => modelId,

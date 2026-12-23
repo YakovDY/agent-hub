@@ -248,18 +248,20 @@ describe("roster sink: metrics (origins and waits)", () => {
       )
       .all();
 
-  it("FB-74: a main-agent Stop writes one turn.end row; SubagentStop and unknown sessions none", () => {
+  it("FB-74: a main-agent Stop sends one turn.ended; SubagentStop and unknown sessions none", () => {
+    const turns: Array<[string, unknown]> = [];
+    sink.turn = (ev, data) => turns.push([ev, data]);
     hook("SessionStart", 0);
     hook("Stop", 100);
     hook("SubagentStop", 200);
-    expect(
-      db
-        .prepare("SELECT session_id, started_at, origin FROM metric_events WHERE name = 'turn.end'")
-        .all(),
-    ).toEqual([{ session_id: S1, started_at: T0 + 100, origin: "elsewhere" }]);
+    expect(turns).toEqual([
+      ["turn.ended", { sessionId: S1, at: new Date(T0 + 100).toISOString(), mark: false }],
+    ]);
   });
 
-  it("a prompt hook of a session the roster does not know counts no answer", () => {
+  it("a prompt hook of a session the roster does not know sends no turn", () => {
+    const turns: string[] = [];
+    sink.turn = (ev) => turns.push(ev);
     sink.roster = claudeRoster({
       roots: () => [{ projectId: "prj_A", rootPath: "/w/a" }],
       isAlive: () => false,
@@ -281,9 +283,7 @@ describe("roster sink: metrics (origins and waits)", () => {
     });
     expect(changes.some((c) => c.kind === "hookSeen")).toBe(true);
     expect(sink.roster.entry(S1)).toBeUndefined();
-    expect(
-      db.prepare("SELECT count(*) AS n FROM metric_events WHERE name LIKE 'answer.%'").get(),
-    ).toEqual({ n: 0 });
+    expect(turns).toEqual([]);
   });
 
   it("hook changes count from the ingress receive time", () => {

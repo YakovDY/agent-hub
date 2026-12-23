@@ -22,27 +22,16 @@ import { LARGE_BODY_LIMIT_BYTES } from "./body-limits.ts";
 import { accepted, type CommandOutcome, registerAsyncCommand, rejected } from "./commands.ts";
 import type { ApiContext } from "./server.ts";
 import { markSessionSeen } from "./session-commands.ts";
-import { type ControlPort, senderControl } from "./steer-control.ts";
-import type { LauncherPort, PluginChannel, SenderPort, SendOutcome } from "./steer-ports.ts";
+import type { ControlPort } from "./steer-control.ts";
+import type { SendOutcome } from "./steer-ports.ts";
 
 /** What the steer commands need besides the API context. */
 export interface SteerContext {
-  launcher: LauncherPort;
-  plugin: PluginChannel;
-  /** The router-backed sender (the default control port's; the test harness). */
-  sender: SenderPort;
-  /**
-   * The hub is about to send `interrupt` to the session's host: the turn end that follows is
-   * not an error (row A2 guard). Claude's sessions own the rule; no change is emitted.
-   */
-  expectInterrupt(sessionId: string): void;
   /** FB-72: the per-session model and effort records. */
   settings: SessionSettings;
-  /** FB-49 P6: message, interrupt and stop; default: the sender-backed port (test harness). */
-  control?: ControlPort;
+  /** FB-49 P6, FB-94: the ops of the sessions' plugins. */
+  control: ControlPort;
 }
-
-export type { PluginChannel };
 
 /** The command answer for a send result (the pieces `sessions.sendMessage` has always given). */
 export function outcomeOf(commandId: string, result: SendOutcome): CommandOutcome {
@@ -58,27 +47,7 @@ export function registerSteerCommands(
   steer: SteerContext,
 ): void {
   const { roster } = ctx;
-  const { launcher, sender } = steer;
-  const { answers } = ctx.metrics;
-  const control: ControlPort =
-    steer.control ??
-    senderControl({
-      launcher,
-      sender,
-      expectInterrupt: (sessionId) => steer.expectInterrupt(sessionId),
-      models: ctx.models,
-      cwdOf: (sessionId) => roster.entry(sessionId)?.record.cwd ?? null,
-      recordInterrupt: (sessionId, channel, deviceId) =>
-        answers.interrupt({
-          sessionId,
-          projectId: projectOf(sessionId),
-          channel,
-          at: answers.now(),
-          deviceId,
-        }),
-    });
-  const projectOf = (sessionId: string): string | null =>
-    roster.entry(sessionId)?.record.projectId ?? null;
+  const { control } = steer;
   /**
    * The answer for a launch or continue whose session the roster lacks. FB-83 R5: another
    * computer did run it, so it is never "could not be started" there.
@@ -128,18 +97,7 @@ export function registerSteerCommands(
       }
       const session = roster.wireSession(outcome.sessionId);
       if (session === null) {
-        if (outcome.answer) answers.abort(outcome.answer.pending);
         return noSession(body.commandId, { projectId: body.projectId });
-      }
-      if (outcome.answer) {
-        answers.commit(outcome.answer.pending, {
-          kind: outcome.answer.kind,
-          channel: "host",
-          sdkUuid: outcome.answer.sdkUuid,
-          projectId: outcome.answer.projectId,
-          at: answers.now(),
-          deviceId: call.deviceId,
-        });
       }
       return accepted(body.commandId, { sessionId: outcome.sessionId, session });
     },
@@ -173,18 +131,7 @@ export function registerSteerCommands(
       }
       const session = roster.wireSession(outcome.sessionId);
       if (session === null) {
-        if (outcome.answer) answers.abort(outcome.answer.pending);
         return noSession(body.commandId, { sessionId: body.sessionId });
-      }
-      if (outcome.answer) {
-        answers.commit(outcome.answer.pending, {
-          kind: outcome.answer.kind,
-          channel: "host",
-          sdkUuid: outcome.answer.sdkUuid,
-          projectId: outcome.answer.projectId,
-          at: answers.now(),
-          deviceId: call.deviceId,
-        });
       }
       return accepted(body.commandId, { sessionId: outcome.sessionId, session });
     },
