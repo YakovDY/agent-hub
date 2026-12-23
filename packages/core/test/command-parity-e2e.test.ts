@@ -195,6 +195,14 @@ describe("the command path of a hub with Claude alone (FB-94 B1)", { timeout: 18
           ? answer.body
           : { ...(answer.body as object), result: { ...result, session: undefined } };
       steps.push({ step: name, status: answer.status, body: kept });
+      // Under load the CLI reads a delivered text later than the command is answered.
+      const text = (body.text ?? body.prompt) as string | undefined;
+      if (answer.status === 200 && text) {
+        const wanted = JSON.stringify(text).slice(1, -1);
+        await until(`${name}: at the CLI`, () =>
+          existsSync(cliLog) ? readFileSync(cliLog, "utf8").includes(wanted) : false,
+        );
+      }
       return { answer, result };
     };
     const upload = async (name: string, bytes: Buffer, sessionId?: string): Promise<string> => {
