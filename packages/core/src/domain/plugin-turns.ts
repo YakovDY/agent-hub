@@ -113,8 +113,8 @@ function remember<V>(map: Map<string, V>, key: string, value: V): void {
 export class PluginTurns {
   private readonly options: PluginTurnsOptions;
   private readonly launches = new Map<string, Launch[]>();
-  /** Per session: the `at` of its last counted `turn.started`. */
-  private readonly lastStart = new Map<string, number>();
+  /** Per session: the `at` and hash of its last counted `turn.started`. */
+  private readonly lastStart = new Map<string, { at: number; sha: string | undefined }>();
   /** Per session: the last turn ended and none started since (the ask rule). */
   private readonly turnEnded = new Map<string, true>();
   /** Per session: the `at` of its last counted `turn.ended` (survives `sessionGone`). */
@@ -168,8 +168,9 @@ export class PluginTurns {
       return;
     }
     const last = this.lastStart.get(sessionId);
-    if (last !== undefined && at <= last) return;
-    remember(this.lastStart, sessionId, at);
+    // A replay; two prompts taken in the same millisecond differ by their hash.
+    if (last !== undefined && (at < last.at || (at === last.at && promptHash === last.sha))) return;
+    remember(this.lastStart, sessionId, { at, sha: promptHash });
     this.turnEnded.delete(sessionId);
     const { answers } = this.options;
     const sent = this.hubSent.get(sessionId);

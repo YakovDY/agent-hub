@@ -150,6 +150,20 @@ const NOT_SENT = new Set<string>([
   ErrorCodes.transcriptUnavailable,
 ]);
 
+/**
+ * The op's end is not known: the plugin ended, or its answer could not be read. The agent may be
+ * running with the files, so a launch does not take them away from it.
+ */
+const UNKNOWN_END = new Set(["timeout", "gone", "invalid_result", "too_large"]);
+
+function endUnknown(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.code === ErrorCodes.channelFailed &&
+    UNKNOWN_END.has(String(error.details?.code))
+  );
+}
+
 function refusedOf(error: ApiError): SendRefused {
   return {
     ok: false,
@@ -311,12 +325,62 @@ export function gatewayControl(options: {
     }
   };
   /**
-   * A message or continue with the ledger: the uploads are bound to the session (paths go to the
-   * plugin beside the text, the text itself is the user's), the hash of the text is registered
-   * before the op, kept when it took and dropped when it failed.
+   * Runs an op and settles its records once: with its answer or, when it timed out while the
+   * plugin may still answer, with that later one (the caller has its refusal by then). `done` runs
+   * last: until then the message's files are held. The agent has what it was given whatever the
+   * hub's own store does, so a record that fails never fails the op (a retry would send twice).
    */
-  const withLedger = async <V extends object>(
-    ledger: MessageLedger,
+  const settling = async <V>(
+    run: () => Promise<V>,
+    settle: {
+      took: (value: V) => void;
+      failed: (error: unknown, delivered: boolean) => void | Promise<void>;
+      done?: () => void;
+    },
+  ): Promise<V> => {
+    const took = (value: V): V => {
+      try {
+        settle.took(value);
+      } catch (error) {
+        options.log?.warn("message_record_failed", {
+          code: String((error as NodeJS.ErrnoException | null)?.code ?? "unknown"),
+        });
+      }
+      return value;
+    };
+    const failed = async (caught: unknown): Promise<never> => {
+      const { error, delivered } = takeDelivered(caught);
+      await settle.failed(error, delivered);
+      throw error;
+    };
+    let late: Promise<V> | undefined;
+    try {
+      let value: V;
+      try {
+        value = await run();
+      } catch (error) {
+        late = error instanceof ApiError ? (error.late as Promise<V> | undefined) : undefined;
+        if (late !== undefined) throw error;
+        return await failed(error);
+      }
+      return took(value);
+    } finally {
+      if (late === undefined) settle.done?.();
+      else {
+        void late
+          .then(took, failed)
+          .catch(() => undefined)
+          .finally(settle.done);
+      }
+    }
+  };
+  /**
+   * A message, continue or launch with the hub's records: the uploads are bound to the session
+   * (paths go to the plugin beside the text, the text itself is the user's), the hash of the text
+   * is registered before the op, kept when it took and dropped when it failed.
+   */
+  const withRecords = async <V extends object>(
+    ledger: MessageLedger | null,
     run: {
       kind: HubMessageKind;
       sessionId: string;
@@ -326,6 +390,8 @@ export function gatewayControl(options: {
       deviceId: string | null | undefined;
       /** `proposedIds`: the op carries the session's upload folder. */
       proposed: boolean;
+      took?: () => void;
+      failed?: (error: unknown, delivered: boolean) => void;
     },
     call: (
       files: OpArgs<"session.message">["attachments"],
@@ -333,57 +399,63 @@ export function gatewayControl(options: {
     ) => Promise<V>,
   ): Promise<V | SendRefused> => {
     let prepared: PreparedAttachments | null = null;
-    if (run.ids !== undefined && run.ids.length > 0) {
-      try {
-        prepared = await delivery.prepare(run.sessionId, run.ids);
-      } catch (error) {
-        if (error instanceof UploadError) {
-          const { status, code, message } = uploadRefusal(error);
-          return { ok: false, status, code, message };
-        }
-        throw error;
-      }
-    }
-    let ticket: ReturnType<MessageLedger["begin"]> | null = null;
+    let folder: string | undefined;
     try {
-      // A continue always carries the folder (the agent's `additionalDirectories`), a message
-      // only when it has files.
-      const folder =
-        run.proposed && (run.kind === "continue" || prepared !== null)
-          ? await sessionFolder(run.sessionId, prepared !== null)
-          : undefined;
-      ticket = ledger.begin(run.kind, run.text, run.sessionId, run.messageId);
-      const value = await call(prepared === null ? [] : prepared.rows.map(attachmentOf), folder);
-      const { delivery: channel, agentMessageId } = value as {
-        delivery?: unknown;
-        agentMessageId?: string;
-      };
-      const started = (value as { sessionId?: string }).sessionId;
-      if (run.kind === "continue" && started !== undefined && options.shown?.(started) === false) {
-        ledger.abort(ticket);
-      } else {
-        ledger.commit(ticket, {
-          channel: channel === "plugin" ? "plugin" : "host",
-          deviceId: run.deviceId,
-          agentMessageId,
-        });
+      if (run.ids !== undefined && run.ids.length > 0) {
+        prepared = await delivery.prepare(run.sessionId, run.ids);
       }
-      if (prepared !== null) delivery.markSent(prepared, run.messageId);
-      return value;
-    } catch (caught) {
-      if (caught instanceof UploadError) return uploadRefused(caught);
-      if (ticket !== null) ledger.abort(ticket);
-      const { error, delivered } = takeDelivered(caught);
+      // A launch or continue always carries the folder (the agent's `additionalDirectories`), a
+      // message only when it has files.
+      if (run.proposed && (prepared !== null || run.kind === "continue" || run.kind === "launch")) {
+        folder = await sessionFolder(run.sessionId, prepared !== null);
+      }
+    } catch (error) {
       if (prepared !== null) {
-        if (delivered) delivery.markSent(prepared, run.messageId);
-        else if (run.proposed && error instanceof ApiError && NOT_SENT.has(error.code)) {
-          await delivery.release(prepared, run.sessionId);
-        }
+        await delivery.release(prepared, run.sessionId);
+        delivery.finish(prepared);
       }
+      if (error instanceof UploadError) return uploadRefused(error);
       throw error;
-    } finally {
-      if (prepared !== null) delivery.finish(prepared);
     }
+    const files = prepared;
+    const ticket = ledger?.begin(run.kind, run.text, run.sessionId, run.messageId) ?? null;
+    return settling(() => call(files === null ? [] : files.rows.map(attachmentOf), folder), {
+      took: (value) => {
+        const {
+          delivery: channel,
+          agentMessageId,
+          sessionId: started,
+        } = value as { delivery?: unknown; agentMessageId?: string; sessionId?: string };
+        if (ticket !== null) {
+          if (started !== undefined && options.shown?.(started) === false) ledger?.abort(ticket);
+          else {
+            ledger?.commit(ticket, {
+              channel: channel === "plugin" ? "plugin" : "host",
+              deviceId: run.deviceId,
+              agentMessageId,
+            });
+          }
+        }
+        run.took?.();
+        if (files !== null) delivery.markSent(files, run.messageId);
+      },
+      failed: async (error, delivered) => {
+        if (ticket !== null) ledger?.abort(ticket);
+        run.failed?.(error, delivered);
+        if (files === null) return;
+        if (delivered) delivery.markSent(files, run.messageId);
+        else if (
+          run.kind === "launch"
+            ? !endUnknown(error)
+            : run.proposed && error instanceof ApiError && NOT_SENT.has(error.code)
+        ) {
+          await delivery.release(files, run.sessionId);
+        }
+      },
+      done: () => {
+        if (files !== null) delivery.finish(files);
+      },
+    });
   };
   /**
    * A launch of a `proposedIds` provider: the hub names the session first, so its files lie in
@@ -398,56 +470,37 @@ export function gatewayControl(options: {
     const own = randomUUID();
     const sessionId = options.traits?.coreSessionId(provider, own) ?? own;
     const hubMessageId = `msg_${ulid()}`;
-    const ledger = options.ledger?.(provider) ?? null;
-    let prepared: PreparedAttachments | null = null;
-    if (ids.length > 0) {
-      try {
-        prepared = await delivery.prepare(sessionId, ids);
-      } catch (error) {
-        if (error instanceof UploadError) {
-          const { status, code, message } = uploadRefusal(error);
-          return { ok: false, status, code, message };
-        }
-        throw error;
-      }
-    }
-    let ticket: ReturnType<MessageLedger["begin"]> | null = null;
-    try {
-      const folder = await sessionFolder(sessionId, prepared !== null);
-      ticket = ledger?.begin("launch", input.prompt, sessionId, hubMessageId) ?? null;
-      const value = await gateway.call({ provider }, "session.launch", {
-        ...args,
-        sessionId: own,
-        hubMessageId,
-        attachments: prepared === null ? [] : prepared.rows.map(attachmentOf),
-        ...(folder === undefined ? {} : { sessionUploads: folder }),
-      });
-      if (ticket !== null && options.shown?.(value.sessionId) === false) {
-        ledger?.abort(ticket);
-      } else if (ticket !== null) {
-        ledger?.commit(ticket, {
-          channel: "host",
-          deviceId: input.deviceId,
-          agentMessageId: value.agentMessageId,
-        });
-      }
-      if (prepared !== null) delivery.markSent(prepared, hubMessageId);
-      return { ok: true, sessionId: value.sessionId, firstUuid: null };
-    } catch (caught) {
-      if (caught instanceof UploadError) {
-        if (prepared !== null) await delivery.release(prepared, sessionId);
-        return uploadRefused(caught);
-      }
-      if (ticket !== null) ledger?.abort(ticket);
-      const { error, delivered } = takeDelivered(caught);
-      if (prepared !== null) {
-        if (delivered) delivery.markSent(prepared, hubMessageId);
-        else await delivery.release(prepared, sessionId);
-      }
-      throw error;
-    } finally {
-      if (prepared !== null) delivery.finish(prepared);
-    }
+    /** Kept for later continues; a switch the user made since the session appeared stands. */
+    const keepEffort = () => {
+      const { effort } = options;
+      if (effort?.chosenEffort(sessionId) === null) effort.launched(sessionId, input.effort);
+    };
+    const value = await withRecords(
+      options.ledger?.(provider) ?? null,
+      {
+        kind: "launch",
+        sessionId,
+        text: input.prompt,
+        ids,
+        messageId: hubMessageId,
+        deviceId: input.deviceId,
+        proposed: true,
+        took: keepEffort,
+        failed: (_error, delivered) => {
+          if (delivered) keepEffort();
+        },
+      },
+      (files, sessionUploads) =>
+        gateway.call({ provider }, "session.launch", {
+          ...args,
+          sessionId: own,
+          hubMessageId,
+          attachments: files,
+          ...(sessionUploads === undefined ? {} : { sessionUploads }),
+        }),
+    );
+    if (isRefusal(value)) return value;
+    return { ok: true, sessionId: value.sessionId, firstUuid: null };
   };
   return {
     async launch(input) {
@@ -478,12 +531,7 @@ export function gatewayControl(options: {
           ...commandOf(input),
         };
         if (!far && traitsOf(provider).proposedIds === true) {
-          const started = await launchProposed(input, provider, local ?? [], {
-            ...shared,
-            attachments: [],
-          });
-          if (started.ok) options.effort?.launched(started.sessionId, input.effort);
-          return started;
+          return launchProposed(input, provider, local ?? [], { ...shared, attachments: [] });
         }
         const ledger = options.ledger?.(provider) ?? null;
         // FB-49 P13: a plugin whose ledger the core keeps gets its launch files reserved (a
@@ -587,14 +635,16 @@ export function gatewayControl(options: {
         const traits = machine === null ? traitsOf(provider) : {};
         const kept =
           traits.reapplyEffort === true
-            ? (options.effort?.chosenEffort(input.sessionId) ?? undefined)
-            : undefined;
-        const effort = input.effort ?? kept;
+            ? (options.effort?.chosenEffort(input.sessionId) ?? null)
+            : null;
+        const effort = input.effort ?? kept ?? undefined;
         const startedAt = Date.now();
         /** An explicit choice is stored and recorded once the agent was started with it. */
         const chose = () => {
           if (traits.reapplyEffort !== true) return;
           try {
+            // A switch the user made while the agent was starting is the later choice.
+            if (options.effort?.chosenEffort(input.sessionId) !== kept) return;
             options.effort?.effortForStart(
               input.sessionId,
               input.effort,
@@ -625,23 +675,16 @@ export function gatewayControl(options: {
             ...(input.deviceId !== undefined ? { deviceId: input.deviceId } : {}),
             ...commandOf(input),
           });
-        const send = async (
-          files: OpArgs<"session.message">["attachments"],
-          sessionUploads?: string,
-        ) => {
-          try {
-            const value = await call(files, sessionUploads);
-            chose();
-            return value;
-          } catch (error) {
+        const effortKept = {
+          took: chose,
+          failed: (error: unknown) => {
             // The agent was started (and failed): the choice stands, as it always did.
             if (error instanceof ApiError && error.code === ErrorCodes.launchFailed) chose();
-            throw error;
-          }
+          },
         };
         const ledger = ledgerOf(input.sessionId, provider);
         if (ledger !== null) {
-          const done = await withLedger(
+          const done = await withRecords(
             ledger,
             {
               kind: "continue",
@@ -651,15 +694,16 @@ export function gatewayControl(options: {
               messageId,
               deviceId: input.deviceId,
               proposed: traits.proposedIds === true,
+              ...effortKept,
             },
-            send,
+            call,
           );
           if (isRefusal(done)) return done;
           return { ok: true, sessionId: done.sessionId, firstUuid: null } as LaunchOutcome;
         }
         const files = await deliverable(input.sessionId, local);
         if (isRefusal(files)) return files;
-        const value = await send(files);
+        const value = await settling(() => call(files), effortKept);
         return { ok: true, sessionId: value.sessionId, firstUuid: null } as LaunchOutcome;
       });
     },
@@ -683,7 +727,7 @@ export function gatewayControl(options: {
         const ledger = ledgerOf(input.sessionId);
         let value: OpValue<"session.message">;
         if (ledger !== null) {
-          const done = await withLedger(
+          const done = await withRecords(
             ledger,
             {
               kind: input.origin === "watchdog" ? "watchdog" : "message",

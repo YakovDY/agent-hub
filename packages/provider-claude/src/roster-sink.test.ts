@@ -286,6 +286,35 @@ describe("roster sink: metrics (origins and waits)", () => {
     expect(turns).toEqual([]);
   });
 
+  it("sends a turn for each prompt and Stop, none for a task notification (FB-54)", () => {
+    const turns: Array<[string, unknown]> = [];
+    sink.turn = (ev, data) => turns.push([ev, data]);
+    const prompt = (atMs: number, sha: string, notification = false) => {
+      const meta = { hook_event_name: "UserPromptSubmit" as const, session_id: S1, cwd: "/w/a" };
+      applyAndCommit(sink, {
+        kind: "hook",
+        event: "UserPromptSubmit",
+        meta,
+        fields: Object.keys(meta),
+        pid: 4242,
+        at: { wall: T0 + atMs, mono: 1000 + atMs },
+        promptSha256: sha.repeat(64),
+        ...(notification ? { background: { notification: true } } : {}),
+      });
+    };
+    const at = (ms: number) => new Date(T0 + ms).toISOString();
+    hook("SessionStart", 0);
+    prompt(10, "a");
+    prompt(10, "b");
+    hook("Stop", 11);
+    prompt(20, "c", true);
+    expect(turns).toEqual([
+      ["turn.started", { sessionId: S1, at: at(10), promptHash: "a".repeat(64) }],
+      ["turn.started", { sessionId: S1, at: at(10), promptHash: "b".repeat(64) }],
+      ["turn.ended", { sessionId: S1, at: at(11), mark: false }],
+    ]);
+  });
+
   it("hook changes count from the ingress receive time", () => {
     hook("SessionStart", 0);
     expect(samples.map((s) => [s.eventType, s.source, s.leftAt - s.sourceAt])).toEqual([

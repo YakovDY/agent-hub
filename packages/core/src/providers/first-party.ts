@@ -121,7 +121,10 @@ export function firstPartyBridge(
   let exposed: ClaudeWiring | null = null;
   const absent = absentClaudeWiring();
   /** Whose `applied` each session's is, and the name its plugin gave the model. */
-  const reported = new Map<string, { provider: string; modelName: string | null }>();
+  const reported = new Map<
+    string,
+    { provider: string; model: { value: string; displayName: string } | null }
+  >();
   const deps: ClaudeCoreDeps = {
     ...core,
     expose: (wiring) => {
@@ -157,7 +160,7 @@ export function firstPartyBridge(
         sessionSettings.hostEnded(coreId);
         return;
       }
-      reported.set(coreId, { provider, modelName: applied.model?.displayName ?? null });
+      reported.set(coreId, { provider, model: applied.model });
       sessionSettings.hostReported(coreId, {
         model: applied.model?.value ?? null,
         effort: applied.effort,
@@ -184,11 +187,15 @@ export function firstPartyBridge(
       const held = reported.get(coreId);
       const bridged = isBridged(provider);
       if (!bridged && held === undefined) return undefined;
-      return sessionSettings.wire(coreId, modelRead, effortRead, (id) => {
+      const wire = sessionSettings.wire(coreId, modelRead, effortRead, (id) => {
         // Claude's names depend on its project's model list, read when the wire is made.
         if (bridged) return exposed?.modelName(coreId, id) ?? id;
-        return held?.modelName ?? id;
+        return held?.model?.value === id ? held.model.displayName : id;
       });
+      if (bridged || held?.model !== null || wire.model?.value !== modelRead) return wire;
+      // The model is the one the plugin read: it keeps the plugin's own name for it.
+      const { model: _read, ...rest } = wire;
+      return rest;
     },
   };
 }

@@ -70,7 +70,11 @@ export default define({
   manifest: manifest("demo", { capabilities: { sessions: true, message: true, models: {}, launch: true } }),
   ops: {
     start: () => ({}),
-    "session.message": (a) => ({ delivery: a.sessionId + "|" + a.text, messageId: null }),
+    "session.message": async (a) => {
+      if (a.text.startsWith("slow")) await new Promise((r) => setTimeout(r, 2300));
+      if (a.text === "slow no") throw new Err("busy");
+      return { delivery: a.sessionId + "|" + a.text, messageId: null };
+    },
     "session.launch": () => ({ sessionId: "fresh" }),
     "models.list": () => { throw new Err("busy", { reason: "warming" }); },
     "launch.describe": () => new Promise(() => {}),
@@ -79,7 +83,7 @@ export default define({
     );
     runtime = new ProviderRuntime({
       specifiers: [file],
-      providerOptions: {},
+      providerOptions: { demo: { hostCommandTimeoutMs: 1 } },
       log: recordingLog([]),
       coreVersion: "1",
       startMs: 3000,
@@ -186,5 +190,22 @@ export default define({
       code: "channel_failed",
       details: { provider: "demo", code: "timeout" },
     });
+  });
+
+  it("hands the answer a message still gets after its timeout to the caller (FB-94)", async () => {
+    const send = (text: string) =>
+      gateway
+        .call({ sessionId: "demo:s1" }, "session.message", {
+          sessionId: "demo:s1",
+          text,
+          attachments: [],
+          origin: "user",
+          hubMessageId: "m",
+        })
+        .catch((error: ApiError) => error);
+    const [yes, no] = (await Promise.all([send("slow yes"), send("slow no")])) as ApiError[];
+    expect(yes).toMatchObject({ code: "channel_failed", details: { code: "timeout" } });
+    await expect(yes?.late).resolves.toEqual({ delivery: "s1|slow yes", messageId: null });
+    await expect(no?.late).rejects.toMatchObject({ statusCode: 409, code: "channel_busy" });
   });
 });

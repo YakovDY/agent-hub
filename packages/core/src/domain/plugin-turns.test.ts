@@ -317,4 +317,16 @@ describe("PluginTurns", () => {
     expect(marks).toEqual([]);
     expect(metrics("turn.end")).toEqual([{ origin: "elsewhere", ended_at: now }]);
   });
+
+  it("two prompts taken in the same millisecond are both counted, a replay is not", () => {
+    const ledger = turns.ledgerFor("ref");
+    for (const text of ["a", "b"]) {
+      ledger.commit(ledger.begin("message", text, "ref:s1"), { channel: "host" });
+    }
+    turns.started("ref", "ref:s1", iso(now), sha("a"));
+    turns.started("ref", "ref:s1", iso(now), sha("b"));
+    turns.started("ref", "ref:s1", iso(now), sha("b"));
+    expect(hubMessages().map((one) => one.matched_at)).toEqual([now, now]);
+    expect(metrics("answer.message").every((one) => one.origin === "hub")).toBe(true);
+  });
 });

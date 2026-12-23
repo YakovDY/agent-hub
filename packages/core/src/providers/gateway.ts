@@ -196,7 +196,7 @@ export class ProviderGateway {
   /**
    * Runs `op` on the provider of a session (`args.sessionId` is the core's id and is replaced by
    * the plugin's own) or on a named provider. Resolves to the value with a returned `sessionId`
-   * given the core's prefix; rejects with an `ApiError`.
+   * given the core's prefix; rejects with an `ApiError` (`late`: the answer may still come).
    */
   async call<O extends OpName>(target: GatewayTarget, op: O, args: OpArgs<O>): Promise<OpValue<O>> {
     let provider: string;
@@ -225,23 +225,30 @@ export class ProviderGateway {
         reason: "capability_absent",
       });
     }
-    let value: OpValue<O>;
+    const answered = (value: OpValue<O>): OpValue<O> => {
+      if (op !== "session.launch" && op !== "session.continue") return value;
+      const own = (value as { sessionId?: unknown }).sessionId;
+      if (typeof own !== "string") return value;
+      return { ...value, sessionId: this.runtime.coreSessionId(provider, own) } as OpValue<O>;
+    };
     try {
-      value = await this.runtime.call(provider, op, sent as OpArgs<O>);
+      return answered(await this.runtime.call(provider, op, sent as OpArgs<O>));
     } catch (error) {
       const lost =
         MACHINE_COMMAND_OPS.has(op) && this.runtime.isMachine?.(provider) === true
           ? mapMachineError(error)
           : null;
-      throw lost ?? mapProviderError(provider, error);
+      const mapped = lost ?? mapProviderError(provider, error);
+      if (error instanceof ProviderCallError && error.late !== undefined) {
+        mapped.late = error.late.then(
+          (value) => answered(value as OpValue<O>),
+          (late) => {
+            throw mapProviderError(provider, late);
+          },
+        );
+        mapped.late.catch(() => undefined);
+      }
+      throw mapped;
     }
-    if (
-      (op === "session.launch" || op === "session.continue") &&
-      typeof (value as { sessionId?: unknown }).sessionId === "string"
-    ) {
-      const own = (value as { sessionId: string }).sessionId;
-      return { ...value, sessionId: this.runtime.coreSessionId(provider, own) } as OpValue<O>;
-    }
-    return value;
   }
 }

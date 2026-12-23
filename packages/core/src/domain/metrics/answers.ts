@@ -7,7 +7,8 @@
  * as hub); any other prompt of a session whose holder is not `host` counts as
  * `answer.message` with `origin elsewhere`.
  *
- * Pending hashes live in memory for at most 60 s and are registered before the channel call
+ * Pending hashes live in memory for at most 60 s (while the send is under way, until it settles)
+ * and are registered before the channel call
  * (the hook can beat the command's return); a failed send drops its entry. Matching never
  * creates traffic.
  */
@@ -188,7 +189,10 @@ export class AnswerLedger {
     const hit = this.pending
       .get(sessionId)
       ?.find(
-        (entry) => !entry.matched && entry.sha === sha && at - entry.createdAt <= MATCH_WINDOW_MS,
+        (entry) =>
+          !entry.matched &&
+          entry.sha === sha &&
+          (!entry.committed || at - entry.createdAt <= MATCH_WINDOW_MS),
       );
     if (hit) {
       hit.matched = true;
@@ -350,7 +354,10 @@ export class AnswerLedger {
 
   private prune(at: number): void {
     for (const [sessionId, list] of this.pending) {
-      const kept = list.filter((entry) => at - entry.createdAt <= MATCH_WINDOW_MS);
+      // A send under way (a slow launch, a take-over before it) keeps its hash until it settles.
+      const kept = list.filter(
+        (entry) => !entry.committed || at - entry.createdAt <= MATCH_WINDOW_MS,
+      );
       if (kept.length === 0) this.pending.delete(sessionId);
       else if (kept.length !== list.length) this.pending.set(sessionId, kept);
     }

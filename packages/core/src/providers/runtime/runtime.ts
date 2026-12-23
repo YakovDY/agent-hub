@@ -98,6 +98,8 @@ export class ProviderCallError extends Error {
   readonly code: string;
   readonly details?: Record<string, unknown>;
   readonly retryable?: boolean;
+  /** With `timeout` of a `LATE_OPS` op: the plugin's answer, should it still come. */
+  late?: Promise<unknown>;
   constructor(
     code: string,
     message?: string,
@@ -276,6 +278,14 @@ export const MACHINE_COMMAND_OPS: ReadonlySet<OpName> = new Set([
   "session.continue",
   "session.setModel",
 ]);
+/** FB-94: ops that hand the agent something: their answer still counts after the timeout. */
+const LATE_OPS: ReadonlySet<string> = new Set<OpName>([
+  "session.message",
+  "session.launch",
+  "session.continue",
+]);
+/** How long after its timeout such an answer is waited for. */
+const LATE_ANSWER_MS = 5 * 60_000;
 export const MACHINE_COMMAND_TIMEOUT_MS = 15_000;
 export const MACHINE_LAUNCH_TIMEOUT_MS = 60_000;
 
@@ -1921,7 +1931,20 @@ export class ProviderRuntime {
       const timer = setTimeout(
         () => {
           entry.pending.delete(id);
-          reject(new ProviderCallError("timeout"));
+          const error = new ProviderCallError("timeout");
+          if (LATE_OPS.has(op) && !entry.machine) {
+            error.late = new Promise((lateResolve, lateReject) => {
+              const giveUp = setTimeout(() => {
+                entry.pending.delete(id);
+                lateReject(new ProviderCallError("timeout"));
+              }, LATE_ANSWER_MS);
+              giveUp.unref();
+              entry.pending.set(id, { resolve: lateResolve, reject: lateReject, timer: giveUp });
+            });
+            // Whoever asked may not listen.
+            error.late.catch(() => undefined);
+          }
+          reject(error);
         },
         Math.max(1, timeoutMs),
       );
@@ -1978,6 +2001,22 @@ export class ProviderRuntime {
       throw new ProviderCallError("gone", undefined, { details: { sent: false } });
     }
     const started = this.now();
+    const checked = (value: unknown): OpValue<O> => {
+      if (
+        value !== undefined &&
+        Buffer.byteLength(JSON.stringify(value) ?? "") > PROVIDER_V2_LIMITS.resultBytes
+      ) {
+        this.log.warn("provider_result_invalid", { provider, op, code: "too_large" });
+        throw new ProviderCallError("too_large");
+      }
+      const candidate = value === undefined && NO_VALUE_OPS.has(op) ? {} : value;
+      const parsed = OpSchemas[op].value.safeParse(candidate);
+      if (!parsed.success) {
+        this.log.warn("provider_result_invalid", { provider, op, code: "invalid_result" });
+        throw new ProviderCallError("invalid_result");
+      }
+      return parsed.data as OpValue<O>;
+    };
     let value: unknown;
     try {
       value = await this.callEntry(
@@ -1994,22 +2033,13 @@ export class ProviderRuntime {
         code,
         durationMs: this.now() - started,
       });
+      if (error instanceof ProviderCallError && error.late !== undefined) {
+        error.late = error.late.then(checked);
+        error.late.catch(() => undefined);
+      }
       throw error;
     }
-    if (
-      value !== undefined &&
-      Buffer.byteLength(JSON.stringify(value) ?? "") > PROVIDER_V2_LIMITS.resultBytes
-    ) {
-      this.log.warn("provider_result_invalid", { provider, op, code: "too_large" });
-      throw new ProviderCallError("too_large");
-    }
-    const candidate = value === undefined && NO_VALUE_OPS.has(op) ? {} : value;
-    const parsed = OpSchemas[op].value.safeParse(candidate);
-    if (!parsed.success) {
-      this.log.warn("provider_result_invalid", { provider, op, code: "invalid_result" });
-      throw new ProviderCallError("invalid_result");
-    }
-    return parsed.data as OpValue<O>;
+    return checked(value);
   }
 
   /**
