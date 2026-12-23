@@ -615,23 +615,25 @@ async function boot(): Promise<Running> {
   };
   // What the plugins report about their sources, plus the core's own tunnel check.
   const health = new HealthState(bus);
-  const bridge = firstPartyBridge({
-    config,
-    portOffset: settings.portOffset,
-    hookRecordDir: settings.hookRecordDir,
-    db,
-    bus,
-    epoch,
-    roster,
-    roots,
-    metrics,
-    attentionRequests,
+  const bridge = firstPartyBridge(
+    {
+      config,
+      portOffset: settings.portOffset,
+      hookRecordDir: settings.hookRecordDir,
+      db,
+      bus,
+      epoch,
+      roster,
+      roots,
+      metrics,
+      attentionRequests,
+      watchdogAsk: (sessionId, text) =>
+        controlRef
+          ? controlRef.message({ sessionId, text, origin: "watchdog" })
+          : Promise.reject(new Error("control port not ready")),
+    },
     sessionSettings,
-    watchdogAsk: (sessionId, text) =>
-      controlRef
-        ? controlRef.message({ sessionId, text, origin: "watchdog" })
-        : Promise.reject(new Error("control port not ready")),
-  });
+  );
   const runtime = new ProviderRuntime({
     specifiers: config.providers,
     providerOptions: config.providerOptions,
@@ -699,7 +701,9 @@ async function boot(): Promise<Running> {
       reresolveWatches();
       pluginEvents.sessionsCommitted(provider, placed);
     },
+    onApplied: bridge.applied,
     onOff: (provider) => {
+      bridge.providerOff(provider);
       const at = stampOf(systemClock);
       const changes = roster.providerOff(provider, at);
       commitChanges(commitSink, { kind: "providerOff", at }, changes);

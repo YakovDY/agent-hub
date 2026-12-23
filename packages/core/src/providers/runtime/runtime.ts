@@ -238,6 +238,12 @@ export interface RuntimeOptions {
     modelRead: string | null,
     effortRead: string | null,
   ) => Partial<Session> | undefined;
+  /** FB-94: `session.upsert.applied`, by the core's session id. */
+  onApplied?: (
+    provider: string,
+    coreSessionId: string,
+    applied: NonNullable<EventData<"session.upsert">["applied"]> | null,
+  ) => void;
   /** Hands a provider's `ProviderView` to the roster when its id is accepted. */
   registerView?: (provider: string, view: ProviderView) => void;
   /** Whether the roster holds the session (a rejected first upsert leaves no memory). */
@@ -1643,6 +1649,11 @@ export class ProviderRuntime {
     const id = entry.id;
     if (id === null) return null;
     const coreId = this.coreSessionId(id, data.sessionId);
+    if (data.applied !== undefined) {
+      this.options.onApplied?.(id, coreId, data.applied);
+      // Nothing else to apply: it may be heard before the session's first facts.
+      if (Object.keys(data).every((key) => key === "sessionId" || key === "applied")) return null;
+    }
     if (!entry.sessions.has(coreId) && !placed?.has(coreId)) {
       const known = this.options.knowsSession?.(coreId) ?? false;
       if (!known && (data.cwd === undefined || data.state === undefined)) {

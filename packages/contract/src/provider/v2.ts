@@ -854,6 +854,15 @@ const SessionUpsert = z.object({
   model: SessionModel.nullable().optional(),
   effort: EffortLevel.nullable().optional(),
   effortSource: z.enum(["default", "chosen"]).optional(),
+  /**
+   * FB-94: what the session's running process really uses, as it reports it. It wins over `model`
+   * and `effort` (what the plugin last read of the session); `null`: no process reports any
+   * more. Memory only; the hub composes it with the effort the user chose.
+   */
+  applied: z
+    .object({ model: SessionModel.nullable(), effort: EffortLevel.nullable() })
+    .nullable()
+    .optional(),
   backgroundTasks: z.array(BackgroundTask).optional(),
   toolErrorAt: Time.nullable().optional(),
   context: SessionContext.nullable().optional(),

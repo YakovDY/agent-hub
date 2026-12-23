@@ -185,6 +185,8 @@ export interface ClaudePluginEvents {
   health(data: EventData<"health.changed">): void;
   /** `turn.started` of an admitted prompt and `turn.ended` of a `Stop`. */
   turn<E extends "turn.started" | "turn.ended">(ev: E, data: EventData<E>): void;
+  /** `session.upsert.applied`: what the session's host applies; null when it is gone. */
+  applied(sessionId: string, applied: EventData<"session.upsert">["applied"]): void;
   /** `message.composed`: the hash of a hub message's text as the agent gets it. */
   composed(sessionId: string, hubMessageId: string, promptHash: string): void;
   /** `commands.changed`. */
@@ -225,8 +227,7 @@ export interface ClaudePluginEvents {
 
 export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEvents): ClaudePhases {
   const { log } = events;
-  const { config, db, bus, epoch, roster, roots, metrics, attentionRequests, sessionSettings } =
-    deps;
+  const { config, db, bus, epoch, roster, roots, metrics, attentionRequests } = deps;
 
   // FB-24 / FB-49 P8: ids of the short no-turn runs; their hooks and poll rows are dropped.
   const listingSessions = new ListingSessions();
@@ -576,14 +577,15 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
         onRateLimit: (_sessionId, frame) => events.rateLimit(frame),
         onContext: (sessionId, frame) => events.contextReported(sessionId, frame),
         onSettings: (sessionId, applied) =>
-          sessionSettings.hostReported(sessionId, {
-            model: applied.model,
+          events.applied(sessionId, {
+            model:
+              applied.model === null ? null : { value: applied.model, displayName: applied.model },
             effort: applied.effort ?? null,
           }),
         onEnded: (sessionId, reason) => {
           commandsRef?.forget(sessionId);
           events.contextHostEnded(sessionId);
-          sessionSettings.hostEnded(sessionId);
+          events.applied(sessionId, null);
           endHostRecord(sessionId, reason);
         },
       });

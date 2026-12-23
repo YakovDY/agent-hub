@@ -9,7 +9,7 @@
  * depends on the core and never the reverse (no project-reference cycle). `firstPartyBridge` is the
  * core's side of it. Later FB-94 stories replace each part with protocol messages and delete this file.
  */
-import { ErrorCodes } from "@agent-hub/contract";
+import { type EffortLevel, ErrorCodes } from "@agent-hub/contract";
 import type { SendOutcome } from "../api/steer-ports.ts";
 import type { Config } from "../config.ts";
 import type { AttentionRequests } from "../domain/attention/requests.ts";
@@ -36,7 +36,6 @@ export interface ClaudeCoreDeps {
   roots: () => readonly Root[];
   metrics: Metrics;
   attentionRequests: AttentionRequests;
-  sessionSettings: SessionSettings;
   /**
    * FB-49 P6b: the watchdog's status ask, sent by the core through the gateway as
    * `session.message` with origin `watchdog`. Late-bound: the gateway is built after the plugin.
@@ -115,9 +114,14 @@ export function bridgedAmong(declaredIds: ReadonlyArray<string | undefined>): st
   return declaredIds.includes(ID) ? ID : null;
 }
 
-export function firstPartyBridge(core: Omit<ClaudeCoreDeps, "expose">) {
+export function firstPartyBridge(
+  core: Omit<ClaudeCoreDeps, "expose">,
+  sessionSettings: SessionSettings,
+) {
   let exposed: ClaudeWiring | null = null;
   const absent = absentClaudeWiring();
+  /** Whose `applied` each session's is, and the name its plugin gave the model. */
+  const reported = new Map<string, { provider: string; modelName: string | null }>();
   const deps: ClaudeCoreDeps = {
     ...core,
     expose: (wiring) => {
@@ -139,20 +143,52 @@ export function firstPartyBridge(core: Omit<ClaudeCoreDeps, "expose">) {
       exposed?.sessionsCommitted(changes);
       return true;
     },
-    /** Model and effort of the wire, composed with the hub's records (the bridged plugin only). */
+    /** `session.upsert.applied` of any plugin. */
+    applied(
+      provider: string,
+      coreId: string,
+      applied: {
+        model: { value: string; displayName: string } | null;
+        effort: EffortLevel | null;
+      } | null,
+    ): void {
+      if (applied === null) {
+        reported.delete(coreId);
+        sessionSettings.hostEnded(coreId);
+        return;
+      }
+      reported.set(coreId, { provider, modelName: applied.model?.displayName ?? null });
+      sessionSettings.hostReported(coreId, {
+        model: applied.model?.value ?? null,
+        effort: applied.effort,
+      });
+    },
+    /** A plugin is off: what its processes reported no longer holds. */
+    providerOff(provider: string): void {
+      for (const [coreId, held] of reported) {
+        if (held.provider !== provider) continue;
+        reported.delete(coreId);
+        sessionSettings.hostEnded(coreId);
+      }
+    },
+    /**
+     * Model and effort of the wire, composed with the hub's records: for a session whose plugin
+     * says what its process applies, and for the bridged plugin's. Else the plugin's own values.
+     */
     settings(
       provider: string,
       coreId: string,
       modelRead: string | null,
       effortRead: string | null,
     ) {
-      if (!isBridged(provider)) return undefined;
-      return core.sessionSettings.wire(
-        coreId,
-        modelRead,
-        effortRead,
-        (id) => exposed?.modelName(coreId, id) ?? id,
-      );
+      const held = reported.get(coreId);
+      const bridged = isBridged(provider);
+      if (!bridged && held === undefined) return undefined;
+      return sessionSettings.wire(coreId, modelRead, effortRead, (id) => {
+        // Claude's names depend on its project's model list, read when the wire is made.
+        if (bridged) return exposed?.modelName(coreId, id) ?? id;
+        return held?.modelName ?? id;
+      });
     },
   };
 }

@@ -138,6 +138,7 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
     log,
     host: () => host,
     turn: (ev, data) => context?.emit(ev, data),
+    applied: (sessionId, applied) => context?.emit("session.upsert", { sessionId, applied }),
     composed: (sessionId, hubMessageId, promptHash) =>
       context?.emit("message.composed", { sessionId, hubMessageId, promptHash }),
     health: (data) => {
