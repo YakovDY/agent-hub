@@ -17721,6 +17721,9 @@
                 "type": "null"
               }
             ]
+          },
+          "devicesUnchecked": {
+            "type": "boolean"
           }
         },
         "required": [

@@ -155,6 +155,11 @@ export const CLAUDE_TEXTS: TextCatalogue = {
     uk: "Claude Code виконає hooks проєкту та запустить сервери з його .mcp.json без окремого запиту. Довіряйте лише тим текам, вміст яких знаєте.",
     en: "Claude Code will run the project's hooks and start the servers from its .mcp.json without asking again. Trust only folders whose contents you know.",
   },
+  "hooks-off": { uk: "Хаб працює без хуків", en: "The hub runs without hooks" },
+  "hooks-off.body": {
+    uk: "Запити на дозвіл і стани сесій наживо не доходять до хаба. Виконайте в терміналі `agent-hub doctor`.",
+    en: "Permission requests and live session states do not reach the hub. Run `agent-hub doctor` in a terminal.",
+  },
   "no-hooks": { uk: "Хуки Claude Code не доходять", en: "Claude Code hooks are not arriving" },
   // A catalogue text is at most 160 characters. The legacy copy in the web keeps the old
   // wording ("no hook for 10 minutes"); the rule here is `hook-gap.ts`.

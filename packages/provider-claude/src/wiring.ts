@@ -60,11 +60,13 @@ import {
   type HookChannel,
   refreshInstalledShims,
   retireExposedToken,
+  SHIM_SOURCES,
   startHookChannel,
 } from "./hook-ingress/channel.ts";
 import { HeldHooks } from "./hook-ingress/held.ts";
 import { createHookRecorder, type HookRecorder } from "./hook-ingress/record.ts";
 import { ensureHookToken } from "./hook-ingress/token.ts";
+import { installedScriptCheck } from "./hooks-off.ts";
 import { HostLinks } from "./host-link/link.ts";
 import { ensureHostToken } from "./host-link/token.ts";
 import { HostWatcher } from "./host-link/watch.ts";
@@ -122,6 +124,8 @@ export interface ClaudePhases {
   prepare(options: ClaudeOptions): Promise<{ hookPort: number }>;
   /** Op `census`: what doctor's drift checks read; null until `prepare` has built the parts. */
   census(): Promise<AdminCensus> | null;
+  /** FB-107: the hub gets no hooks: no hook channel, or the installed script is unusable. */
+  hooksOff(): boolean;
   /** The registered projects changed: the sessions of a project that is gone leave the store. */
   projectsSet(registered: readonly string[]): void;
   /** `sessions.resend` (P4b-3): sends these sessions whole again; a no-op before `prepare`. */
@@ -270,6 +274,9 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
     sourcesStopped = true;
     built?.sources.stop();
   };
+
+  let channelOff = false;
+  let scriptBroken: (() => boolean) | null = null;
 
   const closeIngress = async (): Promise<void> => {
     held?.releaseAll();
@@ -471,6 +478,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
     }
     const hookPort = ingress.port;
     const hookAddress = ingress.address;
+    channelOff = ingress.problem !== undefined;
     if (ingress.problem !== undefined) log.error("hook_channel_off", { code: ingress.problem });
     // Before any hook can arrive: an installed script of an older version cannot reach this core.
     try {
@@ -479,6 +487,11 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
     } catch (error) {
       log.error("hook_shim_replace_failed", { code: errorCode(error) });
     }
+    scriptBroken = installedScriptCheck({
+      stateDir: paths.home,
+      sources: SHIM_SOURCES,
+      windows: ipc.pipes,
+    });
     // The boot-order pin (`packages/core/test/boot.test.ts`): hooks apply from this line on, so it
     // precedes `reconcile_started`.
     log.info("provider_prepared", { provider: "claude", hookPort });
@@ -928,6 +941,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
     listing: listingSessions,
     prepare,
     census: () => built?.census() ?? null,
+    hooksOff: () => channelOff || (scriptBroken?.() ?? false),
     projectsSet: (registered) => built?.claude.forgetProject(registered),
     resend: (sessionIds) => built?.claude.resend(sessionIds, Date.now()),
     accountSignedIn: () => built?.claude.accountSignedIn(Date.now()),

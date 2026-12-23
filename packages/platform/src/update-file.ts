@@ -35,6 +35,8 @@ export interface UpdateRun {
   backup: { path: string; schema: number } | null;
   /** The devices of the older store this run put in place (a rollback); absent before that. */
   restored?: string[];
+  /** FB-107: this run put an older store back without being able to read the newer one. */
+  devicesUnchecked?: true;
 }
 
 /**
@@ -106,6 +108,11 @@ export interface UpdateResult {
    * hub runs, but those entries are the newer version's, and `run` is what to do by hand.
    */
   settings?: { failed: true; run: string } | null;
+  /**
+   * FB-107: the run put an older database back and could not read the newer one, so devices
+   * removed or limited since that copy may have their access again; the user checks the list.
+   */
+  devicesUnchecked?: true;
 }
 
 export interface UpdateFile {

@@ -397,6 +397,32 @@ describe("UpdateService", () => {
     expect(checked.service.status().state).toBe("unknown");
   });
 
+  it("FB-107: says that the device list could not be compared, only when the run says so", async () => {
+    const last: UpdateResult = {
+      at: new Date(T0 - 1_000).toISOString(),
+      kind: "update",
+      from: "1.0.0",
+      to: "1.1.0",
+      result: "rolled_back",
+      reason: "health",
+    };
+    const checkedAt = new Date(T0 - 60_000).toISOString();
+    const plain = setup({}, { last, checkedAt });
+    plain.service.start();
+    expect(plain.service.status()).not.toHaveProperty("devicesUnchecked");
+
+    const unchecked = setup({}, { last: { ...last, devicesUnchecked: true }, checkedAt });
+    unchecked.service.start();
+    expect(unchecked.service.status()).toMatchObject({
+      state: "rolled_back",
+      devicesUnchecked: true,
+    });
+    // It outlives the state: a later check that answers does not make the devices checked.
+    const later = setup({}, { last: { ...last, devicesUnchecked: true }, checkedAt: last.at });
+    later.service.start();
+    expect(later.service.status().devicesUnchecked).toBe(true);
+  });
+
   it("does not offer a rolled-back version by itself, but shows it on request; a newer one is offered", async () => {
     const last: UpdateResult = {
       at: new Date(T0 - 1_000).toISOString(),

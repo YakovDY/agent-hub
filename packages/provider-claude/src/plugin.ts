@@ -36,6 +36,7 @@ import { createControlOps } from "./control-ops.ts";
 import { ConversationWatcher } from "./conversation-watch.ts";
 import { folderTrustOf } from "./folder-trust.ts";
 import { createHookGapNotice } from "./hook-gap.ts";
+import { createHooksOffNotice } from "./hooks-off.ts";
 import { eventLogger } from "./log.ts";
 import {
   type ClaudeOptions,
@@ -128,6 +129,8 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
   // `start` is emitted again there, as `poll_failing` is.
   const hookNotice = createHookGapNotice();
   const hookGap = hookNotice.watch;
+  // FB-107: the hub knows it gets no hooks (no channel, or no usable installed script).
+  const hooksOff = createHooksOffNotice(() => phases.hooksOff());
   // FB-95: the sign-in state (memory only); a no-turn run reads it, sessions tell how turns end.
   let account: ClaudeAccount | null = null;
   // `poll_failing` mirrors `health.agentsPoll`; the v1 banner keeps reading the health field.
@@ -241,12 +244,14 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
         emitNotice = (data) => ctx.emit("notice", data);
         // A poll that began failing during the start reconcile was seen before this op.
         if (pollFailing) emitNotice({ code: "poll_failing", tone: "error", active: true });
-        hookNotice.start(emitNotice);
+        hooksOff.start(emitNotice);
+        hookNotice.start((notice) => hooksOff.gap(notice));
         phases.start();
         if (restored !== null) ctx.emit("usage.updated", restored);
         return {};
       },
       stop: async () => {
+        hooksOff.stop();
         watcher.stop();
         contexts.stop();
         await phases.stop();

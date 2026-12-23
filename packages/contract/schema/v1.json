@@ -16850,6 +16850,9 @@
               "type": "null"
             }
           ]
+        },
+        "devicesUnchecked": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -16977,6 +16980,9 @@
                   "type": "null"
                 }
               ]
+            },
+            "devicesUnchecked": {
+              "type": "boolean"
             }
           },
           "required": [
@@ -17131,6 +17137,9 @@
                       "type": "null"
                     }
                   ]
+                },
+                "devicesUnchecked": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -17300,6 +17309,9 @@
                       "type": "null"
                     }
                   ]
+                },
+                "devicesUnchecked": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -17472,6 +17484,9 @@
                       "type": "null"
                     }
                   ]
+                },
+                "devicesUnchecked": {
+                  "type": "boolean"
                 }
               },
               "required": [

@@ -118,6 +118,18 @@ export function noticeToast(provider: ProviderInfo, notice: ProviderNotice): Toa
 }
 
 /**
+ * FB-107: the one provider notice the phone shows too: a hub without hooks gets no permission
+ * requests, which is what a phone is for.
+ */
+export function hooksOffToasts(providers: readonly ProviderInfo[] | null | undefined): Toast[] {
+  return (providers ?? []).flatMap((provider) =>
+    provider.notices
+      .filter((notice) => notice.code === "hooks-off")
+      .map((notice) => noticeToast(provider, notice)),
+  );
+}
+
+/**
  * The health notices as toasts (FB-25, FB-49): every active notice of every provider, and the
  * remote-access toast. A core without providers gets today's two notices derived from `health`:
  * the session poll failing, and live sessions with no hook for 10 minutes.

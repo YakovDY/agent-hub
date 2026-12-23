@@ -269,6 +269,8 @@ describe("runUpdate", () => {
       restoreBackup: { path: join(dir, "old.db"), schema: 3 },
     });
     expect(lines.join("\n")).toContain("check the device list");
+    // FB-107: and the record says it, for the settings page.
+    expect(readUpdateFile(dir).last).toMatchObject({ devicesUnchecked: true });
   });
 
   it("the way back of a rollback knows which devices the older store had", async () => {

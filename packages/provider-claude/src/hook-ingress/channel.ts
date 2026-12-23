@@ -131,7 +131,7 @@ export function retireExposedToken(paths: { hookUrl: string; hookToken: string }
 }
 
 /** `packages/hook-shim`, from `src/hook-ingress` and from `dist/hook-ingress` alike. */
-const SHIM_SOURCES = fileURLToPath(new URL("../../../hook-shim/", import.meta.url));
+export const SHIM_SOURCES = fileURLToPath(new URL("../../../hook-shim/", import.meta.url));
 
 /**
  * The installed hook script (`<stateDir>/bin/`, what `settings.json` runs) is this version's. An

@@ -605,6 +605,8 @@ export const messages = {
     `Оновлення не вдалося${p.reason}. Поточна версія працює.`,
   "updates.line.rolledBack": (p: { failed: string | null; current: string; reason: string }) =>
     `${p.failed === null ? "Нова версія" : `Версія ${p.failed}`} не запустилася, тому працює попередня, ${p.current}.${p.reason}`,
+  "updates.checkDevices":
+    "Після повернення старішої бази даних хаб не зміг звірити список пристроїв. Перегляньте «Пристрої» та видаліть ті, що не повинні мати доступу.",
   "updates.reasonPrefix": (p: { text: string }) => `: ${p.text}`,
   "updates.rolledBackReason": (p: { text: string }) => ` Причина: ${p.text}.`,
   "updates.reason.network": "немає зв’язку із сервером оновлень",

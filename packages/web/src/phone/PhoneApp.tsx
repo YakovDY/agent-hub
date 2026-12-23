@@ -2,6 +2,7 @@ import { lazy, type ReactNode, Suspense, useEffect } from "react";
 import { events, roster, useRoster, useSession } from "../app-state.ts";
 import { session } from "../auth/session.ts";
 import { restoredToast, useRestored } from "../components/Banner.tsx";
+import { hooksOffToasts } from "../components/HealthBanner.tsx";
 import { SettingsDot } from "../components/SettingsDot.tsx";
 import { type Toast, ToastStack } from "../components/ToastStack.tsx";
 import { reloadToast, useStaleClient } from "../components/update-reload.tsx";
@@ -237,6 +238,8 @@ export function PhoneApp() {
     toasts.push(linkToast(link.banner, troubled, updateInstalling(updates)));
   } else if (ready && restored) toasts.push(restoredToast());
   if (ready && staleClient) toasts.push(reloadToast(() => window.location.reload()));
+  // FB-107: without hooks the requests this page exists for never arrive.
+  if (ready) toasts.push(...hooksOffToasts(providers));
   const tab = phoneTab(route.kind);
   return (
     <div className={route.kind === "session" ? "phone phone-fill" : "phone"}>

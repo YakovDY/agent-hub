@@ -3209,6 +3209,7 @@ list of object.
 | `previous.version` | string | yes |  |
 | `previous.losesData` | boolean | yes |  |
 | `previous.settingsChanged` | boolean |  |  |
+| `devicesUnchecked` | boolean |  |  |
 
 ### Upload
 
