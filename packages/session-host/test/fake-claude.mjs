@@ -450,7 +450,14 @@ function onLine(line) {
         });
         return;
       }
-      // `none`: the answer names no mode and the old one stays.
+      // `none`: the answer names no mode and the old one stays. `stream`: the stream names the
+      // new mode before an answer that names none.
+      if (process.env.FAKE_CLAUDE_MODE_ANSWER === "stream") {
+        permissionMode = request.mode;
+        write({ type: "system", subtype: "status", status: null, permissionMode, ...base() });
+        respond(message.request_id, {});
+        return;
+      }
       if (process.env.FAKE_CLAUDE_MODE_ANSWER === "none") {
         respond(message.request_id, {});
         return;

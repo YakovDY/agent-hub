@@ -91,3 +91,83 @@ describe("host link commands frame (FB-24)", () => {
     link.close();
   });
 });
+
+describe("host link permission mode (FB-110)", () => {
+  /** A host that answers the switch with `frames`, all in one write. */
+  async function switched(frames: (id: string) => unknown[]) {
+    dir = mkdtempSync("/tmp/ah-lm-");
+    const path = join(dir, "h.sock");
+    server = createServer((socket) => {
+      socket.on("error", () => {});
+      socket.on("data", (chunk) => {
+        const text = String(chunk);
+        const id =
+          /"t":"set_permission_mode"[^\n]*"id":"([^"]+)"|"id":"([^"]+)"[^\n]*"t":"set_permission_mode"/.exec(
+            text,
+          );
+        const out = id
+          ? frames(id[1] ?? (id[2] as string))
+          : text.includes('"hello"')
+            ? [
+                {
+                  t: "ready",
+                  v: 1,
+                  hostVersion: "0.6.0",
+                  sessionId: SESSION,
+                  pid: process.pid,
+                  claudePid: null,
+                  projectRoot: "/p",
+                  cwd: "/p",
+                  origin: "launch",
+                  startedAt: T,
+                  state: "idle",
+                  waitingFor: null,
+                  permissionMode: "default",
+                  model: null,
+                  pending: [],
+                  lastTurn: null,
+                },
+              ]
+            : [];
+        if (out.length > 0) socket.write(`${out.map((f) => JSON.stringify(f)).join("\n")}\n`);
+      });
+    });
+    await new Promise<void>((resolve) => server?.listen(path, () => resolve()));
+    const modes: Array<[string | null, boolean]> = [];
+    const links = new HostLinks({
+      token: "tok",
+      coreEpoch: "ep",
+      commandTimeoutMs: 2000,
+      log: createLogger({ dir: null, mirrorToStderr: false }),
+      onSignal: () => {},
+      onActivity: () => {},
+      onPermissionMode: (_sessionId, mode, byAck) => modes.push([mode, byAck]),
+      timings: { pingMs: 60_000 },
+    });
+    const link = await links.connect(SESSION, path, process.pid);
+    await link.command({ t: "set_permission_mode", mode: "acceptEdits" });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    link.close();
+    return modes;
+  }
+
+  const ack = (id: string, detail: unknown) => ({ t: "ack", id, ok: true, code: null, detail });
+  const settings = (mode: string) => ({
+    t: "settings",
+    model: null,
+    effort: null,
+    permissionMode: mode,
+    at: T,
+  });
+
+  it("applies an unconfirmed ack before a settings frame read with it", async () => {
+    expect(await switched((id) => [ack(id, { unconfirmed: true }), settings("plan")])).toEqual([
+      [null, true],
+      ["plan", false],
+    ]);
+  });
+
+  it("says unknown for an older host that names nothing", async () => {
+    expect(await switched((id) => [ack(id, null)])).toEqual([[null, true]]);
+  });
+});

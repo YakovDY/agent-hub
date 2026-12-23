@@ -75,6 +75,8 @@ export interface ModelEffortPickerProps {
   readOnly?: boolean;
   /** Force the sheet (true) or the popover (false); default follows the screen width. */
   sheet?: boolean;
+  /** The rows take no pick for now (a message or a continue is on its way); no spinner. */
+  locked?: boolean;
   /** The foot note of the popover. */
   note?: string;
   /** FB-72 S2b: the composer chip (a ghost button) in place of the option field. */
@@ -128,6 +130,7 @@ export function ModelEffortPicker({
   readOnly = false,
   sheet,
   note = t("picker.foot"),
+  locked: rowsLocked,
   chip,
   effortNote,
   listState = "ready",
@@ -170,7 +173,7 @@ export function ModelEffortPicker({
     rows.findIndex((r) => r.value === value.model),
   );
 
-  const locked = chip?.busy === true;
+  const locked = chip?.busy === true || rowsLocked === true;
   const lastRequest = useRef(openRequest);
   useEffect(() => {
     if (openRequest === lastRequest.current) return;

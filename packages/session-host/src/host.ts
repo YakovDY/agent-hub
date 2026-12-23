@@ -202,6 +202,8 @@ export class SessionHost {
   private mode: string;
   /** FB-110: the permission mode in effect (spec, `init`/`status` messages, switches); null: not told yet. */
   private knownMode: string | null;
+  /** FB-110: the mode the stream named since the last switch was asked. */
+  private streamMode: string | null = null;
   /** FB-72: the model and effort the host last knew the SDK applies (spec, `settings`, switches). */
   private appliedModel: string | null;
   private appliedEffort: string | null;
@@ -725,18 +727,21 @@ export class SessionHost {
       return ack(id, false, "bad_frame");
     }
     try {
+      this.streamMode = null;
       // The SDK answers with the mode in effect, when it is told it.
       const result = (await q.setPermissionMode(
         mode as Parameters<Query["setPermissionMode"]>[0],
       )) as unknown as { mode?: unknown } | undefined;
-      if (typeof result?.mode !== "string") {
+      // The stream may name the new mode before the answer does.
+      if (typeof result?.mode !== "string" && this.streamMode !== mode) {
         // Not confirmed: the asked mode is not claimed, and whatever the stream names next is
         // reported, the old mode too.
         this.knownMode = null;
         return ack(id, true, null, { unconfirmed: true });
       }
-      this.noteMode(result.mode);
-      return ack(id, true, null, { permissionMode: result.mode });
+      const applied = typeof result?.mode === "string" ? result.mode : mode;
+      this.noteMode(applied);
+      return ack(id, true, null, { permissionMode: applied });
     } catch (error) {
       this.log.warn("set_permission_mode_failed", { id, name: errorName(error) });
       const text = error instanceof Error ? error.message : "";
@@ -943,6 +948,7 @@ export class SessionHost {
       };
       // FB-110: the agent changes the mode itself too (leaving plan mode).
       if (system.subtype === "init" || system.subtype === "status") {
+        if (typeof system.permissionMode === "string") this.streamMode = system.permissionMode;
         this.noteMode(system.permissionMode);
       }
       if (system.subtype === "commands_changed") {

@@ -276,7 +276,7 @@ export function createControl(
       }
       sessions.adopt(result.session);
       const mode = result.permissionMode;
-      return { mode: typeof mode === "string" ? mode.slice(0, 64) : args.mode };
+      return { mode: typeof mode === "string" ? mode.slice(0, 64) : null };
     },
 
     async launch(args) {

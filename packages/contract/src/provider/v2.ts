@@ -505,8 +505,8 @@ export const OpSchemas = {
       commandId: ApiCommandId,
     }),
     value: z.object({
-      /** The mode really in effect, or the one asked for when the agent does not say. */
-      mode: z.string().max(64),
+      /** The mode in effect after the switch; null: taken, but the agent did not say which. */
+      mode: z.string().max(64).nullable(),
       /** The channel that took the switch. */
       delivery: z.string().optional(),
     }),

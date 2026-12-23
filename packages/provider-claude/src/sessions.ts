@@ -207,6 +207,10 @@ export interface ClaudeEntry {
   permissionMode: string | null;
   /** FB-110: when the hub last switched the mode (monotonic ms, memory only). */
   modeSwitchedAt: number | null;
+  /** FB-110: the mode held before that switch (memory only). */
+  modeBefore: string | null;
+  /** FB-110: the mode of the last hook not believed inside the window (memory only). */
+  modeDropped: string | null;
   /**
    * FB-54: the main agent's pending background work by id (memory only, never stored); an idle
    * session with a non-empty set shows `waiting_background`. Empty after a restart until the
@@ -527,6 +531,7 @@ export class ClaudeSessions {
   private forgetMode(entry: ClaudeEntry): void {
     entry.permissionMode = null;
     entry.modeSwitchedAt = null;
+    entry.modeDropped = null;
     this.options.modes?.set(entry.record.sessionId, null);
   }
 
@@ -1055,6 +1060,7 @@ export class ClaudeSessions {
       if (entry.missCount >= MISSES_TO_GONE || dead) this.gone(entry, now);
     }
 
+    this.settleDroppedModes(signal.endedAt.mono, now, touched);
     changes.push(...this.finish(touched, now));
     this.options.hookGap?.evaluate(signal.endedAt.mono, (id) => this.hookGapTracked(id));
     return changes;
@@ -1127,6 +1133,7 @@ export class ClaudeSessions {
       if (entry) this.own.touch(entry, touched, now);
       this.clearSecondWriter(sessionId, view, "probe");
     }
+    this.settleDroppedModes(signal.at.mono, now, touched);
     return this.finish(touched, now);
   }
 
@@ -1519,12 +1526,19 @@ export class ClaudeSessions {
   private applyMode(signal: ModeSignal): Change[] {
     const entry = this.own.get(signal.sessionId);
     if (!entry) return [];
-    if (signal.switched) entry.modeSwitchedAt = signal.at.mono;
+    if (signal.switched) {
+      entry.modeSwitchedAt = signal.at.mono;
+      entry.modeDropped = null;
+      // A repeated switch to the mode already held keeps what was there before it.
+      if (signal.mode !== entry.permissionMode) entry.modeBefore = entry.permissionMode;
+    }
     if (entry.permissionMode === signal.mode) return [];
     const touched: TouchedSessions<ClaudeEntry> = new Map();
     const now = signal.at.wall;
     this.own.touch(entry, touched, now);
     entry.permissionMode = signal.mode;
+    // Unknown erases the written one too: it is no longer true.
+    if (signal.mode === null) this.options.modes?.set(entry.record.sessionId, null);
     return this.finish(touched, now);
   }
 
@@ -1938,8 +1952,37 @@ export class ClaudeSessions {
   private hookMode(entry: ClaudeEntry, mode: string, mono: number): void {
     if (this.hostTellsMode(entry.record.sessionId)) return;
     const late = entry.modeSwitchedAt !== null && mono - entry.modeSwitchedAt < LATE_HOOK_MS;
-    if (late && mode !== entry.permissionMode) return;
+    if (late && mode !== entry.permissionMode) {
+      entry.modeDropped = mode;
+      return;
+    }
+    entry.modeDropped = null;
     entry.permissionMode = mode;
+  }
+
+  /**
+   * FB-110: the window of a switch is over and no newer hook or switch came: the hook not
+   * believed then is the last word. One naming the mode from before the switch may as well be a
+   * late one as a switch back, so the mode is then unknown, never a guess. Run by the poll and
+   * the probe ticks: there is no timer of its own.
+   */
+  private settleDroppedModes(
+    mono: number,
+    now: number,
+    touched: TouchedSessions<ClaudeEntry>,
+  ): void {
+    for (const entry of this.own.all()) {
+      const dropped = entry.modeDropped;
+      if (dropped === null || entry.modeSwitchedAt === null) continue;
+      if (mono - entry.modeSwitchedAt < LATE_HOOK_MS) continue;
+      entry.modeDropped = null;
+      const { sessionId, live } = entry.record;
+      if (!live || this.hostTellsMode(sessionId)) continue;
+      this.own.touch(entry, touched, now);
+      const clear = entry.modeBefore !== null && dropped !== entry.modeBefore;
+      entry.permissionMode = clear ? dropped : null;
+      if (!clear) this.options.modes?.set(sessionId, null);
+    }
   }
 
   /**
@@ -2694,6 +2737,8 @@ function newEntry(record: SessionRecord): ClaudeEntry {
     effortRead: null,
     permissionMode: null,
     modeSwitchedAt: null,
+    modeBefore: null,
+    modeDropped: null,
     record,
     missCount: 0,
     probeDeadCount: 0,

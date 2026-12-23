@@ -186,7 +186,8 @@ export interface TitleSignal {
 export interface ModeSignal {
   kind: "mode";
   sessionId: string;
-  mode: string;
+  /** Null: a switch was taken and nobody says which mode is in effect. */
+  mode: string | null;
   /** A switch of the hub, which late hooks must not undo. */
   switched?: boolean;
   at: Stamp;

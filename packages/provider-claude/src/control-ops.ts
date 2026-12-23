@@ -31,7 +31,7 @@ export interface ControlSide {
   /** A session's recorded working directory. */
   cwdOf: (sessionId: string) => string | null;
   /** FB-110: a switch took: the session shows the mode at once. */
-  modeApplied: (sessionId: string, mode: string) => void;
+  modeApplied: (sessionId: string, mode: string | null) => void;
   launcher: LauncherPort;
   /** The registered project whose root is `root`. */
   projectIdOf: (root: string) => string | null;
@@ -260,7 +260,8 @@ export function createControlOps(
         mode: args.mode,
       });
       if (!result.ok) throw refusal(result);
-      built.modeApplied(args.sessionId, result.mode);
+      // A host's answer is applied by its link, in the order of its frames.
+      if (result.delivery === "plugin") built.modeApplied(args.sessionId, result.mode);
       return { mode: result.mode, delivery: result.delivery };
     },
   };

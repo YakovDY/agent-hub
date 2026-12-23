@@ -51,7 +51,7 @@ function setup(storage: PluginStorage = memoryStorage()) {
     host(frame: HostSignalFrame) {
       roster.apply({ kind: "host", sessionId: S1, frame, at: at() });
     },
-    switched(mode: string) {
+    switched(mode: string | null) {
       roster.apply({ kind: "mode", sessionId: S1, mode, switched: true, at: at() });
     },
     poll(rows: Array<Partial<AgentRow>>) {
@@ -162,6 +162,65 @@ describe("a late hook after a switch of the hub", () => {
     h.switched("plan");
     h.hook("PostToolUse", { permission_mode: "default" });
     expect(h.mode()).toBe("plan");
+  });
+});
+
+describe("a hook dropped inside the window", () => {
+  function held() {
+    const h = setup();
+    h.poll([{}]);
+    h.hook("UserPromptSubmit", { permission_mode: "default" });
+    h.switched("plan");
+    return h;
+  }
+
+  it("is applied by the next tick after the window when nothing newer came", () => {
+    const h = held();
+    h.hook("PostToolUse", { permission_mode: "acceptEdits" });
+    h.poll([{}]);
+    expect(h.mode()).toBe("plan");
+    h.wait(LATE_HOOK_MS);
+    h.poll([{}]);
+    expect(h.mode()).toBe("acceptEdits");
+    expect(h.modes.get(S1)).toBe("acceptEdits");
+  });
+
+  it("makes the mode unknown when it names the one from before the switch", () => {
+    const h = held();
+    h.hook("PostToolUse", { permission_mode: "default" });
+    h.wait(LATE_HOOK_MS);
+    h.poll([{}]);
+    expect(h.mode()).toBeNull();
+    expect(h.modes.get(S1)).toBeNull();
+  });
+
+  it("is forgotten after a newer hook or a newer switch", () => {
+    const h = held();
+    h.hook("PostToolUse", { permission_mode: "acceptEdits" });
+    h.hook("PostToolUse", { permission_mode: "plan" });
+    h.wait(LATE_HOOK_MS);
+    h.poll([{}]);
+    expect(h.mode()).toBe("plan");
+    h.switched("auto");
+    h.hook("PostToolUse", { permission_mode: "plan" });
+    h.switched("auto");
+    h.wait(LATE_HOOK_MS);
+    h.poll([{}]);
+    expect(h.mode()).toBe("auto");
+  });
+});
+
+describe("a switch nobody confirms", () => {
+  it("leaves the mode unknown and unwritten until a hook names one", () => {
+    const h = setup();
+    h.poll([{}]);
+    h.hook("UserPromptSubmit", { permission_mode: "plan" });
+    h.switched(null);
+    expect(h.mode()).toBeNull();
+    expect(h.modes.get(S1)).toBeNull();
+    h.wait(LATE_HOOK_MS);
+    h.hook("Stop", { permission_mode: "acceptEdits" });
+    expect(h.mode()).toBe("acceptEdits");
   });
 });
 

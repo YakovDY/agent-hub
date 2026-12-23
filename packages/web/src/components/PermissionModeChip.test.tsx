@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { LEGACY_PROVIDER, type WebProvider } from "../providers/capabilities.ts";
 import { LEGACY_CLAUDE, LEGACY_LAUNCH_OPTIONS } from "../providers/legacy-claude.ts";
+import { modePicks } from "../state/mode-picks.ts";
 import { PermissionChangeView } from "./PermissionChangeView.tsx";
 import { PermissionModeChip } from "./PermissionModeChip.tsx";
 import {
@@ -155,10 +156,26 @@ describe("what a continue sends", () => {
   });
 
   it("is carried from the meadow and the history only where the chip exists", () => {
-    const session = { provider: "claude", permissionMode: "plan" };
+    const session = { sessionId: "s1", provider: "claude", permissionMode: "plan" };
     expect(carriedSettings(session, [provider])).toEqual({ permissionMode: "plan" });
     expect(carriedSettings(session, [LEGACY_PROVIDER])).toEqual({});
     expect(carriedSettings(undefined, [provider])).toEqual({});
+  });
+});
+
+describe("the pick shared by the chat, the meadow and the history", () => {
+  const session = { sessionId: "s2", provider: "claude", permissionMode: "plan" };
+
+  it("is what they send, until the session runs", () => {
+    modePicks.set("s2", "acceptEdits");
+    expect(carriedSettings(session, [provider])).toEqual({ permissionMode: "acceptEdits" });
+    modePicks.set("s2", "");
+    expect(carriedSettings(session, [provider])).toEqual({});
+    modePicks.forgetRunning([{ sessionId: "s2", steer: { message: false } }]);
+    expect(modePicks.get("s2")).toBe("");
+    modePicks.forgetRunning([{ sessionId: "s2", steer: { message: true } }]);
+    expect(modePicks.get("s2")).toBeNull();
+    expect(carriedSettings(session, [provider])).toEqual({ permissionMode: "plan" });
   });
 });
 
@@ -167,5 +184,7 @@ describe("the mode of a running session", () => {
     expect(liveMode({ mode: "plan", sentAt: 3 }, 3, "default")).toBe("plan");
     expect(liveMode({ mode: "plan", sentAt: 3 }, 4, "acceptEdits")).toBe("acceptEdits");
     expect(liveMode(null, 0, undefined)).toBeNull();
+    // An unconfirmed switch: unknown, not the mode the roster still holds.
+    expect(liveMode({ mode: null, sentAt: 3 }, 3, "plan")).toBeNull();
   });
 });

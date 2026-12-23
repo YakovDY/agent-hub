@@ -14,6 +14,7 @@ import { effectiveProviders } from "./providers/capabilities.ts";
 import { projectTitleById } from "./providers/machines.ts";
 import { navigate } from "./router.ts";
 import { isProjectActive } from "./state/inactive.ts";
+import { modePicks } from "./state/mode-picks.ts";
 import { type RosterState, RosterStore } from "./state/roster.ts";
 import { UsageStore } from "./state/usage.ts";
 
@@ -38,6 +39,9 @@ export const roster: RosterStore = new RosterStore({
     return snapshot;
   },
 });
+
+// FB-110: a pick for a resting session's continue is over once the session runs.
+roster.subscribe(() => modePicks.forgetRunning(roster.getState().sessions));
 
 /** FB-49 P8: usage snapshots per provider (memory only), for the composer's indicator. */
 export const usageStore = new UsageStore({

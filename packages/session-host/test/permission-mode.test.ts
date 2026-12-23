@@ -62,6 +62,15 @@ describe("session host permission mode (FB-110)", { timeout: 60_000 }, () => {
     await client.waitFor(settingsWith("plan"), 10_000, before);
   });
 
+  it("counts a mode the stream named during the switch as confirmed", async () => {
+    const { client } = await open(
+      { permissionMode: "default" },
+      { FAKE_CLAUDE_MODE_ANSWER: "stream" },
+    );
+    const ack = await setMode(client, "plan");
+    expect(ack).toMatchObject({ ok: true, detail: { permissionMode: "plan" } });
+  });
+
   it("answers bad_frame for a mode the agent refuses", async () => {
     const { client } = await open({ permissionMode: "default" });
     const ack = await setMode(client, "auto");

@@ -1,6 +1,7 @@
 import type { PermissionMode } from "@agent-hub/contract";
 import { continueSession, sendMessage } from "../api/sessions.ts";
 import { askSubagentStatus } from "../api/subagents.ts";
+import { modePicks } from "../state/mode-picks.ts";
 import type { PromptCommands } from "./model/prompt.ts";
 
 /**
@@ -15,8 +16,13 @@ export function createCommands(
 ): PromptCommands {
   return {
     message: (sessionId, text) => authed((token) => sendMessage(token, sessionId, text)),
-    continue: (sessionId, text) =>
-      authed((token) => continueSession(token, { sessionId, text, ...settingsOf(sessionId) })),
+    continue: async (sessionId, text) => {
+      const done = await authed((token) =>
+        continueSession(token, { sessionId, text, ...settingsOf(sessionId) }),
+      );
+      modePicks.set(sessionId, null);
+      return done;
+    },
     ask: (sessionId, agentId) => authed((token) => askSubagentStatus(token, sessionId, agentId)),
   };
 }
