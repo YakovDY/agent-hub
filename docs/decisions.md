@@ -2153,3 +2153,14 @@ Windows' `tar.exe` (libarchive) failed on the one non-ASCII name in the win32 zi
 - What the plugin took from the core's database goes with the reads: `hub` (hashes and ids of the hub's messages, sends under way included; where questions were answered; upload rows) and `at` (where the hub found the session). All additions are optional, no migration.
 - The hub also sends `folders` with `history.list` (the plan did not want it): the plugin's session store drops sessions older than `historyDays`, so it cannot name every folder its sessions ran in. `history.list` entries take `customTitle`, `conversation.page` answers `heldTitle`; both keep the titles as they were.
 - One change in behaviour: while the Claude plugin is switched off, the history answers `history_unavailable` instead of Claude Code's list.
+
+## 2026-12-23: FB-94 A5, health, logs, the census, storage and the hook port leave the bridge
+
+- Protocol v2, all optional: events `health.changed {health, quiet?, cause?}`, `commands.changed`, `log {level, event, fields?}`; `load.sample.events`; op `census`; `welcome.dataDir`, `uploadsDir`, `dev`; `prepare` answers `{hookPort}` (not in the plan: the port had no other way to the core); `agentHub.dataDir: "home"` for a first-party package. No migration.
+- The Claude plugin writes `hook.url` itself, at the end of a successful `prepare`, so only with its port bound. `KNOWN_NAMES` is `providers/first-party.ts` alone; `api/census.ts` moved into the plugin.
+- `health.changed` is taken from first-party packages only (the plan said any plugin): `Health` has one field per Claude source, so another plugin would overwrite Claude's and raise Claude's banners. Others use `notice`. `cause` keeps the freshness figures of `health.updated`.
+- `log`: a string that is no code (`LOG_CODE`) is left out of the line instead of refusing the event. Claude's lines keep their names; `hook_shim_replaced.files` is joined by commas now. Another plugin's lines are `plugin_log` with `provider` and `pluginEvent`, 100 per 10 s, so it cannot write a line that reads as the hub's own.
+- Swttch's pin and capabilities are read from the plugin's storage first, then `meta`, and written to both. After a rollback and a second update the storage's older pin wins until Swttch is seen again.
+- The census is asked of the unprefixed provider; the hub fills `projectNames` itself.
+- One change in behaviour: with Claude switched off, the snapshot's `health` now carries `remote` (the tunnel check is the core's own). `status` and `doctor` print as before: `packages/cli/test/status-doctor-parity.test.ts`, recorded from the code before this story.
+

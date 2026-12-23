@@ -4,9 +4,10 @@
  * `providers`, the runtime loads it inline and hands it `ClaudeCoreDeps` as the second argument of
  * `connect`; the plugin builds its parts from them (`prepare` binds the hook port, `reconcile` and
  * `start` drive the sources) and gives the core back a `ClaudeWiring` through `expose` for what the
- * API still needs. The wiring is typed with core-side ports, so the package depends on the core and
- * never the reverse (no project-reference cycle). `firstPartyBridge` is the core's side of it. Later
- * FB-94 stories replace each part with protocol messages and delete this file.
+ * API still needs; health, log lines, load samples, the census, its folders and the hook port go
+ * through the provider protocol instead. The wiring is typed with core-side ports, so the package
+ * depends on the core and never the reverse (no project-reference cycle). `firstPartyBridge` is the
+ * core's side of it. Later FB-94 stories replace each part with protocol messages and delete this file.
  */
 import { ErrorCodes } from "@agent-hub/contract";
 import type { LauncherPort, PluginChannel, SenderPort, SendOutcome } from "../api/steer-ports.ts";
@@ -153,8 +154,6 @@ export function firstPartyBridge(core: Omit<ClaudeCoreDeps, "expose">) {
     },
     /** The plugin's wiring after its `prepare`; else the absent stand-in (AD-117). */
     wiring: (): ClaudeWiring => exposed ?? absent,
-    /** Whether the plugin is connected and prepared. */
-    connected: (): boolean => exposed !== null,
     /** True when the committed sessions are the bridged plugin's: its observers took them. */
     sessionsCommitted(provider: string, changes: readonly StoreChange[]): boolean {
       if (!isBridged(provider)) return false;

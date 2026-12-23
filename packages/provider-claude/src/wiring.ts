@@ -5,7 +5,8 @@
  * - `prepare` — takes the exclusive resource: the hook token, then the hook port (the second
  *   single-instance lock, AD-1); the ingress applies hooks from this moment. A bound port is
  *   `lock_held`. It then builds the attention domain, the host links, the Swttch registry, the
- *   poller, the probe and the rest, and builds its session store from the core's seed.
+ *   poller, the probe and the rest, builds its session store from the core's seed and, when all
+ *   of it stands, writes `hook.url`; it answers with the bound port.
  * - `reconcile` — the registry rescan, the agents poll, the process probe and the host link
  *   step (`ClaudeReconcileSteps`); the core settles subagents, attention and waits after it.
  * - `start` — the schedulers (registry, poller, probe, watchdog, host watcher, titles).
@@ -469,7 +470,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
     // Before any hook can arrive: an installed script of an older version cannot reach this core.
     try {
       const replaced = refreshInstalledShims(paths.home);
-      if (replaced.length > 0) log.info("hook_shim_replaced", { files: replaced.join(" ") });
+      if (replaced.length > 0) log.info("hook_shim_replaced", { files: replaced.join(",") });
     } catch (error) {
       log.error("hook_shim_replace_failed", { code: errorCode(error) });
     }
