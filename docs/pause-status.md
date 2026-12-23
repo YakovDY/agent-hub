@@ -1,5 +1,7 @@
 # Pause status — handover of 2026-12-14 evening (temporary)
 
+**2026-12-23: 0.7.1 = FB-111** (permissions granted in the hub for a PhpStorm session in auto mode were denied: the hook `allow` no longer carries `updatedInput`; probe `spikes/fb111-probe`) **and Claude Code 2.1.357 checked** (fixtures, shapes, `testedUpTo`). `npm test` 5979, gate 54/54, vitest e2e 32 files / 196. To check: grant a git command for a PhpStorm session in auto mode from the hub; it runs.
+
 Where work stopped and how the next session resumes. Delete this file once its items are picked up. The durable records stay in the ticket tree (`tickets.py status`), `docs/decisions.md` and `docs/backlog.md`.
 
 ## Morning list, 2026-12-23 (start here)

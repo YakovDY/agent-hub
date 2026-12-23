@@ -112,7 +112,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-108 | Updates install themselves while nobody uses the hub | `core`, `contract`, `web` | From the user 2026-12-23. **Built 2026-12-23; awaits the user's look.** A switch in the Оновлення card, off by default; design below |
 | FB-109 | The chat shows only the time of a message; the date should show on hover, and the chat should be divided by days, as in Telegram | Web conversation view (desktop and `/m/`): item time, day dividers, `i18n/format.ts` | From the user 2026-12-23; on the user's word |
 | FB-110 | Switch the agent's permission mode from the chat | Contract (session `permissionMode`, a `sessions.setPermissionMode` command), core and the Claude plugin (host frame `set_permission_mode` exists; Swttch lists `set_permission_mode`), web chat (desktop and `/m/`) | From the user 2026-12-23; on the user's word |
-| FB-111 | Permissions granted in the hub for a PhpStorm session in auto mode were denied ("Дозвіл не надійшов") | Claude plugin `control/approval-responder.ts` (hook decision body) | Fixed 2026-12-23 on the user's word; awaiting the user's look |
+| FB-111 | Permissions granted in the hub for a PhpStorm session in auto mode were denied ("Дозвіл не надійшов") | Claude plugin `control/approval-responder.ts` (hook decision body) | Fixed 2026-12-23 on the user's word, released in 0.7.1; awaiting the user's look |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
