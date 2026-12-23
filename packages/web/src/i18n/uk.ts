@@ -593,6 +593,15 @@ export const messages = {
   "updates.line.downloading": (p: { version: string | null }) =>
     p.version === null ? "Завантажую нову версію…" : `Завантажую версію ${p.version}…`,
   "updates.line.ready": (p: { version: string }) => `Доступна нова версія ${p.version}.`,
+  "updates.line.readyAuto": (p: { version: string }) =>
+    `Версія ${p.version} встановиться сама, щойно хаб буде вільний.`,
+  "updates.line.readyNeedsClick": (p: { version: string }) =>
+    `Доступна нова версія ${p.version}. Вона змінює налаштування поза хабом, тому встановиться лише після натискання кнопки.`,
+  "updates.line.readyBlocked": (p: { version: string }) =>
+    `Доступна нова версія ${p.version}. Сама вона не встановиться: минула спроба не вдалася або ви повернулися з неї на попередню.`,
+  "updates.auto": "Встановлювати автоматично, коли хаб не використовується",
+  "updates.auto.hint": "Після 10 хвилин без роботи агентів, запитів і ваших дій у хабі.",
+  "updates.installed": (p: { from: string; time: string }) => `Оновлено з ${p.from}, ${p.time}`,
   "updates.line.noPlan": (p: { version: string }) =>
     `Версія ${p.version} змінює налаштування поза хабом, але перелік змін скласти не вдалося, тому погодитися на нього не можна. Перевірте ще раз.`,
   "updates.line.waiting.approval":

@@ -7,7 +7,13 @@ import {
 } from "@agent-hub/contract";
 import { useSyncExternalStore } from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
-import { checkUpdates, getUpdates, installUpdate, rollbackUpdate } from "../api/updates.ts";
+import {
+  checkUpdates,
+  configureUpdates,
+  getUpdates,
+  installUpdate,
+  rollbackUpdate,
+} from "../api/updates.ts";
 
 /** `unknown`: not asked yet; `no`: an old core without the route, or a hub run from a checkout. */
 export type UpdateSupport = "unknown" | "yes" | "no";
@@ -106,6 +112,10 @@ export class UpdatesStore {
 
   check(): Promise<void> {
     return this.run((token) => checkUpdates(token));
+  }
+
+  configure(autoInstall: boolean): Promise<void> {
+    return this.run((token) => configureUpdates(token, autoInstall));
   }
 
   install(version: string, acceptSettings: boolean): Promise<void> {

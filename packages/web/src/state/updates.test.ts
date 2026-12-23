@@ -1,5 +1,5 @@
 import type { EventEnvelope } from "@agent-hub/contract";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client.ts";
 import { statusOfEvent, UpdatesStore, updateInstalling, updateReady } from "./updates.ts";
 
@@ -61,5 +61,29 @@ describe("updates store: refusals", () => {
       error: "update_settings_consent",
       consentDemanded: true,
     });
+  });
+});
+
+describe("updates store: the automatic install switch", () => {
+  it("sends updates.configure and adopts the answer", async () => {
+    const calls: { url: string; body: unknown }[] = [];
+    vi.stubGlobal("fetch", async (url: string, init?: { body?: string }) => {
+      const body = init?.body ? JSON.parse(init.body) : null;
+      if (body === null) return Response.json(status);
+      calls.push({ url: String(url), body });
+      return Response.json({
+        commandId: body.commandId,
+        status: "accepted",
+        result: { updates: { ...status, autoInstall: true } },
+      });
+    });
+    const store = new UpdatesStore();
+    store.start({ authed: (call) => call("token"), socket: { onEvent: () => () => {} } });
+    await store.configure(true);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toContain("/api/v1/commands/updates.configure");
+    expect(calls[0]?.body).toMatchObject({ autoInstall: true });
+    expect(store.getState().status?.autoInstall).toBe(true);
+    vi.unstubAllGlobals();
   });
 });
