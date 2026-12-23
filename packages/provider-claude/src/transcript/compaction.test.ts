@@ -71,7 +71,8 @@ async function setup(builder: TranscriptBuilder) {
         : undefined,
     project: () => ({ projectId: "prj", rootPath: DIR }),
     projects: () => [{ projectId: "prj", rootPath: DIR }],
-    history: () => ({ locate: async () => null }) as never,
+    list: async () => [],
+    folders: () => [],
   });
   return { reader, conversation, storeReads };
 }

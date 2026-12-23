@@ -38,7 +38,7 @@ const record = (provider = "claude", extra: Record<string, unknown> = {}) => ({
 });
 
 /** A plugin whose transcript is `all`, paged in the plugin's own cursors (the item index). */
-function plugin(all: ConversationItem[]) {
+function plugin(all: ConversationItem[], held?: string) {
   const calls: Array<{ target: GatewayTarget; op: string; args: Record<string, unknown> }> = [];
   let failure: ApiError | null = null;
   return {
@@ -61,6 +61,7 @@ function plugin(all: ConversationItem[]) {
           headItemId: args.before === undefined ? (all.at(-1)?.itemId ?? null) : null,
           live: true,
           truncated: false,
+          ...(held === undefined ? {} : { heldTitle: held }),
         };
       }) as never,
     },
@@ -249,7 +250,7 @@ describe("ConversationService on the gateway", () => {
 describe("the page's session field (FB-101)", () => {
   const make = (
     fake: ReturnType<typeof plugin>,
-    options: { record?: unknown; located?: unknown; memory?: string | null } = {},
+    options: { record?: unknown; located?: unknown } = {},
   ) =>
     new ConversationService({
       defaultProvider: () => "claude",
@@ -258,7 +259,6 @@ describe("the page's session field (FB-101)", () => {
       project: () => ({ projectId: "prj", rootPath: "/p" }),
       projects: () => [{ projectId: "prj", rootPath: "/p" }],
       history: { locate: async () => options.located ?? null } as never,
-      memoryTitle: () => options.memory ?? null,
     });
 
   it("names the project and the stored session's title, the hub's own name first", async () => {
@@ -268,10 +268,14 @@ describe("the page's session field (FB-101)", () => {
       projectId: "prj",
       title: "Mine",
     });
-    const hook = make(fake, { record: record("claude", { title: "Hook" }), memory: "Launch" });
-    expect((await hook.page("s1", { before: null, limit: 5 })).session?.title).toBe("Launch");
-    const bare = make(fake, { record: record("claude", { title: "Hook" }) });
-    expect((await bare.page("s1", { before: null, limit: 5 })).session?.title).toBe("Hook");
+    // A title only the provider holds fills in for a session without one.
+    const held = plugin([item("i0", 0)], "Held");
+    const titled = make(held, { record: record("claude", { title: "Hook" }) });
+    expect((await titled.page("s1", { before: null, limit: 5 })).session?.title).toBe("Hook");
+    const bare = make(held, { record: record("claude", { title: null }) });
+    const page = await bare.page("s1", { before: null, limit: 5 });
+    expect(page.session?.title).toBe("Held");
+    expect(page).not.toHaveProperty("heldTitle");
   });
 
   it("takes the project and title the history derives for a session only in transcripts", async () => {

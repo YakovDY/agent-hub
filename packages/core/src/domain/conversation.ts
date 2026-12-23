@@ -4,12 +4,13 @@
  * roster's record, else the project history), asks the session's provider for a page, an outline
  * or a subagent trace through the gateway (`conversation.page`, `conversation.outline`), and
  * merges what only the hub knows, the FB-72 setting records. Reading a transcript is the
- * plugin's work (`packages/provider-claude/src/conversation.ts` for Claude).
+ * plugin's work (`packages/provider-claude/src/conversation.ts` for Claude); what it needs from
+ * the hub to mark the items goes with the request (FB-94: `at`, `hub`).
  *
  * Locate: a roster record whose project is still registered gives `dir` = its `cwd` and
  * `live`; otherwise the project histories of the registered projects (`ProjectHistory.locate`,
- * 30 s cache) give `dir` and `live: false` and are read as the Claude provider (the only
- * history source). Anything else is `session_not_found`. A session of a provider without the
+ * 30 s cache) give `dir` and `live: false` and are read by the provider that listed it.
+ * Anything else is `session_not_found`. A session of a provider without the
  * conversation capability is `transcript_unavailable` (FB-15).
  *
  * Paging: the plugin pages the transcript by itemId. The core wraps its `olderCursor` with the
@@ -25,7 +26,13 @@ import {
   type ConversationPage,
   ErrorCodes,
 } from "@agent-hub/contract";
-import type { OpArgs, OpName, OpValue } from "@agent-hub/contract/provider/v2";
+import type {
+  HubRecords,
+  OpArgs,
+  OpName,
+  OpValue,
+  SessionPlace,
+} from "@agent-hub/contract/provider/v2";
 import { ApiError } from "../api/errors.ts";
 import type { Logger } from "../log.ts";
 import type { SessionRecord } from "../store/sessions.ts";
@@ -104,8 +111,11 @@ export interface ConversationServiceOptions {
   settingItems?: (sessionId: string) => ConversationItem[];
   /** Whether a provider serves conversations (capability); default: yes. */
   hasConversation?: (provider: string) => boolean;
-  /** FB-5: the launch or hook title the hub holds in memory (a stored session's title, FB-101). */
-  memoryTitle?: (sessionId: string) => string | null;
+  /**
+   * FB-94: the hub's own records of a session, sent to a provider of this computer with the reads
+   * that mark items by them.
+   */
+  hubRecords?: (sessionId: string) => HubRecords | undefined;
   log?: Logger;
 }
 
@@ -173,8 +183,11 @@ function domainError(error: unknown): unknown {
 }
 
 /** FB-101: the page's `session` field: the project and the history's title of the located session. */
-function sessionInfo(located: LocatedSession): { projectId: string; title: string | null } {
-  return { projectId: located.projectId, title: located.title ?? null };
+function sessionInfo(
+  located: LocatedSession,
+  held?: string | null,
+): { projectId: string; title: string | null } {
+  return { projectId: located.projectId, title: located.title ?? held ?? null };
 }
 
 export class ConversationService {
@@ -239,7 +252,21 @@ export class ConversationService {
 
   /** The title of a stored session as the history list shows it (the hub's own name first). */
   private recordTitle(record: SessionRecord): string | null {
-    return record.hubTitle ?? this.options.memoryTitle?.(record.sessionId) ?? record.title;
+    return record.hubTitle ?? record.title;
+  }
+
+  /** `at` of a read of this session; a machine's session takes none. */
+  placeOf(located: LocatedSession): { at?: SessionPlace } {
+    const project = this.options.project(located.projectId);
+    if (project === null || project.owner != null) return {};
+    return { at: { projectRoot: project.rootPath, cwd: located.dir } };
+  }
+
+  /** `at` and the hub's records; a machine's session takes neither. */
+  private context(located: LocatedSession): { at?: SessionPlace; hub?: HubRecords } {
+    const place = this.placeOf(located);
+    const hub = place.at ? this.options.hubRecords?.(located.sessionId) : undefined;
+    return { ...place, ...(hub === undefined ? {} : { hub }) };
   }
 
   /**
@@ -309,6 +336,7 @@ export class ConversationService {
       sessionId,
       ...(cursor === null ? {} : { before: cursor.inner }),
       limit,
+      ...this.context(located),
     });
     // The window of setting records this page owns: from its first timed item (unbounded when
     // nothing is older) up to where the newer page began (unbounded for the newest page).
@@ -332,7 +360,7 @@ export class ConversationService {
           : wrapCursor(page.olderCursor, firstAt ?? (Number.isFinite(upper) ? upper : null)),
       headItemId: page.headItemId,
       truncated: page.truncated,
-      session: sessionInfo(located),
+      session: sessionInfo(located, page.heldTitle),
     };
   }
 
@@ -348,12 +376,25 @@ export class ConversationService {
     after: string | null,
     limit: number,
   ): Promise<ConversationPage> {
-    const page = await this.call(sessionId, "conversation.page", {
-      sessionId,
+    const { heldTitle: _held, ...page } = await this.after(
+      await this.locate(sessionId),
+      after,
+      limit,
+    );
+    return { ...page, sessionId };
+  }
+
+  private after(
+    located: LocatedSession,
+    after: string | null,
+    limit: number,
+  ): Promise<OpValue<"conversation.page">> {
+    return this.call(located.sessionId, "conversation.page", {
+      sessionId: located.sessionId,
       ...(after === null ? {} : { after }),
       limit: Math.min(CONVERSATION_PAGE_LIMIT.max, Math.max(CONVERSATION_PAGE_LIMIT.min, limit)),
+      ...this.context(located),
     });
-    return { ...page, sessionId };
   }
 
   /**
@@ -363,23 +404,25 @@ export class ConversationService {
    */
   async catchUp(sessionId: string, after: string, limit: number): Promise<ConversationPage> {
     const located = await this.locate(sessionId);
-    const page = await this.pageAfter(sessionId, after, limit);
+    const { heldTitle, ...page } = await this.after(located, after, limit);
     if (page.reset)
       return { ...(await this.page(sessionId, { before: null, limit })), reset: true };
     return {
       ...page,
+      sessionId,
       agentId: null,
       olderCursor: page.olderCursor === null ? null : wrapCursor(page.olderCursor, null),
-      session: sessionInfo(located),
+      session: sessionInfo(located, heldTitle),
     };
   }
 
   /** The outline (or the matches of `query`) over the whole transcript; nothing is kept. */
   async outline(sessionId: string, query: string | null): Promise<ConversationOutline> {
-    await this.locate(sessionId);
+    const located = await this.locate(sessionId);
     const outline = await this.call(sessionId, "conversation.outline", {
       sessionId,
       ...(query === null ? {} : { q: query }),
+      ...this.context(located),
     });
     // Setting records are no outline entries (neither user nor assistant text): nothing to merge.
     return { ...outline, sessionId };
@@ -402,6 +445,7 @@ export class ConversationService {
       agentId,
       ...(cursor === null ? {} : { before: cursor.inner }),
       limit,
+      ...this.placeOf(located),
     });
     // A subagent trace has no hub records: its cursor is the plugin's, wrapped with no window.
     return {
@@ -412,7 +456,7 @@ export class ConversationService {
       olderCursor: page.olderCursor === null ? null : wrapCursor(page.olderCursor, null),
       headItemId: page.headItemId,
       truncated: page.truncated,
-      session: sessionInfo(located),
+      session: sessionInfo(located, page.heldTitle),
     };
   }
 }

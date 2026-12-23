@@ -76,7 +76,8 @@ function setup(messages: () => MappedMessage[], options: { live?: boolean } = {}
         : undefined,
     project: () => ({ projectId: "prj", rootPath: "/p" }),
     projects: () => [{ projectId: "prj", rootPath: "/p" }],
-    history: () => ({ locate: async () => null }) as never,
+    list: async () => [],
+    folders: () => [],
   });
   return { conversation, reads };
 }
@@ -148,7 +149,7 @@ describe("ClaudeConversation", () => {
     const { conversation } = setup(() => transcript(1));
     await expect(conversation.page(S, { before: "!!", limit: 5 })).rejects.toThrow("bad cursor");
     await expect(conversation.subagentPage(S, "nope", { before: null, limit: 5 })).rejects.toThrow(
-      "subagent not found",
+      "subagent_not_found",
     );
     const trace = await conversation.subagentPage(S, "agent1", { before: null, limit: 5 });
     expect(trace.agentId).toBe("agent1");
@@ -158,7 +159,7 @@ describe("ClaudeConversation", () => {
   it("is unavailable for a missing transcript of a session that is not live", async () => {
     const { conversation } = setup(() => [], { live: false });
     await expect(conversation.page(S, { before: null, limit: 5 })).rejects.toThrow(
-      "transcript unavailable",
+      "transcript_unavailable",
     );
     const live = setup(() => [], { live: true });
     expect((await live.conversation.page(S, { before: null, limit: 5 })).items).toEqual([]);
@@ -214,7 +215,8 @@ describe("read ops: conversation and history", () => {
           },
         ],
       },
-      isLive: (id) => id === "live",
+      heldTitle: (id) => (id === "c" ? "Held" : null),
+      onHistory: () => {},
       commands: {
         get: async () => null,
         getByCwd: async () => ({ source: "none", fetchedAt: null, commands: [] }),
@@ -276,14 +278,14 @@ describe("read ops: conversation and history", () => {
     expect(found.entries.map((e) => e.itemId).sort()).toEqual(["x0:0", "x4:0", "x5:0", "x6:0"]);
   });
 
-  it("lists non-live sessions newest first with a keyset cursor and the title fallback", async () => {
+  it("lists sessions newest first with a keyset cursor; the hub drops the live ones", async () => {
     const read = ops([]);
     const first = await read["history.list"]({ projectRoot: "/p", limit: 2 });
     expect(first.items.map((e) => [e.sessionId, e.title, e.cwd, e.state])).toEqual([
+      ["live", null, "/p", "asleep"],
       ["a", "Sum", "/p/sub", "asleep"],
-      ["b", "Own", "/p", "asleep"],
     ]);
-    expect(first.items[0]).toMatchObject({
+    expect(first.items[1]).toMatchObject({
       lastActivityAt: "1970-01-01T00:00:03.000Z",
       createdAt: "1970-01-01T00:00:01.000Z",
       gitBranch: "main",
@@ -294,7 +296,11 @@ describe("read ops: conversation and history", () => {
       limit: 2,
       cursor: first.nextCursor ?? "",
     });
-    expect(second.items.map((e) => e.sessionId)).toEqual(["c"]);
+    // A title only the plugin holds is a name the hub's stored title gives way to.
+    expect(second.items.map((e) => [e.sessionId, e.title, e.customTitle])).toEqual([
+      ["b", "Own", "Own"],
+      ["c", null, "Held"],
+    ]);
     expect(second.nextCursor).toBeNull();
     await expect(
       read["history.list"]({ projectRoot: "/p", limit: 2, cursor: "###" }),

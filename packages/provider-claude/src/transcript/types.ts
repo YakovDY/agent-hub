@@ -1,8 +1,6 @@
-/**
- * Types and one helper the generic readers (history, conversation, artifacts) share with
- * the provider that reads transcripts (FB-15). Moved unchanged from `providers/claude/transcript`.
- */
+/** Types and one helper of the transcript readers (FB-15; FB-94: the plugin's own again). */
 import type { ConversationItem } from "@agent-hub/contract";
+import type { HubRecords } from "@agent-hub/contract/provider/v2";
 
 /** One session of a directory, as the hub may keep it. Times are epoch ms. */
 export interface HistoryEntry {
@@ -44,12 +42,13 @@ export interface ConversationReader {
    * The session's messages from `offset` (default 0), mapped. `[]` when the SDK finds no
    * transcript (or nothing at that offset); throws when the SDK read fails. `scope` (FB-93,
    * default `recent`): `all` also reads the part before each context compaction (a whole read,
-   * no `offset`); `recent` never touches it.
+   * no `offset`); `recent` never touches it. `hub` (FB-94): what only the hub knows about the
+   * session; without it nothing is marked as sent from the hub.
    */
   read(
     sessionId: string,
     dir: string,
-    options?: { offset?: number; scope?: "recent" | "all" },
+    options?: { offset?: number; scope?: "recent" | "all"; hub?: HubRecords },
   ): Promise<MappedMessage[]>;
   /** The session's subagent ids. */
   listSubagents(sessionId: string, dir: string): Promise<string[]>;

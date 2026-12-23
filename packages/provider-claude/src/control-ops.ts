@@ -203,6 +203,7 @@ export function createControlOps(
         attachments: args.attachments.map((file) => file.uploadId),
         permissionMode: permissionOf(args.options),
         takeOver: args.takeOver,
+        at: args.at,
         model: args.model,
         effort: args.effort,
         deviceId: args.deviceId ?? null,

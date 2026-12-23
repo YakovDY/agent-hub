@@ -82,11 +82,12 @@ describe("title signal", () => {
     expect(h.title("B", "unknown-id")).toEqual([]);
   });
 
-  it("memoryTitle is the stored or hook title, never an SDK source", () => {
+  it("heldTitle is the hook title of a session with no stored title, never an SDK source", () => {
     const h = setup();
     h.hook("UserPromptSubmit", "Gen");
     h.title("Mine");
-    expect(h.roster.memoryTitle(S1)).toBe("Gen");
-    expect(h.roster.memoryTitle("nope")).toBeNull();
+    expect(h.roster.heldTitle(S1)).toBe("Gen");
+    expect(h.roster.heldTitle("nope")).toBeNull();
+    expect(h.roster.foldersOf("nope")).toEqual([]);
   });
 });

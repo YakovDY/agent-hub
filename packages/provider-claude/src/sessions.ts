@@ -1462,10 +1462,22 @@ export class ClaudeSessions {
     return this.finish(touched, now);
   }
 
-  /** The hub launch title or the hook title of a session, for history (never SDK sources). */
-  memoryTitle(sessionId: string): string | null {
+  /**
+   * The hook title of a session whose stored title is empty: it is held here only, so history
+   * and conversation reads carry it to the hub (FB-94). Never an SDK source.
+   */
+  heldTitle(sessionId: string): string | null {
     const entry = this.own.get(sessionId);
-    return entry ? (entry.record.title ?? entry.titles.hook) : null;
+    return entry && entry.record.title === null ? entry.titles.hook : null;
+  }
+
+  /** The folders sessions of this project ran in. */
+  foldersOf(projectId: string): string[] {
+    const folders = new Set<string>();
+    for (const { record } of this.own.all()) {
+      if (record.projectId === projectId) folders.add(record.cwd);
+    }
+    return [...folders].sort();
   }
 
   /** `health.history` follows the last history read; a change is published once per flip. */

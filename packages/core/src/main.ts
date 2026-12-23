@@ -60,6 +60,7 @@ import {
   forgetMachineProjects,
 } from "./domain/foreign-projects.ts";
 import { ProjectHistory } from "./domain/history.ts";
+import { hubRecords } from "./domain/hub-records.ts";
 import { InterfaceReader } from "./domain/interface-child.ts";
 import { MachineFiles } from "./domain/machine-bytes.ts";
 import { MachineProjects } from "./domain/machine-projects.ts";
@@ -387,7 +388,7 @@ async function boot(): Promise<Running> {
 
   // Live conversation reads (AD-38), created with the API below; admitted hooks nudge it.
   let conversationHub: ConversationHub | null = null;
-  // The project history the Claude plugin locates sessions with (built below, after `prepare`).
+  // The project history (built below, after `prepare`).
   let projectHistory: ProjectHistory | null = null;
   // FB-49 P14: which provider each watched conversation's `conversation.watch` note went to, and
   // the re-resolution of those (a session may enter the roster after it was first watched).
@@ -630,7 +631,6 @@ async function boot(): Promise<Running> {
       controlRef
         ? controlRef.message({ sessionId, text, origin: "watchdog" })
         : Promise.reject(new Error("control port not ready")),
-    history: () => projectHistory,
   });
   const runtime = new ProviderRuntime({
     specifiers: config.providers,
@@ -1111,31 +1111,34 @@ async function boot(): Promise<Running> {
   pairedSockets = () => auth.sockets.count();
   auth.sockets.onCountChange((count) => usageService.clients(count));
 
-  // Project history: read on request only (the SDK loads on the first read); its outcome
-  // drives `health.history` through the sink.
+  // Project history: every provider that declares it is asked with `history.list`, on request
+  // only (never at start or on a timer).
+  const historyProviders = () =>
+    runtime.info().filter((info) => info.capabilities.history === true);
   const history = new ProjectHistory({
-    reader: agent.transcriptReader,
     defaultProvider: runtime.unprefixedProvider(),
     project: (projectId) => {
       const row = getProject(db, projectId);
       return row ? historyProject(row) : null;
     },
-    knownCwds: (projectId) => projectSessionCwds(db, projectId, runtime.unprefixedProvider()),
+    knownCwds: (projectId, provider) => projectSessionCwds(db, projectId, provider),
     session: (sessionId) => roster.entry(sessionId)?.record,
-    memoryTitle: (sessionId) => agent.memoryTitle(sessionId),
     historyMs,
-    onHealth: (ok) => agent.historyHealth(ok),
-    // FB-49 P14: the history of every other connected provider that declares it.
     plugins: {
+      // The one a request waits for: the first of this computer that is on. The unprefixed one
+      // keeps the place while it is off, so that its failure says the history cannot be read.
+      first: () =>
+        historyProviders().find(
+          (info) =>
+            info.machine === undefined &&
+            (info.state === "on" || info.id === runtime.unprefixedProvider()),
+        )?.id ?? null,
       // FB-83: a local project is read from this computer's providers, a machine's from it alone.
       providers: (owner) =>
-        runtime
-          .info()
+        historyProviders()
           .filter(
             (info) =>
-              info.id !== runtime.unprefixedProvider() &&
               info.state === "on" &&
-              info.capabilities.history &&
               (owner === undefined ||
                 (owner === null ? info.machine === undefined : info.id === owner)),
           )
@@ -1149,6 +1152,15 @@ async function boot(): Promise<Running> {
 
   // Conversations: read on request and while a socket subscribes; never stored (AD-18).
   projectHistory = history;
+  const hubSources = {
+    db,
+    answers: metrics.answers,
+    uploads,
+    onError: (error: unknown) =>
+      log.error("hub_origin_failed", {
+        name: error instanceof Error ? error.name : "unknown",
+      }),
+  };
   const conversation = new ConversationService({
     gateway,
     defaultProvider: () => runtime.unprefixedProvider(),
@@ -1161,12 +1173,9 @@ async function boot(): Promise<Running> {
     history,
     settingItems: (sessionId) => sessionSettings.settingItems(sessionId),
     hasConversation: (provider) => runtime.capabilities(provider)?.conversation !== undefined,
-    memoryTitle: (sessionId) => agent.memoryTitle(sessionId),
+    hubRecords: (sessionId) => hubRecords(hubSources, sessionId),
     log,
   });
-  // The continue guard (E02 story 4, AD-42): where a session lives, its uncached transcript
-  // list and a best-effort registry rescan, all available from here on.
-  agent.setContinueLocate((sessionId) => conversation.locate(sessionId));
   /** Whose conversation a session is: the roster's provider, else the id's prefix, else the default. */
   const watchProviderOf = (sessionId: string): string => owners.providerOfSession(sessionId) ?? "";
   const noteWatch = (provider: string, sessionId: string, on: boolean): void => {
@@ -1226,6 +1235,12 @@ async function boot(): Promise<Running> {
     ledger: (provider) => (isBridged(provider) ? null : pluginTurns.ledgerFor(provider)),
     defaultProvider: () => runtime.unprefixedProvider(),
     locate: (sessionId) => conversation.locateListed(sessionId),
+    // The provider looks itself (and says why not) when the hub finds no place.
+    placeOf: (sessionId) =>
+      conversation.locate(sessionId).then(
+        (located) => conversation.placeOf(located),
+        () => ({}),
+      ),
     trust: {
       known: (projectId) => folderTrustKnown(db, projectId),
       markTrusted: (projectId) => markFolderTrusted(db, projectId, Date.now()),

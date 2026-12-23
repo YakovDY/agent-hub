@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PALETTE, type ProviderInfo, Session } from "@agent-hub/contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { claudeHistory } from "../../test/support/history-sources.ts";
 import { gatewayControl } from "../api/steer-control.ts";
 import { EventBus } from "../events/bus.ts";
 import { createLogger } from "../log.ts";
@@ -257,7 +258,6 @@ describe("projects and sessions of a machine", () => {
       sessionId: "x",
     }));
     const history = new ProjectHistory({
-      reader,
       defaultProvider: "claude",
       project: (id) => {
         const found = getProject(db, id);
@@ -266,14 +266,8 @@ describe("projects and sessions of a machine", () => {
       knownCwds: () => [shared],
       session: (sessionId) => roster.entry(sessionId)?.record,
       historyMs: 90 * 24 * HOUR,
-      onHealth: () => {},
       // The machine has no history of its own yet.
-      plugins: {
-        providers: (owner) => (owner === null || owner === undefined ? [] : []),
-        list: async () => ({ items: [], nextCursor: null }),
-        coreId: (provider, id) => `${provider}:${id}`,
-        ownId: () => null,
-      },
+      plugins: claudeHistory(reader),
     });
     const conversation = new ConversationService({
       defaultProvider: () => "claude",

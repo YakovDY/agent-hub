@@ -369,22 +369,19 @@ describe("hub origin and the unrecognized census (AD-46)", () => {
     expect(flags).toEqual([true, undefined, undefined, undefined, undefined]);
   });
 
-  it("falls back to the old origins when the lookup throws, and counts unrecognized shapes", async () => {
+  it("marks by the hub's records sent with the read, and counts unrecognized shapes", async () => {
     const sdk = new FakeConversationSdk();
     sdk.set(SESSION, [typed("u1", "hi"), { type: "mystery", subtype: "new_kind", uuid: "m1" }], []);
-    const errors: unknown[] = [];
     const seen: Array<[string, string | null]> = [];
     const reader = createSdkConversationReader(sdk, {
-      hubOrigin: () => {
-        throw new Error("store down");
-      },
-      onHubOriginError: (error) => errors.push(error),
       onUnrecognized: (type, subtype) => seen.push([type, subtype]),
     });
-    const items = flatItems(await reader.read(SESSION, DIR));
-    expect(items[0]).toMatchObject({ kind: "user_text", origin: "elsewhere" });
-    expect(errors).toHaveLength(1);
-    expect(seen).toEqual([["mystery", "new_kind"]]);
+    const plain = flatItems(await reader.read(SESSION, DIR));
+    expect(plain[0]).toMatchObject({ kind: "user_text", origin: "elsewhere" });
+    const hub = { messages: { hashes: [], ids: ["u1"] }, answers: {}, uploads: {} };
+    const marked = flatItems(await reader.read(SESSION, DIR, { hub }));
+    expect(marked[0]).toMatchObject({ kind: "user_text", origin: "hub" });
+    expect(seen[0]).toEqual(["mystery", "new_kind"]);
     const census = new UnrecognizedCensus();
     census.add("mystery", "new_kind");
     census.add("mystery", "new_kind");

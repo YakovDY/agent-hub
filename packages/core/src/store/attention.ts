@@ -166,6 +166,23 @@ export function getAttention(db: Db, id: string): AttentionRow | null {
 }
 
 /** The row of one tool call of a session (unique while `tool_use_id` is set). */
+/** FB-94: the session's requests that were answered, by the tool use they asked about. */
+export function answeredToolUses(
+  db: Db,
+  sessionId: string,
+): Array<{ toolUseId: string; state: "answered_in_hub" | "answered_elsewhere" }> {
+  return db
+    .prepare(
+      `SELECT tool_use_id AS toolUseId, state FROM attention_requests
+       WHERE session_id = ? AND tool_use_id IS NOT NULL
+         AND state IN ('answered_in_hub', 'answered_elsewhere')`,
+    )
+    .all(sessionId) as Array<{
+    toolUseId: string;
+    state: "answered_in_hub" | "answered_elsewhere";
+  }>;
+}
+
 export function getAttentionByToolUse(
   db: Db,
   sessionId: string,

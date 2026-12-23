@@ -3,7 +3,15 @@
  * every Claude version (`fixtures/claude-*`), for the history and conversation parity test and
  * timings. Only structure is real; every text is the fixtures' or invented here.
  */
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -100,9 +108,7 @@ export function writeSubagent(
   mkdirSync(dir, { recursive: true });
   writeFileSync(
     join(dir, `agent-${agent.agentId}.jsonl`),
-    jsonl(
-      rowsOf(agent.messages, sessionId, cwd, { sidechain: true, agentId: agent.agentId }),
-    ),
+    jsonl(rowsOf(agent.messages, sessionId, cwd, { sidechain: true, agentId: agent.agentId })),
   );
 }
 
@@ -112,7 +118,8 @@ export function append(file: string, rows: readonly Row[]): void {
 
 /** A one-turn session: a question and an answer that name it. */
 export function shortSession(sessionId: string, cwd: string, label: string, at: number): Row[] {
-  const uuid = (n: number) => `${sessionId.slice(0, 24)}${String(n).padStart(2, "0")}${sessionId.slice(26)}`;
+  const uuid = (n: number) =>
+    `${sessionId.slice(0, 24)}${String(n).padStart(2, "0")}${sessionId.slice(26)}`;
   return rowsOf(
     [
       { type: "user", uuid: uuid(1), message: { role: "user", content: `Question ${label}` } },

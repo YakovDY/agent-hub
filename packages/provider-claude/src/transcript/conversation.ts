@@ -27,11 +27,7 @@
 import { createHash } from "node:crypto";
 import { isAbsolute } from "node:path";
 import { CONVERSATION_LIMITS, type ConversationItem, isStatusAsk } from "@agent-hub/contract";
-import {
-  type ConversationReader,
-  flatItems,
-  type MappedMessage,
-} from "@agent-hub/core/internal/domain/transcript";
+import type { HubRecords } from "@agent-hub/contract/provider/v2";
 import { defaultTranscriptRoot } from "../conversation-watch.ts";
 import { type AttachmentOptions, foldAttachments } from "./attachments.ts";
 import { parseSetModelText } from "./model.ts";
@@ -50,6 +46,7 @@ import {
   type StitchScope,
   stitchOrphans,
 } from "./stitch.ts";
+import { type ConversationReader, flatItems, type MappedMessage } from "./types.ts";
 
 export { type ConversationReader, flatItems, type MappedMessage };
 
@@ -617,22 +614,33 @@ export class UnrecognizedCensus {
 }
 
 export interface ConversationReaderOptions {
-  /** What the hub sent to a session (AD-46); a throwing lookup falls back to old origins. */
-  hubOrigin?: (sessionId: string) => HubOrigin;
-  /** FB-62: the upload row of an id, for the chips' exact size, expiry and state. */
-  uploads?: (sessionId: string, uploadId: string) => import("./attachments.ts").UploadInfo | null;
   /** The uploads root, so entries of a purged row still read as expired chips. */
   uploadsRoot?: string;
-  onHubOriginError?: (error: unknown) => void;
   /** Called once per unrecognized item of a read (doctor's `conversation.census`). */
   onUnrecognized?: (type: string, subtype: string | null) => void;
   /** Claude Code's transcript root (FB-52 orphan check); default `~/.claude/projects`. */
   transcriptRoot?: string;
-  /**
-   * FB-85: where the user answered a question of a session (the hub's attention row of that
-   * `tool_use`: `hub` or `elsewhere`), null when unknown. A throwing lookup counts as null.
-   */
-  answeredAt?: (sessionId: string, toolUseId: string) => "hub" | "elsewhere" | null;
+}
+
+/** FB-94: the hub's records of a session as what the mapping asks them (AD-46, FB-62, FB-85). */
+export function hubMarks(
+  sessionId: string,
+  hub: HubRecords,
+  uploadsRoot?: string,
+): Pick<MapOptions, "hubOrigin" | "answeredAt" | "attachments"> {
+  return {
+    hubOrigin: { uuids: new Set(hub.messages.ids), hashes: new Set(hub.messages.hashes) },
+    answeredAt: (toolUseId) =>
+      Object.hasOwn(hub.answers, toolUseId) ? (hub.answers[toolUseId] ?? null) : null,
+    attachments: {
+      sessionId,
+      ...(uploadsRoot ? { root: uploadsRoot } : {}),
+      uploads: (id) => {
+        const file = Object.hasOwn(hub.uploads, id) ? hub.uploads[id] : undefined;
+        return file ? { ...file, expiresAt: Date.parse(file.expiresAt) } : null;
+      },
+    },
+  };
 }
 
 /** FB-85: sessions whose question calls are remembered, and calls per session. */
@@ -683,16 +691,6 @@ export function createSdkConversationReader(
   sdk: ConversationSdk = lazySdk(),
   readerOptions: ConversationReaderOptions = {},
 ): ConversationReader {
-  function hubOf(sessionId: string): HubOrigin | undefined {
-    if (!readerOptions.hubOrigin) return undefined;
-    try {
-      return readerOptions.hubOrigin(sessionId);
-    } catch (error) {
-      readerOptions.onHubOriginError?.(error);
-      return undefined;
-    }
-  }
-
   function census(mapped: MappedMessage[]): MappedMessage[] {
     if (readerOptions.onUnrecognized) {
       for (const message of mapped) {
@@ -734,8 +732,6 @@ export function createSdkConversationReader(
     }
     return calls;
   }
-  const answeredLookup = readerOptions.answeredAt;
-
   const transcriptRoot = readerOptions.transcriptRoot ?? defaultTranscriptRoot();
   /** Sessions whose last whole read was stitched (bounded). */
   const stitched = new Set<string>();
@@ -781,24 +777,10 @@ export function createSdkConversationReader(
         offset,
         options.scope ?? "recent",
       );
-      const hubOrigin = hubOf(sessionId);
-      const uploads = readerOptions.uploads;
       const base: MapOptions = {
         baseIndex: offset,
         questionCalls: questionCallsOf(sessionId),
-        ...(answeredLookup
-          ? { answeredAt: (toolUseId: string) => answeredLookup(sessionId, toolUseId) }
-          : {}),
-        ...(hubOrigin
-          ? {
-              hubOrigin,
-              attachments: {
-                sessionId,
-                ...(readerOptions.uploadsRoot ? { root: readerOptions.uploadsRoot } : {}),
-                ...(uploads ? { uploads: (id: string) => uploads(sessionId, id) } : {}),
-              },
-            }
-          : {}),
+        ...(options.hub ? hubMarks(sessionId, options.hub, readerOptions.uploadsRoot) : {}),
       };
       let mapped = mapMessages(messages, base);
       if (unresolvedLinks(mapped)) {

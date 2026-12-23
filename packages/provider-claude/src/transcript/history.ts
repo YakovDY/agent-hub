@@ -10,7 +10,7 @@
  * history never loads it.
  */
 import { isAbsolute } from "node:path";
-import type { HistoryEntry, TranscriptReader } from "@agent-hub/core/internal/domain/transcript";
+import type { HistoryEntry, TranscriptReader } from "./types.ts";
 
 export type { HistoryEntry, TranscriptReader };
 
@@ -133,4 +133,27 @@ export function createSdkTranscriptReader(
       return entries;
     },
   };
+}
+
+/**
+ * The sessions of several directories (FB-94: a project's root and the folders sessions ran in),
+ * each once (the latest change wins), with the directory that listed it when the SDK reports no
+ * `cwd`. Fails when any directory cannot be listed.
+ */
+export async function listSessionsIn(
+  reader: TranscriptReader,
+  dirs: readonly string[],
+): Promise<Array<HistoryEntry & { cwd: string }>> {
+  const lists = await Promise.all(dirs.map((dir) => reader.listSessions(dir)));
+  const byId = new Map<string, HistoryEntry & { cwd: string }>();
+  lists.forEach((entries, index) => {
+    const dir = dirs[index] ?? "";
+    for (const entry of entries) {
+      const seen = byId.get(entry.sessionId);
+      if (!seen || entry.lastModified > seen.lastModified) {
+        byId.set(entry.sessionId, { ...entry, cwd: entry.cwd ?? dir });
+      }
+    }
+  });
+  return [...byId.values()];
 }

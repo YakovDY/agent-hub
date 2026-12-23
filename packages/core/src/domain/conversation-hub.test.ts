@@ -75,7 +75,8 @@ describe("conversation hub", () => {
           : undefined,
       project: (projectId) => (removed.has(projectId) ? null : { projectId, rootPath: DIR }),
       projects: () => [{ projectId: "prj_1", rootPath: DIR }],
-      history: () => null,
+      list: async () => [],
+      folders: () => [],
     });
     return new ConversationHub({
       service: {

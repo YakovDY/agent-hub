@@ -9,24 +9,21 @@
 import { toTime } from "@agent-hub/contract";
 import type { OpArgs, OpValue } from "@agent-hub/contract/provider/v2";
 import { ProviderError } from "@agent-hub/contract/provider/v2";
-import {
-  BadConversationCursor,
-  SessionNotFound,
-  SubagentNotFound,
-  TranscriptUnavailable,
-} from "@agent-hub/core/internal/domain/conversation";
-import type { TranscriptReader } from "@agent-hub/core/internal/domain/transcript";
 import type { ProjectModelsService } from "./commands/models.ts";
 import type { SessionCommandsService } from "./commands/service.ts";
 import type { ClaudeConversation } from "./conversation.ts";
 import { folderTrustOf } from "./folder-trust.ts";
+import { listSessionsIn } from "./transcript/history.ts";
+import type { TranscriptReader } from "./transcript/types.ts";
 
 /** What the read ops need; built by `createClaudePhases` once `prepare` has built the parts. */
 export interface ReadSide {
   conversation: Pick<ClaudeConversation, "page" | "outline" | "subagentPage">;
   transcriptReader: TranscriptReader;
-  /** The session has a live record: it is not listed as history. */
-  isLive: (sessionId: string) => boolean;
+  /** A title the plugin holds for the session and never reported with it (FB-94), or null. */
+  heldTitle: (sessionId: string) => string | null;
+  /** A history read succeeded or failed (drives `health.history`). */
+  onHistory: (ok: boolean) => void;
   commands: Pick<SessionCommandsService, "get" | "getByCwd">;
   models: Pick<ProjectModelsService, "get">;
 }
@@ -42,22 +39,8 @@ export interface ReadOps {
   "models.list": (args: OpArgs<"models.list">) => Promise<OpValue<"models.list">>;
 }
 
-/** The domain's read failures as the plugin protocol's result codes. */
-function asProviderError(error: unknown): unknown {
-  if (error instanceof SessionNotFound) return new ProviderError("session_not_found");
-  if (error instanceof TranscriptUnavailable) return new ProviderError("transcript_unavailable");
-  if (error instanceof SubagentNotFound) return new ProviderError("subagent_not_found");
-  if (error instanceof BadConversationCursor) return new ProviderError("bad_request");
-  return error;
-}
-
-async function mapped<T>(run: () => Promise<T>): Promise<T> {
-  try {
-    return await run();
-  } catch (error) {
-    throw asProviderError(error);
-  }
-}
+/** One project's sessions, newest first. */
+type Listing = Awaited<ReturnType<typeof listSessionsIn>>;
 
 function encodeHistoryCursor(at: number, sessionId: string): string {
   return Buffer.from(JSON.stringify({ t: at, id: sessionId }), "utf8").toString("base64url");
@@ -92,65 +75,84 @@ function fullListing(args: { projectRoot: string; trusted?: boolean | undefined 
 
 /** `side` is resolved per call: it is null until `prepare` has built the parts. */
 export function createReadOps(side: () => ReadSide | null): ReadOps {
+  /**
+   * The list a paged read of one project goes on with: the hub follows the cursors at once, so
+   * the directories are listed for the first page only.
+   */
+  const listings = new Map<string, Listing>();
   const ready = (): ReadSide => {
     const value = side();
     if (value === null) throw new ProviderError("internal", "not prepared");
     return value;
   };
   return {
-    "conversation.page": (args) =>
-      mapped(async () => {
-        const { conversation } = ready();
-        if (args.agentId !== undefined) {
-          if (args.after !== undefined) throw new ProviderError("bad_request");
-          return conversation.subagentPage(args.sessionId, args.agentId, {
-            before: args.before ?? null,
-            limit: args.limit,
-          });
-        }
-        return conversation.page(args.sessionId, {
-          before: args.before ?? null,
-          limit: args.limit,
+    "conversation.page": async (args) => {
+      const { conversation, heldTitle } = ready();
+      const { sessionId, limit, at, hub } = args;
+      const before = args.before ?? null;
+      let page: OpValue<"conversation.page">;
+      if (args.agentId !== undefined) {
+        if (args.after !== undefined) throw new ProviderError("bad_request");
+        page = await conversation.subagentPage(sessionId, args.agentId, { before, limit, at });
+      } else {
+        page = await conversation.page(sessionId, {
+          before,
+          limit,
+          at,
+          hub,
           ...(args.after === undefined ? {} : { after: args.after }),
         });
-      }),
-    "conversation.outline": (args) =>
-      mapped(() => ready().conversation.outline(args.sessionId, args.q ?? null)),
-    "history.list": async (args) => {
-      const { transcriptReader, isLive } = ready();
-      let entries: Awaited<ReturnType<TranscriptReader["listSessions"]>>;
-      try {
-        entries = await transcriptReader.listSessions(args.projectRoot);
-      } catch {
-        throw new ProviderError("internal", "history unavailable");
       }
-      const listed = entries
-        .filter((entry) => !isLive(entry.sessionId))
-        .sort((a, b) => b.lastModified - a.lastModified || (a.sessionId < b.sessionId ? -1 : 1));
+      const held = heldTitle(sessionId);
+      return held === null ? page : { ...page, heldTitle: held };
+    },
+    "conversation.outline": async (args) =>
+      ready().conversation.outline(args.sessionId, args.q ?? null, {
+        at: args.at,
+        hub: args.hub,
+      }),
+    "history.list": async (args) => {
+      const { transcriptReader, heldTitle, onHistory } = ready();
+      const dirs = [args.projectRoot, ...(args.folders ?? [])];
+      const key = JSON.stringify(dirs);
+      let listing = args.cursor === undefined ? undefined : listings.get(key);
+      if (listing === undefined) {
+        try {
+          listing = (await listSessionsIn(transcriptReader, dirs)).sort(
+            (a, b) => b.lastModified - a.lastModified || (a.sessionId < b.sessionId ? -1 : 1),
+          );
+        } catch {
+          onHistory(false);
+          throw new ProviderError("internal", "history unavailable");
+        }
+        onHistory(true);
+      }
       const after = args.cursor === undefined ? null : decodeHistoryCursor(args.cursor);
       const rest = after
-        ? listed.filter(
+        ? listing.filter(
             (entry) =>
               entry.lastModified < after.t ||
               (entry.lastModified === after.t && entry.sessionId > after.id),
           )
-        : listed;
+        : listing;
       const page = rest.slice(0, args.limit);
       const last = page.at(-1);
+      const more = rest.length > page.length && last !== undefined;
+      if (more) listings.set(key, listing);
+      else listings.delete(key);
       return {
         items: page.map((entry) => ({
           sessionId: entry.sessionId,
-          cwd: entry.cwd ?? args.projectRoot,
+          cwd: entry.cwd,
           title: entry.customTitle ?? entry.summary,
+          // A name the hub's own titles give way to: Claude's, else the one only held here.
+          customTitle: entry.customTitle ?? heldTitle(entry.sessionId),
           state: "asleep" as const,
           lastActivityAt: toTime(entry.lastModified),
           createdAt: entry.createdAt === null ? null : toTime(entry.createdAt),
           gitBranch: entry.gitBranch,
         })),
-        nextCursor:
-          rest.length > page.length && last
-            ? encodeHistoryCursor(last.lastModified, last.sessionId)
-            : null,
+        nextCursor: more ? encodeHistoryCursor(last.lastModified, last.sessionId) : null,
       };
     },
     "commands.list": async (args) => {

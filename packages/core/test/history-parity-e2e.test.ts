@@ -9,14 +9,7 @@
  * `AGENT_HUB_RECORD_PARITY=1` records again; only for an intended change.
  */
 import { createHash } from "node:crypto";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
@@ -221,7 +214,13 @@ describe("history and conversation parity (FB-94 A4)", { timeout: 180_000 }, () 
     put(project, GONE, shortSession(GONE, project, "file that goes", base));
     for (let n = 0; n < MANY; n += 1) {
       const id = `30000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-      writeSession(profile, project, id, shortSession(id, project, `many ${n}`, base), base - 600_000 - n * 1000);
+      writeSession(
+        profile,
+        project,
+        id,
+        shortSession(id, project, `many ${n}`, base),
+        base - 600_000 - n * 1000,
+      );
     }
 
     // --- what the hub knows ------------------------------------------------------------
@@ -347,7 +346,9 @@ describe("history and conversation parity (FB-94 A4)", { timeout: 180_000 }, () 
     }
     record.search = await get(`/api/v1/sessions/${COMPACT}/conversation/outline?q=question%202`);
     record.catchUp = await get(`/api/v1/sessions/${COMPACT}/conversation?after=a-10%3A0`);
-    record.catchUpGone = await get(`/api/v1/sessions/${COMPACT}/conversation?after=nope%3A0&limit=3`);
+    record.catchUpGone = await get(
+      `/api/v1/sessions/${COMPACT}/conversation?after=nope%3A0&limit=3`,
+    );
     record.catchUpHub = await get(`/api/v1/sessions/${HUB}/conversation?after=${u(1)}%3A0`);
 
     // A live update: the catch-up after the head carries the appended messages.
@@ -377,7 +378,9 @@ describe("history and conversation parity (FB-94 A4)", { timeout: 180_000 }, () 
     record.live = await get(`/api/v1/sessions/${HUB}/conversation?after=${u(6)}%3A0`);
 
     // --- errors ------------------------------------------------------------------------
-    record.unknown = await get("/api/v1/sessions/99999999-9999-4999-8999-999999999999/conversation");
+    record.unknown = await get(
+      "/api/v1/sessions/99999999-9999-4999-8999-999999999999/conversation",
+    );
     record.badId = await get("/api/v1/sessions/a.b/conversation");
     record.badBefore = await get(`/api/v1/sessions/${HUB}/conversation?before=%21`);
     record.badSubagent = await get(`/api/v1/sessions/${HUB}/subagents/nobody/conversation`);
@@ -387,11 +390,12 @@ describe("history and conversation parity (FB-94 A4)", { timeout: 180_000 }, () 
     record.health = (await get("/api/v1/snapshot")).body.health;
 
     // 2 500 and more entries: a digest of all pages, the first page whole.
-    const wire = (value: unknown) => normalize(JSON.stringify(value), [
-      [project, "<project>"],
-      [sandbox.root, "<sandbox>"],
-      [root, "<root>"],
-    ]);
+    const wire = (value: unknown) =>
+      normalize(JSON.stringify(value), [
+        [project, "<project>"],
+        [sandbox.root, "<sandbox>"],
+        [root, "<root>"],
+      ]);
     record.historyDigest = sha(wire(all));
     const lines = Object.entries(record)
       .map(([name, value]) => `${name}\t${wire(value)}\n`)
@@ -408,7 +412,9 @@ function normalize(text: string, folders: ReadonlyArray<[string, string]>): stri
   return out
     .replace(/\bprj_[0-9A-HJKMNP-TV-Z]{26}\b/g, "<project-id>")
     .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z/g, (m) =>
-      m.startsWith("2026-11") || m.startsWith("2026-12-01") || m.startsWith("2026-01") ? m : "<time>",
+      m.startsWith("2026-11") || m.startsWith("2026-12-01") || m.startsWith("2026-01")
+        ? m
+        : "<time>",
     )
     .replace(/"(nextCursor|olderCursor|cursor)":"[^"]+"/g, '"$1":"<$1>"')
     .replace(/"(lastPollAt|lastHookAt)":(null|"<time>")/g, '"$1":"<at>"');
