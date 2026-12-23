@@ -441,8 +441,9 @@ describe("reference plugin", { timeout: 30_000 }, () => {
       event: "reference_welcomed",
       fields: { boots: 3 },
     });
-    await script("script.emit", { event: { ev: "commands", session: "s1" } });
+    await script("script.emit", { event: { ev: "commands", id: "s1" } });
     await until("commands", () => events("commands.changed").length > 0);
+    expect(events("commands.changed")[0]).toMatchObject({ sessionId: "s1" });
     const census = await call("census", {});
     expect(census.ok && census.value).toEqual({ sessions: expect.any(Number) });
   });
