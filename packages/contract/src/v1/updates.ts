@@ -72,6 +72,19 @@ export const UpdateStatus = z.object({
    * so the client asks the user to look through the device list. Absent otherwise.
    */
   devicesUnchecked: z.boolean().optional(),
+  /**
+   * FB-108, additive: a downloaded version installs itself while nobody uses the hub
+   * (`updates.configure`). Absent from a checkout and from an older core.
+   */
+  autoInstall: z.boolean().optional(),
+  /**
+   * FB-108, additive: true when the switch is on and the `ready` version still waits for a click
+   * (its last run failed or was returned from). Absent otherwise; a version that changes
+   * settings says so itself (`offer.settingsChanged`).
+   */
+  autoBlocked: z.boolean().optional(),
+  /** FB-108, additive: the update that brought the running version, when the last run was one. */
+  lastInstalled: z.object({ from: z.string(), to: z.string(), at: Time }).optional(),
 });
 export type UpdateStatus = z.infer<typeof UpdateStatus>;
 export const UpdatesChangedData = z.object({ updates: UpdateStatus });

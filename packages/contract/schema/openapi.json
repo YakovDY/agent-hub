@@ -13597,6 +13597,212 @@
         }
       }
     },
+    "/api/v1/commands/updates.configure": {
+      "post": {
+        "operationId": "updates.configure",
+        "tags": [
+          "Updates and metrics"
+        ],
+        "summary": "Turns on or off installing a downloaded version by itself while nobody uses the hub.",
+        "description": "Turns on or off installing a downloaded version by itself while nobody uses the hub. Ask the user first.",
+        "security": [
+          {
+            "deviceToken": []
+          }
+        ],
+        "x-access": "person",
+        "x-command": "updates.configure",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "commandId": "cmd_01J9Z3K5V7X8Y9Z0A1B2C3D4E5",
+                "autoInstall": true
+              },
+              "schema": {
+                "$ref": "#/components/schemas/UpdatesConfigure"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Accepted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdatesConfigureAccepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error: bad_request.",
+            "x-error-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandRejected"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error: device_unknown, token_expired, unauthenticated.",
+            "x-error-codes": [
+              "device_unknown",
+              "token_expired",
+              "unauthenticated"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandRejected"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error: role_forbidden.",
+            "x-error-codes": [
+              "role_forbidden"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandRejected"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error: command_closed, command_id_reused.",
+            "x-error-codes": [
+              "command_closed",
+              "command_id_reused"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandRejected"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "421": {
+            "description": "Error: host_not_allowed.",
+            "x-error-codes": [
+              "host_not_allowed"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandRejected"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Error: unsupported.",
+            "x-error-codes": [
+              "unsupported"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandRejected"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error: internal.",
+            "x-error-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandRejected"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Error: unknown_outcome.",
+            "x-error-codes": [
+              "unknown_outcome"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandRejected"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/commands/updates.rollback": {
       "post": {
         "operationId": "updates.rollback",
@@ -17606,6 +17812,22 @@
           "version"
         ]
       },
+      "UpdatesConfigure": {
+        "type": "object",
+        "properties": {
+          "commandId": {
+            "$ref": "#/components/schemas/CommandId"
+          },
+          "autoInstall": {
+            "type": "boolean",
+            "description": "True: install by itself once the hub is free."
+          }
+        },
+        "required": [
+          "commandId",
+          "autoInstall"
+        ]
+      },
       "UpdateOffer": {
         "type": "object",
         "properties": {
@@ -17724,6 +17946,28 @@
           },
           "devicesUnchecked": {
             "type": "boolean"
+          },
+          "autoInstall": {
+            "type": "boolean"
+          },
+          "lastInstalled": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "at": {
+                "$ref": "#/components/schemas/Time"
+              }
+            },
+            "required": [
+              "from",
+              "to",
+              "at"
+            ]
           }
         },
         "required": [
@@ -20289,6 +20533,34 @@
         ]
       },
       "UpdatesRollbackAccepted": {
+        "type": "object",
+        "properties": {
+          "commandId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "const": "accepted"
+          },
+          "result": {
+            "type": "object",
+            "properties": {
+              "updates": {
+                "$ref": "#/components/schemas/UpdateStatus"
+              }
+            },
+            "required": [
+              "updates"
+            ]
+          }
+        },
+        "required": [
+          "commandId",
+          "status",
+          "result"
+        ]
+      },
+      "UpdatesConfigureAccepted": {
         "type": "object",
         "properties": {
           "commandId": {
