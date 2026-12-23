@@ -3,6 +3,7 @@
 # npm registry, the only step of CI that needs it.
 # By hand only. No secrets and no signing key (the manifest is unsigned here; the key stays on the
 # Mac), no real `claude`. Each runner unpacks its own archive and runs scripts/release/smoke.mjs.
+# Job `cyrillic` (FB-82) repeats it on Windows and installs under a folder with a Cyrillic name.
 name: Release smoke
 
 on:
@@ -71,3 +72,89 @@ jobs:
           path: release
       - name: Smoke
         run: node scripts/release/smoke.mjs release/${{ matrix.archive }}
+
+  # FB-82: a Windows profile whose folder has letters outside ASCII. No system user is made: the
+  # installer and the CLI follow USERPROFILE and LOCALAPPDATA, so both point under a folder with a
+  # Cyrillic name (and a space). The name is built from code points, so that this script is ASCII
+  # and no code page of the runner reads it. The logon task runs as the runner's own user.
+  cyrillic:
+    needs: build
+    name: Windows under a Cyrillic folder
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release
+          path: release
+      - name: Smoke with its state, install layout and homes under the folder
+        run: |
+          $name = -join [char[]](0x42F, 0x43A, 0x456, 0x432)
+          $temp = "$env:RUNNER_TEMP\$name smoke"
+          New-Item -ItemType Directory -Force $temp | Out-Null
+          $env:TEMP = $temp; $env:TMP = $temp
+          node scripts/release/smoke.mjs (Get-Item release\agent-hub-*-win32-x64.zip).FullName
+          if ($LASTEXITCODE) { throw "smoke exit $LASTEXITCODE" }
+      - name: Install with install.ps1 into a profile under the folder, then use agent-hub.cmd
+        run: |
+          $ErrorActionPreference = "Stop"
+          $name = -join [char[]](0x42F, 0x43A, 0x456, 0x432)
+          $user = "$env:RUNNER_TEMP\$name profile"
+          $release = "$user\release"; $bin = "$user\.local\bin"; $local = "$user\AppData\Local"
+          New-Item -ItemType Directory -Force $release, $bin, $local | Out-Null
+          Copy-Item release\*, scripts\install\install.ps1 -Destination $release
+          Add-Type -OutputType ConsoleApplication -OutputAssembly "$bin\claude.exe" -TypeDefinition @"
+          using System;
+          static class P { static int Main(string[] a) {
+            string l = string.Join(" ", a);
+            if (l.Contains("--version")) { Console.WriteLine("2.1.355 (Claude Code)"); return 0; }
+            if (l.StartsWith("agents")) { Console.WriteLine("[]"); return 0; }
+            if (l.StartsWith("mcp add") || l.StartsWith("mcp remove")) return 0;
+            return 1;
+          } }
+          "@
+          $env:USERPROFILE = $user
+          $env:LOCALAPPDATA = $local
+          $env:AGENT_HUB_INSTALL_ROOT = "$local\agent-hub"
+          $env:AGENT_HUB_HOME = "$user\.agent-hub"
+          $version = (Get-Content "$release\manifest.json" -Raw | ConvertFrom-Json).version
+          function Test-Core($what) {
+            $m = Invoke-RestMethod http://127.0.0.1:47800/api/meta -TimeoutSec 10
+            if ($m.coreVersion -ne $version) { throw "${what}: the core is $($m.coreVersion), not $version" }
+            "ok: $what, core $($m.coreVersion)"
+          }
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$release\install.ps1" -From $release -Yes -NoOpen
+          if ($LASTEXITCODE) { throw "install.ps1 exit $LASTEXITCODE" }
+          Test-Core "installed and started by the logon task"
+          $task = Get-Content "$env:AGENT_HUB_HOME\agent-hub-core.task.xml" -Raw -Encoding Unicode
+          if (-not $task.Contains($name)) { throw "the task definition does not name the folder" }
+          $cmd = "$bin\agent-hub.cmd"
+          if (-not (Test-Path -LiteralPath $cmd)) { throw "no agent-hub.cmd" }
+          $text = Get-Content -LiteralPath $cmd -Raw
+          $text
+          if (-not $text.Contains('%LOCALAPPDATA%\agent-hub\')) { throw "agent-hub.cmd does not use %LOCALAPPDATA%" }
+          & $cmd --help | Out-Null
+          if ($LASTEXITCODE) { throw "agent-hub.cmd --help exit $LASTEXITCODE" }
+          & $cmd restart
+          if ($LASTEXITCODE) { throw "agent-hub.cmd restart exit $LASTEXITCODE" }
+          Test-Core "restarted through agent-hub.cmd"
+          $settings = Get-Content "$user\.claude\settings.json" -Raw -Encoding UTF8
+          if (-not $settings.Contains($name)) { throw "the hook command does not name the folder" }
+          & $cmd doctor
+          exit 0
+      - name: What the hub wrote
+        if: always()
+        run: |
+          $name = -join [char[]](0x42F, 0x43A, 0x456, 0x432)
+          $h = "$env:RUNNER_TEMP\$name profile\.agent-hub"
+          foreach ($f in "service.err.log", "service.out.log") { "== $f"; Get-Content "$h\logs\$f" -Tail 30 -ErrorAction SilentlyContinue }
+          exit 0

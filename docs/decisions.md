@@ -16,6 +16,12 @@ After a trial in which an agent with only the kit built another interface, tryin
 - **`AGENT_HUB_THROWAWAY=1`** tells that core to stay away from the computer: no update or rollback (it runs from the real install's folder), no Tailscale command. It also adds the admin route that loses command answers, for the lost-answer drill.
 - **Triggers** are lines in the terminal and GETs on a second loopback port with a random path; a request with `Origin` or a browser's `Sec-Fetch-Site` other than `none` is refused.
 
+## 2026-12-23 — FB-107 leftovers and a Windows profile outside ASCII (FB-82)
+
+- **A hub without hooks is a notice of the Claude plugin** (`hooks-off`), not a new field of `health`: every client already shows provider notices, so the API is unchanged. It is on while the hook channel could not be made, or the script that `agent-hub install` put in the state dir is missing, cannot run or is not the hub's (looked at every 10 s; a home without an install manifest is never judged). While it is on, `no-hooks` is held back. The phone shows this one notice too, because without hooks no request reaches it.
+- **The unchecked device list is recorded with the run** (`devicesUnchecked` in `update.json`, and as an optional field of the update status). It stays until the next run ends. The core that shows it is the one that runs after the return, so a return to a version older than this one stays silent on the page.
+- **`agent-hub.cmd` stays ASCII:** the part of a path under the user's profile is written as `%LOCALAPPDATA%` or `%USERPROFILE%`. `chcp 65001` was not taken: it changes the user's console.
+
 ## 2026-12-22 — FB-107: the fixes of the security audit
 
 The audit of the whole code (report outside the repository) confirmed no high finding, six medium and three low ones. All confirmed ones are fixed, each with a test; so are the leads that needed a check on other systems and had a cheap fix.
