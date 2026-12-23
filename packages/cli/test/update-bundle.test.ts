@@ -510,6 +510,22 @@ suite("agent-hub update, rollback and the run", { timeout: 180_000 }, () => {
     expect((await meta())?.epoch).toBe(epoch);
   });
 
+  it("FB-112: accepted settings register a missing service again; a disabled one still holds", async () => {
+    settingsChanged();
+    makeRelease("9.9.2");
+    const args = ["update", "--from", release, "--yes", "--accept-settings"];
+    startProblem = { kind: "disabled", why: "the task is disabled", fix: "Enable it." };
+    stops = 0;
+    const refused = await cli(args);
+    expect(refused.text).toContain("(service_unavailable)");
+    expect(refused.text).toContain("run agent-hub install");
+    expect(stops).toBe(0);
+    startProblem = { kind: "unregistered", why: "no task", fix: "Run agent-hub install." };
+    const done = await cli(args);
+    expect(done.code, done.text).toBe(0);
+    expect(installed).toEqual(["9.9.2"]);
+  });
+
   it("a store that fails its check: nothing is stopped or switched", async () => {
     makeRelease("9.9.2");
     checkResult = { code: "migration" };

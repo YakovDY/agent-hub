@@ -515,6 +515,11 @@ export class UpdateService {
       this.armRunPoll();
       return;
     }
+    // FB-112: one resume in this process found that it may not stop the core: no further ones.
+    if (run.blocked !== undefined && this.restarts > 0) {
+      this.set("failed", NO_RESTART);
+      return;
+    }
     // Killed on the way: only resume it, its own decision (forward or back) stands.
     if (this.restarts >= RESTARTS_MAX) {
       this.deps.log.error("update_run_dead", { step: run.step });

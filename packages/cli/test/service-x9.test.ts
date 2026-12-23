@@ -339,8 +339,12 @@ gated.describe("install, restart and uninstall on an injected host", { timeout: 
   });
 
   function win32Ctx(taskState: () => string, extra: Partial<InstallContext> = {}) {
-    const rec = recorder((file) => {
+    const rec = recorder((file, args) => {
       if (file === "whoami.exe") return { stdout: `"PC\\\\u","${SID}"\n` };
+      // FB-112: "none" counts only when schtasks does not find the task either.
+      if (file === "schtasks.exe" && args[0] === "/Query" && taskState() === "none\n") {
+        return { ok: false, code: "1" };
+      }
       if (file !== "powershell.exe") return {};
       const state = taskState();
       return state === "" ? { ok: false, code: "1", stderr: "no PowerShell" } : { stdout: state };
@@ -376,7 +380,9 @@ gated.describe("install, restart and uninstall on an injected host", { timeout: 
     expect(refused.text).toContain("the core was not stopped");
     expect(refused.text).toContain("Run agent-hub install");
     expect(stopAsked()).toBe(asked);
-    expect(rec.calls.filter((c) => c.startsWith("schtasks"))).toEqual([]);
+    expect(rec.calls.filter((c) => c.startsWith("schtasks"))).toEqual([
+      `schtasks.exe /Query /TN agent-hub-core-${SID}`,
+    ]);
     expect(core?.child.exitCode).toBeNull();
   });
 

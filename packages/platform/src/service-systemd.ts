@@ -137,6 +137,13 @@ export function systemdManager(deps: ResolvedDeps): ServiceManager {
         };
       }
       const unit = await systemctl("show", SYSTEMD_UNIT, "--property=LoadState");
+      if (unit.ok && /^LoadState=masked$/m.test(unit.stdout)) {
+        return {
+          kind: "disabled",
+          why: `the service (systemd user unit ${SYSTEMD_UNIT}) is masked`,
+          fix: `Run "systemctl --user unmask ${SYSTEMD_UNIT}" (then agent-hub install, if it is not registered any more).`,
+        };
+      }
       if (unit.ok && /^LoadState=not-found$/m.test(unit.stdout)) {
         return {
           kind: "unregistered",

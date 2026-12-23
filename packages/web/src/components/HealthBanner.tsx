@@ -34,7 +34,7 @@ export interface HealthBannerProps {
 
 export { hooksSilent, NO_HOOK_MS };
 
-type ReasonText = (os: CoreOs | null) => string;
+type ReasonText = (os: CoreOs | null, fix: string | null) => string;
 
 /** "Mac" only for a core that says it runs on one; WSL gets words of its own (FB-112). */
 const REASON_TEXT: Record<NonNullable<RemoteHealth["reason"]>, ReasonText> = {
@@ -43,9 +43,12 @@ const REASON_TEXT: Record<NonNullable<RemoteHealth["reason"]>, ReasonText> = {
     if (os === "wsl") return t("banner.remoteDown.cliMissing.wsl");
     return t("banner.remoteDown.cliMissing.computer");
   },
-  notRunning: (os) => {
+  notRunning: (os, fix) => {
     if (os === "macos") return t("banner.remoteDown.notRunning");
-    if (os === "wsl") return t("banner.remoteDown.notRunning.wsl");
+    // The core names `tailscale.exe` when it uses the Tailscale of Windows, not the distro's own.
+    if (os === "wsl" && fix?.startsWith("tailscale.exe")) {
+      return t("banner.remoteDown.notRunning.wsl");
+    }
     return t("banner.remoteDown.notRunning.computer");
   },
   serveMissing: () => t("banner.remoteDown.serveMissing"),
@@ -87,7 +90,7 @@ export function remoteToast(
     title: t("banner.remoteDown.title"),
     body: (
       <>
-        {(REASON_TEXT[remote.reason] ?? REASON_TEXT.unreadable)(os)}
+        {(REASON_TEXT[remote.reason] ?? REASON_TEXT.unreadable)(os, remote.fix)}
         {remote.fix !== null && (
           <>
             {" "}

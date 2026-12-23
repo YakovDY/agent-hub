@@ -35,6 +35,11 @@ export interface UpdateRun {
   backup: { path: string; schema: number } | null;
   /** The devices of the older store this run put in place (a rollback); absent before that. */
   restored?: string[];
+  /**
+   * FB-112: why a resumed run stopped nothing: finishing it would stop a core that could not be
+   * started again. The record waits for a later resume.
+   */
+  blocked?: string;
   /** FB-107: this run put an older store back without being able to read the newer one. */
   devicesUnchecked?: true;
 }

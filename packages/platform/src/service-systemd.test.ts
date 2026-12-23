@@ -243,5 +243,10 @@ describe("startProblem (FB-112)", () => {
       args.includes("--property=LoadState") ? { stdout: "LoadState=not-found\n" } : undefined,
     );
     expect(missing.problem?.kind).toBe("unregistered");
+    const masked = await ask((_file, args) =>
+      args.includes("--property=LoadState") ? { stdout: "LoadState=masked\n" } : undefined,
+    );
+    expect(masked.problem?.kind).toBe("disabled");
+    expect(masked.problem?.fix).toContain("unmask");
   });
 });

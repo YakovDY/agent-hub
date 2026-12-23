@@ -35,14 +35,13 @@ export const WINDOWS_NOT_CALLABLE: StartProblem = {
     "enabled=true.",
 };
 
-/**
- * True when the program did not run at all: the spawn failed (`ENOENT`, `ENOEXEC`, `EIO`, …) or
- * WSL's interop reported that it could not hand it to Windows. A time limit is not this.
- */
-function notExecutable(result: ToolResult): boolean {
-  if (result.ok || result.timedOut) return false;
-  return !/^-?\d+$/.test(result.code) || /WSL \(\d+[^)]*\) ERROR/.test(result.stderr);
+/** The program ran and answered with an exit code of failure; no spawn error, no time limit. */
+function exitedWithFailure(result: ToolResult): boolean {
+  return !result.ok && !result.timedOut && /^\d+$/.test(result.code);
 }
+
+/** Task Scheduler's state of a disabled task. */
+const DISABLED_STATE = 1;
 
 /** True in a WSL distro (the kernel release names `microsoft`). */
 export function isWsl(deps: ResolvedDeps): boolean {
@@ -237,7 +236,8 @@ export async function taskManager(
   deps: ResolvedDeps,
 ): Promise<ServiceManager> {
   const wsl = kind === "wsl-task";
-  const tools = wsl ? await wslTools(deps) : null;
+  // FB-112: a failed or slow `wslpath` gets a second chance before the fallback folder is used.
+  const tools = wsl ? ((await wslTools(deps)) ?? (await wslTools(deps))) : null;
   const sys32 = tools?.sys32 ?? null;
   const exe = (name: string): string => {
     if (wsl) return posix.join(sys32 ?? "/mnt/c/Windows/System32", `${name}.exe`);
@@ -294,21 +294,43 @@ export async function taskManager(
    * `[int]State` (4 = running; the words of `schtasks` are localised), "none" when it was asked
    * and there is no such task, null when it cannot be told (PowerShell failed).
    */
-  async function askTask(): Promise<{ state: number | "none" | null; result: ToolResult }> {
-    const result = await deps.run(powershell, [
-      "-NoProfile",
-      "-NonInteractive",
-      "-Command",
-      `$t = Get-ScheduledTask -TaskName '${label}' -ErrorAction SilentlyContinue; if ($t) {[int]$t.State} else {'none'}`,
-    ]);
-    if (!result.ok) return { state: null, result };
+  async function taskState(): Promise<number | "none" | null> {
+    // A PowerShell 7 parent's module path breaks the cmdlets of 5.1, as for the access lists.
+    const env = Object.fromEntries(
+      Object.entries(deps.env).filter(([key]) => key.toLowerCase() !== "psmodulepath"),
+    );
+    const result = await deps.run(
+      powershell,
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        `$t = Get-ScheduledTask -TaskName '${label}' -ErrorAction SilentlyContinue; if ($t) {[int]$t.State} else {'none'}`,
+      ],
+      { env },
+    );
+    if (!result.ok) return null;
     const text = result.stdout.trim();
-    if (text === "none") return { state: "none", result };
+    if (text === "none") return "none";
     const state = Number.parseInt(text, 10);
-    return { state: Number.isInteger(state) ? state : null, result };
+    return Number.isInteger(state) ? state : null;
   }
 
-  const taskState = async () => (await askTask()).state;
+  /**
+   * FB-112: the positive proof that Windows programs run: `whoami.exe` prints the SID, in ASCII.
+   * A failure has no reliable shape (glibc gives an `.exe` it cannot run to `/bin/sh`), so no
+   * SID in two tries is "no", unless one of them was a time limit.
+   */
+  async function windowsRuns(): Promise<"yes" | "no" | "unknown"> {
+    let slow = false;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (attempt > 0) await deps.sleep(1000);
+      const result = await deps.run(exe("whoami"), ["/user", "/fo", "csv", "/nh"]);
+      if (/S-1-[\d-]+/.test(result.stdout)) return "yes";
+      if (result.timedOut) slow = true;
+    }
+    return slow ? "unknown" : "no";
+  }
 
   /**
    * `IgnoreNew` drops a `/Run` that comes while the old instance still ends: wait for idle.
@@ -383,24 +405,31 @@ export async function taskManager(
       return spec === undefined ? null : taskSpecProblem(spec);
     },
     async startProblem() {
-      // `wslpath` gets a second chance; without the Windows folder nothing can start the task.
-      if (wsl && tools === null && (await wslTools(deps)) === null) return WINDOWS_NOT_CALLABLE;
-      let asked = await askTask();
-      if (asked.state === null) {
-        await deps.sleep(1000);
-        asked = await askTask();
+      // Without `wslpath`'s answer, `schtasks` is the one of the fallback folder.
+      if (wsl && (!deps.exists(schtasks) || (await windowsRuns()) === "no")) {
+        return WINDOWS_NOT_CALLABLE;
       }
-      if (asked.state === "none") {
-        // Without a recorded label and the SID, the name asked for may not be the task's.
-        if (deps.recordedLabel == null && sid === "") return null;
+      let state = await taskState();
+      if (state === null) {
+        await deps.sleep(1000);
+        state = await taskState();
+      }
+      if (state === DISABLED_STATE) {
         return {
-          kind: "unregistered",
-          why: `the service (Task Scheduler task ${label}) is not registered`,
-          fix: "Run agent-hub install to register it again.",
+          kind: "disabled",
+          why: `the service (Task Scheduler task ${label}) is disabled`,
+          fix: `Enable it in PowerShell with "schtasks /Change /TN ${label} /ENABLE".`,
         };
       }
-      if (asked.state !== null || !wsl || !notExecutable(asked.result)) return null;
-      return notExecutable(await call("/Query", "/TN", label)) ? WINDOWS_NOT_CALLABLE : null;
+      // PowerShell also says "none" when the question itself failed, so `schtasks` must agree.
+      // Without a recorded label and the SID, the name asked for may not be the task's.
+      if (state !== "none" || (deps.recordedLabel == null && sid === "")) return null;
+      if (!exitedWithFailure(await call("/Query", "/TN", label))) return null;
+      return {
+        kind: "unregistered",
+        why: `the service (Task Scheduler task ${label}) is not registered`,
+        fix: "Run agent-hub install to register it again.",
+      };
     },
     planInstall(spec) {
       const { command, args } = action(spec);

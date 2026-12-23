@@ -354,10 +354,16 @@ describe("healthToasts", () => {
   });
 
   it("FB-112: the remote toast names a Mac only for a core on macOS; WSL gets its hint", () => {
-    const words = (reason: "cliMissing" | "notRunning", os: HealthBannerProps["os"]) =>
+    const words = (
+      reason: "cliMissing" | "notRunning",
+      os: HealthBannerProps["os"],
+      fix = os === "wsl" && reason === "notRunning" ? "tailscale.exe up" : null,
+    ) =>
       renderToStaticMarkup(
-        remoteToast({ state: "down", reason, fix: null, checkedAt: at(0) }, os ?? null)?.body,
+        remoteToast({ state: "down", reason, fix, checkedAt: at(0) }, os ?? null)?.body,
       );
+    // The distro's own Tailscale: the command has no `.exe`, and Windows is not to blame.
+    expect(words("notRunning", "wsl", "tailscale up")).not.toContain("wsl --shutdown");
     for (const reason of ["cliMissing", "notRunning"] as const) {
       expect(words(reason, "macos")).toContain("Mac");
       for (const os of ["windows", "linux", null] as const) {

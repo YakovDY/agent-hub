@@ -43,11 +43,12 @@ export interface ServiceStatus {
 
 /**
  * FB-112: why the core certainly could not be started again once it is stopped. `windows`: a WSL
- * distro that cannot call Windows programs; `unregistered`: no task or unit; `unreachable`: the
- * service manager itself does not answer. `why` is the fact, `fix` what the user does.
+ * distro that cannot call Windows programs; `unregistered`: no task or unit; `disabled`: a
+ * disabled task or a masked unit; `unreachable`: the service manager itself does not answer.
+ * `why` is the fact, `fix` what the user does.
  */
 export interface StartProblem {
-  kind: "windows" | "unregistered" | "unreachable";
+  kind: "windows" | "unregistered" | "disabled" | "unreachable";
   why: string;
   fix: string;
 }
@@ -93,6 +94,8 @@ export interface ToolResult {
 
 export interface ToolOptions {
   timeoutMs?: number;
+  /** The whole environment of the program; absent: this process's own. */
+  env?: NodeJS.ProcessEnv;
 }
 
 export type ToolRunner = (
@@ -112,7 +115,11 @@ export function runTool(
       execFile(
         file,
         [...args],
-        { timeout: options.timeoutMs ?? 30_000, windowsHide: true },
+        {
+          timeout: options.timeoutMs ?? 30_000,
+          windowsHide: true,
+          ...(options.env === undefined ? {} : { env: options.env }),
+        },
         (error, stdout, stderr) => {
           if (!error) {
             done({ ok: true, code: "0", stdout: String(stdout), stderr: String(stderr) });

@@ -639,7 +639,7 @@ export const messages = {
   "updates.reason.space": "не вистачає місця на диску",
   "updates.reason.unpack": "файл не вдалося розпакувати",
   "updates.reason.service_unavailable":
-    "цей комп’ютер зараз не зміг би запустити хаб знову, тому його не зупиняли. Перевірте agent-hub doctor (у WSL: виконайте в PowerShell wsl --shutdown, відкрийте дистрибутив і запустіть agent-hub restart) і повторіть",
+    "цей комп’ютер зараз не зміг би запустити хаб знову, тому його не зупиняли. Перевірте agent-hub doctor: якщо службу не зареєстровано, виконайте agent-hub install; якщо її вимкнено, увімкніть; у WSL без програм Windows виконайте в PowerShell wsl --shutdown, відкрийте дистрибутив і запустіть agent-hub restart. Потім повторіть",
   "updates.reason.migration": "нова версія не змогла відкрити дані хаба",
   "updates.reason.start": "нова версія не запустилася",
   "updates.reason.return": "не вдалося повернути попередню версію, запустіть agent-hub update",
