@@ -1,32 +1,30 @@
 /**
  * Project history (R6, AD-26): the not-live sessions of a registered project, newest first,
- * back `historyDays`. Read on request only, never at start or on a timer.
+ * back `historyDays`. Read on request only, never at start or on a timer. Every provider that
+ * declares `history` is asked with `history.list {projectRoot, folders, cursor, limit}`, paged
+ * by `nextCursor` up to `HISTORY_MAX_PAGES` pages and `HISTORY_MAX_ITEMS` entries (FB-94).
  *
- * 1. Dirs are the project root plus every distinct stored session `cwd` under it
- *    (`listSessions({dir})` matches the exact start directory).
- * 2. Each dir is read through the transcript adapter; entries are merged by `sessionId`
- *    (the latest `lastModified` wins). The merged list is cached 30 s per project, a read in
- *    flight is shared, and a failure is not cached.
- * 3. Per request the merge is joined with the hub index: live sessions are dropped, except a
- *    removed one (FB-90, `live: true`); `state`,
- *    `removed` and `origin` come from the hub (unknown → `asleep`, `false`, `null`);
- *    `lastActivityAt` is the later of the two; items older than `historyDays` are cut; the
- *    rest is sorted by `lastActivityAt` desc, then `sessionId`, and paged by a keyset cursor
- *    (`base64url(JSON {t, id})`).
+ * The first history provider of this computer in `providers` order is waited for in full:
  *
- * FB-49 P14: every other connected provider that declares `history` adds its own source
- * (`history.list {projectRoot, cursor, limit}`), paged by `nextCursor` up to `PLUGIN_MAX_PAGES`
- * pages and `PLUGIN_MAX_ITEMS` entries, and stopped early once a newest-first page reaches back
- * past `historyDays`. Each (project, provider) pair is one source: its last good list (kept while
- * the provider stays connected, `forgetProvider` clears it), a 30 s freshness, a failure
- * remembered for 30 s and one shared read whose page loop ends at its deadline. Ids are the
- * core's prefixed ids; an entry whose id is not the provider's own, whose `cwd` is not normalised,
- * lies outside the root or in an ignored folder is dropped. A request waits for the plugins at
- * most `PLUGIN_WAIT_MS` beyond the default provider's list; a source that failed or is not read
- * yet is named in `incomplete` (`loading` for the unread). A plugin never becomes
- * `history_unavailable`; the default provider failing does, unless plugin entries remain to show.
+ * 1. `folders` are every distinct stored session `cwd` of the project under its root, ignored
+ *    ones left out. Its list is cached 30 s per project, a read in flight is shared, and a
+ *    failure is not cached and is `history_unavailable`.
+ * 2. Per request the list is joined with the hub index: live sessions are dropped, except a
+ *    removed one (FB-90, `live: true`); `state`, `removed` and `origin` come from the hub
+ *    (unknown → `asleep`, `false`, `null`); `lastActivityAt` is the later of the two; items
+ *    older than `historyDays` are cut; the rest is sorted by `lastActivityAt` desc, then
+ *    `sessionId`, and paged by a keyset cursor (`base64url(JSON {t, id})`).
  *
- * Logs carry ids and counts only: no titles, paths or SDK messages.
+ * The other history providers (FB-49 P14) add their own sources. Their page loop also stops
+ * early once a newest-first page reaches back past `historyDays`. Each (project, provider) pair
+ * is one source: its last good list (kept while the provider stays connected, `forgetProvider`
+ * clears it), a 30 s freshness, a failure remembered for 30 s and one shared read whose page loop
+ * ends at its deadline. A request waits for them at most `PLUGIN_WAIT_MS` beyond the first list;
+ * a source that failed or is not read yet is named in `incomplete` (`loading` for the unread).
+ *
+ * Ids are the core's (prefixed, except the unprefixed provider's). An entry whose id is not the
+ * provider's own, whose `cwd` is not normalised, lies outside the root or in an ignored folder is
+ * dropped. A plugin never becomes the owner of another provider's session.
  */
 import { normalize } from "node:path";
 import { type SessionHistoryItem, toTime } from "@agent-hub/contract";
@@ -36,29 +34,33 @@ import type { Logger } from "../log.ts";
 import type { SessionRecord } from "../store/sessions.ts";
 import { foreignIsUnder, foreignRelativeCwd } from "./foreign-paths.ts";
 import { isInIgnoredFolder, isUnder, relativeCwdOf } from "./membership.ts";
-import type { HistoryEntry, TranscriptReader } from "./transcript.ts";
 
-/** How long a project's merged SDK list is reused. */
+/** How long a provider's list of a project is reused. */
 export const HISTORY_CACHE_MS = 30_000;
 
-/** Pages of one plugin's `history.list` the hub follows per read. */
-export const PLUGIN_MAX_PAGES = 10;
-/** Entries of one plugin the hub keeps per read. */
-export const PLUGIN_MAX_ITEMS = 2000;
-/** `limit` the hub asks a plugin page for. */
-const PLUGIN_PAGE = 200;
+/** Pages of one provider's `history.list` the hub follows per read. */
+export const HISTORY_MAX_PAGES = 50;
+/** Entries of one provider the hub keeps per read. */
+export const HISTORY_MAX_ITEMS = 10_000;
+/** `limit` the hub asks a page for. */
+const HISTORY_PAGE = 200;
 /** Projects asked at a time when a plugin session is located. */
 const LOCATE_PARALLEL = 4;
 /** All pages of one plugin read must end within this. */
 export const PLUGIN_READ_MS = 20_000;
-/** A request waits this long for the plugins beyond the default provider's list. */
+/** A request waits this long for the other providers beyond the first one's list. */
 export const PLUGIN_WAIT_MS = 1500;
 
-/** The other providers' history source (the core's wiring over the provider gateway). */
+/** The providers' history reads (the core's wiring over the provider gateway). */
 export interface HistoryPlugins {
   /**
-   * Connected providers other than the default one that declare `history`. FB-83: with `owner`
-   * null those of this computer, with a machine's id that machine alone; absent: all.
+   * The history provider of this computer a request waits for in full, the first in `providers`
+   * order; null when none is connected.
+   */
+  first(): string | null;
+  /**
+   * Connected providers that declare `history`. FB-83: with `owner` null those of this computer,
+   * with a machine's id that machine alone; absent: all.
    */
   providers(owner?: string | null): string[];
   list(provider: string, args: OpArgs<"history.list">): Promise<OpValue<"history.list">>;
@@ -68,7 +70,7 @@ export interface HistoryPlugins {
   ownId(provider: string, coreId: string): string | null;
 }
 
-/** The SDK read failed: 503 `history_unavailable`. */
+/** The first provider's read failed: 503 `history_unavailable`. */
 export class HistoryUnavailable extends Error {
   constructor() {
     super("history unavailable");
@@ -122,33 +124,27 @@ export interface HistoryProject {
 }
 
 export interface ProjectHistoryOptions {
-  reader: TranscriptReader;
+  plugins: HistoryPlugins;
   /** The registered project, or null. */
   project: (projectId: string) => HistoryProject | null;
-  /** Distinct stored session `cwd`s of the project. */
-  knownCwds: (projectId: string) => string[];
+  /** Distinct stored session `cwd`s of the project's sessions of one provider. */
+  knownCwds: (projectId: string, provider: string) => string[];
   /** The hub's record of a session (the roster's memory), if it knows it. */
   session: (sessionId: string) => SessionRecord | undefined;
-  /** FB-5: the launch or hook title the hub holds in memory for a session, if any. */
-  memoryTitle?: (sessionId: string) => string | null;
   /** `historyDays` as ms. */
   historyMs: number;
-  /** Reports each SDK read's outcome (`health.history`). */
-  onHealth: (ok: boolean) => void;
   log?: Logger;
   /** Clock of the cache (tests inject one). */
   clock?: () => number;
   cacheMs?: number;
   /**
-   * The unprefixed provider's id: the owner of `reader` and of every item without a provider;
-   * null when none is connected.
+   * The unprefixed provider's id: its session ids and items carry no provider; null when none is
+   * connected.
    */
   defaultProvider: string | null;
-  /** FB-49 P14: the history of the other providers; absent means the default provider's only. */
-  plugins?: HistoryPlugins;
-  /** Overall deadline of one plugin's read (tests inject a short one). */
+  /** Overall deadline of one other provider's read (tests inject a short one). */
   pluginReadMs?: number;
-  /** How long a request waits for plugins beyond the default list (tests inject one). */
+  /** How long a request waits for the other providers beyond the first list (tests inject one). */
   pluginWaitMs?: number;
 }
 
@@ -161,13 +157,24 @@ export interface HistoryPage {
   loading?: string[];
 }
 
+/** One session as a provider listed it. Times are epoch ms. */
+interface Entry {
+  sessionId: string;
+  cwd: string;
+  /** A name given to the session: wins over the titles the hub holds. */
+  customTitle: string | null;
+  /** The provider's title when the hub has none of its own. */
+  summary: string | null;
+  lastModified: number;
+  createdAt: number | null;
+  gitBranch: string | null;
+}
+
 interface Merged {
-  entry: HistoryEntry;
-  /** The dir whose listing returned the entry. */
-  dir: string;
-  /** The entry's provider; absent means the default provider. */
+  entry: Entry;
+  /** The entry's provider; absent means the unprefixed provider. */
   provider?: string;
-  /** A plugin entry's own state (the default provider's is derived from the hub's record). */
+  /** The entry's own state (the unprefixed provider's is derived from the hub's record). */
   state?: "asleep" | "ended";
 }
 
@@ -196,6 +203,7 @@ interface SourceView {
   state: "ok" | "failed" | "loading";
 }
 
+/** The first provider's list of one project. */
 interface Cached {
   dirsKey: string;
   expiresAt: number;
@@ -214,8 +222,8 @@ export class ProjectHistory {
   }
 
   /**
-   * One page of the project's history. Unknown project → `"project_not_found"` (no SDK
-   * call); a failed read throws `HistoryUnavailable`; a malformed cursor throws `BadCursor`.
+   * One page of the project's history. Unknown project → `"project_not_found"` (no provider
+   * is asked); a failed read throws `HistoryUnavailable`; a malformed cursor throws `BadCursor`.
    */
   async read(
     projectId: string,
@@ -250,52 +258,61 @@ export class ProjectHistory {
 
   /**
    * Where a session known only from history lives (E02 conversation reads): the first of
-   * `projects` whose merged SDK list (cached as for `read`) holds `sessionId`, with the dir to
-   * read it with: its own `cwd`, which must lie under the root (a git worktree elsewhere is
-   * skipped), else (no `cwd` reported) the dir that listed it. A session the hub knows under
-   * another project is skipped, as in `read`. Null when no project lists it;
-   * `HistoryUnavailable` when it was not found and some SDK read failed.
+   * `projects` whose list of the session's provider (cached as for `read`) holds `sessionId`,
+   * with its `cwd`. A session the hub knows under another project is skipped, as in `read`.
+   * Null when no project lists it; `HistoryUnavailable` when it was not found and some read
+   * failed.
    */
   async locate(
     sessionId: string,
     projects: readonly HistoryProject[],
   ): Promise<{ projectId: string; dir: string; title: string | null } | null> {
-    const plugin = this.providerOfId(sessionId);
-    if (plugin !== null) {
+    const prefixed = this.providerOfId(sessionId);
+    const provider = prefixed ?? this.options.defaultProvider;
+    if (provider === null) return null;
+    const first = this.options.plugins.first();
+    if (provider !== first) {
       // FB-83: a machine's session lies only in its own projects, a local one only in local ones.
-      const local = this.options.plugins?.providers(null).includes(plugin) === true;
+      const local = this.options.plugins.providers(null).includes(provider);
+      if (!local && prefixed === null) return null;
       return this.locatePlugin(
         sessionId,
-        plugin,
-        projects.filter((project) => (project.owner ?? null) === (local ? null : plugin)),
+        provider,
+        projects.filter((project) => (project.owner ?? null) === (local ? null : provider)),
       );
     }
     let failed = false;
     for (const project of projects) {
-      // FB-83 (AD-119): the default provider's reader never sees a machine's root.
+      // FB-83 (AD-119): a provider of this computer is never asked about a machine's root.
       if (project.owner != null) continue;
       let merged: Merged[];
       try {
-        merged = await this.merged(project);
+        merged = await this.merged(project, first);
       } catch {
         failed = true;
         continue;
       }
-      const found = merged.find((item) => item.entry.sessionId === sessionId);
-      if (!found) continue;
-      const record = this.options.session(sessionId);
-      if (record && record.projectId !== project.projectId) continue;
-      // A session of a git worktree outside the root (`includeWorktrees`) is not read.
-      const cwd = found.entry.cwd;
-      if (cwd !== null && !isUnder(cwd, project.rootPath)) continue;
-      return {
-        projectId: project.projectId,
-        dir: cwd ?? found.dir,
-        title: this.titleOf(found.entry, record),
-      };
+      const found = this.foundIn(sessionId, project, merged);
+      if (found) return found;
     }
     if (failed) throw new HistoryUnavailable();
     return null;
+  }
+
+  private foundIn(
+    sessionId: string,
+    project: HistoryProject,
+    merged: readonly Merged[],
+  ): { projectId: string; dir: string; title: string | null } | null {
+    const found = merged.find((item) => item.entry.sessionId === sessionId);
+    if (!found) return null;
+    const record = this.options.session(sessionId);
+    if (record && record.projectId !== project.projectId) return null;
+    return {
+      projectId: project.projectId,
+      dir: found.entry.cwd,
+      title: this.titleOf(found.entry, record),
+    };
   }
 
   /** A plugin's session: only that plugin is asked, a few projects at a time, to the first hit. */
@@ -316,15 +333,8 @@ export class ProjectHistory {
       for (const [index, view] of views.entries()) {
         const project = chunk[index] as HistoryProject;
         if (view.state === "failed" && view.merged.length === 0) failed = true;
-        const found = view.merged.find((item) => item.entry.sessionId === sessionId);
-        if (!found) continue;
-        const record = this.options.session(sessionId);
-        if (record && record.projectId !== project.projectId) continue;
-        return {
-          projectId: project.projectId,
-          dir: found.entry.cwd ?? found.dir,
-          title: this.titleOf(found.entry, record),
-        };
+        const found = this.foundIn(sessionId, project, view.merged);
+        if (found) return found;
       }
     }
     if (failed) throw new HistoryUnavailable();
@@ -332,13 +342,13 @@ export class ProjectHistory {
   }
 
   /**
-   * The connected plugin (not the default provider) whose own session id `sessionId` is, by its
-   * prefix; null for a default-provider id or an id of no connected history provider.
+   * The connected provider (not the unprefixed one) whose own session id `sessionId` is, by its
+   * prefix; null for an unprefixed id or an id of no connected history provider.
    */
   providerOfId(sessionId: string): string | null {
     const plugins = this.options.plugins;
-    if (!plugins) return null;
     for (const provider of plugins.providers()) {
+      if (provider === this.options.defaultProvider) continue;
       if (sessionId.startsWith(`${provider}:`) && plugins.ownId(provider, sessionId) !== null) {
         return provider;
       }
@@ -348,6 +358,8 @@ export class ProjectHistory {
 
   /** A provider went away: its kept lists are dropped and its reads in flight are ended. */
   forgetProvider(provider: string): void {
+    // The unprefixed provider's short cache simply runs out.
+    if (provider !== this.options.defaultProvider) this.cache.clear();
     for (const [key, source] of [...this.sources]) {
       if (!key.endsWith(`\u0000${provider}`)) continue;
       if (source.token) source.token.ended = true;
@@ -356,25 +368,23 @@ export class ProjectHistory {
   }
 
   /**
-   * The default provider's merge plus every other history provider's. A request waits for the
-   * plugins at most `pluginWaitMs` beyond the default list; a read that is not done goes on and
+   * The first provider's list plus every other history provider's. A request waits for the
+   * others at most `pluginWaitMs` beyond the first list; a read that is not done goes on and
    * fills its cache. Failed or unfinished sources are named in `incomplete` (`loading` for the
-   * unfinished). The default provider failing with no plugin entries to show is
+   * unfinished). The first provider failing with no other entries to show is
    * `HistoryUnavailable`.
    */
   private async allMerged(
     project: HistoryProject,
   ): Promise<{ merged: Merged[]; incomplete: string[]; loading: string[] }> {
     const owner = project.owner ?? null;
-    const providers = this.options.plugins?.providers(owner) ?? [];
-    if (providers.length === 0)
-      return {
-        merged: owner === null ? await this.merged(project) : [],
-        incomplete: [],
-        loading: [],
-      };
-    // FB-83 (AD-119): the default provider is never asked about a machine's project.
-    const base = (owner === null ? this.merged(project) : Promise.resolve<Merged[]>([])).then(
+    // FB-83 (AD-119): a provider of this computer is never asked about a machine's project.
+    const waitedFor = owner === null ? this.options.plugins.first() : null;
+    const own = () =>
+      waitedFor === null ? Promise.resolve<Merged[]>([]) : this.merged(project, waitedFor);
+    const providers = this.options.plugins.providers(owner).filter((id) => id !== waitedFor);
+    if (providers.length === 0) return { merged: await own(), incomplete: [], loading: [] };
+    const base = own().then(
       (merged) => ({ merged }),
       (error: unknown) => ({ error }),
     );
@@ -399,9 +409,7 @@ export class ProjectHistory {
     const all = lists.flat();
     if ("error" in first) {
       if (all.length === 0) throw first.error;
-      if (this.options.defaultProvider !== null) {
-        incomplete.unshift(this.options.defaultProvider);
-      }
+      if (waitedFor !== null) incomplete.unshift(waitedFor);
       return { merged: all, incomplete, loading };
     }
     return { merged: [...first.merged, ...all], incomplete, loading };
@@ -435,8 +443,6 @@ export class ProjectHistory {
     }
     const token: ReadToken = { ended: false };
     source.token = token;
-    const plugins = this.options.plugins;
-    if (!plugins) return Promise.resolve();
     const key = `${project.projectId}\u0000${provider}`;
     let timer: NodeJS.Timeout | undefined;
     const deadline = new Promise<never>((_resolve, reject) => {
@@ -447,7 +453,11 @@ export class ProjectHistory {
       timer.unref();
     });
     const running: Promise<void> = Promise.race([
-      this.pagePlugin(project, provider, plugins, token),
+      this.pages(project, provider, {
+        folders: this.dirsOf(project, provider),
+        token,
+        stopAtCutoff: true,
+      }),
       deadline,
     ]).then(
       (merged) => {
@@ -493,12 +503,14 @@ export class ProjectHistory {
     return { merged: list, state: now < source.failedUntil ? "failed" : "loading" };
   }
 
-  private async pagePlugin(
+  /** Every page of one `history.list` read, as the hub's entries. */
+  private async pages(
     project: HistoryProject,
     provider: string,
-    plugins: HistoryPlugins,
-    token: ReadToken,
+    read: { folders: string[]; token?: ReadToken; stopAtCutoff?: boolean },
   ): Promise<Merged[]> {
+    const { plugins } = this.options;
+    const { folders, token } = read;
     const cutoff = (this.options.clock ?? Date.now)() - this.options.historyMs;
     const byId = new Map<string, Merged>();
     const cursors = new Set<string>();
@@ -508,13 +520,14 @@ export class ProjectHistory {
     let newestFirst = true;
     let previous = Number.POSITIVE_INFINITY;
     for (;;) {
-      if (token.ended) throw new Error("ended");
+      if (token?.ended) throw new Error("ended");
       const page = await plugins.list(provider, {
         projectRoot: project.rootPath,
+        ...(folders.length > 0 ? { folders } : {}),
         ...(cursor === undefined ? {} : { cursor }),
-        limit: PLUGIN_PAGE,
+        limit: HISTORY_PAGE,
       });
-      if (token.ended) throw new Error("ended");
+      if (token?.ended) throw new Error("ended");
       pages += 1;
       seen += page.items.length;
       let last = Number.POSITIVE_INFINITY;
@@ -525,7 +538,7 @@ export class ProjectHistory {
           previous = t;
           last = t;
         }
-        const entry = this.pluginEntry(project, provider, plugins, item);
+        const entry = this.pluginEntry(project, provider, item);
         if (entry === null) continue;
         const seenEntry = byId.get(entry.entry.sessionId);
         if (!seenEntry || entry.entry.lastModified > seenEntry.entry.lastModified) {
@@ -535,15 +548,16 @@ export class ProjectHistory {
       const next = page.nextCursor;
       if (next === null || next === "" || cursors.has(next) || page.items.length === 0) break;
       cursors.add(next);
-      if (pages >= PLUGIN_MAX_PAGES || seen >= PLUGIN_MAX_ITEMS) break;
+      if (pages >= HISTORY_MAX_PAGES || seen >= HISTORY_MAX_ITEMS) break;
       // Newest first so far, and this page already reaches past `historyDays`: nothing newer follows.
-      if (newestFirst && last < cutoff) break;
+      if (read.stopAtCutoff && newestFirst && last < cutoff) break;
       cursor = next;
     }
     const merged = [...byId.values()];
-    this.options.log?.info("history_plugin_read", {
+    this.options.log?.info("history_read", {
       projectId: project.projectId,
       provider,
+      dirs: folders.length + 1,
       pages,
       listed: seen,
       items: merged.length,
@@ -555,14 +569,15 @@ export class ProjectHistory {
   private pluginEntry(
     project: HistoryProject,
     provider: string,
-    plugins: HistoryPlugins,
     item: OpValue<"history.list">["items"][number],
   ): Merged | null {
+    const { plugins } = this.options;
+    const unprefixed = provider === this.options.defaultProvider;
     const id = plugins.coreId(provider, item.sessionId);
-    // A plugin never lists a session of another provider (nor an unprefixed id of its own).
-    if (!id.startsWith(`${provider}:`) || plugins.ownId(provider, id) !== item.sessionId) {
-      return null;
-    }
+    // A plugin never lists a session of another provider: the unprefixed one only plain ids,
+    // every other one only ids of its own prefix.
+    const ownsId = unprefixed ? !id.includes(":") : id.startsWith(`${provider}:`);
+    if (!ownsId || plugins.ownId(provider, id) !== item.sessionId) return null;
     if (project.owner != null) {
       // FB-83: compared as strings of that computer; its own ignored folders are applied there.
       if (!foreignIsUnder(item.cwd, project.rootPath)) return null;
@@ -582,40 +597,40 @@ export class ProjectHistory {
     return {
       entry: {
         sessionId: id,
-        title: item.title,
-        customTitle: null,
+        customTitle: item.customTitle ?? null,
         summary: item.title,
         lastModified: t,
         createdAt: created === null || Number.isNaN(created) ? null : created,
         gitBranch: item.gitBranch,
         cwd: item.cwd,
       },
-      dir: item.cwd,
-      provider,
-      state: item.state,
+      ...(unprefixed ? {} : { provider, state: item.state }),
     };
   }
 
-  /** Root first, then each stored `cwd` under it, without duplicates. */
-  private dirsOf(project: HistoryProject): string[] {
-    const dirs = [project.rootPath];
-    for (const cwd of this.options.knownCwds(project.projectId)) {
-      if (
-        isUnder(cwd, project.rootPath) &&
-        !dirs.includes(cwd) &&
-        !isInIgnoredFolder(relativeCwdOf(project.rootPath, cwd), project.ignoredFolders ?? [])
-      ) {
-        dirs.push(cwd);
-      }
-    }
-    return dirs;
+  /** Each stored `cwd` of the provider's sessions under the root, ignored folders left out. */
+  private dirsOf(project: HistoryProject, provider: string): string[] {
+    if (project.owner != null) return [];
+    return this.options
+      .knownCwds(project.projectId, provider)
+      .filter(
+        (cwd) =>
+          cwd !== project.rootPath &&
+          isUnder(cwd, project.rootPath) &&
+          !isInIgnoredFolder(relativeCwdOf(project.rootPath, cwd), project.ignoredFolders ?? []),
+      );
   }
 
-  /** The cached merge, else one (shared) read of every dir. */
-  private merged(project: HistoryProject): Promise<Merged[]> {
+  /** The first provider's cached list, else one (shared) read of it. */
+  private merged(project: HistoryProject, provider: string): Promise<Merged[]> {
     const { projectId } = project;
-    const dirs = this.dirsOf(project);
-    const dirsKey = JSON.stringify(dirs);
+    const folders = this.dirsOf(project, provider);
+    const dirsKey = JSON.stringify([
+      provider,
+      project.rootPath,
+      project.ignoredFolders ?? [],
+      folders,
+    ]);
     const now = (this.options.clock ?? Date.now)();
     const cached = this.cache.get(projectId);
     if (cached && cached.dirsKey === dirsKey && now < cached.expiresAt) {
@@ -623,7 +638,7 @@ export class ProjectHistory {
     }
     const running = this.inFlight.get(projectId);
     if (running && running.dirsKey === dirsKey) return running.promise;
-    const promise = this.readDirs(projectId, dirs).then(
+    const promise = this.pages(project, provider, { folders }).then(
       (merged) => {
         const at = (this.options.clock ?? Date.now)();
         this.cache.set(projectId, {
@@ -635,7 +650,12 @@ export class ProjectHistory {
       },
       (error: unknown) => {
         this.cache.delete(projectId);
-        throw error;
+        this.options.log?.warn("history_failed", {
+          projectId,
+          provider,
+          code: errorCode(error),
+        });
+        throw new HistoryUnavailable();
       },
     );
     const settle = () => {
@@ -646,43 +666,9 @@ export class ProjectHistory {
     return promise;
   }
 
-  private async readDirs(projectId: string, dirs: string[]): Promise<Merged[]> {
-    let lists: HistoryEntry[][];
-    try {
-      lists = await Promise.all(dirs.map((dir) => this.options.reader.listSessions(dir)));
-    } catch (error) {
-      this.options.log?.warn("history_failed", {
-        projectId,
-        name: error instanceof Error ? error.name : "unknown",
-      });
-      this.options.onHealth(false);
-      throw new HistoryUnavailable();
-    }
-    const bySession = new Map<string, Merged>();
-    lists.forEach((entries, index) => {
-      const dir = dirs[index] ?? "";
-      for (const entry of entries) {
-        const seen = bySession.get(entry.sessionId);
-        if (!seen || entry.lastModified > seen.entry.lastModified) {
-          bySession.set(entry.sessionId, { entry, dir });
-        }
-      }
-    });
-    const merged = [...bySession.values()];
-    this.options.log?.info("history_read", { projectId, dirs: dirs.length, items: merged.length });
-    this.options.onHealth(true);
-    return merged;
-  }
-
   /** FB-101: the title the history list shows (the hub's own name first); one rule for the list and a located session. */
-  private titleOf(entry: HistoryEntry, record: SessionRecord | undefined): string | null {
-    return (
-      record?.hubTitle ??
-      entry.customTitle ??
-      this.options.memoryTitle?.(entry.sessionId) ??
-      record?.title ??
-      entry.summary
-    );
+  private titleOf(entry: Entry, record: SessionRecord | undefined): string | null {
+    return record?.hubTitle ?? entry.customTitle ?? record?.title ?? entry.summary;
   }
 
   /** The hub join for this request (never cached): non-live items within `historyDays`. */
@@ -691,18 +677,20 @@ export class ProjectHistory {
     const items: Array<{ t: number; item: SessionHistoryItem }> = [];
     // With another history provider connected every item names its provider (an absent one is
     // read by the web as the first provider of the list); with the default provider alone the wire is unchanged.
-    const named = (this.options.plugins?.providers().length ?? 0) > 0;
+    const named = this.options.plugins
+      .providers()
+      .some((id) => id !== this.options.defaultProvider);
     const foreign = project.owner != null;
     const under = foreign ? foreignIsUnder : isUnder;
-    for (const { entry, dir, provider, state } of merged) {
+    for (const { entry, provider, state } of merged) {
       const record = this.options.session(entry.sessionId);
       // Known to the hub under another project: it belongs to that project's history.
       if (record && record.projectId !== project.projectId) continue;
       // FB-90: a live session is listed only when removed (it has no other way back).
       if (record?.live && record.removedAt === null) continue;
-      // A git worktree outside the root (`includeWorktrees`) is another place on disk: it is
-      // neither listed nor opened here (AD-20), so the list matches what "Open" can read.
-      if (entry.cwd !== null && !under(entry.cwd, project.rootPath)) continue;
+      // A git worktree outside the root is another place on disk: it is neither listed nor
+      // opened here (AD-20), so the list matches what "Open" can read.
+      if (!under(entry.cwd, project.rootPath)) continue;
       const t = Math.max(entry.lastModified, record?.lastActivityAt ?? Number.NEGATIVE_INFINITY);
       if (t < cutoff) continue;
       items.push({
@@ -714,8 +702,8 @@ export class ProjectHistory {
           relativeCwd: record
             ? record.relativeCwd
             : foreign
-              ? foreignRelativeCwd(project.rootPath, entry.cwd ?? dir)
-              : relativeOf(project.rootPath, entry, dir),
+              ? foreignRelativeCwd(project.rootPath, entry.cwd)
+              : relativeCwdOf(project.rootPath, entry.cwd),
           state: (record ? record.state : state) === "ended" ? "ended" : "asleep",
           removed: record ? record.removedAt !== null : false,
           ...(record?.live ? { live: true } : {}),
@@ -750,13 +738,4 @@ function isNormalized(path: string): boolean {
 function errorCode(error: unknown): string {
   if (error instanceof ApiError) return error.code;
   return error instanceof Error && error.message === "timeout" ? "timeout" : "internal";
-}
-
-/**
- * `relativeCwd` of a session the hub never saw: its own `cwd` when that lies under the root,
- * else the dir it was listed under (a git worktree outside the root maps to that dir).
- */
-function relativeOf(rootPath: string, entry: HistoryEntry, dir: string): string {
-  const cwd = entry.cwd !== null && isUnder(entry.cwd, rootPath) ? entry.cwd : dir;
-  return relativeCwdOf(rootPath, cwd);
 }

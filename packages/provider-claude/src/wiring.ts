@@ -27,7 +27,6 @@ import {
 } from "@agent-hub/contract/provider/v2";
 import { buildCensus } from "@agent-hub/core/internal/api/census";
 import type { ClaudeCoreDeps, ClaudeWiring } from "@agent-hub/core/internal/providers/first-party";
-import { getAttentionByToolUse } from "@agent-hub/core/internal/store/attention";
 import { getMeta, setMeta } from "@agent-hub/core/internal/store/db";
 import { getProject, listProjects, localRoot } from "@agent-hub/core/internal/store/projects";
 import { stampOf, systemClock } from "@agent-hub/platform/clock";
@@ -89,6 +88,7 @@ import {
   createSdkConversationReader,
   createSdkTranscriptReader,
   createSubagentFiles,
+  listSessionsIn,
   sessionKeys,
   UnrecognizedCensus,
 } from "./transcript/index.ts";
@@ -720,28 +720,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
       const unrecognizedCensus = new UnrecognizedCensus();
       const transcriptReader = createSdkTranscriptReader();
       const conversationReader = createSdkConversationReader(undefined, {
-        hubOrigin: (sessionId) => ({
-          uuids: metrics.answers.hubUuids(sessionId),
-          hashes: metrics.answers.hubHashes(sessionId),
-        }),
         uploadsRoot: uploads.root,
-        uploads: (sessionId, uploadId) => {
-          const row = uploads.get(uploadId);
-          if (!row || row.sessionId !== sessionId) return null;
-          return {
-            kind: row.kind,
-            bytes: row.bytes,
-            expiresAt: row.expiresAt,
-            gone: row.deletedAt !== null || !existsSync(uploads.pathOf(row)),
-          };
-        },
-        // FB-85: a question answered through the hub's request, or elsewhere (hook census).
-        answeredAt: (sessionId, toolUseId) => {
-          const state = getAttentionByToolUse(db, sessionId, toolUseId)?.state;
-          if (state === "answered_in_hub") return "hub";
-          return state === "answered_elsewhere" ? "elsewhere" : null;
-        },
-        onHubOriginError: (error) => log.error("hub_origin_failed", { code: errorCode(error) }),
         onUnrecognized: (type, subtype) => unrecognizedCensus.add(type, subtype),
       });
 
@@ -756,8 +735,16 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
           return row && rootPath !== null ? { projectId: row.id, rootPath } : null;
         },
         projects: () => [...roots()],
-        history: () => deps.history(),
+        list: (dirs) => listSessionsIn(transcriptReader, dirs),
+        folders: (projectId) => claude.foldersOf(projectId),
         log,
+      });
+      // The continue guard (E02 story 4, AD-42): where a session lives, its uncached transcript
+      // list and a best-effort registry rescan.
+      launcher.setContinueSources({
+        locate: (sessionId, at) => conversation.locate(sessionId, at),
+        listSessions: (dir) => transcriptReader.listSessions(dir),
+        rescanRegistry: () => registry.rescan(),
       });
 
       const steps = new ClaudeReconcileSteps({
@@ -782,12 +769,8 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
           sender,
           expectInterrupt: (sessionId) => claude.expectInterrupt(sessionId),
         },
-        transcriptReader,
         health: () => claude.health,
         setRemoteHealth: (remote) => claude.setRemoteHealth(remote),
-        historyHealth: (ok) =>
-          void applyAndCommit(sink, { kind: "historyHealth", ok, at: stampOf(systemClock) }),
-        memoryTitle: (sessionId) => claude.memoryTitle(sessionId),
         sessionsCommitted: (changes) => sessionsCommitted(sink, changes),
         modelName: (sessionId, modelId) => {
           const record = claude.entry(sessionId)?.record;
@@ -795,12 +778,6 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
           const root = roots().find((r) => r.projectId === record.projectId)?.rootPath;
           return projectModelsRef?.displayName(record.cwd, modelId, root) ?? modelId;
         },
-        setContinueLocate: (locate) =>
-          launcher.setContinueSources({
-            locate,
-            listSessions: (dir) => transcriptReader.listSessions(dir),
-            rescanRegistry: () => registry.rescan(),
-          }),
         census: () =>
           buildCensus({
             hookFields: () => hookCensus.toJSON(),
@@ -851,7 +828,9 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
         readSide: {
           conversation,
           transcriptReader,
-          isLive: (sessionId) => claude.entry(sessionId)?.record.live === true,
+          heldTitle: (sessionId) => claude.heldTitle(sessionId),
+          onHistory: (ok) =>
+            void applyAndCommit(sink, { kind: "historyHealth", ok, at: stampOf(systemClock) }),
           commands: sessionCommands,
           models: projectModels,
         },

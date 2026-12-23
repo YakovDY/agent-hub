@@ -5,12 +5,12 @@
  * (the hub's own setting records, the merge by time, subscriptions) stays in the core.
  *
  * Locate: a roster record whose project is still registered gives `dir` = its `cwd` and
- * `live`; otherwise the project histories of the registered projects (`ProjectHistory.locate`,
- * 30 s cache, the core's) give `dir` and `live: false`. Anything else is `SessionNotFound`,
- * without an SDK read of the transcript. Every read is scoped to the one session id (C5).
+ * `live`; otherwise the place the hub found it in (`at`, FB-94); otherwise the plugin's own list
+ * of the registered projects' sessions, `live: false`. Anything else is `session_not_found`,
+ * without a read of the transcript. Every read is scoped to the one session id (C5).
  *
  * Absence is ambiguous: the SDK answers `[]` both for an empty and for a missing transcript.
- * `[]` for a live session is an empty page; for a not-live one it is `TranscriptUnavailable`.
+ * `[]` for a live session is an empty page; for a not-live one it is `transcript_unavailable`.
  *
  * Paging: the newest `limit` items before the `before` cursor's item (`olderCursor` =
  * base64url JSON `{b: itemId}` of the page's first item; `headItemId` on the newest page
@@ -31,24 +31,46 @@ import {
   injectedTag,
 } from "@agent-hub/contract";
 import { CLAUDE_PROVIDER } from "@agent-hub/contract/provider";
+import { type HubRecords, ProviderError, type SessionPlace } from "@agent-hub/contract/provider/v2";
 import {
-  BadConversationCursor,
-  type LocatedSession,
-  SessionNotFound,
-  SubagentNotFound,
-  TranscriptUnavailable,
-} from "@agent-hub/core/internal/domain/conversation";
-import {
-  type HistoryProject,
-  HistoryUnavailable,
-  type ProjectHistory,
-} from "@agent-hub/core/internal/domain/history";
+  isInIgnoredFolder,
+  isUnder,
+  relativeCwdOf,
+} from "@agent-hub/core/internal/domain/membership";
+import type { Logger } from "@agent-hub/platform/log";
 import {
   type ConversationReader,
   flatItems,
+  type HistoryEntry,
   type MappedMessage,
-} from "@agent-hub/core/internal/domain/transcript";
-import type { Logger } from "@agent-hub/platform/log";
+} from "./transcript/types.ts";
+
+/** A registered project of this computer. */
+export interface ConversationProject {
+  projectId: string;
+  rootPath: string;
+  ignoredFolders?: readonly string[];
+}
+
+/** Where a session's transcript is read from. */
+export interface LocatedSession {
+  sessionId: string;
+  projectId: string;
+  /** The session's own `cwd` under a registered root. */
+  dir: string;
+  live: boolean;
+}
+
+const notFound = () => new ProviderError("session_not_found");
+const unavailable = () => new ProviderError("transcript_unavailable");
+const noSubagent = () => new ProviderError("subagent_not_found");
+const badCursor = () => new ProviderError("bad_request", "bad cursor");
+
+/** What the hub sends with a read (FB-94). */
+export interface ReadContext {
+  at?: SessionPlace | undefined;
+  hub?: HubRecords | undefined;
+}
 
 /** Claude Code session ids and agent ids: plain tokens only (never a path). */
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
@@ -61,17 +83,17 @@ export function encodeItemCursor(itemId: string): string {
   return Buffer.from(JSON.stringify({ b: itemId }), "utf8").toString("base64url");
 }
 
-/** The cursor's itemId; throws `BadConversationCursor` for anything else. */
+/** The cursor's itemId; throws `bad_request` for anything else. */
 export function decodeItemCursor(cursor: string): string {
-  if (!/^[A-Za-z0-9_-]{1,1024}$/.test(cursor)) throw new BadConversationCursor();
+  if (!/^[A-Za-z0-9_-]{1,1024}$/.test(cursor)) throw badCursor();
   let parsed: unknown;
   try {
     parsed = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
   } catch {
-    throw new BadConversationCursor();
+    throw badCursor();
   }
   const b = (parsed as { b?: unknown } | null)?.b;
-  if (typeof b !== "string" || b === "") throw new BadConversationCursor();
+  if (typeof b !== "string" || b === "") throw badCursor();
   return b;
 }
 
@@ -80,11 +102,13 @@ export interface ClaudeConversationOptions {
   /** The roster's record of a session, if it knows it. */
   session: (sessionId: string) => SessionRecord | undefined;
   /** The registered project of that id, or null. */
-  project: (projectId: string) => HistoryProject | null;
+  project: (projectId: string) => ConversationProject | null;
   /** Every registered project. */
-  projects: () => HistoryProject[];
-  /** The core's project history (built after `prepare`); null until then. */
-  history: () => ProjectHistory | null;
+  projects: () => ConversationProject[];
+  /** The sessions of these directories, as the history lists them (`listSessionsIn`). */
+  list: (dirs: string[]) => Promise<Array<HistoryEntry & { cwd: string }>>;
+  /** The folders of the project's sessions the plugin holds. */
+  folders: (projectId: string) => string[];
   log?: Logger;
   /** Monotonic ms for read durations (tests inject one). */
   monotonic?: () => number;
@@ -105,7 +129,7 @@ export function pageItems(
   if (request.before !== null) {
     const itemId = decodeItemCursor(request.before);
     end = items.findIndex((item) => item.itemId === itemId);
-    if (end < 0) throw new BadConversationCursor();
+    if (end < 0) throw badCursor();
   }
   const limit = Math.min(
     CONVERSATION_PAGE_LIMIT.max,
@@ -230,31 +254,47 @@ export class ClaudeConversation {
   }
 
   /**
-   * The session's `dir` and liveness. Throws `SessionNotFound` (unknown, malformed id, or
-   * outside every registered root) and `TranscriptUnavailable` (history list unreadable).
+   * The session's `dir` and liveness. Throws `session_not_found` (unknown, malformed id, or
+   * outside every registered root) and `transcript_unavailable` (a project could not be listed
+   * and no other held it).
    */
-  async locate(sessionId: string): Promise<LocatedSession> {
+  async locate(sessionId: string, at?: SessionPlace): Promise<LocatedSession> {
     const record = this.options.session(sessionId);
-    if (record && record.provider !== CLAUDE_PROVIDER) throw new SessionNotFound();
-    if (!isPlainId(sessionId)) throw new SessionNotFound();
+    if (record && record.provider !== CLAUDE_PROVIDER) throw notFound();
+    if (!isPlainId(sessionId)) throw notFound();
     if (record && this.options.project(record.projectId) !== null) {
       return { sessionId, projectId: record.projectId, dir: record.cwd, live: record.live };
     }
-    const history = this.options.history();
-    if (history === null) throw new TranscriptUnavailable();
-    let found: { projectId: string; dir: string } | null;
-    try {
-      found = await history.locate(sessionId, this.options.projects());
-    } catch (error) {
-      if (error instanceof HistoryUnavailable) throw new TranscriptUnavailable();
-      throw error;
+    const projects = this.options.projects();
+    if (at !== undefined) {
+      const project = projects.find((p) => p.rootPath === at.projectRoot);
+      if (project && isUnder(at.cwd, project.rootPath)) {
+        return { sessionId, projectId: project.projectId, dir: at.cwd, live: false };
+      }
     }
-    if (found === null) throw new SessionNotFound();
-    return { sessionId, projectId: found.projectId, dir: found.dir, live: false };
+    let failed = false;
+    for (const project of projects) {
+      const { projectId, rootPath } = project;
+      const listed = (cwd: string) =>
+        isUnder(cwd, rootPath) &&
+        !isInIgnoredFolder(relativeCwdOf(rootPath, cwd), project.ignoredFolders ?? []);
+      const dirs = [rootPath, ...this.options.folders(projectId).filter(listed)];
+      let found: (HistoryEntry & { cwd: string }) | undefined;
+      try {
+        found = (await this.options.list([...new Set(dirs)])).find(
+          (entry) => entry.sessionId === sessionId && listed(entry.cwd),
+        );
+      } catch {
+        failed = true;
+        continue;
+      }
+      if (found) return { sessionId, projectId, dir: found.cwd, live: false };
+    }
+    throw failed ? unavailable() : notFound();
   }
 
   /**
-   * Every message of the session, mapped; `TranscriptUnavailable` when the SDK throws. Scope
+   * Every message of the session, mapped; `transcript_unavailable` when the SDK throws. Scope
    * `recent` (default) is what the live paths read: the part after the last context compaction
    * (FB-93), whose first message carries `earlier` when a part before it exists. `all` also
    * reads that earlier part (on demand: older pages across a compaction, the outline, search).
@@ -262,23 +302,28 @@ export class ClaudeConversation {
   async readAll(
     located: LocatedSession,
     scope: "recent" | "all" = "recent",
+    hub?: HubRecords,
   ): Promise<MappedMessage[]> {
     return this.timed(located.sessionId, null, () =>
-      scope === "all"
-        ? this.options.reader.read(located.sessionId, located.dir, { scope })
-        : this.options.reader.read(located.sessionId, located.dir),
+      this.options.reader.read(located.sessionId, located.dir, {
+        ...(scope === "all" ? { scope } : {}),
+        ...(hub ? { hub } : {}),
+      }),
     );
   }
 
   /** The newest page (`before` null), the page before a cursor, or the items after one. */
   async page(
     sessionId: string,
-    request: PageRequest & { after?: string },
+    request: PageRequest & ReadContext & { after?: string },
   ): Promise<ConversationPage> {
-    const located = await this.locate(sessionId);
-    if (request.after !== undefined) return this.after(located, request.after, request.limit);
-    const mapped = await this.readAll(located);
-    if (mapped.length === 0 && !located.live) throw new TranscriptUnavailable();
+    const located = await this.locate(sessionId, request.at);
+    const { hub } = request;
+    if (request.after !== undefined) {
+      return this.after(located, request.after, request.limit, hub);
+    }
+    const mapped = await this.readAll(located, "recent", hub);
+    if (mapped.length === 0 && !located.live) throw unavailable();
     const items = flatItems(mapped);
     this.remember(located.sessionId, mapped);
     const earlier = mapped[0]?.earlier === true;
@@ -287,7 +332,7 @@ export class ClaudeConversation {
       // the compaction (FB-93). The recent part never comes through here again.
       const itemId = decodeItemCursor(request.before);
       if (items.findIndex((item) => item.itemId === itemId) <= 0) {
-        const full = flatItems(await this.readAll(located, "all"));
+        const full = flatItems(await this.readAll(located, "all", hub));
         return {
           sessionId,
           agentId: null,
@@ -322,6 +367,7 @@ export class ClaudeConversation {
     located: LocatedSession,
     after: string,
     limit: number,
+    hub?: HubRecords,
   ): Promise<ConversationPage> {
     const { sessionId } = located;
     const known = this.known.get(sessionId);
@@ -330,12 +376,12 @@ export class ClaudeConversation {
     if (known !== undefined && known.itemId === after && known.count > 0) {
       offset = known.count - 1;
       mapped = await this.timed(sessionId, null, () =>
-        this.options.reader.read(sessionId, located.dir, { offset }),
+        this.options.reader.read(sessionId, located.dir, { offset, ...(hub ? { hub } : {}) }),
       );
       if (mapped[0]?.uuid !== known.lastUuid) offset = 0;
     }
-    if (offset === 0) mapped = await this.readAll(located);
-    if (mapped.length === 0 && !located.live && offset === 0) throw new TranscriptUnavailable();
+    if (offset === 0) mapped = await this.readAll(located, "recent", hub);
+    if (mapped.length === 0 && !located.live && offset === 0) throw unavailable();
     let fresh: ConversationItem[] | null = null;
     let head: string | null = null;
     if (offset > 0 && known !== undefined) {
@@ -350,7 +396,7 @@ export class ClaudeConversation {
         fresh = items.slice(index + 1);
       } else if (mapped[0]?.earlier === true) {
         // The anchor may sit before a compaction that happened under an open page (FB-93).
-        const full = flatItems(await this.readAll(located, "all"));
+        const full = flatItems(await this.readAll(located, "all", hub));
         index = full.findIndex((item) => item.itemId === after);
         if (index >= 0) fresh = full.slice(index + 1);
       }
@@ -359,7 +405,7 @@ export class ClaudeConversation {
     const cap = Math.min(limit, CONVERSATION_PAGE_LIMIT.max);
     if (fresh === null || fresh.length > cap) {
       // The anchor is gone, or more arrived than one page carries: the reader starts over.
-      const items = flatItems(offset === 0 ? mapped : await this.readAll(located));
+      const items = flatItems(offset === 0 ? mapped : await this.readAll(located, "recent", hub));
       // The reader starts over: the items are not sent (the client reloads its page).
       return {
         sessionId,
@@ -413,10 +459,14 @@ export class ClaudeConversation {
   }
 
   /** The outline (or the matches of `query`) over the whole transcript; nothing is kept. */
-  async outline(sessionId: string, query: string | null): Promise<ConversationOutline> {
-    const located = await this.locate(sessionId);
-    const mapped = await this.readAll(located, "all");
-    if (mapped.length === 0 && !located.live) throw new TranscriptUnavailable();
+  async outline(
+    sessionId: string,
+    query: string | null,
+    context: ReadContext = {},
+  ): Promise<ConversationOutline> {
+    const located = await this.locate(sessionId, context.at);
+    const mapped = await this.readAll(located, "all", context.hub);
+    if (mapped.length === 0 && !located.live) throw unavailable();
     return outlineItems(flatItems(mapped), sessionId, query);
   }
 
@@ -424,19 +474,19 @@ export class ClaudeConversation {
   async subagentPage(
     sessionId: string,
     agentId: string,
-    request: PageRequest,
+    request: PageRequest & ReadContext,
   ): Promise<ConversationPage> {
-    const located = await this.locate(sessionId);
-    if (!isPlainId(agentId)) throw new SubagentNotFound();
+    const located = await this.locate(sessionId, request.at);
+    if (!isPlainId(agentId)) throw noSubagent();
     const { reader } = this.options;
     let agents: string[];
     try {
       agents = await reader.listSubagents(sessionId, located.dir);
     } catch (error) {
       this.logFailure(sessionId, agentId, error);
-      throw new TranscriptUnavailable();
+      throw unavailable();
     }
-    if (!agents.includes(agentId)) throw new SubagentNotFound();
+    if (!agents.includes(agentId)) throw noSubagent();
     const mapped = await this.timed(sessionId, agentId, () =>
       reader.readSubagent(sessionId, agentId, located.dir),
     );
@@ -460,7 +510,7 @@ export class ClaudeConversation {
       mapped = await read();
     } catch (error) {
       this.logFailure(sessionId, agentId, error);
-      throw new TranscriptUnavailable();
+      throw unavailable();
     }
     this.options.log?.debug("conversation_read", {
       sessionId,

@@ -52,7 +52,9 @@ describe("owner routing (FB-83, AD-119)", () => {
       "core/src/domain/projects.ts": 21,
       // `HistoryProject.rootPath` with its `owner`: a machine's goes to that machine's plugin and
       // is compared as strings (`foreign-paths.ts`), never read by the default provider.
-      "core/src/domain/history.ts": 16,
+      "core/src/domain/history.ts": 13,
+      // `at` of a read: never for a session of a machine's project (FB-94).
+      "core/src/domain/conversation.ts": 1,
       "core/src/domain/owners.ts": 1,
       // `Root.rootPath` of this computer only (`roots()` in main.ts leaves machines' out).
       "core/src/domain/membership.ts": 5,
@@ -62,6 +64,8 @@ describe("owner routing (FB-83, AD-119)", () => {
       "core/src/store/sessions.ts": 5,
       // Claude's ports, filled from `localRoot` or `roots()`, which leaves machines' out.
       "provider-claude/src/wiring.ts": 4,
+      // Its own search and the `at` check, over `roots()`, which leaves machines' out (FB-94).
+      "provider-claude/src/conversation.ts": 7,
     });
   });
 
@@ -88,9 +92,9 @@ describe("owner routing (FB-83, AD-119)", () => {
       "core/src/api/steer-control.ts": 1,
       "core/src/domain/artifacts.ts": 1,
       "core/src/domain/conversation.ts": 2,
-      "core/src/domain/history.ts": 4,
+      "core/src/domain/history.ts": 7,
       // Which provider a session is, and what only the bridged one does.
-      "core/src/main.ts": 15,
+      "core/src/main.ts": 14,
       "core/src/providers/first-party.ts": 3,
       // Project lists: main and the route pass a machine as the provider for its projects.
       "core/src/providers/gateway-reads.ts": 2,

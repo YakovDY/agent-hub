@@ -26,7 +26,8 @@ export function pluginGateway(options: {
   const side = {
     conversation: options.conversation,
     transcriptReader: { listSessions: async () => [] },
-    isLive: () => false,
+    heldTitle: () => null,
+    onHistory: () => {},
     commands: {
       get: async () => null,
       getByCwd: async () => ({ source: "none", fetchedAt: null, commands: [] }),

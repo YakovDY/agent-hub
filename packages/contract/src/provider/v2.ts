@@ -94,7 +94,7 @@ export const OP_TIMEOUT_MS = Object.freeze({
   "subagent.falseAlarm": 10_000,
   "conversation.page": 10_000,
   "conversation.outline": 10_000,
-  "history.list": 10_000,
+  "history.list": 60_000,
   "commands.list": 25_000,
   "models.list": 25_000,
   "launch.describe": 3_000,
@@ -272,8 +272,41 @@ export const HistoryEntry = z.object({
   lastActivityAt: Time,
   createdAt: Time.nullable(),
   gitBranch: z.string().nullable(),
+  /**
+   * FB-94: a name somebody gave the session. It wins over the title the hub holds; `title` is
+   * then only what the hub shows when it has none of its own. Absent: `title` alone.
+   */
+  customTitle: z.string().nullable().optional(),
 });
 export type HistoryEntry = z.infer<typeof HistoryEntry>;
+
+/**
+ * FB-94: what only the hub knows about one session, for reading its conversation: which user
+ * messages the hub sent (hex SHA-256 of the whole text, or the message's id), where questions
+ * were answered (by tool use id) and the uploaded files. Hashes and ids only, never message text.
+ */
+export const HubRecords = z.object({
+  messages: z.object({ hashes: z.array(z.string()), ids: z.array(z.string()) }),
+  answers: z.record(z.string(), z.enum(["hub", "elsewhere"])),
+  uploads: z.record(
+    z.string(),
+    z.object({
+      kind: UploadKind,
+      bytes: z.number().int().min(0),
+      expiresAt: Time,
+      /** Deleted, or the file is not there any more. */
+      gone: z.boolean(),
+    }),
+  ),
+});
+export type HubRecords = z.infer<typeof HubRecords>;
+
+/**
+ * FB-94: where the hub found a session: the root of its project and the folder it ran in. For a
+ * session the plugin does not hold.
+ */
+export const SessionPlace = z.object({ projectRoot: absolutePath(), cwd: absolutePath() });
+export type SessionPlace = z.infer<typeof SessionPlace>;
 
 export const DiagnoseCheck = z.object({
   id: z.string(),
@@ -427,6 +460,8 @@ export const OpSchemas = {
       takeOver: z.boolean().optional(),
       deviceId: z.string().nullable().optional(),
       commandId: ApiCommandId,
+      /** FB-94: where the hub found the session, when it did. */
+      at: SessionPlace.optional(),
     }),
     value: z.object({ sessionId: OwnSessionId }),
   },
@@ -480,11 +515,27 @@ export const OpSchemas = {
       before: z.string().optional(),
       after: z.string().optional(),
       limit: z.number().int().min(1).max(500),
+      /** FB-94: where the hub found the session. */
+      at: SessionPlace.optional(),
+      /** FB-94: the hub's own records of the session. */
+      hub: HubRecords.optional(),
     }),
-    value: ConversationPage,
+    value: ConversationPage.extend({
+      /**
+       * FB-94: a title the plugin holds in memory and never reported with the session; the hub
+       * shows it when the session has no title of its own.
+       */
+      heldTitle: z.string().nullable().optional(),
+    }),
   },
   "conversation.outline": {
-    args: z.object({ sessionId: OwnSessionId, q: z.string().optional() }),
+    args: z.object({
+      sessionId: OwnSessionId,
+      q: z.string().optional(),
+      /** FB-94: as for `conversation.page`. */
+      at: SessionPlace.optional(),
+      hub: HubRecords.optional(),
+    }),
     value: ConversationOutline,
   },
   "history.list": {
@@ -492,6 +543,11 @@ export const OpSchemas = {
       projectRoot: absolutePath(),
       cursor: z.string().optional(),
       limit: z.number().int().min(1).max(200),
+      /**
+       * FB-94: folders under the root, besides the root, where the hub knows sessions of this
+       * provider ran (ignored folders are left out). An agent that lists by folder reads them too.
+       */
+      folders: z.array(absolutePath()).optional(),
     }),
     value: z.object({ items: z.array(HistoryEntry), nextCursor: z.string().nullable() }),
   },

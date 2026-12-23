@@ -307,12 +307,18 @@ export class AnswerLedger {
     return new Set(rows.map((row) => row.sdk_uuid));
   }
 
-  /** SHA-256 hex of the session's hub-sent texts (conversation origin fallback). */
+  /**
+   * SHA-256 hex of the session's hub-sent texts (conversation origin fallback), those of sends
+   * still under way included: a transcript can hold a message before its send is recorded.
+   */
   hubHashes(sessionId: string): Set<string> {
     const rows = this.db
       .prepare("SELECT prompt_sha256 FROM hub_messages WHERE session_id = ?")
       .all(sessionId) as Array<{ prompt_sha256: string }>;
-    return new Set(rows.map((row) => row.prompt_sha256));
+    return new Set([
+      ...rows.map((row) => row.prompt_sha256),
+      ...(this.pending.get(sessionId) ?? []).map((entry) => entry.sha),
+    ]);
   }
 
   private metric(

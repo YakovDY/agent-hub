@@ -2146,3 +2146,10 @@ Windows' `tar.exe` (libarchive) failed on the one non-ASCII name in the win32 zi
 
 - The host protocol moved unchanged from `@agent-hub/contract/host` to `@agent-hub/session-host/protocol`. The package keeps its name and folder; hosts started by an older release stay linkable.
 - Finding and stopping hosts at `uninstall` moved from the CLI into the setup module (`runningAgents`, `stopAgents`). When the setup of a default plugin cannot be loaded, `uninstall` says the running agents are unknown and keeps the state dir and the bundle, also when the install manifest does not name that plugin.
+
+## 2026-12-23: FB-94 A4, history and conversation go through the protocol
+
+- `ProjectHistory` has no in-process reader: every provider, Claude too, is asked with `history.list`. The first history provider of this computer in `providers` order is waited for in full (no early stop, no 20 s bound) and its failure is `history_unavailable`. The bounds are 50 pages and 10 000 entries; the op's timeout is 60 s.
+- What the plugin took from the core's database goes with the reads: `hub` (hashes and ids of the hub's messages, sends under way included; where questions were answered; upload rows) and `at` (where the hub found the session). All additions are optional, no migration.
+- The hub also sends `folders` with `history.list` (the plan did not want it): the plugin's session store drops sessions older than `historyDays`, so it cannot name every folder its sessions ran in. `history.list` entries take `customTitle`, `conversation.page` answers `heldTitle`; both keep the titles as they were.
+- One change in behaviour: while the Claude plugin is switched off, the history answers `history_unavailable` instead of Claude Code's list.

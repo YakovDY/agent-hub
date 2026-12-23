@@ -12,12 +12,10 @@ import { type AdminCensus, DEFAULT_HEALTH, ErrorCodes, type Health } from "@agen
 import type { LauncherPort, PluginChannel, SenderPort, SendOutcome } from "../api/steer-ports.ts";
 import type { Config } from "../config.ts";
 import type { AttentionRequests } from "../domain/attention/requests.ts";
-import type { ProjectHistory } from "../domain/history.ts";
 import type { Root } from "../domain/membership.ts";
 import type { Metrics } from "../domain/metrics/index.ts";
 import type { Roster, Change as StoreChange } from "../domain/roster.ts";
 import type { SessionSettings } from "../domain/session-settings.ts";
-import type { TranscriptReader } from "../domain/transcript.ts";
 import type { UploadService } from "../domain/uploads.ts";
 import type { WatchdogApi } from "../domain/watchdog/watchdog.ts";
 import type { EventBus } from "../events/bus.ts";
@@ -46,8 +44,6 @@ export interface ClaudeCoreDeps {
   uploads: UploadService;
   attentionRequests: AttentionRequests;
   sessionSettings: SessionSettings;
-  /** Late-bound: the project history is built after the reconcile (`locate` for the reads). */
-  history: () => ProjectHistory | null;
   /**
    * FB-49 P6b: the watchdog's status ask, sent by the core through the gateway as
    * `session.message` with origin `watchdog`. Late-bound: the gateway is built after the plugin.
@@ -76,18 +72,9 @@ export interface ClaudeWiring {
     sender: SenderPort;
     expectInterrupt(sessionId: string): void;
   };
-  readonly transcriptReader: TranscriptReader;
   /** `Health` as the Claude sessions rules see it (`agentsPoll`, `swttch`, `lastHookAt`, …). */
   health(): Health;
   setRemoteHealth(remote: Health["remote"]): void;
-  /** The history read succeeded or failed (drives `health.history`). */
-  historyHealth(ok: boolean): void;
-  /** The in-memory title of a session (a title the SDK read), for the project history. */
-  memoryTitle(sessionId: string): string | null;
-  /** Wires the continue guard once the conversation service exists. */
-  setContinueLocate(
-    locate: (sessionId: string) => Promise<{ projectId: string; dir: string }>,
-  ): void;
   /** The doctor's census read (`GET /admin/v1/census`). */
   census(): Promise<AdminCensus>;
   /**
@@ -143,14 +130,10 @@ export function absentClaudeWiring(): ClaudeWiring {
       },
       expectInterrupt: () => {},
     },
-    transcriptReader: { listSessions: async () => [] },
     health: () => DEFAULT_HEALTH,
     setRemoteHealth: () => {},
-    historyHealth: () => {},
-    memoryTitle: () => null,
     sessionsCommitted: () => {},
     modelName: (_sessionId, modelId) => modelId,
-    setContinueLocate: () => {},
     census: async () => {
       throw new Error(NOT_CONNECTED);
     },

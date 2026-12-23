@@ -62,6 +62,14 @@ export function getUpload(db: Db, id: string): UploadRow | null {
   return raw ? fromRaw(raw) : null;
 }
 
+/** Every row of a session, deleted ones included (FB-94: the chips of its conversation). */
+export function listSessionUploads(db: Db, sessionId: string): UploadRow[] {
+  const rows = db
+    .prepare("SELECT * FROM uploads WHERE session_id = ?")
+    .all(sessionId) as unknown as RawUploadRow[];
+  return rows.map(fromRaw);
+}
+
 /** Rows whose file the hub still keeps (not deleted), oldest first. */
 export function liveUploads(db: Db): UploadRow[] {
   const rows = db

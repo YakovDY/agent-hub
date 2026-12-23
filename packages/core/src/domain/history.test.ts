@@ -1,6 +1,7 @@
 import { SessionHistoryItem } from "@agent-hub/contract";
 import { type HistoryEntry, toHistoryEntry } from "@agent-hub/provider-claude/transcript/index";
 import { beforeEach, describe, expect, it } from "vitest";
+import { claudeHistory } from "../../test/support/history-sources.ts";
 import { FakeTranscriptReader, loadListSessionsFixture } from "../../test/support/transcript.ts";
 import { createLogger } from "../log.ts";
 import type { SessionRecord } from "../store/sessions.ts";
@@ -112,13 +113,14 @@ function setup(): Harness {
   const clock = { now: NOW };
   const history = new ProjectHistory({
     defaultProvider: "claude",
-    reader,
+    plugins: claudeHistory(reader, {
+      onHistory: (ok) => health.push(ok),
+      heldTitle: (sessionId) => memory.get(sessionId) ?? null,
+    }),
     project: (projectId) => (projectId === "prj_A" ? { projectId, rootPath: ROOT } : null),
     knownCwds: () => cwds,
     session: (sessionId) => records.get(sessionId),
-    memoryTitle: (sessionId) => memory.get(sessionId) ?? null,
     historyMs: 90 * DAY,
-    onHealth: (ok) => health.push(ok),
     log: createLogger({ dir: null, mirrorToStderr: true, stderr: (l) => logLines.push(l) }),
     clock: () => clock.now,
   });

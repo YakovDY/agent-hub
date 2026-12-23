@@ -19,6 +19,7 @@ export {
   type HistoryEntry,
   historyTitle,
   type ListSessionsFn,
+  listSessionsIn,
   sessionKeys,
   type TranscriptReader,
   toHistoryEntry,

@@ -1,13 +1,14 @@
 import type { OpArgs, OpValue } from "@agent-hub/contract/provider/v2";
 import { beforeEach, describe, expect, it } from "vitest";
+import { claudeHistory } from "../../test/support/history-sources.ts";
 import { FakeTranscriptReader } from "../../test/support/transcript.ts";
 import { ApiError } from "../api/errors.ts";
 import { createLogger } from "../log.ts";
 import {
+  HISTORY_MAX_ITEMS,
+  HISTORY_MAX_PAGES,
   type HistoryPlugins,
   HistoryUnavailable,
-  PLUGIN_MAX_ITEMS,
-  PLUGIN_MAX_PAGES,
   ProjectHistory,
 } from "./history.ts";
 
@@ -65,30 +66,32 @@ function setup(options: { readMs?: number; waitMs?: number; unprefixed?: string[
   const logs: string[] = [];
   const clock = { now: NOW };
   const unprefixed = new Set(options.unprefixed ?? []);
+  const claude = claudeHistory(reader);
   const plugins: HistoryPlugins = {
-    providers: () => [...connected],
+    first: () => "claude",
+    providers: () => ["claude", ...connected],
     list: (provider, args) => {
+      if (provider === "claude") return claude.list(provider, args);
       calls.push({ provider, cursor: args.cursor });
       const answer = pages.get(provider);
       if (!answer) return Promise.resolve({ items: [], nextCursor: null });
       return answer(args);
     },
-    coreId: (provider, own) => (unprefixed.has(provider) ? own : `${provider}:${own}`),
+    coreId: (provider, own) =>
+      provider === "claude" || unprefixed.has(provider) ? own : `${provider}:${own}`,
     ownId: (provider, id) =>
-      unprefixed.has(provider)
+      provider === "claude" || unprefixed.has(provider)
         ? id
         : id.startsWith(`${provider}:`)
           ? id.slice(provider.length + 1)
           : null,
   };
   const history = new ProjectHistory({
-    reader,
     project: (projectId) =>
       projectId === "prj_A" ? { projectId, rootPath: ROOT, ignoredFolders: ["ignored"] } : null,
     knownCwds: () => [],
     session: () => undefined,
     historyMs: 90 * DAY,
-    onHealth: () => {},
     log: createLogger({ dir: null, mirrorToStderr: true, stderr: (l) => logs.push(l) }),
     clock: () => clock.now,
     defaultProvider: "claude",
@@ -170,7 +173,7 @@ describe("history of other providers (FB-49 P14)", () => {
       n += 1;
       return { items: [row(`s${n}`, n * 1000)], nextCursor: `c${n}` };
     });
-    expect((await r.ids()).length).toBe(PLUGIN_MAX_PAGES);
+    expect((await r.ids()).length).toBe(HISTORY_MAX_PAGES);
     r = setup();
     r.pages.set("ref", async () => ({ items: [row("same", 1000)], nextCursor: "again" }));
     expect(await r.ids()).toEqual(["ref:same"]);
@@ -187,7 +190,7 @@ describe("history of other providers (FB-49 P14)", () => {
       return { items, nextCursor: `c${n}` };
     });
     await r.ids();
-    expect(r.calls.length).toBe(PLUGIN_MAX_ITEMS / 200);
+    expect(r.calls.length).toBe(HISTORY_MAX_ITEMS / 200);
   });
 
   it("stops early once a newest-first page reaches back past historyDays", async () => {

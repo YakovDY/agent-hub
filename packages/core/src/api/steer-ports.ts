@@ -11,6 +11,7 @@ import type {
   ProjectModels,
   SessionCommands,
 } from "@agent-hub/contract";
+import type { SessionPlace } from "@agent-hub/contract/provider/v2";
 import type { AckFrame, HostCommandFrame } from "@agent-hub/session-host/protocol";
 import type { PendingAnswer } from "../domain/metrics/answers.ts";
 
@@ -51,6 +52,8 @@ export interface ContinueInput {
   /** FB-62: upload ids of the first message. */
   attachments?: readonly string[] | undefined;
   permissionMode?: PermissionMode | undefined;
+  /** FB-94: where the hub found the session, for one the provider no longer holds. */
+  at?: SessionPlace | undefined;
   /** FB-7 part 2: release an idle plugin-held session first (no-op for any other session). */
   takeOver?: boolean | undefined;
   /** FB-72: the model of the continued run (default: the one the transcript recorded). */

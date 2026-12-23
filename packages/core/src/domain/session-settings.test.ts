@@ -9,12 +9,12 @@ import { join } from "node:path";
 import type { ConversationItem } from "@agent-hub/contract";
 import { ClaudeConversation } from "@agent-hub/provider-claude/conversation";
 import { mapMessages } from "@agent-hub/provider-claude/transcript/conversation";
+import { flatItems } from "@agent-hub/provider-claude/transcript/types";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { pluginGateway } from "../../test/support/plugin-gateway.ts";
 import { type Db, openStore } from "../store/db.ts";
 import { ConversationService } from "./conversation.ts";
 import { mergeSettingItems, SessionSettings } from "./session-settings.ts";
-import { flatItems } from "./transcript.ts";
 
 const S = "0b5f6c2e-1111-4111-8111-111111111111";
 const T0 = Date.parse("2026-12-15T10:00:00.000Z");
@@ -201,7 +201,8 @@ describe("session settings (FB-72)", () => {
       session: record,
       project: () => ({ projectId: "prj", rootPath: "/p" }),
       projects: () => [],
-      history: () => null,
+      list: async () => [],
+      folders: () => [],
     });
     const conversation = new ConversationService({
       defaultProvider: () => "claude",

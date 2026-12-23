@@ -27,7 +27,10 @@ import { applyAndCommit, type RosterSink } from "@agent-hub/provider-claude/sink
 import { memoryStorage } from "@agent-hub/provider-claude/storage";
 import type { FetchFn } from "@agent-hub/provider-claude/swttch/capabilities";
 import { type RegistryFs, SwttchRegistry } from "@agent-hub/provider-claude/swttch/registry";
-import { createSdkConversationReader } from "@agent-hub/provider-claude/transcript/index";
+import {
+  createSdkConversationReader,
+  listSessionsIn,
+} from "@agent-hub/provider-claude/transcript/index";
 import {
   createSubagentFiles,
   type SubagentFiles,
@@ -53,6 +56,7 @@ import type { Clock } from "../../src/domain/clock.ts";
 import { ConversationService } from "../../src/domain/conversation.ts";
 import { ConversationHub, type ConversationHubOptions } from "../../src/domain/conversation-hub.ts";
 import { ProjectHistory } from "../../src/domain/history.ts";
+import { hubRecords } from "../../src/domain/hub-records.ts";
 import { Metrics } from "../../src/domain/metrics/index.ts";
 import { commitChanges } from "../../src/domain/roster-sink.ts";
 import { SessionSettings } from "../../src/domain/session-settings.ts";
@@ -73,6 +77,7 @@ import { projectSessionCwds } from "../../src/store/sessions.ts";
 import { claudeRoster, type ClaudeRoster as Roster } from "./claude-roster.ts";
 import { checkAnswer, checkEvent } from "./contract.ts";
 import { type Http, injectHttp } from "./device-client.ts";
+import { claudeHistory } from "./history-sources.ts";
 import { pluginGateway } from "./plugin-gateway.ts";
 import { FakeSend, FakeTimers } from "./push.ts";
 import { FakeConversationSdk, FakeTranscriptReader } from "./transcript.ts";
@@ -379,7 +384,11 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
   const reader = new FakeTranscriptReader();
   const history = new ProjectHistory({
     defaultProvider: "claude",
-    reader,
+    plugins: claudeHistory(reader, {
+      onHistory: (ok) =>
+        applyAndCommit(sink, { kind: "historyHealth", ok, at: { wall: now(), mono: now() } }),
+      heldTitle: (sessionId) => roster.heldTitle(sessionId),
+    }),
     project: (projectId) => {
       const row = getProject(db, projectId);
       return row ? { projectId: row.id, rootPath: ownerPath(row) } : null;
@@ -387,18 +396,11 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     knownCwds: (projectId) => projectSessionCwds(db, projectId, "claude"),
     session: (sessionId) => roster.store.entry(sessionId)?.record,
     historyMs: options.historyMs ?? 90 * 24 * 3_600_000,
-    onHealth: (ok) =>
-      applyAndCommit(sink, { kind: "historyHealth", ok, at: { wall: now(), mono: now() } }),
     log: capture,
     clock: now,
   });
   const conversationSdk = new FakeConversationSdk();
-  const conversationReader = createSdkConversationReader(conversationSdk, {
-    hubOrigin: (sessionId) => ({
-      uuids: metrics.answers.hubUuids(sessionId),
-      hashes: metrics.answers.hubHashes(sessionId),
-    }),
-  });
+  const conversationReader = createSdkConversationReader(conversationSdk);
   const registered = () =>
     listProjects(db).map((row) => ({ projectId: row.id, rootPath: ownerPath(row) }));
   const project = (projectId: string) => {
@@ -412,7 +414,8 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     session,
     project,
     projects: registered,
-    history: () => history,
+    list: (dirs) => listSessionsIn(reader, dirs),
+    folders: (projectId) => roster.foldersOf(projectId),
     log: capture,
   });
   const conversation = new ConversationService({
@@ -425,6 +428,8 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     project,
     projects: registered,
     history,
+    // Late-bound: the upload store is built below.
+    hubRecords: (sessionId) => hubRecords({ db, answers: metrics.answers, uploads }, sessionId),
     log: capture,
   });
   const conversationHub = new ConversationHub({
@@ -549,7 +554,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
   // As the core: the continue guard reads the conversation locator and the (fake) transcript
   // list; tests feed registry signals with `apply` (no rescan unless a test sets one).
   launcher.setContinueSources({
-    locate: (sessionId) => conversation.locate(sessionId),
+    locate: (sessionId, at) => claudeConversation.locate(sessionId, at),
     listSessions: (dir) => reader.listSessions(dir),
   });
   const registry = options.swttch

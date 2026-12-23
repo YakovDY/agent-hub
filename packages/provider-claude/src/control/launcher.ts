@@ -19,6 +19,7 @@ import { accessSync, constants, lstatSync } from "node:fs";
 import { delimiter, isAbsolute, join, posix, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type EffortLevel, ErrorCodes, type PermissionMode } from "@agent-hub/contract";
+import { ProviderError, type SessionPlace } from "@agent-hub/contract/provider/v2";
 import {
   type ContinueInput,
   type LaunchAnswer,
@@ -31,7 +32,6 @@ import {
   type PreparedAttachments,
   uploadRefusal,
 } from "@agent-hub/core/internal/domain/attachments";
-import { SessionNotFound } from "@agent-hub/core/internal/domain/conversation";
 import { isUnder } from "@agent-hub/core/internal/domain/membership";
 import type { AnswerLedger, PendingAnswer } from "@agent-hub/core/internal/domain/metrics/answers";
 import { UploadError, type UploadService } from "@agent-hub/core/internal/domain/uploads";
@@ -220,10 +220,10 @@ export {
 export interface ContinueSources {
   /**
    * The session's project and SDK `dir` (its recorded cwd): a roster session of a registered
-   * project, else the project history. Throws `SessionNotFound` when no registered project
-   * knows it, anything else when the history cannot be read.
+   * project, else `at` (FB-94: where the hub found it), else the plugin's own list. Fails with
+   * `session_not_found` when no registered project knows it, anything else when it cannot be read.
    */
-  locate(sessionId: string): Promise<{ projectId: string; dir: string }>;
+  locate(sessionId: string, at?: SessionPlace): Promise<{ projectId: string; dir: string }>;
   /** Claude Code's session list of exactly `dir`, uncached (the transcript check). */
   listSessions(dir: string): Promise<ReadonlyArray<{ sessionId: string }>>;
   /** A best-effort Swttch registry rescan (its signal updates the roster). */
@@ -483,9 +483,11 @@ export class Launcher {
 
     let located: { projectId: string; dir: string };
     try {
-      located = await sources.locate(sessionId);
+      located = await sources.locate(sessionId, input.at);
     } catch (error) {
-      return error instanceof SessionNotFound ? notFound : unavailable;
+      return error instanceof ProviderError && error.code === "session_not_found"
+        ? notFound
+        : unavailable;
     }
     const project = getProject(db, located.projectId);
     // The recorded cwd must still lie under its registered root (AD-42).

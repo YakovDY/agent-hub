@@ -145,6 +145,11 @@ export function gatewayControl(options: {
    * (`SessionNotFound` → 404, `TranscriptUnavailable` → 503). Absent: no check.
    */
   locate?: (sessionId: string) => Promise<unknown>;
+  /**
+   * FB-94: where the hub finds the session of a continue (`at`), for a provider of this computer
+   * that no longer holds it. Absent or nothing found: the provider looks itself.
+   */
+  placeOf?: (sessionId: string) => Promise<{ at?: OpArgs<"session.continue">["at"] }>;
   /** FB-95: the folder-trust records; absent: no question is ever asked. */
   trust?: FolderTrustRecords;
 }): ControlPort {
@@ -398,8 +403,10 @@ export function gatewayControl(options: {
           return refusedOf(new ApiError(404, ErrorCodes.sessionNotFound, "Unknown session."));
         }
         const local = machine === null ? input.attachments : undefined;
+        const place = machine === null ? await options.placeOf?.(input.sessionId) : undefined;
         const send = (files: OpArgs<"session.message">["attachments"]) =>
           gateway.call(target, "session.continue", {
+            ...place,
             sessionId: input.sessionId,
             text: input.text,
             attachments: files,

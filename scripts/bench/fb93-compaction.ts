@@ -93,7 +93,8 @@ async function run(configDir: string, op: string, srcArg: string | undefined): P
     session: () => ({ provider: "claude", projectId: "prj", cwd: DIR, live: true }),
     project: () => ({ projectId: "prj", rootPath: DIR }),
     projects: () => [{ projectId: "prj", rootPath: DIR }],
-    history: () => ({ locate: async () => null }),
+    list: async () => [],
+    folders: () => [],
   });
   // warm the SDK import outside the measurement
   await reader.read("00000000-0000-4000-8000-0000000000aa", DIR).catch(() => []);
