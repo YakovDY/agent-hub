@@ -100,7 +100,7 @@ describe("reference plugin", { timeout: 30_000 }, () => {
         coreVersion: "9.9.9",
         locale: "en",
         projects: [{ projectId: "prj_A", root: ROOT, ignoredFolders: [], active: true }],
-        options: { agentSocket: socketPath },
+        options: { agentSocket: socketPath, filesInText: true },
         storage: { boots: 2 },
         dataDir: dir,
       },

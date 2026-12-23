@@ -180,6 +180,10 @@ const manifest: Manifest = {
     type: "object",
     properties: {
       agentSocket: { type: "string", description: "Socket of a running agent; default: start one" },
+      filesInText: {
+        type: "boolean",
+        description: "The agent reads a file that is no image only where the text names it",
+      },
     },
   },
   // How the hub drives this agent (optional; leave the key out and nothing changes).
@@ -801,8 +805,8 @@ async function linesOf(sessionId: string): Promise<{ lines: AgentLine[]; live: b
  * `cli`; once known as the hub's own, say it again (an upsert is idempotent).
  */
 /**
- * This agent reads images from `attachments`, but any other file only where the text names it. A
- * plugin that adds to the text says so BEFORE it hands the text over (`message.composed`, the
+ * With `filesInText` this agent reads images from `attachments`, but any other file only where the
+ * text names it (else every file goes beside the text). A plugin that adds to the text says so BEFORE it hands the text over (`message.composed`, the
  * hash of the whole text), so the hub knows the turn and the message as its own.
  */
 function composed(
@@ -812,7 +816,7 @@ function composed(
   attachments: OpArgs<"session.message">["attachments"],
 ): string {
   const files = attachments.filter((a) => a.kind !== "image");
-  if (files.length === 0) return text;
+  if (options.filesInText !== true || files.length === 0) return text;
   const whole = `${text}${FILES_BLOCK}${files.map((a) => a.path).join("\n")}`;
   if (sessionId !== undefined && hubMessageId !== undefined) {
     emit("message.composed", { sessionId, hubMessageId, promptHash: hashOf(whole) });

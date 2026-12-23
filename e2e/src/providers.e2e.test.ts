@@ -1445,7 +1445,8 @@ describe.skipIf(!ENABLED)(
         });
         expect(launched.status, JSON.stringify(launched.body)).toBe(200);
         const sessionId = String(launched.body.result?.sessionId ?? launched.body.sessionId);
-        expect(sessionId).toMatch(/^reference:ag-/);
+        // `proposedIds`: the hub named the session, and the agent took the name (FB-94 B1).
+        expect(sessionId).toMatch(/^reference:[0-9a-f-]{36}$/);
         const session = await until("launched session", () => r.session(sessionId));
         expect(session).toMatchObject({ provider: "reference", model: { value: "smart" } });
         expect(
