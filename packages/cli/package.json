@@ -2,6 +2,7 @@
   "name": "@agent-hub/cli",
   "version": "0.1.0",
   "private": true,
+  "license": "Apache-2.0",
   "description": "agent-hub command line: install, uninstall, pair, status and doctor.",
   "type": "module",
   "exports": {

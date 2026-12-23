@@ -37,6 +37,8 @@ export interface BatchMemory {
   /** The reads; the core composes them with its settings records. */
   model: BatchUpsert["model"];
   effort: BatchUpsert["effort"];
+  /** FB-110: the permission mode; null: not known. */
+  permissionMode: BatchUpsert["permissionMode"];
 }
 
 /** One touched session as the emitter takes it. */
@@ -89,6 +91,7 @@ const PLAIN = [
   "holder",
   "endReason",
   "startedAt",
+  "createdAt",
   "alert",
   "alertAt",
   "lastHookAt",
@@ -105,6 +108,7 @@ const MEMORY_KEYS = [
   "display",
   "model",
   "effort",
+  "permissionMode",
 ] as const;
 
 /** The CLI's own strings and PIDs are unchecked; the contract caps them, so the batch does too. */
@@ -137,6 +141,7 @@ export function persistedOf(record: SessionRecord): Persisted {
     holder: record.holder,
     endReason: record.endReason,
     startedAt: reportedTime(record.startedAt),
+    ...(record.createdAt == null ? {} : { createdAt: reportedTime(record.createdAt) }),
     alert: capped(record.alert, 64),
     alertAt: orNull(record.alertAt),
     lastHookAt: orNull(record.lastHookAt),
@@ -277,6 +282,8 @@ export class BatchEmitter {
       if (input.hubOwned === true) item.hubOwned = true;
     }
     for (const key of PLAIN) {
+      // A key without a value is one not reported (FB-113: an unknown `createdAt`).
+      if (persisted[key] === undefined) continue;
       if (first || !same(before.persisted[key], persisted[key])) {
         item[key] = persisted[key];
         changed = true;

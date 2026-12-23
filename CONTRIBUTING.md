@@ -2,7 +2,7 @@
 
 Thank you for looking. Questions, bugs and ideas go to the GitHub issues of this repository. Security problems go [elsewhere](SECURITY.md).
 
-**No licence is chosen yet.** Before you put many hours into a change, please ask in an issue how your contribution would be licensed.
+The project is under the [Apache License 2.0](LICENSE). What you send is licensed the same way (section 5 of the licence); there is nothing to sign.
 
 ## Good first things
 

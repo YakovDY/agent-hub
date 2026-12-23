@@ -372,7 +372,7 @@ export const ROUTES = {
     }),
     result: ConversationPage,
     errors: {
-      404: ["session_not_found"],
+      404: ["session_not_found", "transcript_missing"],
       ...PROVIDER_ERRORS,
       503: ["transcript_unavailable"],
     },
@@ -391,7 +391,7 @@ export const ROUTES = {
     }),
     result: ConversationOutline,
     errors: {
-      404: ["session_not_found"],
+      404: ["session_not_found", "transcript_missing"],
       ...PROVIDER_ERRORS,
       503: ["transcript_unavailable"],
     },
@@ -870,6 +870,22 @@ export const COMMANDS = {
       502: ["channel_failed", "machine_unreachable"],
     },
   },
+  [N.sessionsSetPermissionMode]: {
+    summary:
+      "Switches the permission mode of a session without a turn. Offer it when `session.steer.permissionMode` is true.",
+    topic: "agents",
+    access: "core",
+    body: C.SessionsSetPermissionMode,
+    accepted: C.SessionsSetPermissionModeAccepted,
+    example: { sessionId: EXAMPLE.sessionId, mode: "plan" },
+    errors: {
+      400: ["bad_request"],
+      404: ["session_not_found"],
+      409: ["session_not_live", "channel_busy"],
+      422: ["unsupported"],
+      502: ["channel_failed", "machine_unreachable"],
+    },
+  },
   [N.sessionsMarkSeen]: {
     summary:
       "Tells the hub the user has seen the session's latest answer. Call it while the conversation is on screen, or the session stays marked as new.",
@@ -1224,6 +1240,16 @@ export const COMMANDS = {
       409: ["update_changed", "update_settings_consent", "update_busy"],
       422: ["unsupported"],
     },
+  },
+  [N.updatesConfigure]: {
+    summary:
+      "Turns on or off installing a downloaded version by itself while nobody uses the hub. Ask the user first.",
+    topic: "updates",
+    access: "person",
+    body: C.UpdatesConfigure,
+    accepted: C.UpdatesConfigureAccepted,
+    example: { autoInstall: true },
+    errors: { 422: ["unsupported"] },
   },
   [N.updatesRollback]: {
     summary: "Goes back to the previous version of the hub. Ask the user first.",

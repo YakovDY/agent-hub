@@ -10,6 +10,7 @@ import {
 } from "react";
 import { t } from "../i18n/uk.ts";
 import {
+  anchorNode,
   classifyChange,
   type ItemsSignature,
   isNearEnd,
@@ -118,7 +119,7 @@ export const ConversationScroll = forwardRef<
         const group = target.closest("details");
         if (group && !group.open) group.open = true;
         el.scrollTop = itemScrollTop(
-          target.getBoundingClientRect().top,
+          anchorNode(target).getBoundingClientRect().top,
           el.getBoundingClientRect().top,
           el.scrollTop,
         );
@@ -138,7 +139,7 @@ export const ConversationScroll = forwardRef<
         for (const node of el.querySelectorAll<HTMLElement>(
           '[data-kind="user_text"], [data-kind="setting_change"]',
         )) {
-          if (node.dataset.itemId) tops.set(node.dataset.itemId, node.offsetTop);
+          if (node.dataset.itemId) tops.set(node.dataset.itemId, anchorNode(node).offsetTop);
         }
         return { tops, scrollTop: el.scrollTop, height: el.clientHeight };
       },

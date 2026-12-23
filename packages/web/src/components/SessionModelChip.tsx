@@ -130,6 +130,8 @@ export interface SessionModelChipProps {
   canContinue: boolean;
   /** The session's provider (FB-49): no `models` capability, no chip; its texts word the notes. */
   provider?: WebProvider | undefined;
+  /** A message or a continue is on its way: a pick now would not reach it. */
+  locked?: boolean;
   /** A phone: the picker opens as a bottom sheet and no shortcut is named. */
   phone?: boolean;
   /** A change opens the popover (the ⌥M shortcut). */
@@ -157,6 +159,7 @@ export function SessionModelChip({
   provider = LEGACY_PROVIDER,
   canContinue,
   phone = false,
+  locked = false,
   openRequest,
   onContinueChoice,
   onApplied,
@@ -250,6 +253,7 @@ export function SessionModelChip({
         onChange={(next) => void commit(next)}
         readOnly={readOnly}
         sheet={phone ? true : undefined}
+        locked={locked}
         note={note}
         {...(mode === "model"
           ? {

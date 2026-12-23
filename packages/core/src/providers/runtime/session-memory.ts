@@ -22,6 +22,7 @@ export interface SessionMemory {
   model?: Session["model"];
   effort?: Session["effort"];
   effortSource?: Session["effortSource"];
+  permissionMode?: Session["permissionMode"];
   backgroundTasks?: Session["backgroundTasks"];
   toolErrorAt?: Session["toolErrorAt"];
   context?: SessionContext | null;
@@ -53,6 +54,7 @@ export function upsertItemOf(
     if (data.model !== undefined) memory.model = data.model;
     if (data.effort !== undefined) memory.effort = data.effort;
     if (data.effortSource !== undefined) memory.effortSource = data.effortSource;
+    if (data.permissionMode !== undefined) memory.permissionMode = data.permissionMode;
     if (data.backgroundTasks !== undefined) memory.backgroundTasks = data.backgroundTasks;
     if (data.toolErrorAt !== undefined) memory.toolErrorAt = data.toolErrorAt;
     if (data.warning !== undefined) memory.warning = data.warning;
@@ -88,6 +90,7 @@ export function upsertItemOf(
     upsert.startedAt = data.startedAt === null ? null : Date.parse(data.startedAt);
   }
   const ms = (value: string) => Date.parse(value);
+  if (data.createdAt != null) upsert.createdAt = ms(data.createdAt);
   const msOrNull = (value: string | null) => (value === null ? null : Date.parse(value));
   if (data.at !== undefined) upsert.at = ms(data.at);
   if (data.stateSince !== undefined) upsert.stateSince = ms(data.stateSince);
@@ -141,6 +144,7 @@ export function memoryView(
       if (memory?.model !== undefined) extra.model = memory.model;
       if (memory?.effort !== undefined) extra.effort = memory.effort;
       if (memory?.effortSource !== undefined) extra.effortSource = memory.effortSource;
+      if (memory?.permissionMode !== undefined) extra.permissionMode = memory.permissionMode;
       if (settings) {
         Object.assign(
           extra,

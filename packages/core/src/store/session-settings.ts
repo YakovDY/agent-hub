@@ -7,7 +7,8 @@
 import { EffortLevel } from "@agent-hub/contract";
 import type { Db } from "./db.ts";
 
-export type SettingAxis = "model" | "effort";
+/** `permissionMode` (FB-110) needs no schema change: the column is plain text. */
+export type SettingAxis = "model" | "effort" | "permissionMode";
 
 export interface SettingEventRow {
   id: number;
@@ -71,7 +72,7 @@ export function listSettingEvents(db: Db, sessionId: string): SettingEventRow[] 
     id: raw.id,
     sessionId: raw.session_id,
     at: raw.at,
-    axis: raw.axis === "model" ? "model" : "effort",
+    axis: raw.axis === "model" || raw.axis === "permissionMode" ? raw.axis : "effort",
     from: raw.from_value,
     to: raw.to_value,
     deviceId: raw.device_id,

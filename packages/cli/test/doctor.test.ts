@@ -43,6 +43,16 @@ import {
   writeConfig,
 } from "./install-support.ts";
 
+/** The last tested Claude Code, which is also the newest recording: raised with every check. */
+const TESTED_CLAUDE = (
+  JSON.parse(
+    readFileSync(
+      new URL("../../provider-claude/src/supported-versions.json", import.meta.url),
+      "utf8",
+    ),
+  ) as { claude: { testedUpTo: string } }
+).claude.testedUpTo;
+
 /** Swttch (PhpStorm sharing) is macOS-only (U5): doctor has its check on macOS only. */
 const SWTTCH = process.platform === "darwin";
 const SWTTCH_CHECKS = SWTTCH ? ["swttch.capabilities"] : [];
@@ -327,7 +337,7 @@ gated.describe("agent-hub doctor (live)", { timeout: 60_000 }, () => {
     // Newer than the last tested is a note: doctor stays green for it.
     expect(statusOf(report, "versions")).toBe("pass");
     expect(detailsOf(report, "versions")).toContain(
-      "claude 2.1.400 is newer than the last tested 2.1.355",
+      `claude 2.1.400 is newer than the last tested ${TESTED_CLAUDE}`,
     );
     expect(detailsOf(report, "agents.live")).toEqual(["unknown row key foo"]);
   });
@@ -382,7 +392,7 @@ gated.describe("agent-hub doctor (live)", { timeout: 60_000 }, () => {
     expect(detailsOf(first.report, "versions")).toEqual(
       SWTTCH
         ? ["swttch version unknown"]
-        : ["claude 2.1.400 is newer than the last tested 2.1.355"],
+        : [`claude 2.1.400 is newer than the last tested ${TESTED_CLAUDE}`],
     );
     expect(detailsOf(first.report, "agents.live")).toEqual([
       "unknown kind value sdk",
@@ -445,7 +455,7 @@ gated.describe("agent-hub doctor (live)", { timeout: 60_000 }, () => {
     // No fixture was recorded for Claude 2.1.400: the newest older recording is used and named.
     expect(statusOf(report, "conversation.sdk")).toBe("pass");
     expect(detailsOf(report, "conversation.sdk").join(" ")).toContain(
-      "recorded with Claude Code 2.1.355",
+      `recorded with Claude Code ${TESTED_CLAUDE}`,
     );
     // An SDK below the baseline's minimum fails.
     const other = join(t.root, "sdk-package.json");
@@ -870,7 +880,7 @@ gated.describe("agent-hub doctor --fixture", { timeout: 30_000 }, () => {
     expect(code).toBe(0);
     const report = JSON.parse(out) as DoctorReport;
     expect(detailsOf(report, "versions")).toEqual([
-      "claude 2.1.400 is newer than the last tested 2.1.355",
+      `claude 2.1.400 is newer than the last tested ${TESTED_CLAUDE}`,
       ...(SWTTCH ? ["swttch 0.39.1 is supported"] : []),
     ]);
     expect(detailsOf(report, "history.sdk")).toEqual(["not in fixture"]);

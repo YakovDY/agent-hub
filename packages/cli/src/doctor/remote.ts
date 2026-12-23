@@ -63,6 +63,8 @@ export interface ExecResult {
   /** Exit code; -1 when the program could not run or timed out. */
   code: number;
   stdout: string;
+  /** Ended at the time limit or killed: `code` -1 says nothing about the program's state. */
+  timedOut?: boolean;
 }
 
 export type RemoteExec = (role: RemoteRole, args: readonly string[]) => Promise<ExecResult>;
@@ -97,9 +99,12 @@ export function remoteExec(
             return;
           }
           const failure = error as NodeJS.ErrnoException & { killed?: boolean };
+          const killed = failure.killed === true || typeof error.signal === "string";
+          const exited = typeof failure.code === "number" && !killed;
           done({
-            code: typeof failure.code === "number" && !failure.killed ? failure.code : -1,
-            stdout: typeof failure.code === "number" && !failure.killed ? String(stdout) : "",
+            code: exited ? Number(failure.code) : -1,
+            stdout: exited ? String(stdout) : "",
+            ...(killed ? { timedOut: true } : {}),
           });
         },
       );
@@ -311,6 +316,8 @@ export interface RemoteInput {
   projectNames: readonly string[];
   /** The OS the doctor runs on; picks how the core's listeners are read (default macOS). */
   platform?: OsKind;
+  /** The doctor runs in a WSL distro, where the Tailscale of Windows is the one used. */
+  wsl?: boolean;
   /** Linux: reads `/proc` (tests inject a table). */
   procIo?: ProcIo;
   /** The connect probe's network (tests inject addresses and answers). */
@@ -347,9 +354,27 @@ function skipRest(why: string, from: number): Check[] {
   return TAILSCALE_IDS.slice(from).map((id) => skipped(id, why));
 }
 
+function isTailnetOrigin(origin: string | null): boolean {
+  try {
+    return origin !== null && new URL(origin).hostname.toLowerCase().endsWith(".ts.net");
+  } catch {
+    return false;
+  }
+}
+
+/** FB-112: no answer in time is not a state of Tailscale. */
+const SILENT = "Tailscale did not answer in time; try again";
+
 async function tailscaleChecks(input: RemoteInput): Promise<Check[]> {
   const id = "remote.tailscale";
   if (input.tailscaleBin === null) {
+    // FB-112: with a Tailscale address configured, a missing CLI is not "not set up".
+    if (isTailnetOrigin(input.remoteOrigin)) {
+      const detail = input.wsl
+        ? "tailscale CLI not found: in WSL the hub uses the Tailscale of Windows, so none has to be installed in this distro; check that Windows has it and that Windows programs can be called from here"
+        : "tailscale CLI not found, but remoteOrigin is set, so other devices cannot reach the hub";
+      return [checkFrom(id, T[id], { warns: [detail] }), ...skipRest("tailscale CLI not found", 1)];
+    }
     const why = "not set up (tailscale CLI not found)";
     return TAILSCALE_IDS.map((rid) => skipped(rid, why));
   }
@@ -379,6 +404,9 @@ async function tailscaleChecks(input: RemoteInput): Promise<Check[]> {
       : "tailscale";
   const operator = (input.platform ?? "darwin") === "linux" && cmd === "tailscale";
   const status = await input.exec("tailscale", ["status", "--json"]);
+  if (status.timedOut) {
+    return [checkFrom(id, T[id], { warns: [SILENT] }), ...skipRest("no answer in time", 1)];
+  }
   let parsed: TailscaleStatus | null = null;
   if (status.code === 0) parsed = parseTailscaleStatus(status.stdout);
   if (parsed !== null && !parsed.ok) {
@@ -406,7 +434,9 @@ async function tailscaleChecks(input: RemoteInput): Promise<Check[]> {
   let funnelAllowed = false;
   let apiHttpsPorts: number[] | null = null;
   const serve = await input.exec("tailscale", ["serve", "status", "--json"]);
-  if (serve.code !== 0) {
+  if (serve.timedOut) {
+    checks.push(checkFrom("remote.serve", T["remote.serve"], { warns: [SILENT] }));
+  } else if (serve.code !== 0) {
     checks.push(
       checkFrom("remote.serve", T["remote.serve"], {
         fails: [
@@ -466,7 +496,7 @@ async function tailscaleChecks(input: RemoteInput): Promise<Check[]> {
   const funnelState = funnel.code === 0 ? parseFunnelStatus(funnel.stdout) : "drift";
   const funnelFails: string[] = [];
   if (funnelState === "on" || funnelAllowed) funnelFails.push("Funnel is on: the hub is public");
-  if (funnelState === "drift") {
+  if (funnelState === "drift" && !funnel.timedOut) {
     funnelFails.push(
       funnel.code === 0
         ? "drift: tailscale funnel status output is not recognized"
@@ -476,6 +506,7 @@ async function tailscaleChecks(input: RemoteInput): Promise<Check[]> {
   checks.push(
     checkFrom("remote.funnel", T["remote.funnel"], {
       fails: funnelFails,
+      warns: funnel.timedOut ? [SILENT] : [],
       passes: ["Funnel is off"],
     }),
   );

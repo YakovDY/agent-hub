@@ -4,7 +4,8 @@
  * `tailscale serve status --json` (the entry for `remoteOrigin` maps `/` to the API port, no
  * Funnel). It never fixes anything: the result carries the command that would. Only the two
  * allowlisted argvs below are ever run; nothing from either output is logged or published
- * except the verdict.
+ * except the verdict. A call that reached its time limit (a loaded computer) tells nothing: the
+ * last verdict stays and the check looks again soon (FB-112).
  */
 import { execFile } from "node:child_process";
 import type { RemoteHealth } from "@agent-hub/contract";
@@ -17,8 +18,15 @@ import {
 
 const EXEC_TIMEOUT_MS = 5000;
 export const REMOTE_CHECK_INTERVAL_MS = 60_000;
+/** After a call with no answer: the pause before the next look. */
+export const REMOTE_RETRY_MS = 15_000;
+/** This many checks in a row with no answer make the verdict `unreadable`. */
+const UNANSWERED_LIMIT = 3;
 
-export type TailscaleExec = (args: readonly string[]) => Promise<{ code: number; stdout: string }>;
+/** `timedOut`: ended at the time limit or killed, so `code` -1 says nothing about Tailscale. */
+export type TailscaleExec = (
+  args: readonly string[],
+) => Promise<{ code: number; stdout: string; timedOut?: boolean }>;
 
 /**
  * The Tailscale CLI, looked up per OS (`@agent-hub/platform/tailscale`): on macOS PATH first,
@@ -60,10 +68,12 @@ export function tailscaleExecFor(bin: string): TailscaleExec {
         (error, stdout) => {
           if (!error) return done({ code: 0, stdout: String(stdout) });
           const failure = error as NodeJS.ErrnoException & { killed?: boolean };
-          const exited = typeof failure.code === "number" && !failure.killed;
+          const killed = failure.killed === true || typeof error.signal === "string";
+          const exited = typeof failure.code === "number" && !killed;
           done({
             code: exited ? Number(failure.code) : -1,
             stdout: exited ? String(stdout) : "",
+            ...(killed ? { timedOut: true } : {}),
           });
         },
       );
@@ -159,7 +169,15 @@ export function evaluateRemote(opts: {
   })();
 }
 
-export async function checkRemote(input: RemoteInputs, now: () => Date): Promise<RemoteHealth> {
+/** The command that gave no answer in time. */
+export interface Unanswered {
+  unanswered: "tailscale status" | "tailscale serve status";
+}
+
+export async function checkRemote(
+  input: RemoteInputs,
+  now: () => Date,
+): Promise<RemoteHealth | Unanswered> {
   const checkedAt = now().toISOString() as RemoteHealth["checkedAt"];
   const origin = input.remoteOrigin === null ? null : originParts(input.remoteOrigin);
   // No origin, or another tunnel than Tailscale: nothing for this check to say.
@@ -167,12 +185,19 @@ export async function checkRemote(input: RemoteInputs, now: () => Date): Promise
   if (input.exec === null) return { ...down("cliMissing", null), checkedAt };
   const exec = input.exec;
   const statusOut = await exec(["status", "--json"]);
+  if (statusOut.timedOut) return { unanswered: "tailscale status" };
+  let serveSilent = false;
   const verdict = await evaluateRemote({
     origin,
     apiPort: input.apiPort,
     statusOut,
-    serve: () => exec(["serve", "status", "--json"]),
+    serve: async () => {
+      const out = await exec(["serve", "status", "--json"]);
+      serveSilent = out.timedOut === true;
+      return out;
+    },
   });
+  if (serveSilent) return { unanswered: "tailscale serve status" };
   return { ...verdict, checkedAt };
 }
 
@@ -185,14 +210,21 @@ export interface RemoteMonitorOptions {
   /** Tests inject where the CLI is found (default: `findTailscaleBin`). */
   findBin?: (pathEnv: string | undefined) => string | null;
   intervalMs?: number;
+  retryMs?: number;
   now?: () => Date;
   /** Called after each check whose verdict differs from the previous one (first check included). */
   onChange: (health: RemoteHealth) => void;
 }
 
-/** Runs `checkRemote` on `start()` and every interval; one check at a time, never overlapping. */
+/**
+ * Runs `checkRemote` on `start()` and every interval, sooner after a check with no answer; one
+ * check at a time, never overlapping.
+ */
 export class RemoteMonitor {
   private timer: ReturnType<typeof setInterval> | null = null;
+  private retry: ReturnType<typeof setTimeout> | null = null;
+  private unanswered = 0;
+  private stopped = false;
   private running = false;
   private last: RemoteHealth | null = null;
 
@@ -207,6 +239,7 @@ export class RemoteMonitor {
   }
 
   start(): void {
+    this.stopped = false;
     void this.tick();
     this.timer = setInterval(
       () => void this.tick(),
@@ -216,13 +249,16 @@ export class RemoteMonitor {
   }
 
   stop(): void {
+    this.stopped = true;
     if (this.timer !== null) clearInterval(this.timer);
     this.timer = null;
+    this.clearRetry();
   }
 
   async tick(): Promise<void> {
     if (this.running) return;
     this.running = true;
+    this.clearRetry();
     try {
       const o = this.options;
       let exec = o.exec;
@@ -233,10 +269,26 @@ export class RemoteMonitor {
         // WSL with only the Windows host's CLI: the command to print is `tailscale.exe`.
         if (bin !== null && isWindowsHostCli(bin)) cli = "tailscale.exe";
       }
-      const checked = await checkRemote(
+      const now = o.now ?? (() => new Date());
+      const answer = await checkRemote(
         { remoteOrigin: o.remoteOrigin, apiPort: o.apiPort(), exec },
-        o.now ?? (() => new Date()),
+        now,
       );
+      let checked: RemoteHealth;
+      if (!("unanswered" in answer)) {
+        this.unanswered = 0;
+        checked = answer;
+      } else {
+        this.unanswered += 1;
+        if (this.unanswered < UNANSWERED_LIMIT) {
+          this.lookAgainSoon();
+          return;
+        }
+        checked = {
+          ...down("unreadable", answer.unanswered),
+          checkedAt: now().toISOString() as RemoteHealth["checkedAt"],
+        };
+      }
       const next =
         cli !== "tailscale" && checked.fix !== null
           ? { ...checked, fix: checked.fix.replace(/^tailscale\b/, cli) }
@@ -256,5 +308,16 @@ export class RemoteMonitor {
     } finally {
       this.running = false;
     }
+  }
+
+  private lookAgainSoon(): void {
+    if (this.stopped) return;
+    this.retry = setTimeout(() => void this.tick(), this.options.retryMs ?? REMOTE_RETRY_MS);
+    this.retry.unref();
+  }
+
+  private clearRetry(): void {
+    if (this.retry !== null) clearTimeout(this.retry);
+    this.retry = null;
   }
 }

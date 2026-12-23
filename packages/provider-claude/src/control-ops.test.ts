@@ -53,6 +53,7 @@ function side(over: Partial<ControlSide> = {}, link?: Link): ControlSide & { cal
     projectIdOf: (root) => (root === "/p" ? "p1" : null),
     rosterHas: () => true,
     claudeUsable: () => true,
+    modeApplied: vi.fn(),
     ...over,
   };
 }
@@ -125,6 +126,37 @@ describe("control ops", () => {
       delivery: "host",
     });
     expect(built.calls).toEqual(["expect:s"]);
+  });
+
+  it("switches the permission mode through the host and leaves applying to its link", async () => {
+    const link = {
+      command: vi.fn(async () => ({
+        kind: "ack",
+        ack: { ok: true, detail: { permissionMode: "acceptEdits" } },
+      })),
+    };
+    const modeApplied = vi.fn();
+    const ops = createControlOps(() => side({ modeApplied }, link));
+    await expect(
+      ops["session.setPermissionMode"]({ sessionId: "s", mode: "plan" }),
+    ).resolves.toEqual({ mode: "acceptEdits", delivery: "host" });
+    expect(modeApplied).not.toHaveBeenCalled();
+    link.command.mockResolvedValue({
+      kind: "ack",
+      ack: { ok: true, detail: { unconfirmed: true } },
+    });
+    await expect(
+      ops["session.setPermissionMode"]({ sessionId: "s", mode: "plan" }),
+    ).resolves.toEqual({ mode: null, delivery: "host" });
+  });
+
+  it("refuses bypassPermissions where the session was not launched with it", async () => {
+    const link = { command: vi.fn(), bypassAllowed: false };
+    const ops = createControlOps(() => side({}, link));
+    await expect(
+      ops["session.setPermissionMode"]({ sessionId: "s", mode: "bypassPermissions" }),
+    ).rejects.toMatchObject({ details: { status: 400 } });
+    expect(link.command).not.toHaveBeenCalled();
   });
 
   it("maps not_accepting to session_not_working and a dead link to channel_failed", async () => {

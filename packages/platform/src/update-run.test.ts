@@ -58,6 +58,8 @@ function machine(options: { newSchema?: number; behaviour?: Record<string, unkno
     oldCoreStarts: true,
     installNew: true,
     installOld: true,
+    /** FB-112: what the service manager says, as a kind. */
+    blocked: null as string | null,
     ...options.behaviour,
   };
   const boot = (version: string) => {
@@ -82,6 +84,11 @@ function machine(options: { newSchema?: number; behaviour?: Record<string, unkno
     backupPath: (from, to) => join(dir, "backup", `hub-update-${from}-to-${to}.db`),
     currentVersion: () => state.current,
     prepare: async () => b.prepare,
+    startProblem: async () => {
+      if (b.blocked === null) return null;
+      calls.push("asked");
+      return { kind: b.blocked, why: "why", fix: "fix" };
+    },
     dryRun: async () => state.dry,
     checkStore: async () => b.check,
     stopCore: async () => {
@@ -131,7 +138,7 @@ function machine(options: { newSchema?: number; behaviour?: Record<string, unkno
     },
     log: () => {},
   };
-  return { deps, calls, state };
+  return { deps, calls, state, behaviour: b };
 }
 
 describe("runUpdate", () => {
@@ -705,6 +712,65 @@ describe("resumeRun", () => {
     expect(state.running?.version).toBe("1.0.0");
   });
 
+  const closed = { status: "failed", reason: "service_unavailable" };
+
+  it("FB-112: closes the run without stopping; `current` follows the answering core", async () => {
+    const { deps, state, calls } = machine({ behaviour: { blocked: "windows" } });
+    state.current = "1.1.0";
+    record("switch");
+    expect(await resumeRun(deps)).toMatchObject(closed);
+    expect(calls).toEqual(["asked", "switch 1.0.0"]);
+    expect(state.running?.epoch).toBe("e1");
+    expect(readUpdateFile(dir)).toMatchObject({
+      run: null,
+      last: { result: "failed", running: "1.0.0", hint: "why. fix" },
+      backups: [],
+    });
+    expect(await resumeRun(deps)).toEqual({ status: "none", reason: null });
+  });
+
+  it("FB-112: when the new version runs, its copy stays for a rollback and nothing is restored", async () => {
+    const lines: string[] = [];
+    const bad = machine({ behaviour: { blocked: "windows", providers: false } });
+    bad.state.current = "1.1.0";
+    bad.state.running = { version: "1.1.0", epoch: "e9" };
+    bad.state.walLeft = true;
+    bad.deps.log = (line) => lines.push(line);
+    record("watch");
+    expect(await resumeRun(bad.deps)).toMatchObject(closed);
+    for (const done of ["stop", "restore", "switch 1.0.0"]) expect(bad.calls).not.toContain(done);
+    expect(lines.join()).toContain("-wal.replaced");
+    expect(readUpdateFile(dir)).toMatchObject({
+      run: null,
+      last: { running: "1.1.0" },
+      backups: [{ version: "1.0.0", schema: 6 }],
+    });
+  });
+
+  it("FB-112: a healthy new version still ends ok", async () => {
+    const { deps, state } = machine({ behaviour: { blocked: "windows" } });
+    state.current = "1.1.0";
+    state.running = { version: "1.1.0", epoch: "e9" };
+    record("watch");
+    expect(await resumeRun(deps)).toMatchObject({ status: "ok" });
+  });
+
+  it("FB-112: one unanswered /api/meta is not a core that is down", async () => {
+    const { deps, calls } = machine({ behaviour: { blocked: "windows" } });
+    // The admin socket or the lock still show it.
+    deps.meta = async () => null;
+    record("backup");
+    expect(await resumeRun(deps)).toMatchObject(closed);
+    expect(calls).not.toContain("stop");
+  });
+
+  it("FB-112: a core that is already down is returned as before", async () => {
+    const { deps, state } = machine({ behaviour: { blocked: "windows" } });
+    state.running = null;
+    record("backup");
+    expect(await resumeRun(deps)).toMatchObject({ status: "rolled_back" });
+  });
+
   it("does nothing without a record, and not while another run lives", async () => {
     const { deps, state } = machine();
     expect(await resumeRun(deps)).toEqual({ status: "none", reason: null });
@@ -718,4 +784,33 @@ describe("resumeRun", () => {
 it("the default times are the ones of the plan", () => {
   expect(DEFAULT_RUN_TIMES).toMatchObject({ metaMs: 150_000, holdMs: 60_000, stopMs: 120_000 });
   mkdirSync(dir, { recursive: true });
+});
+
+describe("startProblem in a run (FB-112)", () => {
+  const options = { kind: "update", from: "1.0.0", to: "1.1.0" } as const;
+
+  it("refuses before the stop and records the way out", async () => {
+    const { deps, calls } = machine({ behaviour: { blocked: "disabled" } });
+    const outcome = await runUpdate(deps, { ...options, acceptSettings: true });
+    expect(outcome).toMatchObject({ status: "failed", result: { hint: "why. fix" } });
+    expect(calls).toEqual(["asked"]);
+  });
+
+  it("an unregistered service with accepted settings goes on, and keepOld registers it", async () => {
+    const { deps, calls, state } = machine({
+      behaviour: { blocked: "unregistered", gone: false, stopOk: false },
+    });
+    // The stop unloads the core's service and a plain start brings nothing back.
+    deps.stopCore = async () => {
+      calls.push("stop");
+      state.silent = () => !calls.includes("install 1.0.0");
+      return false;
+    };
+    deps.startCore = async () => false;
+    expect(await runUpdate(deps, { ...options, acceptSettings: true })).toMatchObject({
+      status: "failed",
+      reason: "stop",
+    });
+    expect(calls).toContain("install 1.0.0");
+  });
 });

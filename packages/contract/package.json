@@ -2,6 +2,7 @@
   "name": "@agent-hub/contract",
   "version": "0.1.0",
   "private": true,
+  "license": "Apache-2.0",
   "description": "API v1 schemas (zod) and inferred types shared by the core and its clients.",
   "type": "module",
   "exports": {

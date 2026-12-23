@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { roster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
+import { carriedSettings } from "../components/permission-mode-model.ts";
 import { hoverLink } from "../hover-link/store.ts";
 import { t } from "../i18n/uk.ts";
 import { meadowSettings as settings } from "../meadow-settings/store.ts";
@@ -89,7 +90,18 @@ export default function Meadow() {
       dpr: window.devicePixelRatio || 1,
     });
     void settings.load();
-    const queue = sharedQueue(createCommands((call) => session.authed(call)));
+    const queue = sharedQueue(
+      createCommands(
+        (call) => session.authed(call),
+        (sessionId) => {
+          const { sessions, providers } = roster.getState();
+          return carriedSettings(
+            sessions.find((one) => one.sessionId === sessionId),
+            effectiveProviders(providers),
+          );
+        },
+      ),
+    );
     cancelRef.current = (key) => queue.cancel(key);
     // The bubbles follow the queue; a slime stands still while its bubble is open.
     const places = new Map<string, { x: number; y: number }>();

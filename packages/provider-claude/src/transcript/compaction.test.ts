@@ -7,12 +7,12 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ConversationItem } from "@agent-hub/contract";
+import type { ConversationItem, ConversationPage } from "@agent-hub/contract";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ClaudeConversation, decodeItemCursor } from "../conversation.ts";
 import { TranscriptBuilder } from "./compaction-fixture.ts";
 import { type ConversationSdk, createSdkConversationReader, flatItems } from "./conversation.ts";
-import { GAP_NOTICE_SUBTYPE, projectFolderName } from "./stitch.ts";
+import { GAP_NOTICE_SUBTYPE, projectFolderName, stitchOrphans, transcriptState } from "./stitch.ts";
 
 const DIR = "/sandbox-root/compact";
 let root = "";
@@ -175,17 +175,114 @@ describe("compaction (FB-93): reading", () => {
     expect(uuids(recent)).toEqual(["b-1", "s-1", "u-3", "a-3", "gap-u-4", "u-4", "a-4"]);
   });
 
-  it("falls back to the recent part when logicalParentUuid is damaged or missing", async () => {
+  it("reads the part before a compaction whose logical parent was never written (FB-113)", async () => {
     for (const logical of ["not-in-file", null]) {
       const b = new TranscriptBuilder(newId(), DIR).turn("1").compact("1", { logical }).turn("2");
       const { reader, conversation } = await setup(b);
       const all = await reader.read(b.sessionId, DIR, { scope: "all" });
-      expect(uuids(all)).toEqual(["b-1", "s-1", "u-2", "a-2"]);
+      expect(uuids(all)).toEqual(["u-1", "a-1", "b-1", "s-1", "u-2", "a-2"]);
       const recent = await reader.read(b.sessionId, DIR);
-      expect(recent[0]?.earlier).toBeUndefined();
+      expect(uuids(recent)).toEqual(["b-1", "s-1", "u-2", "a-2"]);
+      expect(recent[0]?.earlier).toBe(true);
       const page = await conversation.page(b.sessionId, { before: null, limit: 50 });
-      expect(page.olderCursor).toBeNull();
+      expect(page.olderCursor).not.toBeNull();
+      expect(page.historyStartsAt).toBeUndefined();
+      const older = await conversation.page(b.sessionId, {
+        before: page.olderCursor,
+        limit: 50,
+      });
+      expect(older.items.map((i) => i.itemId)).toEqual(["u-1:0", "a-1:0"]);
+      expect(older.olderCursor).toBeNull();
+      expect(older.historyStartsAt).toBeUndefined();
+      const outline = await conversation.outline(b.sessionId, "question 1");
+      expect(outline.entries.map((e) => e.itemId)).toEqual(["u-1:0"]);
     }
+  });
+
+  it("reads past two such compactions in a row, and a good one, without repeats (FB-113)", async () => {
+    const b = new TranscriptBuilder(newId(), DIR)
+      .turn("1")
+      .compact("1", { logical: "lost-a" })
+      .turn("2")
+      .compact("2", { logical: "lost-b" })
+      .turn("3")
+      .compact("3")
+      .turn("4");
+    const { reader, conversation } = await setup(b);
+    const all = await reader.read(b.sessionId, DIR, { scope: "all" });
+    const expected = [
+      "u-1",
+      "a-1",
+      "b-1",
+      "s-1",
+      "u-2",
+      "a-2",
+      "b-2",
+      "s-2",
+      "u-3",
+      "a-3",
+      "b-3",
+      "s-3",
+      "u-4",
+      "a-4",
+    ];
+    expect(uuids(all)).toEqual(expected);
+    const seen: string[] = [];
+    let before: string | null = null;
+    do {
+      const page: ConversationPage = await conversation.page(b.sessionId, { before, limit: 3 });
+      seen.unshift(...page.items.map((i) => i.itemId.split(":")[0] as string));
+      expect(page.historyStartsAt).toBeUndefined();
+      before = page.olderCursor;
+    } while (before !== null);
+    expect(seen).toEqual(expected);
+  });
+
+  it("says where the history starts when nothing before a compaction can be read (FB-113)", async () => {
+    // The file opens with the boundary: what was compacted is not there.
+    const b = new TranscriptBuilder(newId(), DIR)
+      .compact("1", { logical: "not-in-file" })
+      .turn("2");
+    const { conversation } = await setup(b);
+    const page = await conversation.page(b.sessionId, { before: null, limit: 50 });
+    expect(page.olderCursor).toBeNull();
+    expect(page.historyStartsAt).toBe(page.items[0]?.at);
+    const newest = await conversation.page(b.sessionId, { before: null, limit: 1 });
+    expect(newest.historyStartsAt).toBeUndefined();
+  });
+
+  it("says where the history starts when an earlier part cannot be read (FB-113)", async () => {
+    const report: { lost?: boolean } = {};
+    const b = new TranscriptBuilder(newId(), DIR).turn("1").compact("1").turn("2");
+    const first = await stitchOrphans(
+      [{ uuid: "b-1", type: "system" }],
+      b.text(),
+      async () => {
+        throw new Error("read failed");
+      },
+      "all",
+      report,
+    );
+    expect(first).toHaveLength(1);
+    expect(report.lost).toBe(true);
+  });
+
+  it("tells a missing transcript from an empty or unreadable one (FB-113)", async () => {
+    const id = newId();
+    const folder = join(root, projectFolderName(DIR));
+    mkdirSync(folder, { recursive: true });
+    const file = join(folder, `${id}.jsonl`);
+    expect(await transcriptState(root, id, DIR)).toBe("missing");
+    expect(await transcriptState(join(configDir, "nowhere"), id, DIR)).toBe("missing");
+    writeFileSync(file, "");
+    expect(await transcriptState(root, id, DIR)).toBe("empty");
+    writeFileSync(file, new TranscriptBuilder(id, DIR).turn("1").text());
+    // Messages are there: an empty answer of the SDK was a failed read.
+    expect(await transcriptState(root, id, DIR)).toBe("unreadable");
+    rmSync(file);
+    mkdirSync(file);
+    expect(await transcriptState(root, id, DIR)).toBe("unreadable");
+    rmSync(file, { recursive: true });
   });
 
   it("is today's answer when the transcript file cannot be read", async () => {

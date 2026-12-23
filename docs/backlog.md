@@ -95,7 +95,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-91 | The usage battery sits in the composer row and crowds the model chip; it shows the weekly limit instead of the session's | chat header (`ConversationTitle`), `UsageIndicator`, composer row CSS, `usage/snapshot.ts` | Built 2026-12-18; awaiting the user's look |
 | FB-92 | The think bulb animation looks jerky on repeat: split it into an unlit eye-sweep loop while thinking and a lit, happy exit when thinking ends | web meadow art (`art/variants.ts` `think.2`, new `think-out` row), `model/wait.ts`, `model/scene.ts`, `engine.ts` | Built 2026-12-18; awaiting the user's look |
 | FB-93 | The chat shows only what came after the last context compaction; everything earlier is unreachable, and nothing says so | Claude plugin transcript reading (beside the FB-52 stitching), conversation view and outline | Built and accepted by the user 2026-12-19 |
-| FB-94 | Finish moving Claude out of the core: the Claude plugin uses the same protocol as any other plugin | Core (`claude-seam.ts`, `main.ts`, `config*.ts`, history, attention, watchdog), `packages/provider-claude`, `session-host`, web legacy texts | Agreed by the user 2026-12-19. **A1 to A4 released in 0.6.0 (2026-12-23)**: default provider as data, settings, session host, history and conversation. **A5 released in 0.6.1**: health, logs, census, the hook port. That ends part A; B1 to B3 (sending, requests, watchdog) and C1, C2 (the plugin in its own process, web texts) go one by one with days of use between them (plan `plan-fb-94-claude-as-plugin.md`) |
+| FB-94 | Finish moving Claude out of the core: the Claude plugin uses the same protocol as any other plugin | Core (`claude-seam.ts`, `main.ts`, `config*.ts`, history, attention, watchdog), `packages/provider-claude`, `session-host`, web legacy texts | Agreed by the user 2026-12-19. **A1 to A4 released in 0.6.0 (2026-12-23)**: default provider as data, settings, session host, history and conversation. **A5 released in 0.6.1**: health, logs, census, the hook port. That ends part A. **B1 is built and reviewed on the branch `fb-94-b1`, not released**; B1 to B3 (sending, requests, watchdog) and C1, C2 (the plugin in its own process, web texts) go one by one with days of use between them (plan `plan-fb-94-claude-as-plugin.md`) |
 | FB-95 | An agent that is not signed in, or asks to trust a new folder, is not shown as such | Claude plugin (host frames, sessions), provider contract, web chat, row and launch form | Built, merged and accepted by the user 2026-12-22 |
 | FB-96 | Registering a project: a path in the wrong form gets only "Ядро не може прийняти ці дані (bad_request)" | Web project form (Settings), `projects.register` refusal, `docs` guide for WSL | Built, merged and accepted by the user 2026-12-22 |
 | FB-97 | Registering a project: choose the folder in a folder browser, not only by typing its path | Core (a folder listing for the signed-in user), web project form (desktop and `/m/`) | Built, merged and accepted by the user 2026-12-22 |
@@ -106,9 +106,14 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-102 | Keyboard hints show Mac keys (⌘, ⌥) on Windows and Linux too | Web `launch.hint`, launch button tooltip, `chip.tooltip` / `SessionModelChip`; one platform helper (from `PairPage`) | Built 2026-12-22, in 0.4.0; awaits the user's look |
 | FB-103 | Opening a chat shows the model's machine id ("claude-opus-5-5") in the chip; it turns into "Opus 5.5" only after a message is sent | Web `composer-chip-model.ts` (`chipView`), Claude plugin `wiring.ts` (session model display name from the models cache) | Built 2026-12-22, in 0.4.0; awaits the user's look |
 | FB-104 | From the Mac's hub, add a project that lives on another computer (choose the computer first) | With FB-83 R5: a computer picker in the project form, `projects.register` and the folder listing (FB-97) through the link, the `core` role's allowlist | Built 2026-12-22 with FB-83 R5, in 0.4.0; works once the hubs on Windows and WSL are updated; awaits the user's look |
-| FB-105 | Prepare the project for the public: README with a comparison, guides where users build their own things, private data out of files and history, licence | `README.md`, `docs/`, READMEs of `packages/*` and `examples/*`, repository history | From the user 2026-12-22. **Everything that needs no decision is done (0.5.0).** Left for the user: how to open (a new repository from the cleaned copy is recommended), the licence, the e-mail in the commits |
+| FB-105 | Prepare the project for the public: README with a comparison, guides where users build their own things, private data out of files and history, licence | `README.md`, `docs/`, READMEs of `packages/*` and `examples/*`, repository history | From the user 2026-12-22. **Done: the repository is open since 2026-12-23** (Apache License 2.0, cleaned history, release 0.6.3) |
 | FB-106 | A client can build a completely different interface from zero, by hand or with AI, through a described API of the core | `packages/contract` (routes), core config and CLI (folder of one's own interface), a client library, `examples/`, a guide | Corrected by the user 2026-12-22 (no settings, no tie to the meadow or the sidebar). S1 to S3 in 0.4.0: the API description, `/own/`, `agent-hub interface`. **S4 to S7 built 2026-12-22**: the client library, the start kit, the example, the guide `docs/interface/README.md` with a brief for an AI. The trial by an agent that saw only the kit succeeded and its corrections are in 0.5.0. Left: the user's check (plan `plan-fb-106-own-interface.md`) |
 | FB-107 | A security audit of the whole code with the user's `security-audit` skill, and the fixes | All packages, installers, updates, the link between hubs, `/own/` | From the user 2026-12-22. **Done, all confirmed findings fixed in 0.5.0** (nothing critical or high; 6 medium, 3 low). Four low leftovers below |
+| FB-108 | Updates install themselves while nobody uses the hub | `core`, `contract`, `web` | From the user 2026-12-23. **Built 2026-12-23; awaits the user's look.** A switch in the Оновлення card, off by default; design below |
+| FB-109 | The chat shows only the time of a message; the date should show on hover, and the chat should be divided by days, as in Telegram | Web conversation view (desktop and `/m/`): item time, day dividers, `i18n/format.ts` | From the user 2026-12-23; built 2026-12-23 on the branch `fb-109`, awaiting the user's look |
+| FB-110 | Switch the agent's permission mode from the chat | Contract (session `permissionMode`, a `sessions.setPermissionMode` command), core and the Claude plugin (host frame `set_permission_mode` exists; Swttch lists `set_permission_mode`), web chat (desktop and `/m/`) | Built 2026-12-23, in 0.8.0; awaiting the user's look |
+| FB-111 | Permissions granted in the hub for a PhpStorm session in auto mode were denied ("Дозвіл не надійшов") | Claude plugin `control/approval-responder.ts` (hook decision body) | Fixed 2026-12-23 on the user's word, released in 0.7.1; awaiting the user's look |
+| FB-112 | An update in WSL stopped the hub and could not start it again; "Remote access is off, Tailscale not found on this Mac" | Update run (`packages/platform/src/update-run.ts`, `packages/cli/src/install/update-deps.ts`), doctor, web banner texts | Built 2026-12-23, in 0.8.0; awaiting the user's look |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -845,6 +850,8 @@ Order: files first, then a cleaned copy of the history prepared beside the repos
 
 **Done 2026-12-22 (evening):** private data out of the current files (names, session texts, 53 screenshots, the IDE's folder); README with a comparison, CONTRIBUTING, SECURITY, `docs/plugins/` with a tested tutorial plugin, a README in each package and example; `THIRD-PARTY-NOTICES.md` for the BMad copies (MIT).
 
+**Done 2026-12-23:** Apache License 2.0; a new repository with the cleaned history, the old one private (`docs/decisions.md`, 2026-12-23).
+
 **Anthropic's terms, read 2026-12-22** ([Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview), [legal and compliance](https://code.claude.com/docs/en/legal-and-compliance), the SDK's [licence](https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/LICENSE.md)); a reading, not legal advice:
 
 - *The SDK in our archive.* Its licence is "All rights reserved", subject to the Commercial Terms; no page allows or forbids putting the package into someone's archive. Our release bundles carry it. Since 0.5.0 it is left out: the installer and the update fetch the pinned version from npm and check its hash. The older releases that carry it are removed before opening, on the user's word.
@@ -875,3 +882,67 @@ From the user: run the vulnerability skill of the local Claude (`security-audit`
 ## Open technical notes
 
 - **Gate step E03/4 failed once (2026-12-23, 03:42)**: two clients answered one permission at the same moment and both got 422 "The hub cannot answer this request", so the request had lost its held hook a moment after it opened. 31 repeats on the same code passed, the full gates of that night too, and nothing in the change before it touches held hooks. Cause not found; the step now prints both answers and `AGENT_HUB_E2E_LOG_DIR` keeps the core's log. For a user it would mean one card without buttons, answered where the agent runs.
+
+## FB-108 — Updates that install themselves while nobody uses the hub (2026-12-23)
+
+From the user: check for new versions of the cores and install them automatically when they are not in use. The daily check and the download exist (FB-64); the last step waits for a click.
+
+Design:
+
+- **A switch, off by default,** in the Оновлення card: `updates.autoInstall` in `config.json`, changed by the command `updates.configure` (person devices only) and applied without a restart. Off, because running new code without a click must be the person's own choice.
+- **Every core for itself.** Each computer looks at its own work and updates itself; nothing goes over the link between hubs.
+- **Not in use** means all of these for 10 minutes without a break: no open permission request or question, no launch, no session or subagent of this computer at work, no message on its way, no upload running, and nothing done by a person through the API (a command, opening a conversation). An open page alone does not count: it may stay open for days. A gap between two looks (the computer slept) starts the 10 minutes again, so that a laptop does not update in the moment it is opened.
+- **Never by itself:** a version that changes something outside the hub (hooks, MCP entry, service), a version whose last run failed or was returned from, a rollback. These wait for the click as before.
+- The switch, the 60 s watch and the return to the old version are those of a clicked update.
+- The card says that the version will be installed by itself, and after an update from which version and when.
+
+## FB-109 — Dates in the chat: on hover and as day dividers (2026-12-23)
+
+From the user: add the date to the time of a message, shown only on mouse hover, and divide the chat by date, as Telegram does.
+
+Today (orchestrator, by the code): every item shows `formatTime` ("14:05") in a `<time dateTime=…>`; the date is nowhere.
+
+To build: (1) hover (and keyboard focus, and a long press on the phone) on a time shows the full date and time, e.g. "23 грудня 2026, 14:05:09", through the `title` of the `<time>` or the existing tooltip pattern; (2) a centred divider before the first item of each local calendar day: "Сьогодні", "Учора", else "21 грудня", with the year when it is not the current one; dividers also between pages loaded further back, never two for one day, and they stay outside "Дії" groups and the outline navigation; (3) the day follows the device's time zone and changes at its midnight, also on a page left open overnight. Tests: the day boundary across a page edge, midnight, the year, a long press on the phone.
+
+**Status: Built 2026-12-23; awaiting the user's look.** See `docs/decisions.md` (2026-12-23, FB-109).
+
+## FB-110 — Switch the permission mode from the chat (2026-12-23)
+
+From the user: in the chat, make it possible to switch the agent's mode of work.
+
+Today (orchestrator, by the code): the mode is chosen only in the launch form (`option.permissions`: ask, accept edits, plan, auto). The session host already has a `set_permission_mode` frame that calls the SDK's `setPermissionMode` and keeps the mode, but no core command sends it, and the session on the wire carries no mode. Swttch's `capabilities` list `set_permission_mode` too (seen 2026-12-03 and 2026-12-15, never tried). Claude Code's hook payloads carry `permission_mode`, so a mode changed in the terminal (Shift+Tab) can be seen; check that in the fixtures.
+
+To build (a plan first, a short spike for Swttch and the terminal): (1) the session carries its current mode, from the host for hub sessions and from hooks for the others; (2) a `sessions.setPermissionMode` command through the gateway as a Claude plugin op (like `sessions.setModel`, FB-72), with the plugin's option list and texts (the launch form's `option.permissions` codes), refused with a reason where it cannot work (a terminal session; PhpStorm until the spike proves Swttch's route); (3) the chat shows the mode as a chip beside the model chip, opening the same choices as the launch form, desktop and `/m/`, read-only with the reason where it cannot be changed; a resting session takes the choice with its continue; (4) a setting-change item in the conversation, as for a model switch; (5) "bypass permissions" stays out unless the session was launched with it. Tests: hub session, resting session, PhpStorm, terminal, refusal texts.
+
+**Status: built 2026-12-23, awaiting the user's look.** Plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-110-permission-mode.md`, decision of 2026-12-23. Not tried by hand: a PhpStorm session through Swttch's `set_permission_mode`, and a session of another computer.
+
+## FB-111 — A hub `allow` was denied for a PhpStorm session (2026-12-23)
+
+From the user: in one of their projects they granted a git command in the hub several times, and the agent said twice that the permission did not arrive; investigate and fix.
+
+Found (orchestrator): the core answered every held `PermissionRequest` hook with `allow` within milliseconds, yet the tool results were denials ("This Bash command contains multiple operations. The following parts require approval: …", "you haven't granted it yet"); the one prompt answered in PhpStorm ran. The session runs in `--permission-mode auto`. Probe `spikes/fb111-probe`: an `allow` with `updatedInput` is checked again as a new call, and under an `ask` rule or auto mode's own ask it is denied; without `updatedInput` it runs (2.1.352 to 2.1.357). Fixed: the hook decision carries `updatedInput` only for a question's answers (`docs/decisions.md`, 2026-12-23).
+
+## FB-112 — An update in WSL that could not start the hub again (2026-12-23)
+
+From the user: the update to 0.7.0 in WSL left the hub not running; `agent-hub doctor` said the core is not reachable, the logon task "is not registered, or PowerShell could not ask", and Tailscale is not found; before that the hub said "Віддалений доступ вимкнено". It works again since the restart of WSL.
+
+Found by the code: the WSL hub is started by a Windows logon task, so starting it needs Windows programs (`schtasks.exe`, `powershell.exe` under `/mnt/c`). When the distro cannot call them, the update still stops the core (it asks the core itself), then can start neither the new version nor the old one. Why WSL lost Windows is not known (the logs were not kept).
+
+To build:
+1. An update or rollback asks the service manager first whether it can start the core again (`ServiceManager.problem()` plus "is the task there"), before anything is stopped; otherwise it ends as `failed` with its own reason code, the old core keeps running, and both the CLI and the update card say what to do. The same for `agent-hub restart`. Where it cannot be told for certain that starting is impossible, nothing changes.
+2. `doctor` in WSL says it in one line when Windows programs cannot be called (`wsl --shutdown` in PowerShell, then start again; `[interop]`, `[automount]` in `/etc/wsl.conf`) instead of `agent-hub install --yes`; the Tailscale rows of a hub with a remote address say WARN "not found", not SKIP "not set up", and in WSL that the Tailscale of Windows is used and none is needed in the distro.
+3. The banner names the right system: "на цьому Mac" only on a Mac; in WSL a hint about Windows.
+
+Seen on the Mac 2026-12-23 and fixed with it: under load a `tailscale` call that ran out of time showed as "Tailscale зупинено" and was taken back a minute later. A call with no answer now changes nothing until the third in a row, and then says only that the state cannot be read.
+
+## FB-113 — What a reader of the API cannot tell about a conversation (2026-12-23)
+
+From the user: a script of theirs reads the hub's API for a time log, and its figures were too high; the agent that reads them proposed five changes. Checked by the orchestrator in the code and on real sessions (structure and times only):
+
+1. **The start of a conversation is lost after a compaction (a bug, also in the hub's own chat).** `stitchOrphans` (`packages/provider-claude/src/transcript/stitch.ts`) goes past a `compact_boundary` only when the row its `logicalParentUuid` names is in the file. In one session of today two of three boundaries name a row that Claude Code never wrote, so 1.5 hours are not shown, `olderCursor` is null and nothing says so. The rows are all in the file. To build: when that row is missing, take the rows before the boundary all the same (`markBoundaries`' `earlier` too), with a test on such a file.
+2. **Who wrote a `user_text`.** Task notifications, the compaction summary and the guard's wake-ups come as `user_text` with `origin` `elsewhere` or `hub`; on that day 180 of about 370 such items. The hub knows the rule (`injectedTag`, `COMPACTION_SUMMARY_PREFIX`) but keeps it to the outline and the web client. To build: an additive `author: person | system | agent` on the item; the guard marks its own messages.
+3. **`truncated` is misread.** It means "an item on this page was cut to the size limits", not "the history is incomplete". To build: say it in the reference; with 1 fixed, an explicit `historyStartsAt` only where a part really cannot be read.
+4. **`startedAt` moves when a session is resumed:** it is the start of the present process. To build: an additive `createdAt` on `Session`, as the history item has.
+5. **`transcript_unavailable` for a session with no transcript file.** Seen for a terminal session that lived 14 seconds. Why the file is missing is not known. To build: a reason of its own ("no transcript was written") instead of a general failure.
+
+**Status: waiting for the user's word.** The user's script works around 2 and reports 1; it cannot get the lost part back.

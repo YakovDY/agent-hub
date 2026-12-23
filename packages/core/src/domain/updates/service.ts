@@ -8,6 +8,11 @@
  * States: `off` (a checkout), `unknown` (no check yet), `checking`, `current`, `cannot_check`
  * (a failed check is never `current`), `downloading`, `ready`, `waiting` (something is held),
  * `installing`, `failed`, `rolled_back`.
+ *
+ * FB-108: with `updates.autoInstall` on, a `ready` version installs itself once `busy()` has had
+ * nothing to say for `AUTO_QUIET_MS` (looked every `AUTO_LOOK_MS`). Never a version that changes
+ * something outside the hub, one whose last run failed or was returned from (except FB-112,
+ * `service_unavailable`, see `AUTO_RETRY_MS`), or a rollback.
  */
 import {
   ErrorCodes,
@@ -21,7 +26,12 @@ import {
   isNewerVersion,
   type ReleaseManifest,
 } from "@agent-hub/platform/release-manifest";
-import type { UpdateFile, UpdateResult, UpdateRun } from "@agent-hub/platform/update-file";
+import type {
+  UpdateFile,
+  UpdateReason,
+  UpdateResult,
+  UpdateRun,
+} from "@agent-hub/platform/update-file";
 import type { Logger } from "../../log.ts";
 
 /** A failed fetch, unpack or check: `code` is one of `network`, `not_found`, `signature`, `hash`, `space`, `unpack`, … */
@@ -59,7 +69,7 @@ export interface UpdateDeps {
   version: string;
   /** False in a checkout: state `off`, nothing scheduled. */
   enabled: boolean;
-  config: { auto: boolean; source: string };
+  config: { auto: boolean; source: string; autoInstall: boolean };
   /** `<os>-<arch>` as Node names them. */
   platform: string;
   source: UpdateSourcePort;
@@ -74,8 +84,15 @@ export interface UpdateDeps {
   };
   /** The store's schema version now. */
   schema(): number;
-  /** What the sessions hold now; `waiting` follows this. */
-  held(): "approval" | "launch" | null;
+  /**
+   * What the sessions hold now; `waiting` follows this. `automatic` (FB-108): only what is held
+   * on this computer counts.
+   */
+  held(automatic?: boolean): "approval" | "launch" | null;
+  /** FB-108: why the hub is in use now (`busy.ts`); null when nothing uses it. */
+  busy(): string | null;
+  /** FB-108: writes `updates.autoInstall` into `config.json`; throws when it cannot. */
+  saveAutoInstall(value: boolean): void;
   /** Starts the detached run (or resumes the killed one); rejects when it cannot. */
   startRun(request: RunRequest): Promise<void>;
   /** The run's process is alive (pid and start time). */
@@ -111,7 +128,20 @@ export const WAIT_POLL_MS = 5_000;
 export const RUN_POLL_MS = 2_000;
 /** A started run has this long to write its record before its absence means it left nothing. */
 export const RUN_START_GRACE_MS = 60_000;
+/** FB-108: how often a `ready` version looks whether the hub is free. */
+export const AUTO_LOOK_MS = 60_000;
+/** FB-108: how long the hub must be free without a break before it updates itself. */
+export const AUTO_QUIET_MS = 10 * 60_000;
+/** FB-108: a longer pause between two looks (the computer slept) starts the quiet time again. */
+export const AUTO_GAP_MS = 3 * 60_000;
 const RESTARTS_MAX = 2;
+/**
+ * FB-112: the run found that the hub could not be started again and stopped nothing. The cause is
+ * the computer and not the version, so the version is not held against; to try again and again is
+ * held back by this pause instead.
+ */
+export const AUTO_RETRY_MS = 6 * 3_600_000;
+const NO_RESTART: UpdateReason = "service_unavailable";
 
 const BUSY: readonly UpdateState[] = ["checking", "downloading", "installing"];
 const NO_CHECK: readonly UpdateState[] = ["installing", "waiting", "downloading"];
@@ -132,6 +162,16 @@ export class UpdateService {
   /** When a run was last started or resumed: it is not judged again before it has had its grace. */
   private runStartedAt = 0;
   private stopped = false;
+  private autoInstall: boolean;
+  private autoTimer: unknown = null;
+  /** Since when every look found the hub free; null: the last one did not, or there was none. */
+  private quietSince: number | null = null;
+  private lookedAt = 0;
+  /**
+   * Versions this process already started by itself, and when: each gets one automatic try, and
+   * another one after `AUTO_RETRY_MS` when the computer was the reason (FB-112).
+   */
+  private readonly autoTried = new Map<string, number>();
   readonly enabled: boolean;
   private lastPublished = "";
 
@@ -141,6 +181,7 @@ export class UpdateService {
     this.deps = deps;
     this.enabled = deps.enabled;
     this.state = deps.enabled ? "unknown" : "off";
+    this.autoInstall = deps.config.autoInstall;
   }
 
   /** Reads the file once, picks up a run that was going on, and schedules the first check. */
@@ -168,10 +209,26 @@ export class UpdateService {
 
   stop(): void {
     this.stopped = true;
-    for (const handle of [this.checkTimer, this.waitTimer, this.runTimer]) {
+    for (const handle of [this.checkTimer, this.waitTimer, this.runTimer, this.autoTimer]) {
       if (handle !== null) this.deps.timers.clear(handle);
     }
-    this.checkTimer = this.waitTimer = this.runTimer = null;
+    this.checkTimer = this.waitTimer = this.runTimer = this.autoTimer = null;
+  }
+
+  /** FB-108: `updates.configure`; written to `config.json` first, then applied at once. */
+  configure(autoInstall: boolean): UpdateOutcome {
+    if (!this.deps.enabled) {
+      return failure(422, ErrorCodes.unsupported, "This hub runs from a checkout.");
+    }
+    try {
+      this.deps.saveAutoInstall(autoInstall);
+    } catch {
+      this.deps.log.error("update_config_write_failed", {});
+      return failure(500, ErrorCodes.internal, "The setting could not be saved.");
+    }
+    this.autoInstall = autoInstall;
+    this.emit();
+    return { ok: true, status: this.status() };
   }
 
   status(): UpdateStatus {
@@ -185,6 +242,8 @@ export class UpdateService {
       failedVersion: this.failedVersion,
       previous: file === null ? null : this.previousOf(file),
       ...(file?.last?.devicesUnchecked === true ? { devicesUnchecked: true } : {}),
+      ...(file === null ? {} : { autoInstall: this.autoInstall, ...this.installedOf(file) }),
+      ...(this.autoBlocked() ? { autoBlocked: true } : {}),
     };
   }
 
@@ -291,14 +350,23 @@ export class UpdateService {
     return null;
   }
 
-  private begin(request: RunRequest): Promise<UpdateOutcome> {
-    const held = this.deps.held();
+  private begin(request: RunRequest, automatic = false): Promise<UpdateOutcome> {
+    const held = this.deps.held(automatic);
+    if (held !== null && automatic) {
+      // Never `waiting`: it would start later, maybe under the user's hands. Watch again.
+      this.quietSince = null;
+      return Promise.resolve({ ok: true, status: this.status() });
+    }
     if (held !== null) {
       this.pending = request;
       this.waitUntil = this.deps.now() + WAIT_MAX_MS;
       this.set("waiting", held);
       this.armWait();
       return Promise.resolve({ ok: true, status: this.status() });
+    }
+    if (automatic) {
+      this.autoTried.set(request.to, this.deps.now());
+      this.deps.log.info("update_auto_install", { to: request.to });
     }
     return this.launch(request);
   }
@@ -319,6 +387,71 @@ export class UpdateService {
     this.set("installing", null);
     this.armRunPoll();
     return { ok: true, status: this.status() };
+  }
+
+  /** FB-108: the version that may install itself now; null: none, so nothing is watched. */
+  private autoOffer(): UpdateOffer | null {
+    const offer = this.offer;
+    if (!this.autoInstall || this.state !== "ready" || offer === null) return null;
+    if (offer.settingsChanged) return null;
+    const { run, last } = this.deps.files.read();
+    // A run left behind is finished or cleared by hand, never started over by itself.
+    if (run !== null) return null;
+    const lastTry = last?.kind === "update" && last.to === offer.version ? last : null;
+    const computer = lastTry?.result === "failed" && lastTry.reason === NO_RESTART;
+    const tried = this.autoTried.get(offer.version);
+    if (tried !== undefined && !(computer && this.deps.now() - tried >= AUTO_RETRY_MS)) return null;
+    if (lastTry !== null && lastTry.result !== "ok" && !computer) return null;
+    if (last?.kind === "rollback" && last.result === "ok" && last.from === offer.version) {
+      return null;
+    }
+    return offer;
+  }
+
+  /** The switch is on and the ready version waits for a click all the same. */
+  private autoBlocked(): boolean {
+    return (
+      this.autoInstall &&
+      this.state === "ready" &&
+      this.offer?.settingsChanged === false &&
+      this.autoOffer() === null
+    );
+  }
+
+  /** Starts or ends the watch after any change. */
+  private syncWatch(): void {
+    if (this.stopped || this.autoOffer() === null) {
+      this.clearTimer("autoTimer");
+      this.quietSince = null;
+    } else if (this.autoTimer === null) {
+      this.quietSince = null;
+      this.armAuto();
+    }
+  }
+
+  private armAuto(): void {
+    this.lookedAt = this.deps.now();
+    this.autoTimer = this.deps.timers.set(() => this.autoTick(), AUTO_LOOK_MS);
+  }
+
+  private autoTick(): void {
+    this.autoTimer = null;
+    const offer = this.stopped ? null : this.autoOffer();
+    if (offer === null) return;
+    const now = this.deps.now();
+    if (now - this.lookedAt > AUTO_GAP_MS) this.quietSince = null;
+    if (this.deps.busy() !== null) this.quietSince = null;
+    else this.quietSince ??= now;
+    if (this.quietSince !== null && now - this.quietSince >= AUTO_QUIET_MS) {
+      // The same path as the click.
+      void this.begin(
+        { kind: "update", from: this.deps.version, to: offer.version, acceptSettings: false },
+        true,
+      );
+    }
+    if (this.state === "ready" && this.autoOffer() !== null && this.autoTimer === null) {
+      this.armAuto();
+    }
   }
 
   private armWait(): void {
@@ -433,6 +566,15 @@ export class UpdateService {
     return null;
   }
 
+  /** FB-108: the update that brought the running version, when the last run was one. */
+  private installedOf(file: UpdateFile): Pick<UpdateStatus, "lastInstalled"> {
+    const last = file.last;
+    if (last?.kind !== "update" || last.result !== "ok" || last.to !== this.deps.version) return {};
+    return {
+      lastInstalled: { from: last.from, to: last.to, at: toTime(Date.parse(last.at)) },
+    };
+  }
+
   private previousOf(file: UpdateFile): UpdateStatus["previous"] {
     const backup = file.backups[0];
     const last = file.last;
@@ -538,7 +680,7 @@ export class UpdateService {
     return this.status();
   }
 
-  private clearTimer(name: "checkTimer" | "waitTimer" | "runTimer"): void {
+  private clearTimer(name: "checkTimer" | "waitTimer" | "runTimer" | "autoTimer"): void {
     const handle = this[name];
     if (handle !== null) this.deps.timers.clear(handle);
     this[name] = null;
@@ -551,6 +693,7 @@ export class UpdateService {
   }
 
   private emit(): void {
+    this.syncWatch();
     const status = this.status();
     const key = JSON.stringify(status);
     if (key === this.lastPublished) return;

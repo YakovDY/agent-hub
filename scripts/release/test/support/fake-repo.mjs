@@ -29,6 +29,7 @@ export function tmp(prefix = "rel-test-") {
 export function fakeRepo(version = "1.2.3") {
   const repo = tmp("rel-repo-");
   put(join(repo, "package.json"), JSON.stringify({ name: "x", version }));
+  put(join(repo, "LICENSE"), "the hub's licence");
   put(join(repo, "package-lock.json"), fakeLock());
   for (const { name, dist = true, extra = [] } of BUNDLE_PACKAGES) {
     const dir = join(repo, "packages", name);
@@ -102,6 +103,7 @@ export function fakeKit(out, version) {
     "README.md",
     "AGENTS.md",
     "CLAUDE.md",
+    "LICENSE",
     "LICENSES.txt",
     "reference/reference.md",
     "reference/openapi.json",

@@ -267,6 +267,35 @@ describe("the reads", () => {
     });
   });
 
+  it("passes on who wrote a message and where the history starts (FB-113)", async () => {
+    hub.skewMs = 3_600_000;
+    await start();
+    hub.answer = () => ({
+      status: 200,
+      body: {
+        items: [
+          {
+            itemId: "1",
+            kind: "user_text",
+            author: "system",
+            at: AT,
+            agentId: null,
+            parentToolUseId: null,
+            cut: false,
+          },
+        ],
+        olderCursor: null,
+        headItemId: "1",
+        live: true,
+        truncated: false,
+        historyStartsAt: AT,
+      },
+    });
+    const page = await op("conversation.page", { sessionId: UUID, limit: 5 });
+    expect(page.value.items[0].author).toBe("system");
+    expect(Date.parse(AT) - Date.parse(page.value.historyStartsAt)).toBeGreaterThan(3_599_000);
+  });
+
   it("shifts item times by the other computer's clock", async () => {
     hub.skewMs = 3_600_000;
     await start();
@@ -297,6 +326,7 @@ describe("the reads", () => {
     [404, "session_not_found", "session_not_found"],
     [404, "subagent_not_found", "subagent_not_found"],
     [503, "transcript_unavailable", "transcript_unavailable"],
+    [404, "transcript_missing", "transcript_missing"],
     [400, "bad_request", "bad_request"],
     [422, "unsupported", "unsupported"],
     [404, "project_not_found", "not_found"],

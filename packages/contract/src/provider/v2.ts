@@ -92,6 +92,7 @@ export const OP_TIMEOUT_MS = Object.freeze({
   "session.launch": null,
   "session.continue": null,
   "session.setModel": null,
+  "session.setPermissionMode": null,
   "attention.answer": 10_000,
   "attention.detail": 10_000,
   "subagent.ask": null,
@@ -122,6 +123,8 @@ export const ProviderErrorCodes = [
   "not_found",
   "session_not_found",
   "transcript_unavailable",
+  /** FB-113: certainly no transcript of a session that is not live. */
+  "transcript_missing",
   "subagent_not_found",
   "not_live",
   "busy",
@@ -527,6 +530,20 @@ export const OpSchemas = {
       delivery: z.string().optional(),
     }),
   },
+  /** FB-110: offered by the capability `permissionMode.switchRunning`; `mode` is the agent's name. */
+  "session.setPermissionMode": {
+    args: z.object({
+      sessionId: OwnSessionId,
+      mode: z.string().min(1).max(64),
+      commandId: ApiCommandId,
+    }),
+    value: z.object({
+      /** The mode in effect after the switch; null: taken, but the agent did not say which. */
+      mode: z.string().max(64).nullable(),
+      /** The channel that took the switch. */
+      delivery: z.string().optional(),
+    }),
+  },
   "attention.answer": { args: AttentionAnswerArgs, value: AttentionAnswerValue },
   /**
    * FB-83: the content of an `onDemand` request. `gone`: the plugin no longer holds this key
@@ -741,6 +758,8 @@ export const StoredOwnSession = z.object({
   holder: Holder,
   endReason: EndReason.nullable(),
   startedAt: Time.nullable(),
+  /** FB-113: the stored first start of the conversation; absent: none stored. */
+  createdAt: Time.nullable().optional(),
   lastActivityAt: Time,
   lastTurnEndAt: Time.nullable(),
   alert: z.string().nullable(),
@@ -855,6 +874,8 @@ const SessionUpsert = z.object({
   model: SessionModel.nullable().optional(),
   effort: EffortLevel.nullable().optional(),
   effortSource: z.enum(["default", "chosen"]).optional(),
+  /** FB-110: the permission mode, under the agent's own name; memory only, like `model`. */
+  permissionMode: z.string().max(64).nullable().optional(),
   /**
    * FB-94: what the session's running process really uses, as it reports it. It wins over `model`
    * and `effort` (what the plugin last read of the session); `null`: no process reports any
@@ -870,6 +891,11 @@ const SessionUpsert = z.object({
   endReason: EndReason.nullable().optional(),
   warning: z.string().nullable().optional(),
   startedAt: Time.nullable().optional(),
+  /**
+   * FB-113: when the conversation was first started (not the current run), read from the
+   * conversation itself. The first value stays; absent or null: nothing changes.
+   */
+  createdAt: Time.nullable().optional(),
   /** Fact time; replaces the receive time for the core's derived times (P4b-1). */
   at: Time.optional(),
   /** Explicit times win over the ones the core derives from a state or activity change. */

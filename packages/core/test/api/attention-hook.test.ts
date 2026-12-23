@@ -329,7 +329,6 @@ describe("held PermissionRequest through the API", { timeout: 30_000 }, () => {
         hookEventName: "PermissionRequest",
         decision: {
           behavior: "allow",
-          updatedInput: INPUT,
           updatedPermissions: [SESSION_SUGGESTION],
         },
       },

@@ -72,6 +72,7 @@ export const COMMAND_ACCESS: Readonly<Record<CommandName, Access>> = {
   [CommandNames.sessionsStop]: "core",
   [CommandNames.sessionsContinue]: "core",
   [CommandNames.sessionsSetModel]: "core",
+  [CommandNames.sessionsSetPermissionMode]: "core",
   [CommandNames.sessionsMarkSeen]: "core",
   [CommandNames.attentionAnswer]: "core",
   [CommandNames.subagentsAskStatus]: "core",
@@ -106,6 +107,7 @@ export const COMMAND_ACCESS: Readonly<Record<CommandName, Access>> = {
   [CommandNames.updatesCheck]: "person",
   [CommandNames.updatesInstall]: "person",
   [CommandNames.updatesRollback]: "person",
+  [CommandNames.updatesConfigure]: "person",
 };
 
 /** In the contract, access decided, no route yet. A name goes when its command is registered. */

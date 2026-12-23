@@ -99,5 +99,15 @@ export async function readServiceFacts(
     nodePathExists = null;
   }
   const [printed, meta] = await Promise.all([service.status(), fetchMeta(config.apiPort)]);
-  return { launchctlPrintOk: printed.loaded, nodePathExists, metaOk: meta !== null };
+  // FB-112: a disabled or masked service, or a WSL that runs no Windows program, has its own
+  // way out; `install --yes` is not it. launchd is never asked.
+  const problem = await service.startProblem();
+  return {
+    launchctlPrintOk: printed.loaded,
+    nodePathExists,
+    metaOk: meta !== null,
+    ...(problem?.kind === "windows" || problem?.kind === "disabled"
+      ? { blocked: `${problem.why}. ${problem.fix}` }
+      : {}),
+  };
 }

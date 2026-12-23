@@ -535,10 +535,9 @@ export class AttentionDomain {
         holdId: live.holdId,
         toolUseId: row.toolUseId,
         pid: this.options.roster.entry(row.sessionId)?.record.pid ?? null,
-        input:
-          input.behavior === "allow" && row.kind === "question" && input.answers
-            ? answeredInput(live.input, input.answers)
-            : live.input,
+        ...(input.behavior === "allow" && row.kind === "question" && input.answers
+          ? { input: answeredInput(live.input, input.answers), edited: true }
+          : { input: live.input }),
       },
       {
         behavior: input.behavior,

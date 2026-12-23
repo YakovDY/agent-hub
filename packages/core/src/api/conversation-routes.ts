@@ -12,6 +12,7 @@ import {
   type PageRequest,
   SessionNotFound,
   SubagentNotFound,
+  TranscriptMissing,
   TranscriptUnavailable,
 } from "../domain/conversation.ts";
 import { ApiError } from "./errors.ts";
@@ -71,6 +72,9 @@ function toApiError(error: unknown): unknown {
   if (error instanceof SubagentNotFound) {
     return new ApiError(404, ErrorCodes.subagentNotFound, "Unknown subagent of this session.");
   }
+  if (error instanceof TranscriptMissing) {
+    return new ApiError(404, ErrorCodes.transcriptMissing, "The session has no transcript.");
+  }
   if (error instanceof TranscriptUnavailable) {
     return new ApiError(
       503,
@@ -89,7 +93,7 @@ function toApiError(error: unknown): unknown {
  * text matches over the whole transcript, read-only, nothing kept) and
  * `GET /api/v1/sessions/:sessionId/subagents/:agentId/conversation` (R1, AD-38): one page of
  * the conversation, newest page first. 400 `bad_request`, 404 `session_not_found` /
- * `subagent_not_found`, 503 `transcript_unavailable`. Content is read on request and never
+ * `subagent_not_found`, 404 `transcript_missing` (FB-113), 503 `transcript_unavailable`. Content is read on request and never
  * kept by the core.
  */
 export function registerConversationRoutes(app: FastifyInstance, ctx: ApiContext): void {

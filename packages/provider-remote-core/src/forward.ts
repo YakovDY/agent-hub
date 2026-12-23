@@ -105,8 +105,17 @@ const noSteer = (reason: string) => ({
   model: false,
   effort: false,
   settingsReason: reason,
+  permissionMode: false,
+  permissionModeReason: reason,
   reason,
 });
+
+/** FB-110: a hub from before `sessions.setPermissionMode` says nothing about it: update it. */
+function steerThere(steer: Session["steer"]): Session["steer"] {
+  return steer.permissionMode === undefined
+    ? { ...steer, permissionMode: false, permissionModeReason: REASON_OUTDATED }
+    : steer;
+}
 
 function upsertOf(sessionId: string, session: Session, link: RemoteLink): Upsert {
   const control = controllable(link);
@@ -126,6 +135,7 @@ function upsertOf(sessionId: string, session: Session, link: RemoteLink): Upsert
     holder: session.holder,
     endReason: session.endReason,
     startedAt: session.startedAt,
+    ...(session.createdAt ? { createdAt: session.createdAt } : {}),
     stateSince: session.stateSince,
     activitySince: session.activity.since,
     lastActivityAt: session.lastActivityAt,
@@ -143,12 +153,13 @@ function upsertOf(sessionId: string, session: Session, link: RemoteLink): Upsert
     backgroundId: null,
     model: session.model ?? null,
     effort: session.effort ?? null,
+    permissionMode: session.permissionMode ?? null,
     ...(session.effortSource ? { effortSource: session.effortSource } : {}),
     ...(session.context === undefined ? {} : { context: session.context }),
     toolErrorAt: session.toolErrorAt ?? null,
     backgroundTasks: session.backgroundTasks ?? [],
     // What the other hub offers for it; nothing from a hub that could run a command twice.
-    steer: control ? session.steer : noSteer(REASON_OUTDATED),
+    steer: control ? steerThere(session.steer) : noSteer(REASON_OUTDATED),
     prompted: true,
   };
 }

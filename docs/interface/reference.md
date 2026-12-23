@@ -20,7 +20,7 @@ of the repository.
 - [Pairing and sign-in](#pairing-and-sign-in): [`GET /api/meta`](#get-apimeta), [`POST /api/v1/pair`](#post-apiv1pair), [`POST /api/v1/auth/challenge`](#post-apiv1authchallenge), [`POST /api/v1/auth/token`](#post-apiv1authtoken), [`POST /api/v1/pair/requests`](#post-apiv1pairrequests), [`POST /api/v1/pair/requests/:requestId/reveal`](#post-apiv1pairrequestsrequestidreveal), [`POST /api/v1/pair/requests/:requestId/status`](#post-apiv1pairrequestsrequestidstatus)
 - [Snapshot and live data](#snapshot-and-live-data): [`GET /api/v1/events`](#get-apiv1events), [`GET /api/v1/snapshot`](#get-apiv1snapshot), [`session.added`](#event-sessionadded), [`session.updated`](#event-sessionupdated), [`session.removed`](#event-sessionremoved), [`health.updated`](#event-healthupdated)
 - [Conversations](#conversations): [`GET /api/v1/sessions/:sessionId/conversation`](#get-apiv1sessionssessionidconversation), [`GET /api/v1/sessions/:sessionId/conversation/outline`](#get-apiv1sessionssessionidconversationoutline), [`GET /api/v1/sessions/:sessionId/subagents/:agentId/conversation`](#get-apiv1sessionssessionidsubagentsagentidconversation), [`GET /api/v1/sessions/:sessionId/commands`](#get-apiv1sessionssessionidcommands), [`GET /api/v1/sessions/:sessionId/context`](#get-apiv1sessionssessionidcontext), [`session.commands.changed`](#event-sessioncommandschanged)
-- [Starting and steering agents](#starting-and-steering-agents): [`POST /api/v1/command-outcomes`](#post-apiv1command-outcomes), [`sessions.launch`](#command-sessionslaunch), [`sessions.continue`](#command-sessionscontinue), [`sessions.sendMessage`](#command-sessionssendmessage), [`sessions.interrupt`](#command-sessionsinterrupt), [`sessions.stop`](#command-sessionsstop), [`sessions.setModel`](#command-sessionssetmodel), [`sessions.markSeen`](#command-sessionsmarkseen), [`sessions.rename`](#command-sessionsrename), [`sessions.remove`](#command-sessionsremove), [`sessions.removeAsleep`](#command-sessionsremoveasleep), [`sessions.restore`](#command-sessionsrestore)
+- [Starting and steering agents](#starting-and-steering-agents): [`POST /api/v1/command-outcomes`](#post-apiv1command-outcomes), [`sessions.launch`](#command-sessionslaunch), [`sessions.continue`](#command-sessionscontinue), [`sessions.sendMessage`](#command-sessionssendmessage), [`sessions.interrupt`](#command-sessionsinterrupt), [`sessions.stop`](#command-sessionsstop), [`sessions.setModel`](#command-sessionssetmodel), [`sessions.setPermissionMode`](#command-sessionssetpermissionmode), [`sessions.markSeen`](#command-sessionsmarkseen), [`sessions.rename`](#command-sessionsrename), [`sessions.remove`](#command-sessionsremove), [`sessions.removeAsleep`](#command-sessionsremoveasleep), [`sessions.restore`](#command-sessionsrestore)
 - [Permission requests and questions](#permission-requests-and-questions): [`GET /api/v1/attention`](#get-apiv1attention), [`GET /api/v1/attention/:attentionId`](#get-apiv1attentionattentionid), [`attention.answer`](#command-attentionanswer), [`attention.opened`](#event-attentionopened), [`attention.updated`](#event-attentionupdated), [`attention.resolved`](#event-attentionresolved)
 - [Subagents](#subagents): [`GET /api/v1/sessions/:sessionId/watchdog`](#get-apiv1sessionssessionidwatchdog), [`subagents.askStatus`](#command-subagentsaskstatus), [`subagents.markFalseAlarm`](#command-subagentsmarkfalsealarm), [`subagent.updated`](#event-subagentupdated), [`watchdog.logged`](#event-watchdoglogged)
 - [Projects and folders](#projects-and-folders): [`GET /api/v1/projects/:projectId/history`](#get-apiv1projectsprojectidhistory), [`GET /api/v1/projects/:projectId/commands`](#get-apiv1projectsprojectidcommands), [`GET /api/v1/projects/:projectId/models`](#get-apiv1projectsprojectidmodels), [`GET /api/v1/projects/:projectId/launch`](#get-apiv1projectsprojectidlaunch), [`GET /api/v1/folders`](#get-apiv1folders), [`projects.register`](#command-projectsregister), [`projects.update`](#command-projectsupdate), [`projects.setActive`](#command-projectssetactive), [`projects.remove`](#command-projectsremove), [`project.registered`](#event-projectregistered), [`project.updated`](#event-projectupdated), [`project.removed`](#event-projectremoved)
@@ -29,7 +29,7 @@ of the repository.
 - [Devices](#devices): [`GET /api/v1/devices`](#get-apiv1devices), [`GET /api/v1/pair/requests`](#get-apiv1pairrequests), [`devices.createPairingCode`](#command-devicescreatepairingcode), [`devices.revoke`](#command-devicesrevoke), [`devices.answerPairRequest`](#command-devicesanswerpairrequest), [`devices.requestRights`](#command-devicesrequestrights), [`devices.setRights`](#command-devicessetrights), [`device.paired`](#event-devicepaired), [`device.updated`](#event-deviceupdated), [`device.revoked`](#event-devicerevoked), [`pairRequests.changed`](#event-pairrequestschanged)
 - [Other computers](#other-computers): [`GET /api/v1/machines`](#get-apiv1machines), [`GET /api/v1/machines/discover`](#get-apiv1machinesdiscover), [`GET /api/v1/machines/:id/folders`](#get-apiv1machinesidfolders), [`machines.pair`](#command-machinespair), [`machines.cancelPairing`](#command-machinescancelpairing), [`machines.rename`](#command-machinesrename), [`machines.reconnect`](#command-machinesreconnect), [`machines.remove`](#command-machinesremove), [`machines.registerProject`](#command-machinesregisterproject), [`machines.requestRights`](#command-machinesrequestrights), [`machines.changed`](#event-machineschanged)
 - [Remote address and phone notifications](#remote-address-and-phone-notifications): [`GET /api/v1/push/key`](#get-apiv1pushkey), [`GET /api/v1/remote`](#get-apiv1remote), [`remote.enable`](#command-remoteenable), [`remote.disable`](#command-remotedisable), [`push.subscribe`](#command-pushsubscribe), [`push.unsubscribe`](#command-pushunsubscribe), [`push.test`](#command-pushtest)
-- [Updates and metrics](#updates-and-metrics): [`GET /api/v1/metrics/weekly`](#get-apiv1metricsweekly), [`GET /api/v1/metrics/trend`](#get-apiv1metricstrend), [`GET /api/v1/updates`](#get-apiv1updates), [`updates.check`](#command-updatescheck), [`updates.install`](#command-updatesinstall), [`updates.rollback`](#command-updatesrollback), [`updates.changed`](#event-updateschanged)
+- [Updates and metrics](#updates-and-metrics): [`GET /api/v1/metrics/weekly`](#get-apiv1metricsweekly), [`GET /api/v1/metrics/trend`](#get-apiv1metricstrend), [`GET /api/v1/updates`](#get-apiv1updates), [`updates.check`](#command-updatescheck), [`updates.install`](#command-updatesinstall), [`updates.configure`](#command-updatesconfigure), [`updates.rollback`](#command-updatesrollback), [`updates.changed`](#event-updateschanged)
 - [Event socket](#event-socket)
 - [Errors](#errors)
 - [Data types](#data-types)
@@ -241,7 +241,7 @@ Token needed. Who may call: the user's devices and another hub.
 
 Answer (200): [ConversationPage](#conversationpage).
 
-Errors: 404 `session_not_found`; 422 `unsupported`; 502 `channel_failed`; 503 `transcript_unavailable`.
+Errors: 404 `session_not_found`, `transcript_missing`; 422 `unsupported`; 502 `channel_failed`; 503 `transcript_unavailable`.
 
 ### `GET /api/v1/sessions/:sessionId/conversation/outline`
 
@@ -256,7 +256,7 @@ Token needed. Who may call: the user's devices and another hub.
 
 Answer (200): [ConversationOutline](#conversationoutline).
 
-Errors: 404 `session_not_found`; 422 `unsupported`; 502 `channel_failed`; 503 `transcript_unavailable`.
+Errors: 404 `session_not_found`, `transcript_missing`; 422 `unsupported`; 502 `channel_failed`; 503 `transcript_unavailable`.
 
 ### `GET /api/v1/sessions/:sessionId/subagents/:agentId/conversation`
 
@@ -515,6 +515,35 @@ Result:
 | `model.value` | string | yes |  |
 | `model.displayName` | string | yes |  |
 | `effort` | [EffortLevel](#effortlevel) or `null` | yes |  |
+| `session` | [Session](#session) | yes |  |
+
+Errors: 404 `session_not_found`; 409 `channel_busy`, `session_not_live`; 422 `unsupported`; 502 `channel_failed`, `machine_unreachable`.
+
+### Command `sessions.setPermissionMode`
+
+Switches the permission mode of a session without a turn. Offer it when `session.steer.permissionMode` is true.
+
+`POST /api/v1/commands/sessions.setPermissionMode`. Who may call: the user's devices and another hub.
+
+```json
+{
+  "commandId": "cmd_01J9Z3K5V7X8Y9Z0A1B2C3D4E5",
+  "sessionId": "5f0c2f6e-8a51-4a0e-9c1d-2b7f0f4f9a10",
+  "mode": "plan"
+}
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `commandId` | [CommandId](#commandid) | yes |  |
+| `sessionId` | string | yes |  |
+| `mode` | [PermissionMode](#permissionmode) | yes | `bypassPermissions` is refused unless the hub launched the session in it. |
+
+Result:
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `permissionMode` | string or null | yes |  |
 | `session` | [Session](#session) | yes |  |
 
 Errors: 404 `session_not_found`; 409 `channel_busy`, `session_not_live`; 422 `unsupported`; 502 `channel_failed`, `machine_unreachable`.
@@ -1928,6 +1957,32 @@ Result:
 
 Errors: 409 `update_busy`, `update_changed`, `update_settings_consent`; 422 `unsupported`.
 
+### Command `updates.configure`
+
+Turns on or off installing a downloaded version by itself while nobody uses the hub. Ask the user first.
+
+`POST /api/v1/commands/updates.configure`. Who may call: the user's devices.
+
+```json
+{
+  "commandId": "cmd_01J9Z3K5V7X8Y9Z0A1B2C3D4E5",
+  "autoInstall": true
+}
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `commandId` | [CommandId](#commandid) | yes |  |
+| `autoInstall` | boolean | yes | True: install by itself once the hub is free. |
+
+Result:
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `updates` | [UpdateStatus](#updatestatus) | yes |  |
+
+Errors: 422 `unsupported`.
+
 ### Command `updates.rollback`
 
 Goes back to the previous version of the hub. Ask the user first.
@@ -2127,7 +2182,7 @@ Treat a code you do not know as a general failure.
 | Every command | 502 | `unknown_outcome` |
 | What needs the `projects` right | 403 | `right_missing` |
 
-All codes: `already_resolved`, `artifact_missing`, `artifact_not_found`, `artifact_too_large`, `ask_not_possible`, `attention_not_found`, `bad_request`, `channel_busy`, `channel_failed`, `color_invalid`, `command_closed`, `command_id_reused`, `device_not_found`, `device_unknown`, `episode_not_flagged`, `file_not_found`, `folder_trust_required`, `history_unavailable`, `host_limit_reached`, `host_not_allowed`, `hub_outdated`, `ignored_folders_invalid`, `internal`, `invalid_answers`, `key_already_paired`, `key_invalid`, `launch_failed`, `length_required`, `local_only`, `machine_address_invalid`, `machine_is_self`, `machine_known`, `machine_link_invalid`, `machine_not_found`, `machine_outdated`, `machine_pairing_not_found`, `machine_pairing_refused`, `machine_unreachable`, `nonce_invalid`, `not_answerable`, `not_found`, `not_hub_held`, `pair_request_mismatch`, `pair_request_not_found`, `pair_request_revealed`, `pair_requests_full`, `pairing_code_expired`, `pairing_code_invalid`, `pairing_locked`, `pairing_unavailable`, `path_already_registered`, `path_forbidden`, `path_not_directory`, `path_not_found`, `path_not_readable`, `path_outside_project`, `path_overlaps`, `project_not_found`, `push_disabled`, `push_endpoint_invalid`, `push_not_subscribed`, `rate_limited`, `remote_origin_unset`, `remote_unavailable`, `right_missing`, `role_forbidden`, `session_active`, `session_live`, `session_not_found`, `session_not_live`, `session_not_working`, `signature_invalid`, `sleep_sweep_invalid`, `subagent_not_found`, `title_invalid`, `token_expired`, `transcript_unavailable`, `transfer_interrupted`, `unauthenticated`, `unknown_outcome`, `unsupported`, `update_busy`, `update_changed`, `update_data_loss`, `update_settings_consent`, `upload_bound_elsewhere`, `upload_expired`, `upload_not_found`, `upload_quota`, `upload_sent`, `upload_too_large`, `upload_type`.
+All codes: `already_resolved`, `artifact_missing`, `artifact_not_found`, `artifact_too_large`, `ask_not_possible`, `attention_not_found`, `bad_request`, `channel_busy`, `channel_failed`, `color_invalid`, `command_closed`, `command_id_reused`, `device_not_found`, `device_unknown`, `episode_not_flagged`, `file_not_found`, `folder_trust_required`, `history_unavailable`, `host_limit_reached`, `host_not_allowed`, `hub_outdated`, `ignored_folders_invalid`, `internal`, `invalid_answers`, `key_already_paired`, `key_invalid`, `launch_failed`, `length_required`, `local_only`, `machine_address_invalid`, `machine_is_self`, `machine_known`, `machine_link_invalid`, `machine_not_found`, `machine_outdated`, `machine_pairing_not_found`, `machine_pairing_refused`, `machine_unreachable`, `nonce_invalid`, `not_answerable`, `not_found`, `not_hub_held`, `pair_request_mismatch`, `pair_request_not_found`, `pair_request_revealed`, `pair_requests_full`, `pairing_code_expired`, `pairing_code_invalid`, `pairing_locked`, `pairing_unavailable`, `path_already_registered`, `path_forbidden`, `path_not_directory`, `path_not_found`, `path_not_readable`, `path_outside_project`, `path_overlaps`, `project_not_found`, `push_disabled`, `push_endpoint_invalid`, `push_not_subscribed`, `rate_limited`, `remote_origin_unset`, `remote_unavailable`, `right_missing`, `role_forbidden`, `session_active`, `session_live`, `session_not_found`, `session_not_live`, `session_not_working`, `signature_invalid`, `sleep_sweep_invalid`, `subagent_not_found`, `title_invalid`, `token_expired`, `transcript_missing`, `transcript_unavailable`, `transfer_interrupted`, `unauthenticated`, `unknown_outcome`, `unsupported`, `update_busy`, `update_changed`, `update_data_loss`, `update_settings_consent`, `upload_bound_elsewhere`, `upload_expired`, `upload_not_found`, `upload_quota`, `upload_sent`, `upload_too_large`, `upload_type`.
 
 ## Data types
 
@@ -2349,6 +2404,10 @@ Variant 4:
 | `expired` | boolean | yes |  |
 | `preview` | boolean | yes |  |
 
+### ConversationAuthor
+
+`"person"`, `"system"`, `"agent"`.
+
 ### ConversationItem
 
 One piece of a conversation: a text, a tool call, a result, a notice.
@@ -2362,6 +2421,7 @@ One piece of a conversation: a text, a tool call, a result, a notice.
 | `parentToolUseId` | string or null | yes |  |
 | `cut` | boolean | yes | Something was shortened to the size limits. |
 | `origin` | [ConversationOrigin](#conversationorigin) or `null` |  |  |
+| `author` | [ConversationAuthor](#conversationauthor) or `null` |  | `user_text` only: `person`, `system` (injected by the agent program or the hub) or `agent`. Null: cannot be told; absent: not said (an older hub or plugin). Neither means a person. |
 | `text` | string |  | Markdown written by the user or the agent. Never render it as HTML. |
 | `statusAsk` | boolean |  | A fixed status question the hub sent; usually hidden. |
 | `peer` | boolean |  | Sent by another agent; usually hidden. |
@@ -2388,6 +2448,7 @@ One piece of a conversation: a text, a tool call, a result, a notice.
 | `notice` | object |  |  |
 | `notice.subtype` | string | yes |  |
 | `setting` | [ConversationSettingChange](#conversationsettingchange) |  |  |
+| `permissionChange` | [ConversationPermissionChange](#conversationpermissionchange) |  |  |
 | `question` | [ConversationQuestion](#conversationquestion) |  |  |
 | `raw` | object |  |  |
 | `raw.type` | string | yes |  |
@@ -2432,8 +2493,18 @@ One piece of a conversation: a text, a tool call, a result, a notice.
 | `session` | object |  | The session's project and title, also when it is not on the list. |
 | `session.projectId` | string | yes |  |
 | `session.title` | string or null | yes |  |
-| `truncated` | boolean | yes |  |
+| `truncated` | boolean | yes | Only this: some item on the page was cut to the size limits (that item has `cut: true`). Unrelated to missing history: see `olderCursor` and `historyStartsAt`. |
+| `historyStartsAt` | [Time](#time) |  | Earlier history is known to be missing and cannot be read; the oldest readable item is from this time. Only on the page that reaches it. Absent: complete, or not known. |
 | `reset` | boolean |  | With `after`: the items are the newest page, not a continuation. |
+
+### ConversationPermissionChange
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `from` | string or null | yes |  |
+| `to` | string | yes |  |
+| `source` | `"hub"`, `"elsewhere"` | yes |  |
+| `deviceId` | string or null |  |  |
 
 ### ConversationQuestion
 
@@ -2851,6 +2922,8 @@ string.
 | `models` | object |  |  |
 | `models.effort` | boolean |  |  |
 | `models.switchRunning` | boolean |  |  |
+| `permissionMode` | object |  |  |
+| `permissionMode.switchRunning` | boolean |  |  |
 | `uploads` | object |  |  |
 | `uploads.images` | boolean |  |  |
 | `uploads.files` | boolean |  |  |
@@ -2980,7 +3053,9 @@ One agent conversation, running or recent.
 | `model` | [SessionModel](#sessionmodel) or `null` |  |  |
 | `effort` | [EffortLevel](#effortlevel) or `null` |  |  |
 | `effortSource` | `"default"`, `"chosen"` |  |  |
+| `permissionMode` | string or `null` |  |  |
 | `context` | [SessionContext](#sessioncontext) or `null` |  | How full the context window is. |
+| `createdAt` | [Time](#time) or `null` |  | When the conversation was first started; a resume does not change it (`startedAt` is the current run). Null or absent: not known. |
 
 ### SessionCommand
 
@@ -3093,6 +3168,8 @@ What can be done with a session right now.
 | `model` | boolean |  |  |
 | `effort` | boolean |  |  |
 | `settingsReason` | string or null |  | Why `model` and `effort` are false; open list. |
+| `permissionMode` | boolean |  |  |
+| `permissionModeReason` | string or null |  |  |
 | `reason` | string or null | yes | Why `message` and `interrupt` are false; open list. |
 
 ### SubagentCounts
@@ -3210,6 +3287,12 @@ list of object.
 | `previous.losesData` | boolean | yes |  |
 | `previous.settingsChanged` | boolean |  |  |
 | `devicesUnchecked` | boolean |  |  |
+| `autoInstall` | boolean |  |  |
+| `autoBlocked` | boolean |  |  |
+| `lastInstalled` | object |  |  |
+| `lastInstalled.from` | string | yes |  |
+| `lastInstalled.to` | string | yes |  |
+| `lastInstalled.at` | [Time](#time) | yes |  |
 
 ### Upload
 

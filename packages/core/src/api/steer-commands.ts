@@ -14,6 +14,7 @@ import {
   SessionsLaunch,
   SessionsSendMessage,
   SessionsSetModel,
+  SessionsSetPermissionMode,
   SessionsStop,
 } from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
@@ -274,6 +275,39 @@ export function registerSteerCommands(
         model: session.model ?? null,
         effort: session.effort ?? null,
         session,
+      });
+    },
+  });
+
+  registerAsyncCommand(app, ctx, {
+    name: CommandNames.sessionsSetPermissionMode,
+    once: true,
+    schema: SessionsSetPermissionMode,
+    async run(body, call) {
+      if (!roster.entry(body.sessionId)) {
+        return rejected(body.commandId, 404, ErrorCodes.sessionNotFound, "Unknown session.");
+      }
+      const before = roster.wireSession(body.sessionId)?.permissionMode ?? null;
+      const outcome = await control.setPermissionMode({
+        sessionId: body.sessionId,
+        mode: body.mode,
+        commandId: body.commandId,
+      });
+      if (!outcome.ok) return outcomeOf(body.commandId, outcome);
+      // FB-83 R5: the other computer records its own switches.
+      const far = (ctx.machineCommands?.of({ sessionId: body.sessionId }) ?? null) !== null;
+      // An unconfirmed switch records nothing: the conversation claims only what was applied.
+      if (!far && outcome.mode !== null && outcome.mode !== before) {
+        steer.settings.recordPermissionMode(body.sessionId, before, outcome.mode, call.deviceId);
+      }
+      const session = roster.wireSession(body.sessionId);
+      if (session === null) {
+        return rejected(body.commandId, 404, ErrorCodes.sessionNotFound, "Unknown session.");
+      }
+      return accepted(body.commandId, {
+        permissionMode: outcome.mode,
+        // Not confirmed: the roster holds what the agent said since, or nothing.
+        session: outcome.mode === null ? session : { ...session, permissionMode: outcome.mode },
       });
     },
   });

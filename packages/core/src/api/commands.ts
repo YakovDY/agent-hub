@@ -268,6 +268,8 @@ export function registerAsyncCommand<S extends z.ZodType<{ commandId: string }>>
       } else if (left) {
         outcome = fromStart(left, spec.name, bodyHash);
       } else {
+        // Counted here, not per request: it runs on if the client goes away.
+        const done = ctx.use?.command();
         const entry = {
           name: spec.name,
           bodyHash,
@@ -309,6 +311,7 @@ export function registerAsyncCommand<S extends z.ZodType<{ commandId: string }>>
           }
         } finally {
           inFlight.delete(commandId);
+          done?.();
         }
         outcome.afterCommit?.();
       }

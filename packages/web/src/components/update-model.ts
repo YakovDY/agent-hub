@@ -20,6 +20,10 @@ export interface UpdateView {
   settingsPlan: { plan: string | null } | null;
   /** FB-107: the device list could not be compared after a return; the user looks through it. */
   checkDevices: string | null;
+  /** FB-108: the switch "install by itself"; null when the core has none. */
+  auto: { on: boolean } | null;
+  /** FB-108: "Оновлено з …"; null when the running version did not come by an update. */
+  installed: string | null;
   /** Going back is possible (the quiet link of the card). */
   rollback: { version: string; losesData: boolean; settingsChanged: boolean } | null;
 }
@@ -44,7 +48,17 @@ const WAITING: Record<string, "updates.line.waiting.approval" | "updates.line.wa
 /** States in which going back would race something else, or does not apply. */
 const NO_ROLLBACK = new Set(["off", "checking", "downloading", "waiting", "installing"]);
 
-function viewOf(status: UpdateStatus): Omit<UpdateView, "rollback" | "checkDevices"> {
+/** The line of a `ready` version: what the switch does with it (FB-108). */
+function readyLine(status: UpdateStatus, version: string): string {
+  if (status.autoInstall !== true) return t("updates.line.ready", { version });
+  if (status.offer?.settingsChanged) return t("updates.line.readyNeedsClick", { version });
+  if (status.autoBlocked) return t("updates.line.readyBlocked", { version });
+  return t("updates.line.readyAuto", { version });
+}
+
+function viewOf(
+  status: UpdateStatus,
+): Omit<UpdateView, "rollback" | "checkDevices" | "auto" | "installed"> {
   const offer = status.offer;
   const lastCheck =
     status.checkedAt === null
@@ -91,7 +105,7 @@ function viewOf(status: UpdateStatus): Omit<UpdateView, "rollback" | "checkDevic
       return {
         ...base,
         tone: "ok",
-        line: t("updates.line.ready", { version: offer.version }),
+        line: readyLine(status, offer.version),
         button: { kind: "install", version: offer.version },
         notes: offer.notes ? { version: offer.version, text: offer.notes } : null,
         settingsPlan: offer.settingsChanged ? { plan: offer.settingsPlan } : null,
@@ -156,6 +170,8 @@ export function updateView(input: {
       settingsPlan: null,
       rollback: null,
       checkDevices: null,
+      auto: null,
+      installed: null,
     };
   }
   const view = viewOf(status);
@@ -168,7 +184,15 @@ export function updateView(input: {
         }
       : null;
   const checkDevices = status.devicesUnchecked === true ? t("updates.checkDevices") : null;
-  return { ...view, rollback, checkDevices };
+  const auto =
+    status.autoInstall === undefined || status.state === "off" ? null : { on: status.autoInstall };
+  const installed = status.lastInstalled
+    ? t("updates.installed", {
+        from: status.lastInstalled.from,
+        time: formatDateTime(status.lastInstalled.at),
+      })
+    : null;
+  return { ...view, rollback, checkDevices, auto, installed };
 }
 
 /** The words for a refusal code of the core (or `network`). */

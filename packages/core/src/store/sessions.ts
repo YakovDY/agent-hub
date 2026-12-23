@@ -44,6 +44,7 @@ interface RawSessionRow {
   removed_at: number | null;
   first_seen_at: number;
   started_at: number | null;
+  created_at: number | null;
   last_activity_at: number;
   last_hook_at: number | null;
   alert: string | null;
@@ -87,6 +88,7 @@ function fromRaw(raw: RawSessionRow): SessionRecord {
     removedAt: raw.removed_at,
     firstSeenAt: raw.first_seen_at,
     startedAt: raw.started_at,
+    ...(raw.created_at === null ? {} : { createdAt: raw.created_at }),
     lastActivityAt: raw.last_activity_at,
     lastHookAt: raw.last_hook_at,
     alert: raw.alert,
@@ -147,6 +149,7 @@ export function toWireSession(record: SessionRecord): StoredWireSession {
     unseenTurnEndAt: unseenTurnEndAtOf(record),
     lastTurnEndAt: record.lastTurnEndAt === null ? null : toTime(record.lastTurnEndAt),
     warning: record.warning,
+    ...(record.createdAt == null ? {} : { createdAt: toTime(record.createdAt) }),
   };
 }
 
@@ -194,8 +197,8 @@ export function upsertSession(db: Db, r: SessionRecord): void {
     `INSERT INTO sessions (session_id, provider, project_id, cwd, title, origin, kind, state, state_since,
        waiting_for, activity_kind, activity_since, current_tool, live, pid, bg_id, bg_state,
        holder, end_reason, removed_at, first_seen_at, started_at, last_activity_at, last_hook_at,
-       alert, alert_at, last_turn_end_at, seen_turn_end_at, prompted, warning, updated_at, hub_title)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       alert, alert_at, last_turn_end_at, seen_turn_end_at, prompted, warning, updated_at, hub_title, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (session_id) DO UPDATE SET
        cwd = excluded.cwd, title = excluded.title, origin = excluded.origin, kind = excluded.kind,
        state = excluded.state, state_since = excluded.state_since,
@@ -208,7 +211,8 @@ export function upsertSession(db: Db, r: SessionRecord): void {
        alert = excluded.alert, alert_at = excluded.alert_at,
        last_turn_end_at = excluded.last_turn_end_at, seen_turn_end_at = excluded.seen_turn_end_at,
        prompted = excluded.prompted, warning = excluded.warning,
-       updated_at = excluded.updated_at, hub_title = excluded.hub_title`,
+       updated_at = excluded.updated_at, hub_title = excluded.hub_title,
+       created_at = excluded.created_at`,
   ).run(
     r.sessionId,
     r.provider,
@@ -242,6 +246,7 @@ export function upsertSession(db: Db, r: SessionRecord): void {
     r.warning,
     r.updatedAt,
     r.hubTitle,
+    r.createdAt ?? null,
   );
 }
 

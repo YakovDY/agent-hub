@@ -87,9 +87,11 @@ describe("the start kit", () => {
     expect(files.sort()).toEqual([
       "AGENTS.md",
       "CLAUDE.md",
+      "LICENSE",
       "LICENSES.txt",
       "README.md",
       "client",
+      "client/LICENSE",
       "client/LICENSES.txt",
       "client/hub-client.js",
       "client/package.json",
@@ -110,6 +112,7 @@ describe("the start kit", () => {
     for (const part of [/^ulid \d/m, /^zod \d/m, /Permission is hereby granted/]) {
       expect(read("LICENSES.txt")).toMatch(part);
     }
+    expect(read("LICENSE")).toMatch(/Apache License\s+Version 2\.0/);
   });
 
   it("carries the version it was built with", async () => {

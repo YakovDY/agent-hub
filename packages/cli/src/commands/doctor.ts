@@ -15,6 +15,7 @@ import { isSetupCannotRun, SetupCannotRunError } from "@agent-hub/contract/provi
 import { winAcl } from "@agent-hub/platform/acl";
 import { system32 } from "@agent-hub/platform/os";
 import type { ServiceKind } from "@agent-hub/platform/service";
+import { inWsl } from "@agent-hub/platform/tailscale";
 import { aclCheck } from "../doctor/acl.ts";
 import { interfaceChecks, pushDeliveryCheck, serviceChecks, skipped } from "../doctor/checks.ts";
 import { machineChecks } from "../doctor/machines.ts";
@@ -169,6 +170,12 @@ async function liveReport(ctx: InstallContext): Promise<DoctorReport> {
       remoteOrigin: readRemoteOrigin(paths),
       projectNames: census.ok ? (census.census.projectNames ?? []) : [],
       platform: os,
+      wsl: inWsl({
+        platform: os,
+        ...((ctx.tailscaleFinder?.release ?? ctx.service?.release)
+          ? { release: ctx.tailscaleFinder?.release ?? ctx.service?.release }
+          : {}),
+      }),
     })),
   ]);
 }

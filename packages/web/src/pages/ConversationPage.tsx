@@ -5,6 +5,7 @@ import {
   type ConversationSettingChange,
   type EffortLevel,
   injectedTag,
+  type PermissionMode,
   type Session,
   type SessionContext,
   type SessionContextDetail,
@@ -68,13 +69,18 @@ import {
   settingLabel,
   settingOutlineEntries,
 } from "../components/composer-chip-model.ts";
+import { DayDivider } from "../components/DayDivider.tsx";
 import { sendFileText } from "../components/file-failure.ts";
 import { headerSource } from "../components/header-source.ts";
+import { ItemTime } from "../components/ItemTime.tsx";
 import { MachineStateLine } from "../components/MachineStateLine.tsx";
 import { Markdown } from "../components/Markdown.tsx";
 import { EFFORT_SCALE, glyphBarHeight } from "../components/model-effort-picker-model.ts";
 import { tooOldForFiles, useNoFiles } from "../components/no-files.ts";
 import { OutcomeNotice } from "../components/OutcomeNotice.tsx";
+import { PermissionChangeView } from "../components/PermissionChangeView.tsx";
+import { PermissionModeChip } from "../components/PermissionModeChip.tsx";
+import { continueMode, modeName } from "../components/permission-mode-model.ts";
 import {
   SettingNamesContext,
   useProjectSettingNames,
@@ -117,16 +123,20 @@ import {
 import { useProviders } from "../providers/use-providers.ts";
 import { linkTo, sessionFilePath, sessionPath, subagentPath } from "../router.ts";
 import { type ConversationState, ConversationStore } from "../state/conversation.ts";
+import { withDays } from "../state/conversation-days.ts";
 import {
   groupItems,
+  type ItemGroup,
   indexQuestions,
   type QuestionOutcome,
   visibleItems,
 } from "../state/conversation-groups.ts";
 import { loadDraft, removeDraft } from "../state/drafts.ts";
+import { modePicks, useModePick } from "../state/mode-picks.ts";
 import { useMarkSeen } from "../state/seen.ts";
 import { useDraftSaver } from "../state/use-draft-saver.ts";
 import { outcomes, useOutcome } from "../state/use-outcome.ts";
+import { useToday } from "../state/use-today.ts";
 import { ArtifactsPanel } from "./ArtifactPage.tsx";
 import { useCloseOnRemoval, useRefreshStatusOnLeave } from "./closeOnRemoval.ts";
 import { continueFailureText, runRestoreAction } from "./continueFailure.ts";
@@ -148,6 +158,12 @@ export function conversationFailureText(error: unknown): string {
         code: error.code,
       });
     }
+    if (error.code === "transcript_missing") {
+      return t("errors.withCode", {
+        text: t("errors.conversation.transcript_missing"),
+        code: error.code,
+      });
+    }
     if (error.code === "transcript_unavailable") {
       return t("errors.withCode", {
         text: t("errors.conversation.transcript_unavailable"),
@@ -160,13 +176,22 @@ export function conversationFailureText(error: unknown): string {
   return t("errors.generic");
 }
 
-function time(at: string | null) {
-  if (at === null) return null;
-  return (
-    <time dateTime={at} className="item-time">
-      {formatTime(at)}
-    </time>
-  );
+function time(item: ConversationItem, tabStop: boolean, ownsTooltip = false) {
+  if (item.at === null) return null;
+  return <ItemTime at={item.at} tabStop={tabStop} ownsTooltip={ownsTooltip} />;
+}
+
+/** The newest item of the flow that shows a time: it takes the list's one tab stop. */
+function newestTimed(groups: readonly ItemGroup[]): string | null {
+  for (let i = groups.length - 1; i >= 0; i -= 1) {
+    const group = groups[i];
+    if (group?.type !== "item" || group.item.at === null) continue;
+    const { kind, notice, itemId } = group.item;
+    if (kind === "system_notice" && notice?.subtype !== "compact_boundary") continue;
+    if (kind === "subagent_link") continue;
+    return itemId;
+  }
+  return null;
 }
 
 const USER_LABEL = {
@@ -198,9 +223,11 @@ function SettingChangeView({
   item,
   setting,
   highlight,
+  tabStop,
 }: {
   item: ConversationItem;
   setting: ConversationSettingChange;
+  tabStop: boolean;
   highlight: { query: string; strong: boolean } | null;
 }) {
   const names = useSettingNames();
@@ -265,7 +292,7 @@ function SettingChangeView({
           )
         )}
       </span>
-      {time(item.at)}
+      {time(item, tabStop, true)}
     </div>
   );
 }
@@ -282,9 +309,12 @@ export function ConversationItemView({
   results,
   questions,
   staleQuestions,
+  tabStop = false,
 }: {
   item: ConversationItem;
   sessionId: string;
+  /** FB-109: this item's time takes the list's one tab stop. */
+  tabStop?: boolean;
   /** `isError` of the held `tool_result` items by `toolUseId` (a link's later status). */
   results?: ReadonlyMap<string, boolean>;
   /** FB-85: how each held question call ended, by `toolUseId`. */
@@ -314,7 +344,7 @@ export function ConversationItemView({
       return (
         <div className="item item-user">
           <div className="item-head">
-            <strong>{userLabel(item.origin ?? undefined)}</strong> {time(item.at)} {cut}
+            <strong>{userLabel(item.origin ?? undefined)}</strong> {time(item, tabStop)} {cut}
           </div>
           {(item.text ?? "") !== "" && (
             <Markdown text={item.text ?? ""} breaks highlight={highlight} />
@@ -332,7 +362,7 @@ export function ConversationItemView({
             <strong>
               {providerText(provider, "assistant.name") ?? t("conversation.assistant")}
             </strong>{" "}
-            {time(item.at)} {cut}
+            {time(item, tabStop)} {cut}
           </div>
           <Markdown text={item.text ?? ""} breaks highlight={highlight} />
         </div>
@@ -428,12 +458,27 @@ export function ConversationItemView({
           item={item}
           outcome={item.question ? questions?.get(item.question.toolUseId) : undefined}
           stale={item.question ? staleQuestions?.has(item.question.toolUseId) === true : false}
-          time={time(item.at)}
+          time={time(item, tabStop)}
         />
       );
     case "setting_change":
+      if (item.permissionChange) {
+        return (
+          <PermissionChangeView
+            item={item}
+            change={item.permissionChange}
+            provider={provider}
+            highlight={highlight}
+          />
+        );
+      }
       return item.setting ? (
-        <SettingChangeView item={item} setting={item.setting} highlight={highlight} />
+        <SettingChangeView
+          item={item}
+          setting={item.setting}
+          highlight={highlight}
+          tabStop={tabStop}
+        />
       ) : null;
     case "system_notice":
       if (item.notice?.subtype === "compact_boundary") {
@@ -441,7 +486,7 @@ export function ConversationItemView({
         // folded as before.
         return (
           <div className="item item-notice item-divider muted small">
-            <span>{t("conversation.contextCompacted")}</span> {time(item.at)}
+            <span>{t("conversation.contextCompacted")}</span> {time(item, tabStop)}
           </div>
         );
       }
@@ -569,6 +614,9 @@ export function ConversationItems({
       results.set(held.result.toolUseId, held.result.isError);
     }
   }
+  const groups = groupItems(items);
+  const newest = newestTimed(groups);
+  const today = useToday();
   return (
     <>
       {hasEarlier && (
@@ -582,47 +630,43 @@ export function ConversationItems({
         </button>
       )}
       <ol className="conversation">
-        {groupItems(items).map((group) =>
-          group.type === "item" ? (
-            <li
-              key={group.item.itemId}
-              data-item-id={group.item.itemId}
-              data-kind={group.item.kind}
-            >
-              <ConversationItemView
-                item={group.item}
-                sessionId={sessionId}
-                results={results}
-                questions={questions}
-                staleQuestions={index.stale}
-              />
-            </li>
-          ) : (
-            // Keyed by the first item so a group that grows while streaming keeps its open state.
-            <li
-              key={group.items[0]?.itemId}
-              data-group-id={group.items[0]?.itemId}
-              data-kind="actions"
-            >
-              <details className="item item-actions">
-                <summary>{t("conversation.actions", { n: group.items.length })}</summary>
-                <ol>
-                  {group.items.map((item) => (
-                    <li key={item.itemId} data-item-id={item.itemId} data-kind={item.kind}>
-                      <ConversationItemView
-                        item={item}
-                        sessionId={sessionId}
-                        results={results}
-                        questions={questions}
-                        staleQuestions={index.stale}
-                      />
-                    </li>
-                  ))}
-                </ol>
-              </details>
-            </li>
-          ),
-        )}
+        {withDays(groups).map(({ group, day }) => (
+          <Fragment key={group.type === "item" ? group.item.itemId : group.items[0]?.itemId}>
+            {day !== null && <DayDivider day={day} today={today} />}
+            {group.type === "item" ? (
+              <li data-item-id={group.item.itemId} data-kind={group.item.kind}>
+                <ConversationItemView
+                  tabStop={group.item.itemId === newest}
+                  item={group.item}
+                  sessionId={sessionId}
+                  results={results}
+                  questions={questions}
+                  staleQuestions={index.stale}
+                />
+              </li>
+            ) : (
+              // Keyed by the first item so a group that grows while streaming keeps its open state.
+              <li data-group-id={group.items[0]?.itemId} data-kind="actions">
+                <details className="item item-actions">
+                  <summary>{t("conversation.actions", { n: group.items.length })}</summary>
+                  <ol>
+                    {group.items.map((item) => (
+                      <li key={item.itemId} data-item-id={item.itemId} data-kind={item.kind}>
+                        <ConversationItemView
+                          item={item}
+                          sessionId={sessionId}
+                          results={results}
+                          questions={questions}
+                          staleQuestions={index.stale}
+                        />
+                      </li>
+                    ))}
+                  </ol>
+                </details>
+              </li>
+            )}
+          </Fragment>
+        ))}
       </ol>
     </>
   );
@@ -797,7 +841,10 @@ export function SteerControls({
   /** FB-49: the session's provider: uploads, autocomplete and the chip need its capabilities. */
   provider?: WebProvider;
   /** FB-72: the roster session the model chip reads; without it the composer has no chip. */
-  chipSession?: ComponentProps<typeof SessionModelChip>["session"] | undefined;
+  chipSession?:
+    | (ComponentProps<typeof SessionModelChip>["session"] &
+        ComponentProps<typeof PermissionModeChip>["session"])
+    | undefined;
   /** FB-49 P11: the session's context fill (the ring; none: nothing is drawn). */
   context?: SessionContext | null | undefined;
   /** FB-49 P11: reads the category breakdown the ring's popover shows. */
@@ -812,7 +859,7 @@ export function SteerControls({
   onContinue?: (
     text: string,
     attachments?: string[],
-    settings?: { model?: string; effort?: EffortLevel },
+    settings?: { model?: string; effort?: EffortLevel; permissionMode?: PermissionMode },
     commandId?: string,
   ) => Promise<unknown>;
   /** FB-62: the session the files upload to; without it the composer has no attach control. */
@@ -835,12 +882,33 @@ export function SteerControls({
   // FB-72: a resting session's model/effort choice rides the continue; ⌥M opens the chip.
   const [choice, setChoice] = useState<{ model?: string; effort?: EffortLevel } | null>(null);
   const [settingError, setSettingError] = useState<string | null>(null);
+  // FB-110: the user's mode pick for the next continue (null: none yet, "": the settings).
+  // Kept by session id: the meadow and the history send the same pick.
+  const pickKey = chipSession?.sessionId ?? sessionId ?? "";
+  const modeChoice = useModePick(pickKey);
+  const setModeChoice = (mode: string | null) => modePicks.set(pickKey, mode);
+  // A running session's mode is switched at once: a pick made while it rested is over.
+  useEffect(() => {
+    if (steer.message) modePicks.set(pickKey, null);
+  }, [steer.message, pickKey]);
+  // What the resting chip shows is what continue sends; no chip, nothing sent.
+  const permissionMode =
+    chipSession && can(provider, "permissionMode")
+      ? continueMode(modeChoice, chipSession.permissionMode)
+      : undefined;
+  const settings =
+    choice === null && permissionMode === undefined
+      ? undefined
+      : { ...choice, ...(permissionMode === undefined ? {} : { permissionMode }) };
   const [openRequest, setOpenRequest] = useState(0);
   const continueWith = onContinue
-    ? (text: string, ids?: string[], commandId?: string) =>
-        commandId === undefined
-          ? onContinue(text, ids, choice ?? undefined)
-          : onContinue(text, ids, choice ?? undefined, commandId)
+    ? async (text: string, ids?: string[], commandId?: string) => {
+        const done = await (commandId === undefined
+          ? onContinue(text, ids, settings)
+          : onContinue(text, ids, settings, commandId));
+        modePicks.set(pickKey, null);
+        return done;
+      }
     : undefined;
   const continuing = mode === "continue";
   // FB-83 R5: a command of another computer is tracked until its end is known.
@@ -986,8 +1054,22 @@ export function SteerControls({
             provider={provider}
             canContinue={onContinue !== undefined}
             phone={phone}
+            locked={busy || held}
             openRequest={openRequest}
             onContinueChoice={setChoice}
+            onApplied={() => onSettingsApplied?.()}
+            onError={setSettingError}
+          />
+        )}
+        {chipSession && (
+          <PermissionModeChip
+            session={chipSession}
+            provider={provider}
+            resting={continuing}
+            locked={busy || held}
+            choice={modeChoice}
+            phone={phone}
+            onContinueChoice={setModeChoice}
             onApplied={() => onSettingsApplied?.()}
             onError={setSettingError}
           />
@@ -1309,12 +1391,16 @@ export function ConversationView({
   const heldNames = useRef(names);
   heldNames.current = names;
   const settingCount = state.items.filter((item) => item.kind === "setting_change").length;
+  const heldProvider = useRef(provider);
+  heldProvider.current = provider;
   const loadOutline = useCallback(
     async (q?: string) => {
       const outline = await session.authed((token) => fetchOutline(token, sessionId, q));
       return mergeOutline(
         outline,
-        settingOutlineEntries(held.current, heldNames.current, q ?? null),
+        settingOutlineEntries(held.current, heldNames.current, q ?? null, (mode) =>
+          modeName(heldProvider.current, mode),
+        ),
         q ?? null,
       );
     },
@@ -1555,9 +1641,9 @@ export function ConversationPanel({
           session={composerFor(rosterSession, machine, now) ?? rosterSession}
           initialOpen={takeOverOpen}
           provider={provider}
-          onTakeOver={(text, commandId) =>
+          onTakeOver={(text, commandId, settings) =>
             session.authed((token) =>
-              continueSession(token, { sessionId, text, takeOver: true }, commandId),
+              continueSession(token, { sessionId, text, takeOver: true, ...settings }, commandId),
             )
           }
         />

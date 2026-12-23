@@ -25,6 +25,24 @@ export function formatDateTime(at: At): string {
   return DATE_TIME.format(toDate(at));
 }
 
+const DAY_LONG = new Intl.DateTimeFormat(LOCALE, { day: "numeric", month: "long" });
+
+/** "21 грудня". */
+export function formatDayLong(at: At): string {
+  return DAY_LONG.format(toDate(at));
+}
+
+/** "21 грудня 2025" (without the "р." of the locale). */
+export function formatDayLongYear(at: At): string {
+  const date = toDate(at);
+  return `${DAY_LONG.format(date)} ${date.getFullYear()}`;
+}
+
+/** "23 грудня 2026, 14:05:09". */
+export function formatFullDateTime(at: At): string {
+  return `${formatDayLongYear(at)}, ${TIME_SECONDS.format(toDate(at))}`;
+}
+
 /** "6 груд. 2026 р.". */
 export function formatDate(at: At): string {
   return DATE.format(toDate(at));

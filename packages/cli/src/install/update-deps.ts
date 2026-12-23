@@ -222,6 +222,7 @@ export async function buildRunDeps(ctx: InstallContext): Promise<RunDeps> {
     identify: (record) => identify({ pid: record.pid, startTime: record.startTime }),
     backupPath: (from, to) => join(paths.backupDir, `hub-update-${from}-to-${to}.db`),
     currentVersion: () => readCurrent(root)?.version ?? null,
+    startProblem: () => service.startProblem(),
     async prepare(to, back) {
       // The new version, and the one to return to: each folder is there and its node starts.
       for (const version of [to, back]) {

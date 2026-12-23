@@ -44,12 +44,12 @@ The [comparison](#similar-projects) names projects that do these things.
 - Can show an interface of your own in place of ours, with a [guide](docs/interface/README.md), a library and an example.
 - Sessions started from the hub keep running when the hub restarts or updates itself.
 - Runs on macOS, Windows, Linux and WSL.
-- Can show the projects of your other computers that run a hub too: read their sessions and answer their requests.
+- Can show the projects of your [other computers](#from-your-phone-and-other-computers) that run a hub too: read their sessions, answer their requests, launch agents there, write to them, open their files. Both hubs need a recent version.
+- Can be installed [as a desktop app](#as-a-desktop-app-with-chrome) and on the phone's home screen.
 
-**Not built, or in work**
-- Launching, writing to sessions and adding projects on *another* computer: in work.
-- Files and shared artifacts of another computer: planned.
-- An English interface: not started.
+**Not built**
+- An English interface.
+- Agents other than Claude Code, except through a [plugin](#extend-it) you write.
 
 ## How it looks
 
@@ -70,8 +70,6 @@ Each project has a colour and a shape. Each session is a creature in that colour
 | Browser | Chrome 123, Safari 17.5, Firefox 120, or newer |
 
 You do not need Node.js: the hub brings its own. Not supported: Macs with an Intel processor, Windows on ARM, Alpine and other systems with musl.
-
-> **Until the first public release is out, the commands below find nothing to download.** Use [From the code](#from-the-code) instead.
 
 ### macOS, Linux, WSL
 
@@ -117,16 +115,67 @@ agent-hub rollback    # back to the previous version
 agent-hub uninstall   # remove it and its data, and put Claude Code's settings back
 ```
 
-### On your phone
+### As a desktop app, with Chrome
 
-The phone reaches your computer through your own private network. The hub is made to work with [Tailscale](https://tailscale.com):
+The hub is a web page, but it does not have to live in a tab. Google Chrome can install it as an app: its own window without an address bar, its own icon in the Dock, the Start menu or the taskbar.
 
-1. Install Tailscale on the computer and the phone, and sign in on both.
-2. On the computer run `agent-hub remote setup`. It prints the exact commands for your system; run them.
-3. Run `agent-hub pair --remote --phone` and scan the code with the phone.
-4. Add the page to the home screen and allow notifications.
+1. Open the hub in Chrome: `http://localhost:47800` (`agent-hub status` shows the port if yours is different). On another computer open the hub's Tailscale address instead, see [below](#from-your-phone-and-other-computers).
+2. Pair the browser first, if the page asks for it.
+3. Press the install icon at the right end of the address bar, or open the menu **⋮ → Cast, save, and share → Install page as app…**, and confirm.
+4. For messages from the system when an agent waits for you, open the hub's settings and turn on **Сповіщення на робочому столі** (desktop notifications).
+
+To start it when you sign in, open `chrome://apps`, right-click the hub and choose **Launch at startup**.
+
+Good to know:
+
+- The app is only a window. The hub itself runs in the background, so closing the window stops neither the hub nor your agents.
+- The app shares its data with the Chrome profile you installed it from, so it is already paired. If you uninstall it with "Also delete data from Chrome", you have to pair again.
+- Each hub is an app of its own. With one hub on Windows and one in WSL you can install both: their ports differ.
+
+Chrome's own page about this: [Use web apps](https://support.google.com/chrome/answer/9658361).
+
+### From your phone and other computers
+
+The hub listens only on its own computer. To reach it from a phone or another computer, you connect your devices into one private network with [Tailscale](https://tailscale.com). Devices in that network find each other by name and talk over an encrypted connection, at home and away, with no open port on your router. Such a private network is called a *tailnet*. Tailscale has a free plan for personal use.
+
+There are two steps: first the devices join the network, then each one is paired with the hub. Being in the network is not enough to open the hub.
+
+**1. Put your devices into one private network**
+
+1. Create an account at [tailscale.com](https://tailscale.com) and [install Tailscale](https://tailscale.com/download) on the computer where the hub runs. With WSL install it on Windows, not inside WSL: the hub in WSL uses the Windows one.
+2. Install it on the phone and the other computers and sign in **with the same account**. All of them now stand in the list of [machines](https://login.tailscale.com/admin/machines).
+3. In that list, give the hub's computer a neutral name, such as `desk`. The HTTPS certificate puts this name into a public register, so it should not name a person, a client or a project.
+4. On the [DNS page](https://login.tailscale.com/admin/dns) check that **MagicDNS** is on, and under **HTTPS Certificates** press **Enable HTTPS**. Phones need HTTPS for notifications and for the app on the home screen.
+
+**2. Give the hub an address in that network**
+
+On the hub's computer open the hub's settings and turn on **Доступ з інших комп’ютерів** (access from other computers). The hub sets up Tailscale's `serve` itself and shows its address, for example `https://desk.tail1234.ts.net:47843`. Only devices of your tailnet can open it. If something is missing, the page says what and how to fix it.
+
+You prefer the terminal? `agent-hub remote setup` prints the same steps as commands and runs nothing.
+
+**3. Pair each device**
+
+1. In the hub's settings, under **Пристрої** (devices), press **Спарити інший пристрій** (pair another device). A QR code and a link appear. They work once and for 5 minutes.
+2. On the phone, with Tailscale on, scan the QR code. On another computer open the link in the browser.
+3. On the phone, add the page to the home screen and allow notifications. On a computer you can install it [as an app](#as-a-desktop-app-with-chrome).
+
+The same code in a terminal: `agent-hub pair --remote`, for a phone `agent-hub pair --remote --phone`. A lost device is removed in the same list with **Відкликати** (revoke); remove it from Tailscale too.
 
 This was tested on Android. Notifications on iPhone were not tested.
+
+**Several computers with a hub each.** Turn on the access on each of them. Then in the settings of one hub, under **Комп’ютери** (computers), press **Додати комп’ютер** (add a computer): it finds the other hubs in your network, both screens show the same six digits, and you confirm on the other one. From then on one page shows the projects and agents of all of them.
+
+**If it does not work**
+
+| What you see | What to do |
+|---|---|
+| The address does not open on the phone | Turn Tailscale on there. Check that both devices are in the same account and that the hub's computer is awake. |
+| «У вашій мережі Tailscale ще не ввімкнено HTTPS» (HTTPS is not on in your tailnet) | Press **Enable HTTPS** on the [DNS page](https://login.tailscale.com/admin/dns), then turn the access on again. |
+| On Linux, Tailscale refuses without administrator rights | Run once: `sudo tailscale set --operator=$USER` |
+| It worked for months and stopped | Tailscale asks each device to sign in again, by default after 180 days. Sign in on it. For the hub's computer you can [turn this off](https://tailscale.com/docs/features/access-control/key-expiry). |
+| Anything else | `agent-hub doctor` checks Tailscale and the hub's address, and prints the fix. |
+
+Never turn on Tailscale **Funnel** for the hub: it opens the address to the whole internet.
 
 ### From the code
 
@@ -151,7 +200,7 @@ An install from the code runs from this folder, so keep the folder. It does not 
 - **Each device has its own key.** You pair it with a code that works once and for 5 minutes. You can revoke a device in the settings.
 - **A paired device can do everything.** It can read all sessions, launch agents and approve commands. Pair only devices you trust, and lock your phone. A linked *hub* of another computer gets less: it cannot open files through the hub, add projects or manage devices. It can still read sessions, start and write to agents and approve their commands, so link only computers of your own.
 - **Notifications** go through your browser maker's push service (Google, Apple, Mozilla or Microsoft). It learns that a notification was sent. The text you see is made on your device.
-- **Updates** are signed. The hub asks GitHub once a day whether there is a newer version and sends nothing about you. You can switch this off.
+- **Updates** are signed. The hub asks GitHub once a day whether there is a newer version and sends nothing about you. You can switch this off. A new version is installed after your click, or, if you turn that on, by itself while nobody uses the hub.
 - **Plugins run with your rights.** Connect only those you have read.
 
 Details and how to report a problem: [SECURITY.md](SECURITY.md).
@@ -169,7 +218,7 @@ Checked on 22 December 2026 on each project's own page. These projects change qu
 
 | Project | What it is | Agents | Remote access | Licence |
 |---|---|---|---|---|
-| **agent-hub** | background service and web app | Claude Code; others by plugin | your own private network | none chosen yet |
+| **agent-hub** | background service and web app | Claude Code; others by plugin | your own private network | Apache-2.0 |
 | [Claude Code Remote Control](https://code.claude.com/docs/en/remote-control) | built into Claude Code | Claude Code | through Anthropic; native apps | part of Claude Code |
 | [Claude Code agent view](https://code.claude.com/docs/en/agent-view) | a terminal screen for background sessions | Claude Code | none of its own | part of Claude Code |
 | [Paseo](https://github.com/getpaseo/paseo) | desktop, native mobile, web and CLI | Claude Code, Codex, Copilot, OpenCode, Pi and more | encrypted relay (optional) or direct | Apache-2.0 |
@@ -188,7 +237,7 @@ Checked on 22 December 2026 on each project's own page. These projects change qu
 - **Easy start.** Remote Control needs no installation and no private network.
 - **Autopilot.** Codeman and Agent Deck can resume or direct agents without you. Our hub only shows, asks and passes on.
 - **People.** Paseo, Happy, cmux and CloudCLI each have more than 15 000 stars on GitHub, so also more users, more tests in real life and more help. This project has had one user so far.
-- **Licence and language.** They have a licence and an English interface.
+- **Language.** They have an English interface. Ours is in Ukrainian only.
 
 ### Where agent-hub is different
 
@@ -283,7 +332,7 @@ The tests do not start a real agent. `npm run e2e` does: it uses your Claude acc
 
 Version 0.6. It is young software in daily use by one person, on macOS, Windows and WSL. Expect changes. It follows Claude Code closely, and Claude Code changes often; `agent-hub doctor` says when your version is newer than the last one tested.
 
-**Licence: none has been chosen yet.** Until there is one, you may read the code, but nobody has given you permission to reuse it. The copied BMad development tools in `.claude/skills` and `_bmad` are other people's work under the MIT licence: see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+**Licence: [Apache License 2.0](LICENSE).** You may use, change and share the code, also in your own product, if you keep the licence and say what you changed. The copied BMad development tools in `.claude/skills` and `_bmad` are other people's work under the MIT licence: see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 ## Credits
 

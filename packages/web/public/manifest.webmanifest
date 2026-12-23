@@ -2,7 +2,7 @@
   "id": "/",
   "name": "agent-hub",
   "short_name": "Хаб",
-  "description": "Хаб, що стежить за агентами Claude Code на цьому Mac і керує ними.",
+  "description": "Хаб, що стежить за агентами Claude Code на цьому комп’ютері і керує ними.",
   "lang": "uk",
   "start_url": "/",
   "scope": "/",

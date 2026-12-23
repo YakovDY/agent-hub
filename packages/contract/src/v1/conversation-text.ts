@@ -23,6 +23,12 @@ export const INJECTED_TAGS = [
 export const COMPACTION_SUMMARY_PREFIX =
   "This session is being continued from a previous conversation";
 
+/**
+ * How every message of the session guard opens (`scripts/guard/lib/messages.mjs`, FB-113); a test
+ * holds the script to it.
+ */
+export const GUARD_MESSAGE_PREFIX = "[agent-hub session guard]";
+
 const INJECTED_TEXT = new RegExp(`^<(${INJECTED_TAGS.join("|")})[\\s>/]`);
 
 /**

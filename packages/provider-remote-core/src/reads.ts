@@ -10,6 +10,7 @@ import {
   ContextCategory,
   ConversationItem,
   ConversationOutline,
+  ConversationPage,
   ErrorCodes,
   isWindowsDrivePath,
   ProjectHistory,
@@ -193,6 +194,11 @@ export function createReads(link: RemoteLink, ctx: ProviderContext): Reads {
       });
       const headItemId = text(body.headItemId);
       const cursor = text(body.olderCursor);
+      const startsAt = text(body.historyStartsAt);
+      const historyStartsAt =
+        startsAt !== null && ConversationPage.shape.historyStartsAt.safeParse(startsAt).success
+          ? shiftTimes({ historyStartsAt: startsAt }, offset).historyStartsAt
+          : null;
       if (args.agentId === undefined && args.before === undefined && headItemId !== null) {
         heads.delete(args.sessionId);
         heads.set(args.sessionId, headItemId);
@@ -206,6 +212,7 @@ export function createReads(link: RemoteLink, ctx: ProviderContext): Reads {
         headItemId,
         live: body.live === true,
         truncated: body.truncated === true,
+        ...(historyStartsAt === null ? {} : { historyStartsAt }),
         ...(typeof body.reset === "boolean" ? { reset: body.reset } : {}),
       };
     },

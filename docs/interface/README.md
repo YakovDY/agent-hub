@@ -183,6 +183,9 @@ conversation.stop();
 ```
 
 - An item has a `kind`: `user_text`, `assistant_text`, `tool_call`, `tool_result`, `question`, `thinking` and more, see [ConversationItem](reference.md#conversationitem). `itemId` never changes: use it as the key of a row.
+- A `user_text` is not always the person: `author` is `person`, `system` (a notification, a reminder, the summary after a compaction, the session guard, a status ask) or `agent`. Count or show as the person's only `person`; `null` (cannot be told) and an absent field (an older hub or plugin) are not proof either way.
+- The start: `olderCursor: null` ends the pages. When the hub knows that something before them cannot be read, that page also has `historyStartsAt`. `truncated` is something else: an item was cut to the size limits.
+- A session that is not running and has no transcript answers `transcript_missing` (404): do not retry. `transcript_unavailable` (503) may pass.
 - `text` is Markdown. **Put it on the page as text** (`textContent`), or give it to a Markdown component that never lets HTML through. An agent reads web pages and files of strangers. If its text became HTML, it would act in the hub with your rights.
 - The core streams at most four conversations at a time to one page. For a fifth `state.stream.status` is `refused`: it can be read, with `reload()`, but does not move by itself.
 - `hub.conversation(sessionId, { agentId })` reads what a subagent did.
@@ -695,6 +698,10 @@ The browser's rules do not stop a page with your rights from sending what it rea
 4. Pair again.
 
 The same care is needed for the folder: whoever can write into it, an agent included, acts in the hub with your rights. Do not let an unattended agent work in the folder that is set. Let it work on a copy, look at the change, then copy it over.
+
+## Licence
+
+The example, the library and this guide are under the Apache License 2.0; its text is in the file `LICENSE`. Your interface is yours, open or closed. If you give it to others, pass on that file and the third-party licences in `LICENSES.txt`, and say which of our files you changed.
 
 ## Only another theme or another meadow?
 

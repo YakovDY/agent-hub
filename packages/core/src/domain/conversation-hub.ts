@@ -34,6 +34,7 @@ import {
   type ConversationService,
   type LocatedSession,
   SessionNotFound,
+  TranscriptMissing,
   TranscriptUnavailable,
 } from "./conversation.ts";
 
@@ -153,7 +154,8 @@ export class ConversationHub {
 
   /**
    * Starts live items for one session on one socket and acknowledges it (`active`, or
-   * `refused` with `session_not_found` / `transcript_unavailable`). A repeated subscribe of
+   * `refused` with `session_not_found` / `transcript_unavailable`; FB-113: a session found to
+   * have no transcript is refused with `transcript_missing` after its first read). A repeated subscribe of
    * the same socket and session replaces the previous one (resubscribe after reconnect).
    * Resolves `active`, `refused`, or `superseded` when a later subscribe or unsubscribe of the
    * same socket and session (or its close) came first: nothing was registered or sent.
@@ -368,6 +370,21 @@ export class ConversationHub {
     this.dispose(watch);
   }
 
+  /** Ends every subscription of a session with `refused`. */
+  private refuse(watch: Watch, reason: string): void {
+    if (watch.disposed) return;
+    for (const subscriber of [...watch.subs.keys()]) {
+      this.forget(subscriber, watch.sessionId);
+      subscriber.send({
+        op: "subscription",
+        sessionId: watch.sessionId,
+        status: "refused",
+        reason,
+      });
+    }
+    this.dispose(watch);
+  }
+
   private dispose(watch: Watch): void {
     watch.disposed = true;
     if (watch.poll) clearInterval(watch.poll);
@@ -439,6 +456,8 @@ export class ConversationHub {
         sessionId: watch.sessionId,
         name: error instanceof Error ? error.name : "unknown",
       });
+      // FB-113: nothing will ever come: say so instead of a stream that stays silent.
+      if (error instanceof TranscriptMissing) this.refuse(watch, "transcript_missing");
     } finally {
       this.releaseSlot();
       watch.reading = false;

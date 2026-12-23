@@ -1,0 +1,20 @@
+[
+  {
+    "pid": 87839,
+    "cwd": "$SANDBOX/e2e/record/sub",
+    "kind": "interactive",
+    "startedAt": 1798025408055,
+    "sessionId": "e3bf921d-a22d-4ba3-adef-fabe3f9f688d",
+    "name": "sub-c0",
+    "status": "idle"
+  },
+  {
+    "pid": 87838,
+    "cwd": "$SANDBOX/e2e/record",
+    "kind": "interactive",
+    "startedAt": 1798025408055,
+    "sessionId": "2c361338-dea3-43dd-be4f-bd449957f39b",
+    "name": "record-30",
+    "status": "idle"
+  }
+]

@@ -1,0 +1,747 @@
+{
+  "claudeVersion": "2.1.357",
+  "sdkVersion": "0.3.333",
+  "probes": {
+    "sdk.controls": {
+      "supportedModels": [
+        {
+          "description": "string",
+          "displayName": "string",
+          "resolvedModel": "string",
+          "supportedEffortLevels": ["string"],
+          "supportsAdaptiveThinking": "boolean",
+          "supportsAutoMode": "boolean",
+          "supportsEffort": "boolean",
+          "supportsFastMode": "boolean",
+          "supportsThinkingOff": "boolean",
+          "value": "string"
+        }
+      ],
+      "supportedCommands": [
+        {
+          "aliases": ["string"],
+          "argumentHint": "string",
+          "builtin": "boolean",
+          "description": "string",
+          "descriptionEnding": "string",
+          "hostLineRunsOwn": "boolean",
+          "menuDescription": "string",
+          "name": "string",
+          "source": "string"
+        }
+      ],
+      "accountInfo": {
+        "apiProvider": "string",
+        "tokenSource": "string"
+      },
+      "usage": {
+        "behaviors": "null",
+        "rate_limits": "null",
+        "rate_limits_available": "boolean",
+        "session": {
+          "model_usage": {},
+          "total_api_duration_ms": "number",
+          "total_cost_usd": "number",
+          "total_duration_ms": "number",
+          "total_lines_added": "number",
+          "total_lines_removed": "number"
+        },
+        "subscription_type": "null"
+      },
+      "settings": {
+        "applied": {
+          "advisor": "null",
+          "apiProvider": "string",
+          "effort": "string",
+          "launchEnvLeftOwnFilesInPlace": "boolean",
+          "model": "string",
+          "outsideBlocksCountLaunchFoldersOnly": "boolean",
+          "outsideFileToolReadsBlocked": "boolean",
+          "outsideFileToolWritesBlocked": "boolean",
+          "ultracode": "boolean",
+          "ultracodeAvailable": "boolean",
+          "ultracodeRequested": "boolean",
+          "ultrathinkAvailable": "boolean"
+        },
+        "effective": {},
+        "served_settings_state": "string",
+        "sources": []
+      }
+    },
+    "mcp.forms": {
+      "add": {
+        "ok": true,
+        "text": "Added stdio MCP server <name> with command: /bin/echo hi to user config\nFile modified: <tmp>/profile/.claude.json"
+      },
+      "get": {
+        "ok": true,
+        "text": "<name>:\n  Scope: User config (available in all your projects)\n  Status: - Not checked (folder not trusted; run `claude` here)\n  Type: stdio\n  Command: /bin/echo\n  Args: hi\n\nTo remove this server, run: claude mcp remove <name> -s user"
+      },
+      "remove": {
+        "ok": true,
+        "text": "Removed MCP server <name> from user config\nFile modified: <tmp>/profile/.claude.json"
+      }
+    },
+    "turn.init": {
+      "additional_directories": [],
+      "agents": ["string"],
+      "analytics_disabled": "boolean",
+      "apiKeySource": "string",
+      "capabilities": ["string"],
+      "claude_code_version": "string",
+      "cwd": "string",
+      "fast_mode_disabled_reason": "string",
+      "fast_mode_state": "string",
+      "mcp_servers": [],
+      "memory_paths": {
+        "auto": "string"
+      },
+      "messaging_socket_path": "string",
+      "model": "string",
+      "original_cwd": "string",
+      "output_style": "string",
+      "per_turn_effort_active": "boolean",
+      "permissionMode": "string",
+      "plugins": [
+        {
+          "name": "string",
+          "path": "string",
+          "source": "string"
+        }
+      ],
+      "product_feedback_disabled": "boolean",
+      "sandbox_enabled": "boolean",
+      "served_by_anthropic": "boolean",
+      "session_id": "string",
+      "skills": ["string"],
+      "slash_commands": ["string"],
+      "subtype": "string",
+      "terminal_slash_commands": ["string"],
+      "tools": ["string"],
+      "type": "string",
+      "ultrathink_available": "boolean",
+      "ultrathink_typed_raises": "boolean",
+      "uuid": "string",
+      "view_mode": "string",
+      "written_at": "string"
+    },
+    "turn.result": {
+      "api_error": "string",
+      "api_error_status": "null",
+      "duration_api_ms": "number",
+      "duration_ms": "number",
+      "fast_mode_disabled_reason": "string",
+      "fast_mode_state": "string",
+      "is_error": "boolean",
+      "modelUsage": {},
+      "model_usage_since_last_result": {},
+      "num_turns": "number",
+      "permission_denials": [],
+      "queued_turn_count": "number",
+      "result": "string",
+      "result_index": "number",
+      "safety_stops": "number",
+      "session_id": "string",
+      "stop_reason": "string",
+      "subagent_stats": {
+        "by_type": {},
+        "completed": "number",
+        "failed": "number",
+        "killed": {
+          "parent": "number",
+          "system": "number",
+          "user": "number"
+        },
+        "max_depth": "number",
+        "refused": {
+          "budget": "number",
+          "concurrency_limit": "number",
+          "depth_limit": "number"
+        },
+        "requested": {
+          "background": "number",
+          "foreground": "number",
+          "unset": "number"
+        },
+        "spawned": "number",
+        "spawned_by_subagents": "number",
+        "started_in_background": "number"
+      },
+      "subtype": "string",
+      "terminal_reason": "string",
+      "total_cost_usd": "number",
+      "type": "string",
+      "usage": {
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": "number",
+          "ephemeral_5m_input_tokens": "number"
+        },
+        "cache_creation_input_tokens": "number",
+        "cache_read_input_tokens": "number",
+        "fallback_credit": "null",
+        "inference_geo": "string",
+        "input_tokens": "number",
+        "iterations": [],
+        "output_tokens": "number",
+        "output_tokens_details": {
+          "thinking_tokens": "number"
+        },
+        "server_tool_use": {
+          "web_fetch_requests": "number",
+          "web_search_requests": "number"
+        },
+        "service_tier": "string",
+        "speed": "string"
+      },
+      "uuid": "string",
+      "written_at": "string"
+    },
+    "agents.rows": {
+      "rowKeys": []
+    },
+    "hooks.payloads": {
+      "fired": {
+        "SessionEnd": {
+          "cwd": "string",
+          "hook_event_name": "string",
+          "prompt_id": "string",
+          "reason": "string",
+          "session_id": "string",
+          "transcript_path": "string"
+        },
+        "SessionStart": {
+          "cwd": "string",
+          "hook_event_name": "string",
+          "session_id": "string",
+          "source": "string",
+          "transcript_path": "string"
+        },
+        "StopFailure": {
+          "context_window": {
+            "context_window_size": "number"
+          },
+          "cwd": "string",
+          "effort": {
+            "level": "string"
+          },
+          "error": "string",
+          "hook_event_name": "string",
+          "last_assistant_message": "string",
+          "model": "string",
+          "prompt_id": "string",
+          "session_id": "string",
+          "transcript_path": "string"
+        },
+        "UserPromptSubmit": {
+          "cwd": "string",
+          "hook_event_name": "string",
+          "permission_mode": "string",
+          "prompt": "string",
+          "prompt_id": "string",
+          "session_id": "string",
+          "transcript_path": "string"
+        }
+      }
+    },
+    "transcript.rows": {
+      "api-request": {
+        "cacheControl": [
+          {
+            "path": ["number|string"],
+            "value": {
+              "type": "string"
+            }
+          }
+        ],
+        "echoWireToolInputs": "boolean",
+        "id": "string",
+        "keep": "number",
+        "params": {
+          "betas": ["string"],
+          "context_management": {
+            "edits": [
+              {
+                "keep": "string",
+                "type": "string"
+              }
+            ]
+          },
+          "max_tokens": "number",
+          "model": "string",
+          "output_config": {
+            "effort": "string"
+          },
+          "thinking": {
+            "display": "string",
+            "type": "string"
+          }
+        },
+        "querySource": "string",
+        "requestDigest": "string",
+        "sessionId": "string",
+        "shapeHash": "string",
+        "tail": ["string"],
+        "thread": {
+          "type": "string"
+        },
+        "timestamp": "string",
+        "type": "string",
+        "version": "string"
+      },
+      "api-request-blob": {
+        "hash": "string",
+        "message": {
+          "content": [
+            {
+              "text": "string",
+              "type": "string"
+            }
+          ],
+          "output_config": {
+            "effort": "string"
+          },
+          "role": "string"
+        },
+        "sessionId": "string",
+        "type": "string"
+      },
+      "api-request-route": {
+        "credential": "string",
+        "provider": "string",
+        "sessionId": "string",
+        "type": "string"
+      },
+      "api-request-shape": {
+        "sessionId": "string",
+        "shape": {
+          "system": [
+            {
+              "text": "string",
+              "type": "string"
+            }
+          ],
+          "tools": [
+            {
+              "defer_loading": "boolean",
+              "description": "string",
+              "input_schema": {
+                "$schema": "string",
+                "additionalProperties": "boolean",
+                "properties": {
+                  "allow_large": {
+                    "description": "string",
+                    "type": "string"
+                  },
+                  "args": {
+                    "description": "string",
+                    "type": "string"
+                  },
+                  "channel": {
+                    "description": "string",
+                    "maxLength": "number",
+                    "type": "string"
+                  },
+                  "command": {
+                    "description": "string",
+                    "type": "string"
+                  },
+                  "content": {
+                    "description": "string",
+                    "type": "string"
+                  },
+                  "cursor": {
+                    "description": "string",
+                    "maxLength": "number",
+                    "type": "string"
+                  },
+                  "dangerouslyDisableSandbox": {
+                    "description": "string",
+                    "type": "string"
+                  },
+                  "delaySeconds": {
+                    "description": "string",
+                    "type": "string"
+                  },
+                  "description": {
+                    "description": "string",
+                    "type": "string"
+                  },
+                  "effort": {
+                    "description": "string",
+                    "enum": ["string"],
+                    "type": "string"
+                  },
+                  "file_path": {
+                    "description": "string",
+                    "type": "string"
+                  },
+                  "findings": {
+                    "description": "string",
+                    "items": {
+                      "additionalProperties": "boolean",
+                      "properties": {
+                        "branch": {
+                          "description": "string",
+                          "type": "string"
+                        },
+                        "category": {
+                          "description": "string",
+                          "maxLength": "number",
+                          "type": "string"
+                        },
+                        "failure_scenario": {
+                          "description": "string",
+                          "type": "string"
+                        },
+                        "file": {
+                          "description": "string",
+                          "type": "string"
+                        },
+                        "line": {
+                          "description": "string",
+                          "maximum": "number",
+                          "minimum": "number",
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "description": "string",
+                          "enum": ["string"],
+                          "type": "string"
+                        },
+                        "severity": {
+                          "description": "string",
+                          "enum": ["string"],
+                          "type": "string"
+                        },
+                        "short_summary": {
+                          "description": "string",
+                          "maxLength": "number",
+                          "type": "string"
+                        },
+                        "summary": {
+                          "description": "string",
+                          "type": "string"
+                        },
+                        "verdict": {
+                          "description": "string",
+                          "enum": ["string"],
+                          "type": "string"
+                        }
+                      },
+                      "required": ["string"],
+                      "type": "string"
+                    },
+                    "maxItems": "number",
+                    "type": "string"
+                  },
+                  "isolation": {
+                    "description": "string",
+                    "enum": ["string"],
+                    "type": "string"
+                  },
+                  "level": {
+                    "description": "string",
+                    "enum": ["string"],
+                    "type": "string"
+                  },
+                  "limit": {
+                    "description": "string",
+                    "exclusiveMinimum": "number",
+                    "maximum": "number",
+                    "type": "string"
+                  },
+                  "max_results": {
+                    "default": "number",
+                    "description": "string",
+                    "type": "string"
+                  },
+                  "model": {
+                    "description": "string",
+                    "enum": ["string"],
+                    "type": "string"
+                  },
+                  "name": {
+                    "description": "string",
+                    "type": "string"
+                  },
+                  "new_string": {
+                    "description": "string",
+                    "type": "string"
+                  },
+                  "noop": {
+                    "description": "string",
+                    "type": "string"
+                  },
+                  "offset": {
+                    "description": "string",
+                    "maximum": "number",
+                    "minimum": "number",
+                    "type": "string"
+                  },
+                  "old_string": {
+                    "description": "string",
+                    "type": "string"
+                  },
+                  "pages": {
+                    "description": "string",
+                    "type": "string"
+                  },
+                  "prompt": {
+                    "description": "string",
+                    "type": "string"
+                  },
+                  "q": {
+                    "description": "string",
+                    "maxLength": "number",
+                    "type": "string"
+                  },
+                  "query": {
+                    "description": "string",
+                    "type": "string"
+                  },
+                  "reason": {
+                    "description": "string",
+                    "type": "string"
+                  },
+                  "replace_all": {
+                    "default": "boolean",
+                    "description": "string",
+                    "type": "string"
+                  },
+                  "resumeFromRunId": {
+                    "description": "string",
+                    "pattern": "string",
+                    "type": "string"
+                  },
+                  "run_in_background": {
+                    "description": "string",
+                    "type": "string"
+                  },
+                  "script": {
+                    "description": "string",
+                    "maxLength": "number",
+                    "type": "string"
+                  },
+                  "scriptPath": {
+                    "description": "string",
+                    "type": "string"
+                  },
+                  "skill": {
+                    "description": "string",
+                    "type": "string"
+                  },
+                  "stop": {
+                    "description": "string",
+                    "type": "string"
+                  },
+                  "subagent_type": {
+                    "description": "string",
+                    "type": "string"
+                  },
+                  "timeout": {
+                    "description": "string",
+                    "type": "string"
+                  },
+                  "title": {
+                    "description": "string",
+                    "type": "string"
+                  }
+                },
+                "required": ["string"],
+                "type": "string"
+              },
+              "name": "string"
+            }
+          ]
+        },
+        "shapeHash": "string",
+        "timestamp": "string",
+        "type": "string",
+        "version": "string"
+      },
+      "assistant": {
+        "apiError": "string",
+        "cwd": "string",
+        "entrypoint": "string",
+        "error": "string",
+        "failedResponseHadNoToolCall": "boolean",
+        "gitBranch": "string",
+        "isApiErrorMessage": "boolean",
+        "isSidechain": "boolean",
+        "madeBy": "string",
+        "message": {
+          "container": "null",
+          "content": [
+            {
+              "text": "string",
+              "type": "string"
+            }
+          ],
+          "context_management": "null",
+          "diagnostics": "null",
+          "id": "string",
+          "model": "string",
+          "role": "string",
+          "stop_details": "null",
+          "stop_reason": "string",
+          "stop_sequence": "string",
+          "type": "string",
+          "usage": {
+            "cache_creation": {
+              "ephemeral_1h_input_tokens": "number",
+              "ephemeral_5m_input_tokens": "number"
+            },
+            "cache_creation_input_tokens": "number",
+            "cache_read_input_tokens": "number",
+            "fallback_credit": "null",
+            "inference_geo": "null",
+            "input_tokens": "number",
+            "iterations": "null",
+            "output_tokens": "number",
+            "output_tokens_details": "null",
+            "server_tool_use": {
+              "web_fetch_requests": "number",
+              "web_search_requests": "number"
+            },
+            "service_tier": "null",
+            "speed": "null"
+          }
+        },
+        "parentUuid": "string",
+        "perTurnEffort": "string",
+        "sessionId": "string",
+        "timestamp": "string",
+        "type": "string",
+        "userType": "string",
+        "uuid": "string",
+        "version": "string"
+      },
+      "atis-latch": {
+        "atis": "string",
+        "sessionId": "string",
+        "type": "string"
+      },
+      "attachment": {
+        "attachment": {
+          "addedLines": ["string"],
+          "addedNames": ["string"],
+          "addedTypes": ["string"],
+          "builtInPluginTypes": [],
+          "builtInTypes": ["string"],
+          "commit": "string",
+          "content": "string",
+          "context": {},
+          "contextRendering": "string",
+          "date": "string",
+          "digests": ["string"],
+          "failedMcpServers": [],
+          "identity": {
+            "knowledgeCutoff": "string",
+            "marketingName": "string",
+            "modelId": "string"
+          },
+          "isInitial": "boolean",
+          "managedCommit": "boolean",
+          "managedPr": "boolean",
+          "names": ["string"],
+          "needsAuthMcpServers": [],
+          "pendingMcpServers": [],
+          "pr": "string",
+          "readdedNames": [],
+          "removedNames": [],
+          "removedTypes": [],
+          "sendUserFileHint": "boolean",
+          "showConcurrencyNote": "boolean",
+          "skillCount": "number",
+          "snapshot": {
+            "additionalWorkingDirectories": [],
+            "isGitRepo": "boolean",
+            "isWorktree": "boolean",
+            "osVersion": "string",
+            "platform": "string",
+            "shell": "string",
+            "workingDirectory": "string"
+          },
+          "systemPrompt": ["string"],
+          "text": "string",
+          "type": "string",
+          "url": "null",
+          "wireHiddenNames": []
+        },
+        "cwd": "string",
+        "entrypoint": "string",
+        "gitBranch": "string",
+        "isSidechain": "boolean",
+        "parentUuid": "string",
+        "rendered": [
+          {
+            "content": "string"
+          }
+        ],
+        "renderedBesideToolResult": "boolean",
+        "renderedRole": "string",
+        "sessionId": "string",
+        "timestamp": "string",
+        "type": "string",
+        "userType": "string",
+        "uuid": "string",
+        "version": "string"
+      },
+      "cost-state": {
+        "hasUnknownModelCost": "boolean",
+        "modelUsage": {},
+        "sessionId": "string",
+        "startTime": "number",
+        "totalAPIDuration": "number",
+        "totalAPIDurationWithoutRetries": "number",
+        "totalCostUSD": "number",
+        "totalDuration": "number",
+        "totalLinesAdded": "number",
+        "totalLinesRemoved": "number",
+        "totalToolDuration": "number",
+        "type": "string"
+      },
+      "last-prompt": {
+        "lastPrompt": "string",
+        "leafUuid": "string",
+        "sessionId": "string",
+        "type": "string"
+      },
+      "queue-operation": {
+        "content": "string",
+        "operation": "string",
+        "sessionId": "string",
+        "timestamp": "string",
+        "type": "string"
+      },
+      "user": {
+        "cwd": "string",
+        "entrypoint": "string",
+        "gitBranch": "string",
+        "isSidechain": "boolean",
+        "message": {
+          "content": "string",
+          "role": "string"
+        },
+        "parentUuid": "null",
+        "permissionMode": "string",
+        "promptId": "string",
+        "promptSource": "string",
+        "rowSource": "string",
+        "sentAtMs": "number",
+        "sessionId": "string",
+        "timestamp": "string",
+        "turnOrigin": "string",
+        "turnPosition": {
+          "promptIndex": "number",
+          "turnIndex": "number"
+        },
+        "turnPromptId": "string",
+        "type": "string",
+        "userType": "string",
+        "uuid": "string",
+        "version": "string"
+      }
+    }
+  }
+}

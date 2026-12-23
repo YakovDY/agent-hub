@@ -76,6 +76,7 @@ export function App() {
     coreVersion,
     epoch,
     providers,
+    coreOs,
   } = useRoster();
   const updates = useUpdates();
   const staleClient = useStaleClient(coreVersion);
@@ -221,7 +222,7 @@ export function App() {
     const connection = connectionToast(banner, updateInstalling(updates));
     if (connection !== null) toasts.push(connection);
     else if (restored) toasts.push(restoredToast());
-    toasts.push(...healthToasts({ health, sessions, coreStartedAt, now, providers }));
+    toasts.push(...healthToasts({ health, sessions, coreStartedAt, now, providers, os: coreOs }));
     // FB-64: the hub was updated under this open page; it reloads only when the user says so.
     if (staleClient) toasts.push(reloadToast(() => window.location.reload()));
   }

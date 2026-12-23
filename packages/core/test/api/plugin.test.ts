@@ -490,3 +490,117 @@ describe("plugin-held sessions: sessions.setModel (FB-72, Swttch set_model)", ()
     expect(ctx.route.controlCalls()).toHaveLength(0);
   });
 });
+
+describe("permission mode (FB-110)", () => {
+  const setMode = (ctx: Ctx, mode: string, sessionId = SESSION) =>
+    ctx.client.command("sessions.setPermissionMode", {
+      commandId: newCommandId(),
+      sessionId,
+      mode,
+    });
+
+  /** A main-agent or subagent hook that names the mode the agent runs in. */
+  function modeHook(ctx: Ctx, mode: string, extra: Partial<HookMeta> = {}, sessionId = SESSION) {
+    ctx.api.apply({
+      kind: "hook",
+      event: "UserPromptSubmit",
+      meta: { session_id: sessionId, cwd: ctx.root, permission_mode: mode, ...extra } as HookMeta,
+      fields: [],
+      pid: PID,
+      at: { wall: Date.now(), mono: performance.now() },
+    });
+  }
+
+  async function held(): Promise<Ctx> {
+    const ctx = await setup();
+    poll(ctx, [{ sessionId: SESSION }]);
+    await admit(ctx);
+    return ctx;
+  }
+
+  it("is unknown until a main-agent hook names it; a subagent's hook never sets it", async () => {
+    const ctx = await held();
+    expect(wire(ctx)?.permissionMode ?? null).toBeNull();
+    modeHook(ctx, "bypassPermissions", { agent_id: "sub1" });
+    expect(wire(ctx)?.permissionMode ?? null).toBeNull();
+    modeHook(ctx, "acceptEdits");
+    expect(wire(ctx)?.permissionMode).toBe("acceptEdits");
+  });
+
+  it("switches through set_permission_mode with the exact body and records one item", async () => {
+    const ctx = await held();
+    modeHook(ctx, "default");
+    expect(wire(ctx)?.steer).toMatchObject({ permissionMode: true, permissionModeReason: null });
+    const answer = await setMode(ctx, "plan");
+    expect(answer.status).toBe(200);
+    expect(answer.body).toMatchObject({ result: { permissionMode: "plan" } });
+    expect(ctx.route.controlCalls().map((call) => call.raw)).toEqual([
+      JSON.stringify({ sessionId: SESSION, action: "set_permission_mode", mode: "plan" }),
+    ]);
+    ctx.api.conversationSdk.set(SESSION, [userMessage(SESSION, "Please continue")]);
+    const page = await ctx.client.http({
+      method: "GET",
+      url: `/api/v1/sessions/${SESSION}/conversation`,
+      token: ctx.client.token ?? "",
+    });
+    expect(JSON.stringify(page.body)).toContain(
+      '"permissionChange":{"from":"default","to":"plan","source":"hub"',
+    );
+  });
+
+  it("never asks the route for bypassPermissions", async () => {
+    const ctx = await held();
+    modeHook(ctx, "bypassPermissions");
+    expect(rejection(await setMode(ctx, "bypassPermissions"))).toMatchObject({
+      status: 400,
+      code: "bad_request",
+    });
+    expect(ctx.route.controlCalls()).toHaveLength(0);
+  });
+
+  it.each([
+    [400, 400, "bad_request"],
+    [404, 502, "channel_failed"],
+    [409, 409, "channel_busy"],
+  ])("maps a route %i to %i %s", async (route, status, code) => {
+    const ctx = await held();
+    modeHook(ctx, "default");
+    ctx.route.controlStatus = route;
+    expect(rejection(await setMode(ctx, "plan"))).toMatchObject({ status, code });
+    expect(wire(ctx)?.permissionMode).toBe("default");
+  });
+
+  it("is refused without a call when the route does not list the action", async () => {
+    const ctx = await setup();
+    ctx.route.actions = ctx.route.actions.filter((action) => action !== "set_permission_mode");
+    poll(ctx, [{ sessionId: SESSION }]);
+    await admit(ctx);
+    expect(wire(ctx)?.steer).toMatchObject({
+      permissionMode: false,
+      permissionModeReason: "plugin_no_set_permission_mode",
+    });
+    expect(rejection(await setMode(ctx, "plan"))).toMatchObject({
+      status: 422,
+      details: { reason: "plugin_no_set_permission_mode" },
+    });
+    expect(ctx.route.controlCalls()).toHaveLength(0);
+  });
+
+  it("is unsupported for terminal and background sessions, unknown sessions are 404", async () => {
+    const ctx = await setup();
+    poll(ctx, [
+      { sessionId: OTHER, pid: 5001 },
+      { sessionId: BG, pid: 5002, kind: "background", id: "bg01", state: "working" },
+    ]);
+    expect(rejection(await setMode(ctx, "plan", OTHER))).toMatchObject({
+      status: 422,
+      details: { reason: "terminal_session" },
+    });
+    expect(rejection(await setMode(ctx, "plan", BG))).toMatchObject({
+      status: 422,
+      details: { reason: "background_session" },
+    });
+    expect(rejection(await setMode(ctx, "plan", "nope"))).toMatchObject({ status: 404 });
+    expect((await setMode(ctx, "dontAsk", OTHER)).status).toBe(400);
+  });
+});

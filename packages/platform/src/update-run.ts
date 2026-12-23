@@ -6,8 +6,8 @@
  * (`update.lock`: pid and start time). Every wait has a limit. All outside work goes through
  * `RunDeps`, so every step and every failure is tested with injected parts.
  *
- * Steps (the record in `update.json` is written before each step's work): prepare (free space,
- * the new folder and its node; a copy of the store passes the new version's `--check-store`),
+ * Steps (the record in `update.json` is written before each step's work): prepare (the service
+ * can start the core again (FB-112), free space, the new folder and its node; a copy of the store passes the new version's `--check-store`),
  * stop (the service manager; the core must really be gone), backup (the store copied),
  * switch (`current`), settings (`install --yes` of the new version, only when accepted), start,
  * watch (the new version answers within 150 s, the same epoch for 60 s, the providers are on;
@@ -15,6 +15,8 @@
  * after the stop is the way back: stop, `current` back, the store copy back when the schema
  * differs, the old settings (a failure there is reported, never stops the rest), start, watch.
  * The way back always reaches the start. The result is written with its reason.
+ * FB-112: a resumed run stops no core that could not be started again. It closes the record
+ * there and then, leaves the running version running (`current` names it) and restores nothing.
  */
 import { readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -81,6 +83,8 @@ export interface RunDeps {
    * version to return to). A code (`space`, `files`, `node`) or null.
    */
   prepare(to: string, back: string): Promise<string | null>;
+  /** FB-112: why the service manager certainly could not start the core again, or null. */
+  startProblem(): Promise<{ kind: string; why: string; fix: string } | null>;
   /** `agent-hub install --dry-run` of `version` (the settings step would pass its preflight). */
   dryRun(version: string): Promise<boolean>;
   /** Step 2: the new core opens a copy and migrates it: the schema, or a code (`migration`, …). */
@@ -221,6 +225,7 @@ class Run {
   private memBackup: { path: string; schema: number } | null = null;
   private memRestored: string[] | null = null;
   private memUnchecked = false;
+  private resumed = false;
 
   private edit(change: (run: UpdateRun) => void): void {
     editUpdateFile(this.deps.stateDir, (file) => {
@@ -258,11 +263,17 @@ class Run {
 
   /** Takes over a record that a killed run left. */
   async adopt(): Promise<void> {
+    this.resumed = true;
     const startTime = await this.deps.startTimeOf(this.deps.pid);
     this.editSoft((run) => {
       run.pid = this.deps.pid;
       run.pidStartedAt = startTime;
     });
+  }
+
+  /** True for a run that was killed and is being finished. */
+  isResumed(): boolean {
+    return this.resumed;
   }
 
   step(step: UpdateStep): void {
@@ -326,6 +337,8 @@ class Run {
     result: "ok" | "failed" | "rolled_back",
     reason: string | null,
     settings: UpdateResult["settings"] = null,
+    /** FB-112. `keepCopy`: the new version stays, so the copy remains something to go back to. */
+    more: { hint?: string; running?: string; keepCopy?: boolean } = {},
   ): RunOutcome {
     const { opts, deps } = this;
     const record: UpdateResult = {
@@ -336,6 +349,8 @@ class Run {
       result,
       reason,
       ...(settings === null ? {} : { settings }),
+      ...(more.hint === undefined ? {} : { hint: more.hint }),
+      ...(more.running === undefined ? {} : { running: more.running }),
       ...(this.devicesUnchecked() ? { devicesUnchecked: true as const } : {}),
     };
     const backup = this.backup();
@@ -343,9 +358,14 @@ class Run {
     try {
       editUpdateFile(deps.stateDir, (file): UpdateFile => {
         let backups = file.backups;
-        if (result === "ok" && backup !== null) {
+        if ((result === "ok" || more.keepCopy === true) && backup !== null) {
           const consumed = opts.restoreBackup?.path;
-          backups = backups.filter((entry) => entry.path !== consumed);
+          backups = backups.filter(
+            (entry) =>
+              entry.path !== consumed &&
+              entry.path !== backup.path &&
+              !(more.keepCopy === true && entry.version === opts.to),
+          );
           if (consumed !== undefined) doomed.push(consumed);
           backups = [
             { version: opts.from, path: backup.path, schema: backup.schema, at: record.at },
@@ -452,6 +472,46 @@ async function startOld(deps: RunDeps): Promise<void> {
   }
 }
 
+/** FB-112: the service manager's "no" in words, or null when the run may stop the core. */
+async function startRefusal(deps: RunDeps, acceptSettings: boolean): Promise<string | null> {
+  const problem = await deps.startProblem();
+  // With accepted settings the run's `install --yes` registers a missing service again.
+  if (problem === null || (acceptSettings && problem.kind === "unregistered")) return null;
+  return `${problem.why}. ${problem.fix}`;
+}
+
+/**
+ * FB-112: a killed run whose core runs and could not be started again: nothing is stopped or
+ * restored, and the run is closed so that no later start does either. `current` follows the
+ * core that answers. Null: the run goes its usual way (also when the core is down).
+ */
+async function closeRunning(deps: RunDeps, run: Run): Promise<RunOutcome | null> {
+  if (!run.isResumed()) return null;
+  // One unanswered `/api/meta` is not "down": `coreGone` also asks the admin socket and the lock.
+  if ((await deps.meta()) === null && (await deps.coreGone())) return null;
+  const hint = await startRefusal(deps, run.opts.acceptSettings);
+  if (hint === null) return null;
+  await waitUntil(deps, deps.times.backMs, async () => (await deps.meta()) !== null);
+  const answering = (await deps.meta())?.coreVersion ?? null;
+  if (answering !== null && deps.currentVersion() !== answering) {
+    try {
+      deps.switchTo(answering);
+    } catch (error) {
+      deps.log(`switch failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  if (deps.walLeft()) {
+    deps.log("a restore was left unfinished (-wal.replaced): the live database stays as it is");
+  }
+  const running = answering ?? deps.currentVersion() ?? run.opts.from;
+  deps.log(`resume stopped nothing, ${running} keeps running: ${hint}`);
+  return run.finish("failed", "service_unavailable", null, {
+    hint,
+    running,
+    keepCopy: running === run.opts.to,
+  });
+}
+
 /** The old version is to run again and the new one never took over: start it and watch it. */
 async function keepOld(deps: RunDeps, run: Run, reason: string): Promise<RunOutcome> {
   run.step("return");
@@ -464,6 +524,15 @@ async function keepOld(deps: RunDeps, run: Run, reason: string): Promise<RunOutc
       async () => (await deps.coreGone()) || (await deps.meta()) !== null,
     );
     await startOld(deps);
+    // FB-112: accepted settings let the run begin with no service registered; `install` of the
+    // old version registers one and starts it.
+    if (
+      run.opts.acceptSettings &&
+      (await deps.meta()) === null &&
+      (await deps.startProblem())?.kind === "unregistered"
+    ) {
+      await deps.install(run.opts.from);
+    }
     if ((await watch(deps, run.opts.from)) !== null) return run.finish("failed", "return");
   } catch (error) {
     deps.log(`return failed: ${error instanceof Error ? error.message : String(error)}`);
@@ -500,6 +569,8 @@ function restoreStore(run: Run, deps: RunDeps, copy: string, known: string[] | n
  */
 async function giveBack(deps: RunDeps, run: Run, reason: string): Promise<RunOutcome> {
   const { opts } = run;
+  const closed = await closeRunning(deps, run);
+  if (closed !== null) return closed;
   // A mark from before the way back is of the older copy that a rollback put in place; one that
   // the way back made itself (a killed run, resumed) stays.
   const again = run.returning();
@@ -576,6 +647,12 @@ export async function runUpdate(deps: RunDeps, opts: RunOptions): Promise<RunOut
     await run.begin();
     // 1. Prepare: nothing is changed until the stop, so a problem here only ends the run. The new
     // version's settings step is tried as a dry run first, so that a failing one is found now.
+    // FB-112: a core that could not be started again is never stopped.
+    const hint = await startRefusal(deps, opts.acceptSettings);
+    if (hint !== null) {
+      deps.log(`the core could not be started again: ${hint}`);
+      return run.finish("failed", "service_unavailable", null, { hint });
+    }
     const problem = await deps.prepare(opts.to, opts.from);
     if (problem !== null) return run.finish("failed", problem);
     if (opts.acceptSettings && !(await deps.dryRun(opts.to)))

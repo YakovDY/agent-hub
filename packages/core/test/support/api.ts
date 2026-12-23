@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventTypes, type Meta, toTime } from "@agent-hub/contract";
+import { stampOf, systemClock } from "@agent-hub/platform/clock";
 import {
   AttentionDomain,
   type AttentionDomainOptions,
@@ -275,6 +276,8 @@ export interface TestApiOptions {
   launch?: NonNullable<ApiContext["launch"]>;
   /** FB-64: the update service behind `GET /updates` and `updates.*`. */
   updates?: NonNullable<ApiContext["updates"]>;
+  /** FB-108: told of requests and running commands. */
+  use?: NonNullable<ApiContext["use"]>;
   /** FB-49 P11: the session context route's reader. */
   sessionContext?: NonNullable<ApiContext["sessionContext"]>;
   /** The folder listing (default: the real child process). */
@@ -450,6 +453,8 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     history,
     // Late-bound: the upload store is built below.
     hubRecords: (sessionId) => hubRecords({ db, answers: metrics.answers, uploads }, sessionId),
+    // Late-bound: the settings records are built below.
+    settingItems: (sessionId) => settings.settingItems(sessionId),
     log: capture,
   });
   const conversationHub = new ConversationHub({
@@ -533,6 +538,10 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
   const hostSignal = (signal: HostSignal) => {
     applyAndCommit(sink, signal);
   };
+  /** As the plugin's wiring: a mode a host told, or one a switch of the hub applied (FB-110). */
+  const modeApplied = (sessionId: string, mode: string | null, switched: boolean) => {
+    hostSignal({ kind: "mode", sessionId, mode, switched, at: stampOf(systemClock) });
+  };
   let commandsRef: SessionCommandsService | null = null;
   const hosts = new HostStore(memoryStorage());
   const links = new HostLinks({
@@ -541,6 +550,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     commandTimeoutMs: options.hostCommandTimeoutMs ?? 5000,
     log: capture,
     onSignal: hostSignal,
+    onPermissionMode: (sessionId, mode, switched) => modeApplied(sessionId, mode, switched),
     onPermission: (sessionId, frame) => attention.hostPermission(sessionId, frame),
     onActivity: (sessionId) => conversationHub.changed(sessionId),
     onCommands: (sessionId, frame) => commandsRef?.hostReported(sessionId, frame),
@@ -680,6 +690,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
       models,
       cwdOf: (sessionId) => roster.store.entry(sessionId)?.record.cwd ?? null,
       launcher,
+      modeApplied: (sessionId, mode) => modeApplied(sessionId, mode, true),
       projectIdOf: (root) => listProjects(db).find((row) => localRoot(row) === root)?.id ?? null,
       rosterHas: (sessionId) => roster.store.entry(sessionId) !== undefined,
       claudeUsable: () => true,
@@ -751,6 +762,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     ...(options.launch ? { launch: options.launch } : {}),
     ...(options.usage ? { usage: options.usage } : {}),
     ...(options.updates ? { updates: options.updates } : {}),
+    ...(options.use ? { use: options.use } : {}),
     ...(options.folderRunner ? { folderRunner: options.folderRunner } : {}),
     ...(options.sessionContext ? { sessionContext: options.sessionContext } : {}),
     push: {

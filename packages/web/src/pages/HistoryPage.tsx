@@ -11,6 +11,7 @@ import { useRoster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
 import { DropButton, type DropItem } from "../components/DropButton.tsx";
 import { OutcomeNotice } from "../components/OutcomeNotice.tsx";
+import { carriedSettings } from "../components/permission-mode-model.ts";
 import { sessionGlyph, titleLabel, useNow } from "../components/SessionRow.tsx";
 import { SettingsCard } from "../components/SettingsCard.tsx";
 import { formatDateTime, formatDayHeading, formatDayMonth, formatTime } from "../i18n/format.ts";
@@ -36,6 +37,7 @@ import {
 import { useProviders } from "../providers/use-providers.ts";
 import { launchPath, linkTo, navigate, sessionPath } from "../router.ts";
 import { loadDraft } from "../state/drafts.ts";
+import { modePicks } from "../state/mode-picks.ts";
 import { sessionIdOf } from "../state/outcomes.ts";
 import { useDraftSaver } from "../state/use-draft-saver.ts";
 import { outcomes, useOutcome } from "../state/use-outcome.ts";
@@ -612,7 +614,7 @@ export function HistoryPage({
   /** Where "Запустити агента" goes from an empty history. */
   launchHref?: (projectId: string) => string;
 }) {
-  const { projects } = useRoster();
+  const { projects, sessions } = useRoster();
   const providers = useProviders();
   const project = projects.find((p) => p.projectId === projectId);
   // FB-83: a computer's project has that computer's history.
@@ -836,8 +838,18 @@ export function HistoryPage({
           }
           onContinue={(sessionId, text, commandId) =>
             continueAndOpen(
-              () =>
-                session.authed((token) => continueSession(token, { sessionId, text }, commandId)),
+              () => {
+                const known = sessions.find((one) => one.sessionId === sessionId);
+                const settings = carriedSettings(known, providers);
+                return session
+                  .authed((token) =>
+                    continueSession(token, { sessionId, text, ...settings }, commandId),
+                  )
+                  .then((done) => {
+                    modePicks.set(sessionId, null);
+                    return done;
+                  });
+              },
               (id) => navigate(sessionHref(id)),
             )
           }

@@ -3,6 +3,7 @@ import { useRoster } from "../app-state.ts";
 import { t } from "../i18n/uk.ts";
 import { updatesStore, useUpdates } from "../state/updates.ts";
 import { SettingsCard } from "./SettingsCard.tsx";
+import { Toggle } from "./Toggle.tsx";
 import {
   ASK_START,
   type AskState,
@@ -90,6 +91,7 @@ export interface UpdatesCardViewProps {
   settingsAsking: boolean;
   rollbackAsking: boolean;
   onCheck: () => void;
+  onAutoInstall: (on: boolean) => void;
   onInstall: () => void;
   onAcceptSettings: () => void;
   onDeclineSettings: () => void;
@@ -135,6 +137,7 @@ export function UpdatesCardView(props: UpdatesCardViewProps) {
             </p>
           )}
           {view.lastCheck !== null && <p className="muted small">{view.lastCheck}</p>}
+          {view.installed !== null && <p className="muted small">{view.installed}</p>}
           {view.notes !== null && (
             <details className="update-notes-box">
               <summary>{t("updates.notes", { version: view.notes.version })}</summary>
@@ -192,6 +195,17 @@ export function UpdatesCardView(props: UpdatesCardViewProps) {
           </div>
         )
       )}
+      {view?.auto != null && (
+        <div className="update-auto">
+          <Toggle
+            checked={view.auto.on}
+            disabled={busy}
+            onChange={props.onAutoInstall}
+            label={t("updates.auto")}
+          />
+          <p className="muted small">{t("updates.auto.hint")}</p>
+        </div>
+      )}
     </SettingsCard>
   );
 }
@@ -222,6 +236,7 @@ export function UpdatesCard() {
       settingsAsking={settingsAsk.asking}
       rollbackAsking={rollbackAsk.asking}
       onCheck={() => void updatesStore.check()}
+      onAutoInstall={(on) => void updatesStore.configure(on)}
       onInstall={() => {
         if (offer === null) return;
         const step = pressAction(settingsAsk, view?.settingsPlan != null);

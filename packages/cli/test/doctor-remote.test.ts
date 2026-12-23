@@ -72,11 +72,14 @@ function exec(s: Scenario): { exec: RemoteExec; calls: string[] } {
 async function checks(
   s: Scenario,
   over: Partial<RemoteInput> = {},
+  /** The arguments of the one call that gets no answer in time. */
+  silent?: string,
 ): Promise<{ byId: Record<string, Check>; calls: string[] }> {
   const e = exec(s);
   const list = await remoteChecks({
     tailscaleBin: "/stub/tailscale",
-    exec: e.exec,
+    exec: async (role, args) =>
+      args.join(" ") === silent ? { code: -1, stdout: "", timedOut: true } : e.exec(role, args),
     apiPort: API,
     hookPort: HOOK,
     corePid: 12345,
@@ -181,13 +184,40 @@ describe("remote doctor checks (matrix)", () => {
   });
 
   it("no CLI: tailscale checks skip with the not-set-up reason, loopback check still runs", async () => {
-    const { byId, calls } = await checks({}, { tailscaleBin: null });
+    const { byId, calls } = await checks({}, { tailscaleBin: null, remoteOrigin: null });
     for (const id of IDS.slice(0, 5)) {
       expect(byId[id]?.status, id).toBe("skip");
       expect(byId[id]?.details).toEqual(["not set up (tailscale CLI not found)"]);
     }
     expect(byId["remote.listen"]?.status).toBe("pass");
     expect(calls).toEqual(["lsof -nP -iTCP -sTCP:LISTEN -a -p 12345"]);
+  });
+
+  it("FB-112: no CLI with a tailnet address warns 'not found'; in WSL it names Windows", async () => {
+    for (const wsl of [false, true]) {
+      const { byId } = await checks({}, { tailscaleBin: null, wsl });
+      expect(byId["remote.tailscale"]?.status).toBe("warn");
+      expect(byId["remote.tailscale"]?.details.join()).toContain("tailscale CLI not found");
+      expect(byId["remote.tailscale"]?.details.join().includes("Tailscale of Windows")).toBe(wsl);
+      for (const id of IDS.slice(1, 5)) expect(byId[id]?.status, id).toBe("skip");
+    }
+    const other = { tailscaleBin: null, remoteOrigin: "https://hub.example.com" };
+    expect((await checks({}, other)).byId["remote.tailscale"]?.status).toBe("skip");
+  });
+
+  it("FB-112: a call with no answer in time warns 'try again', not stopped or drift", async () => {
+    for (const [silent, id] of [
+      ["status --json", "remote.tailscale"],
+      ["serve status --json", "remote.serve"],
+      ["funnel status", "remote.funnel"],
+    ] as const) {
+      const { byId } = await checks({}, {}, silent);
+      expect(byId[id]).toMatchObject({
+        status: "warn",
+        details: ["Tailscale did not answer in time; try again"],
+      });
+      expect(Object.values(byId).filter((c) => c?.status === "fail")).toEqual([]);
+    }
   });
 
   it("not running: warn (fail with remoteOrigin set), the rest skip", async () => {

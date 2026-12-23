@@ -1,7 +1,7 @@
 /**
  * `agent-hub restart` (FB-82 X9): restarts the core through the service the install recorded, on
- * every OS, then waits for `/api/meta` like install does. Session hosts keep running. A task that
- * is certainly not registered leaves the core alone: nothing could start it again.
+ * every OS, then waits for `/api/meta` like install does. Session hosts keep running. When the
+ * service certainly could not start the core again (FB-112), the core is left alone.
  */
 import {
   InstallConfigError,
@@ -44,18 +44,14 @@ export async function restartCommand(
   }
   const service = await buildService(ctx, paths, manifest);
   const { errLog } = serviceLogs(paths, service.kind);
-  // Only the task kinds: their restart stops the core first and only then finds no task to run.
-  if (service.kind === "task-scheduler" || service.kind === "wsl-task") {
-    const state = await service.status();
-    // `running: null` means it could not be told: restart as before.
-    if (!state.loaded && state.running === false) {
-      io.err(
-        `agent-hub restart: the service (Task Scheduler task ${service.label}) is not registered, ` +
-          "so nothing could start the core again; the core was not stopped. " +
-          "Run agent-hub install to register it again.\n",
-      );
-      return Exit.error;
-    }
+  // FB-112: nothing is stopped when it certainly could not be started again.
+  const blocked = await service.startProblem();
+  if (blocked !== null) {
+    io.err(
+      `agent-hub restart: ${blocked.why}, so nothing could start the core again; ` +
+        `the core was not stopped. ${blocked.fix}\n`,
+    );
+    return Exit.error;
   }
   const restarted = await service.restart();
   if (!restarted.ok) {

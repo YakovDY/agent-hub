@@ -2,6 +2,7 @@
   "name": "@agent-hub/core",
   "version": "0.1.0",
   "private": true,
+  "license": "Apache-2.0",
   "description": "agent-hub-core: the single hub process on this Mac.",
   "type": "module",
   "exports": {

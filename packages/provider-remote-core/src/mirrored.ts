@@ -57,6 +57,8 @@ function capabilitiesThere(link: RemoteLink, own: ProviderCapabilities): Provide
         continue: false,
         takeOver: false,
         models: { effort: true },
+        // FB-110: the chip stays, read-only.
+        permissionMode: {},
       };
   if (!link.features.includes(CORE_BYTES_FEATURE)) return steered;
   const uploads = controllable(link) ? uploadsThere(link) : undefined;

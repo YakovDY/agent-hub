@@ -55,6 +55,14 @@ export class TranscriptUnavailable extends Error {
   }
 }
 
+/** FB-113: a not-live session certainly has no transcript: 404, no use retrying. */
+export class TranscriptMissing extends TranscriptUnavailable {
+  constructor() {
+    super();
+    this.name = "TranscriptMissing";
+  }
+}
+
 /** `agentId` is not among the session's subagent traces: 404 `subagent_not_found`. */
 export class SubagentNotFound extends Error {
   constructor() {
@@ -177,6 +185,8 @@ function domainError(error: unknown): unknown {
       return new SubagentNotFound();
     case ErrorCodes.badRequest:
       return new BadConversationCursor();
+    case ErrorCodes.transcriptMissing:
+      return new TranscriptMissing();
     default:
       return new TranscriptUnavailable();
   }
@@ -391,6 +401,7 @@ export class ConversationService {
           : wrapCursor(page.olderCursor, firstAt ?? (Number.isFinite(upper) ? upper : null)),
       headItemId: page.headItemId,
       truncated: page.truncated,
+      ...(page.historyStartsAt ? { historyStartsAt: page.historyStartsAt } : {}),
       session: sessionInfo(located, page.heldTitle),
     };
   }

@@ -2,6 +2,7 @@
   "name": "@agent-hub/client",
   "version": "0.1.0",
   "private": true,
+  "license": "Apache-2.0",
   "description": "Client library of an agent-hub core: sign-in, requests, commands and live data, without React, DOM or texts.",
   "type": "module",
   "sideEffects": false,

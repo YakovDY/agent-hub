@@ -96,6 +96,14 @@ export const FIELD_NOTES: Readonly<Record<string, string>> = {
   "ConversationItem.peer": "Sent by another agent; usually hidden.",
   "ConversationItem.update": "A short progress note; show it muted.",
   "ConversationPage.items": "In the order they happened.",
+  "ConversationPage.truncated":
+    "Only this: some item on the page was cut to the size limits (that item has `cut: true`). Unrelated to missing history: see `olderCursor` and `historyStartsAt`.",
+  "ConversationPage.historyStartsAt":
+    "Earlier history is known to be missing and cannot be read; the oldest readable item is from this time. Only on the page that reaches it. Absent: complete, or not known.",
+  "ConversationItem.author":
+    "`user_text` only: `person`, `system` (injected by the agent program or the hub) or `agent`. Null: cannot be told; absent: not said (an older hub or plugin). Neither means a person.",
+  "Session.createdAt":
+    "When the conversation was first started; a resume does not change it (`startedAt` is the current run). Null or absent: not known.",
   "ConversationPage.olderCursor": "Pass as `before` for the previous page; null at the start.",
   "ConversationPage.headItemId": "The last item at read time (newest page only).",
   "ConversationPage.session": "The session's project and title, also when it is not on the list.",
@@ -160,6 +168,8 @@ export const FIELD_NOTES: Readonly<Record<string, string>> = {
   "sessions.launch.model": "A `ProjectModel.value`.",
   "sessions.launch.trustFolder": "The user trusts the folder.",
   "sessions.continue.takeOver": "Move an idle session from the IDE into the hub.",
+  "sessions.setPermissionMode.mode":
+    "`bypassPermissions` is refused unless the hub launched the session in it.",
   "sessions.setModel.model": "Null: back to the project's default.",
   "sessions.setModel.effort": "Null: back to the model's default.",
   "sessions.markSeen.turnEndAt": "The session's `unseenTurnEndAt`.",
@@ -170,6 +180,7 @@ export const FIELD_NOTES: Readonly<Record<string, string>> = {
   "projects.update.ignoredFolders": "Replaces the list.",
   "updates.install.version": "`offer.version`, so that nothing newer slips in.",
   "updates.install.acceptSettings": "The user saw the list of settings changes.",
+  "updates.configure.autoInstall": "True: install by itself once the hub is free.",
   "updates.rollback.acceptDataLoss": "The user accepts that newer data is lost.",
 
   "EventEnvelope.data": "Depends on `type`.",

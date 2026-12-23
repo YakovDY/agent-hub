@@ -24,6 +24,7 @@ export function ChipPopover({
   anchor,
   root,
   direction = "up",
+  sheet,
   children,
 }: {
   open: boolean;
@@ -34,10 +35,13 @@ export function ChipPopover({
   root: RefObject<HTMLElement | null>;
   /** Which side of the trigger it prefers (FB-91: the header's battery opens downwards). */
   direction?: "up" | "down";
+  /** Open as a bottom sheet whatever the width (the phone view); default: by the width. */
+  sheet?: boolean;
   /** The panel. */
   children: ReactNode;
 }) {
-  const narrow = useNarrow();
+  const measured = useNarrow();
+  const narrow = sheet ?? measured;
   const [place, setPlace] = useState<PopoverPlacement | null>(null);
   const layer = useRef<HTMLDivElement>(null);
 

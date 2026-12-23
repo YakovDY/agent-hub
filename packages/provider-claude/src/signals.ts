@@ -169,6 +169,8 @@ export interface TitleSignal {
   kind: "title";
   sessionId: string;
   customTitle: string | null;
+  /** FB-113: the conversation's first start, from the same read; absent: not read. */
+  createdAt?: number;
   /**
    * FB-72: the model of the transcript's latest assistant message (memory only); undefined = not
    * read this time, null = the transcript has none yet.
@@ -179,7 +181,22 @@ export interface TitleSignal {
   at: Stamp;
 }
 
+/**
+ * FB-110: the permission mode a session host told on its own (`settings` frame) or the mode a
+ * switch of the hub applied.
+ */
+export interface ModeSignal {
+  kind: "mode";
+  sessionId: string;
+  /** Null: a switch was taken and nobody says which mode is in effect. */
+  mode: string | null;
+  /** A switch of the hub, which late hooks must not undo. */
+  switched?: boolean;
+  at: Stamp;
+}
+
 export type Signal =
+  | ModeSignal
   | TitleSignal
   | HostSignal
   | PollSignal

@@ -351,7 +351,7 @@ describe("answers through the held hook (AD-54)", () => {
     return { request, outcome };
   }
 
-  it("allow writes the decision with updatedInput; resolves answered_in_hub", async () => {
+  it("allow writes the decision without updatedInput (FB-111); resolves answered_in_hub", async () => {
     const { request, outcome } = await answer("allow");
     expect(outcome.ok && outcome.summary).toMatchObject({
       state: "answered_in_hub",
@@ -361,7 +361,7 @@ describe("answers through the held hook (AD-54)", () => {
     expect(JSON.parse((await request.body) as string)).toEqual({
       hookSpecificOutput: {
         hookEventName: "PermissionRequest",
-        decision: { behavior: "allow", updatedInput: INPUT },
+        decision: { behavior: "allow" },
       },
     });
     expect(held.size).toBe(0);
@@ -371,7 +371,6 @@ describe("answers through the held hook (AD-54)", () => {
     const { request } = await answer("allow", { suggestionId: "sug_0" });
     expect(JSON.parse((await request.body) as string).hookSpecificOutput.decision).toEqual({
       behavior: "allow",
-      updatedInput: INPUT,
       updatedPermissions: [SUGGESTION],
     });
   });

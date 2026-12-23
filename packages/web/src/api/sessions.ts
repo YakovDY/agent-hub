@@ -14,6 +14,7 @@ import {
   SessionsRestoreAccepted,
   SessionsSendMessageAccepted,
   SessionsSetModelAccepted,
+  SessionsSetPermissionModeAccepted,
   SessionsStopAccepted,
 } from "@agent-hub/contract";
 import { sendCommand } from "./client.ts";
@@ -232,6 +233,23 @@ export async function setSessionModel(
     CommandNames.sessionsSetModel,
     { sessionId, ...change },
     { token, schema: SessionsSetModelAccepted },
+  );
+  return result;
+}
+
+/**
+ * `sessions.setPermissionMode` (FB-110): switches the permission mode of a live session at once,
+ * also mid-turn. Resolves with the mode in effect.
+ */
+export async function setSessionPermissionMode(
+  token: string,
+  sessionId: string,
+  mode: PermissionMode,
+): Promise<SessionsSetPermissionModeAccepted["result"]> {
+  const { result } = await sendCommand(
+    CommandNames.sessionsSetPermissionMode,
+    { sessionId, mode },
+    { token, schema: SessionsSetPermissionModeAccepted },
   );
   return result;
 }

@@ -30,8 +30,15 @@ export interface RoutedRequest {
   toolUseId?: string | null;
   /** The session's CLI pid when known (channel route: finds the registry entry). */
   pid?: number | null;
-  /** The tool input exactly as the agent asked. */
+  /** The tool input exactly as the agent asked, or a question's input with the user's answers. */
   input: Record<string, unknown>;
+  /**
+   * FB-111: `input` is not the agent's own (a question carrying the user's answers). Only then
+   * does a hook decision carry `updatedInput`: Claude Code checks an `updatedInput` again as a
+   * new call, so under an `ask` rule (or auto mode's own ask) the unchanged input was asked again
+   * and denied ("you haven't granted it yet"), spike `spikes/fb111-probe`.
+   */
+  edited?: boolean;
 }
 
 export interface RoutedAnswer {
@@ -69,15 +76,16 @@ export interface ApprovalResponderOptions {
 
 /**
  * The body of a hub decision on a held `PermissionRequest` (contract `x-hook-ingress-hold`):
- * allow carries `updatedInput` = the hook's own input and, with a chosen suggestion, exactly
- * that one as `updatedPermissions`; deny carries the message.
+ * allow carries, with a chosen suggestion, exactly that one as `updatedPermissions`, and
+ * `updatedInput` only for an edited input (a question's answers, FB-111); deny carries the
+ * message.
  */
 export function hookDecisionBody(request: RoutedRequest, answer: RoutedAnswer): string {
   const decision =
     answer.behavior === "allow"
       ? {
           behavior: "allow",
-          updatedInput: request.input,
+          ...(request.edited === true ? { updatedInput: request.input } : {}),
           ...(answer.suggestion !== null ? { updatedPermissions: [answer.suggestion] } : {}),
         }
       : { behavior: "deny", message: answer.message ?? DEFAULT_DENY_MESSAGE };

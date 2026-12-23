@@ -201,6 +201,7 @@ if (spec.model === "never-ready") {
               state,
               waitingFor: null,
               permissionMode: spec.permissionMode ?? null,
+              bypassAllowed: spec.permissionMode === "bypassPermissions",
               model: spec.model ?? null,
               pending: [...pending.values()],
               lastTurn: null,
@@ -294,6 +295,11 @@ if (spec.model === "never-ready") {
           );
           if (process.env.FAKE_HOST_NO_DIRS) ack(frame.id, false, "bad_frame");
           else ack(frame.id, true);
+        }
+        // FB-110: `auto` is refused like a mode the account lacks.
+        if (frame.t === "set_permission_mode") {
+          if (frame.mode === "auto") ack(frame.id, false, "bad_frame");
+          else ack(frame.id, true, null, { permissionMode: frame.mode });
         }
         if (frame.t === "set_model") ack(frame.id, true, null, { model: frame.model });
         if (frame.t === "set_effort") {

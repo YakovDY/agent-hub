@@ -43,6 +43,15 @@ export type ConversationItemKind = z.infer<typeof ConversationItemKind>;
 export const ConversationOrigin = z.enum(["hub", "elsewhere", "agent"]);
 export type ConversationOrigin = z.infer<typeof ConversationOrigin>;
 
+/**
+ * FB-113, `user_text` only: what wrote the text. `person`: somebody typed it, in the hub or a
+ * terminal (slash commands and `!` commands included); `system`: text the agent program or the
+ * hub injected (notifications, reminders, the summary after a compaction, the session guard, the
+ * hub's status asks); `agent`: another agent wrote it.
+ */
+export const ConversationAuthor = z.enum(["person", "system", "agent"]);
+export type ConversationAuthor = z.infer<typeof ConversationAuthor>;
+
 export const SubagentStatus = z.enum(["running", "done", "failed"]);
 export type SubagentStatus = z.infer<typeof SubagentStatus>;
 
@@ -81,6 +90,20 @@ export const ConversationSettingChange = z.object({
   deviceId: z.string().nullable().optional(),
 });
 export type ConversationSettingChange = z.infer<typeof ConversationSettingChange>;
+
+/**
+ * FB-110: one switch of the session's permission mode made in the hub, on a `setting_change` item
+ * that carries no `setting` (an older client draws nothing for it). Modes are the agent's own
+ * names (open strings); `from: null` when the mode before was not known.
+ */
+export const ConversationPermissionChange = z.object({
+  from: z.string().nullable(),
+  to: z.string(),
+  source: z.enum(["hub", "elsewhere"]),
+  /** Hub switches only: the device that made it. */
+  deviceId: z.string().nullable().optional(),
+});
+export type ConversationPermissionChange = z.infer<typeof ConversationPermissionChange>;
 
 /** FB-85: one option of a question. */
 export const ConversationQuestionOption = z.object({
@@ -155,6 +178,11 @@ export const ConversationItem = z.object({
   cut: z.boolean(),
   /** `user_text` only. */
   origin: ConversationOrigin.nullable().optional(),
+  /**
+   * `user_text` only (FB-113). Null: the provider cannot tell; absent: it does not say (an older
+   * hub or plugin). Neither means a person.
+   */
+  author: ConversationAuthor.nullable().optional(),
   /** `user_text`, `assistant_text`, `system_notice`. */
   text: z.string().optional(),
   /**
@@ -218,6 +246,8 @@ export const ConversationItem = z.object({
     .optional(),
   /** `setting_change` only (FB-72). */
   setting: ConversationSettingChange.optional(),
+  /** `setting_change` only (FB-110): a permission mode switch; `setting` is then absent. */
+  permissionChange: ConversationPermissionChange.optional(),
   /** `question` only (FB-85). */
   question: ConversationQuestion.optional(),
   /** `unrecognized` only: the SDK message type and the subtype (or block type). */
@@ -253,8 +283,17 @@ export const ConversationPage = z.object({
    * own name first), null when none is known. Absent from a plugin's own pages.
    */
   session: z.object({ projectId: z.string(), title: z.string().nullable() }).optional(),
-  /** Some item on this page was cut to the item limits. */
+  /**
+   * Some item on this page was cut to the size limits (that item has `cut: true`), and nothing
+   * else: it says nothing about missing history, which is `olderCursor` and `historyStartsAt`.
+   */
   truncated: z.boolean(),
+  /**
+   * FB-113: earlier history of the conversation is known to be missing and cannot be read; the
+   * oldest readable item is from this time. Sent only on the page that reaches that item
+   * (`olderCursor` null). Absent: the conversation is complete, or nothing is known about it.
+   */
+  historyStartsAt: Time.optional(),
   /**
    * Provider v2 `conversation.page{after}` and API v1 `?after=` (FB-83) only: the `after` item is gone (compaction,
    * rewrite) or more arrived than one page carries, so `items` is the newest page, not the
@@ -378,6 +417,18 @@ export const SteerCapabilities = z.object({
    * `background_session`. Null when both can be switched; absent from an older core.
    */
   settingsReason: z.string().nullable().optional(),
+  /**
+   * FB-110: the permission mode can be switched now (`sessions.setPermissionMode`): a hub-hosted
+   * live session, a PhpStorm one whose plugin offers it, or a not-live one that
+   * `sessions.continue` would resume (the choice rides the continue). Absent = false.
+   */
+  permissionMode: z.boolean().optional(),
+  /**
+   * FB-110: why `permissionMode` is false (open enum): `plugin_no_set_permission_mode`,
+   * `terminal_session`, `background_session`, `watch_only`, `host_unreachable`,
+   * `plugin_route_failing`. Null when it can be switched; absent from an older core.
+   */
+  permissionModeReason: z.string().nullable().optional(),
   /**
    * Why `message`/`interrupt` are false (open enum): `not_live`, `terminal_session`,
    * `background_session`, `plugin_route_missing`, `plugin_route_failing`, `host_unreachable`,

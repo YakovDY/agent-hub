@@ -44,6 +44,11 @@ export type SetModelOutcome =
     }
   | SendRefused;
 
+/** FB-110: a permission mode switch that took: the mode in effect. */
+export type SetPermissionModeOutcome =
+  | { ok: true; delivery: "host" | "plugin"; mode: string | null }
+  | SendRefused;
+
 /** A launch or continue as the steer commands ask for it. */
 export interface LaunchRequest extends LaunchInput {
   /** FB-49: the agent to launch with; absent = the only candidate. */
@@ -72,6 +77,12 @@ export interface ControlPort {
     effort?: EffortLevel | null | undefined;
     commandId?: string | undefined;
   }): Promise<SetModelOutcome>;
+  /** FB-110: switches the permission mode of a running session. */
+  setPermissionMode(input: {
+    sessionId: string;
+    mode: string;
+    commandId?: string | undefined;
+  }): Promise<SetPermissionModeOutcome>;
   message(input: {
     sessionId: string;
     text: string;
@@ -781,6 +792,20 @@ export function gatewayControl(options: {
           delivery: value.delivery === "plugin" ? "plugin" : "host",
           model: value.model?.value ?? null,
           effort: value.effort ?? null,
+        } as const;
+      });
+    },
+    async setPermissionMode(input) {
+      return guard(async () => {
+        const value = await gateway.call(
+          { sessionId: input.sessionId },
+          "session.setPermissionMode",
+          { sessionId: input.sessionId, mode: input.mode, ...commandOf(input) },
+        );
+        return {
+          ok: true,
+          delivery: value.delivery === "plugin" ? "plugin" : "host",
+          mode: value.mode,
         } as const;
       });
     },

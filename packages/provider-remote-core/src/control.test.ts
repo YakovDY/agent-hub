@@ -676,3 +676,49 @@ describe("texts", () => {
     expect(texts.machine_offline.en).not.toBe("theirs");
   });
 });
+
+describe("the permission mode (FB-110)", () => {
+  const PATH = "/api/v1/commands/sessions.setPermissionMode";
+  const ask = () =>
+    op("session.setPermissionMode", { sessionId: UUID, mode: "plan", commandId: COMMAND });
+
+  it("is passed on under the core's command id and answers the mode applied there", async () => {
+    await start();
+    commandAnswers(accepted({ permissionMode: "plan", session: session(UUID, { steer }) }));
+    expect(await ask()).toEqual({ ok: true, value: { mode: "plan" } });
+    expect(bodies(PATH)).toEqual([{ commandId: COMMAND, sessionId: UUID, mode: "plan" }]);
+  });
+
+  it("says a hub from before the command has to be updated", async () => {
+    await start();
+    commandAnswers(refusedThere(404, "not_found"));
+    const result = await ask();
+    expect(told(result)).toEqual(["refused", 422, "unsupported"]);
+    expect(result.details.details).toEqual({ reason: "machine_outdated" });
+  });
+
+  it("marks the sessions of a hub that does not say whether it can switch", async () => {
+    hub.sessions = [
+      session(UUID, { steer }),
+      session(NEW_ID, {
+        steer: { ...steer, permissionMode: true, permissionModeReason: null },
+        permissionMode: "plan",
+      }),
+    ];
+    await start();
+    const upsertsOf = new Map(
+      events
+        .filter((e) => e.ev === "session.batch")
+        .flatMap((e) => e.data.items)
+        .flatMap((item: Json) => (item.upsert ? [[item.upsert.sessionId, item.upsert]] : [])),
+    );
+    expect(upsertsOf.get(UUID)?.steer).toMatchObject({
+      permissionMode: false,
+      permissionModeReason: "machine_outdated",
+    });
+    expect(upsertsOf.get(NEW_ID)).toMatchObject({
+      permissionMode: "plan",
+      steer: { permissionMode: true },
+    });
+  });
+});

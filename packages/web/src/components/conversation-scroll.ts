@@ -66,6 +66,17 @@ export function itemScrollTop(
   return Math.max(0, Math.round(itemTop - containerTop + scrollTop - margin));
 }
 
+/**
+ * FB-109: where an item's place in the list begins: at its day divider when it opens a day, so
+ * a jump shows the date and the first message of a day sits where it did without one.
+ */
+export function anchorNode<T extends { previousElementSibling: Element | null }>(
+  node: T,
+): T | HTMLElement {
+  const before = node.previousElementSibling as HTMLElement | null;
+  return before?.dataset.kind === "day" ? before : node;
+}
+
 /** Where an outline entry is: a content offset (held), or `-Infinity` (older) / `Infinity` (newer). */
 export type AnchorPositions = ReadonlyMap<string, number>;
 

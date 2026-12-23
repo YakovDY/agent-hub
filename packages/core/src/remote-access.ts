@@ -6,16 +6,6 @@
  * Only the argvs `allowedServeArgs` accepts are run; nothing of their output is logged.
  */
 import { execFile } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import {
-  chmodSync,
-  readFileSync,
-  realpathSync,
-  renameSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
 import type { RemoteAccess, RemoteAccessProblem } from "@agent-hub/contract";
 import {
   findTailscale,
@@ -23,6 +13,7 @@ import {
   LINUX_OPERATOR_HINT,
   tailscaleEnv,
 } from "@agent-hub/platform/tailscale";
+import { editConfigFile } from "./config-write.ts";
 import type { Logger } from "./log.ts";
 
 export const REMOTE_PORT_FIRST = 47843;
@@ -181,31 +172,16 @@ export function readServeState(config: Json): ServeState {
   return state;
 }
 
-/** Sets or removes `remoteOrigin` in `config.json`, atomically, keeping every other key. */
+/** Sets or removes `remoteOrigin` in `config.json`, keeping every other key. */
 export function writeRemoteOrigin(path: string, origin: string | null): void {
-  let target = path;
-  let mode = 0o600;
-  let current: Json = {};
-  try {
-    target = realpathSync(path);
-    mode = statSync(target).mode & 0o777;
-    const parsed = parse(readFileSync(target, "utf8"));
-    if (parsed === null) throw new Error("config.json does not hold a JSON object");
-    current = parsed;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    if (origin === null) return;
-  }
-  if (origin === null) delete current.remoteOrigin;
-  else current.remoteOrigin = origin;
-  const temp = `${target}.${randomBytes(6).toString("hex")}.tmp`;
-  try {
-    writeFileSync(temp, `${JSON.stringify(current, null, 2)}\n`, { mode, flag: "wx" });
-    chmodSync(temp, mode);
-    renameSync(temp, target);
-  } finally {
-    rmSync(temp, { force: true });
-  }
+  editConfigFile(
+    path,
+    (current) => {
+      if (origin === null) delete current.remoteOrigin;
+      else current.remoteOrigin = origin;
+    },
+    origin !== null,
+  );
 }
 
 export class RemoteAccessService {

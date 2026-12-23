@@ -23,6 +23,8 @@ const UploadsConfig = z.object({
 /** FB-64: the hub's own update; `auto: false` turns the background check and download off. */
 const UpdatesConfig = z.object({
   auto: z.boolean().default(true),
+  /** FB-108: a downloaded version installs itself while nobody uses the hub. */
+  autoInstall: z.boolean().default(false),
   /** An address (https) or a folder holding `manifest.json`, `manifest.sig` and the bundles. */
   source: z.string().min(1).max(2048).default(UPDATE_SOURCE),
   /** FB-105: the registry of the package a release leaves out (default: npm's). */
@@ -53,7 +55,7 @@ export const ConfigFile = z.object({
     ttlHours: UPLOAD_LIMITS.ttlHours,
     maxTotalBytes: UPLOAD_LIMITS.totalBytes,
   }),
-  updates: UpdatesConfig.default({ auto: true, source: UPDATE_SOURCE }),
+  updates: UpdatesConfig.default({ auto: true, autoInstall: false, source: UPDATE_SOURCE }),
   // FB-106: the folder of one's own interface. Any value parses: a wrong one means none, never a
   // `ConfigError`, which would stop the core.
   interfaceDir: z.unknown().optional(),

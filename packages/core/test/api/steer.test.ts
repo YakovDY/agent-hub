@@ -648,3 +648,38 @@ describe("sessions.sendMessage / interrupt / stop", { timeout: 30_000 }, () => {
     expect(ctx.api.roster.wireSession(sessionId)?.model?.value).toBe("alpha");
   });
 });
+
+describe("sessions.setPermissionMode (FB-110, hub sessions)", { timeout: 30_000 }, () => {
+  const setMode = (ctx: Ctx, sessionId: string, mode: string) =>
+    ctx.client.command("sessions.setPermissionMode", {
+      commandId: newCommandId(),
+      sessionId,
+      mode,
+    });
+
+  it("shows the launch mode, switches through the host and answers the applied mode", async () => {
+    const ctx = await setup({ hostEnv: { ...process.env, FAKE_HOST_VERSION: "0.6.0" } });
+    const { sessionId, session } = await launched(ctx, { permissionMode: "default" });
+    expect(session.permissionMode).toBe("default");
+    expect(session.steer).toMatchObject({ permissionMode: true, permissionModeReason: null });
+    const answer = await setMode(ctx, sessionId, "plan");
+    expect(answer.status).toBe(200);
+    expect(answer.body).toMatchObject({
+      result: { permissionMode: "plan", session: { permissionMode: "plan" } },
+    });
+  });
+
+  it("keeps the mode when the host refuses, and refuses bypass in a session without it", async () => {
+    const ctx = await setup({ hostEnv: { ...process.env, FAKE_HOST_VERSION: "0.6.0" } });
+    const { sessionId } = await launched(ctx, { permissionMode: "default" });
+    expect(rejection(await setMode(ctx, sessionId, "auto"))).toMatchObject({
+      status: 400,
+      code: "bad_request",
+    });
+    expect(rejection(await setMode(ctx, sessionId, "bypassPermissions"))).toMatchObject({
+      status: 400,
+      code: "bad_request",
+    });
+    expect(ctx.api.roster.wireSession(sessionId)?.permissionMode).toBe("default");
+  });
+});

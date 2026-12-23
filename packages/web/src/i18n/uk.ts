@@ -70,6 +70,14 @@ export const messages = {
   "banner.remoteDown.title": "Віддалений доступ вимкнено",
   "banner.remoteDown.cliMissing":
     "Tailscale не знайдено на цьому Mac; телефон і ПК не підключаться.",
+  "banner.remoteDown.cliMissing.computer":
+    "Tailscale не знайдено на цьому комп’ютері; телефон і ПК не підключаться.",
+  "banner.remoteDown.cliMissing.wsl":
+    "Хаб у WSL користується Tailscale з Windows (у дистрибутиві його ставити не треба) і зараз його не знаходить: або Tailscale немає у Windows, або хаб не бачить програм Windows (тоді виконайте в PowerShell wsl --shutdown, відкрийте дистрибутив і запустіть agent-hub restart). Телефон і ПК не підключаться.",
+  "banner.remoteDown.notRunning.computer":
+    "Tailscale зупинено (так буває після перезавантаження комп’ютера); телефон і ПК не підключаться. Виконайте в терміналі:",
+  "banner.remoteDown.notRunning.wsl":
+    "Tailscale з Windows не відповідає; телефон і ПК не підключаться. Якщо у Windows він працює, то хаб не бачить програм Windows: виконайте в PowerShell wsl --shutdown, відкрийте дистрибутив і запустіть agent-hub restart. Інакше виконайте в терміналі:",
   "banner.remoteDown.notRunning":
     "Tailscale зупинено (так буває після перезавантаження Mac); телефон і ПК не підключаться. Виконайте в терміналі:",
   "banner.remoteDown.serveMissing":
@@ -327,7 +335,8 @@ export const messages = {
   "sw.accountTitle": "Агент не може працювати: потрібен вхід в акаунт",
   "manifest.name": "agent-hub",
   "manifest.shortName": "Хаб",
-  "manifest.description": "Хаб, що стежить за агентами Claude Code на цьому Mac і керує ними.",
+  "manifest.description":
+    "Хаб, що стежить за агентами Claude Code на цьому комп’ютері і керує ними.",
   "manifest.nameMobile": "agent-hub мобільний",
   "manifest.shortNameMobile": "Хаб мобільний",
   "manifest.descriptionMobile":
@@ -432,6 +441,19 @@ export const messages = {
   "setting.withNote": (p: { value: string; note: string }) => `${p.value} (${p.note})`,
   "setting.from.hub": "у хабі",
   "setting.from.elsewhere": "поза хабом",
+  "mode.title": "Режим дозволів",
+  "mode.fromSettings": "Із ваших налаштувань",
+  "mode.unknown": "Режим невідомий",
+  "mode.name": (p: { value: string }) => `Режим дозволів: ${p.value}`,
+  "mode.current": (p: { name: string }) => `Зараз: ${p.name}`,
+  "mode.listLoading": "Завантаження режимів…",
+  "mode.listFailed": "Список режимів недоступний",
+  "mode.reason.other": "Цей агент не дозволяє змінювати режим дозволів",
+  "mode.failed": (p: { code: string }) => `Не вдалося змінити режим (${p.code})`,
+  "mode.changeLabel": "Режим дозволів:",
+  "mode.changeAria": (p: { from: string; to: string }) =>
+    `Режим дозволів змінено з ${p.from} на ${p.to}`,
+  "mode.fromUnknown": "невідомий",
   "launch.starting": "Запуск…",
   "launch.submit": "Запустити",
   "launch.heading": "Новий агент",
@@ -468,7 +490,8 @@ export const messages = {
   "errors.pair.generic": "Не вдалося спарити.",
   "pair.heading": "Спарити цей браузер",
   "pair.hintBefore": "Запустіть ",
-  "pair.hintAfter": " у терміналі Mac і відкрийте його посилання або введіть його код.",
+  "pair.hintAfter":
+    " у терміналі комп’ютера з хабом і відкрийте його посилання або введіть його код.",
   "pair.code": "Код спарювання",
   "pair.deviceName": "Назва пристрою",
   "pair.pairing": "Спарювання…",
@@ -593,6 +616,15 @@ export const messages = {
   "updates.line.downloading": (p: { version: string | null }) =>
     p.version === null ? "Завантажую нову версію…" : `Завантажую версію ${p.version}…`,
   "updates.line.ready": (p: { version: string }) => `Доступна нова версія ${p.version}.`,
+  "updates.line.readyAuto": (p: { version: string }) =>
+    `Версія ${p.version} встановиться сама, щойно хаб буде вільний.`,
+  "updates.line.readyNeedsClick": (p: { version: string }) =>
+    `Доступна нова версія ${p.version}. Вона змінює налаштування поза хабом, тому встановиться лише після натискання кнопки.`,
+  "updates.line.readyBlocked": (p: { version: string }) =>
+    `Доступна нова версія ${p.version}. Сама вона не встановиться: минула спроба не вдалася або ви повернулися з неї на попередню.`,
+  "updates.auto": "Встановлювати автоматично, коли хаб не використовується",
+  "updates.auto.hint": "Після 10 хвилин без роботи агентів, запитів і ваших дій у хабі.",
+  "updates.installed": (p: { from: string; time: string }) => `Оновлено з ${p.from}, ${p.time}`,
   "updates.line.noPlan": (p: { version: string }) =>
     `Версія ${p.version} змінює налаштування поза хабом, але перелік змін скласти не вдалося, тому погодитися на нього не можна. Перевірте ще раз.`,
   "updates.line.waiting.approval":
@@ -619,6 +651,8 @@ export const messages = {
   "updates.reason.npm_hash": "пакет Agent SDK не той, що очікує ця версія",
   "updates.reason.space": "не вистачає місця на диску",
   "updates.reason.unpack": "файл не вдалося розпакувати",
+  "updates.reason.service_unavailable":
+    "цей комп’ютер зараз не зміг би запустити хаб знову, тому його не зупиняли. agent-hub doctor показує, що не так: якщо службу не зареєстровано, виконайте agent-hub install; якщо її вимкнено, увімкніть; у WSL без програм Windows виконайте в PowerShell wsl --shutdown, відкрийте дистрибутив і запустіть agent-hub restart. Потім повторіть",
   "updates.reason.migration": "нова версія не змогла відкрити дані хаба",
   "updates.reason.start": "нова версія не запустилася",
   "updates.reason.return": "не вдалося повернути попередню версію, запустіть agent-hub update",
@@ -1011,6 +1045,7 @@ export const messages = {
   "errors.conversation.session_not_found":
     "Хаб не знає цієї сесії, або вона поза всіма зареєстрованими проєктами",
   "errors.conversation.subagent_not_found": "У цієї сесії немає такого сліду субагента",
+  "errors.conversation.transcript_missing": "У цієї сесії немає журналу розмови",
   "errors.conversation.transcript_unavailable":
     "Не вдалося прочитати журнал сесії; його могли видалити",
   "conversation.user.hub": "Ви (хаб)",

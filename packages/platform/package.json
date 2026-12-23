@@ -2,6 +2,7 @@
   "name": "@agent-hub/platform",
   "version": "0.1.0",
   "private": true,
+  "license": "Apache-2.0",
   "description": "OS-specific building blocks (paths, power, process table) behind injectable factories; imports only node built-ins.",
   "type": "module",
   "exports": {

@@ -1,0 +1,50 @@
+{"t":1798024718839,"t_ms":582,"kind":"spawn","sessionId":"80c1ceac-d63b-4ada-868a-1401a84ecdf3","pid":41947,"scenario":"h4-simple-host-allow","permTimeout":600,"shimMax":600,"policy":{"holdMs":-1},"host":{"mode":"allow","afterMs":3000}}
+{"t":1798024718841,"t_ms":584,"kind":"sent_prompt"}
+{"t":1798024719041,"t_ms":784,"kind":"agents","pollStart":1798024718839,"status":null,"waitingFor":null,"rowKind":null}
+{"t":1798024719126,"t_ms":869,"kind":"out","type":"system","subtype":"hook_started","hook_event":"SessionStart","hook_name":"SessionStart:startup","session_id":"80c1ceac-d63b-4ada-868a-1401a84ecdf3"}
+{"t":1798024719126,"t_ms":869,"kind":"out","type":"system","subtype":"hook_started","hook_event":"SessionStart","hook_name":"SessionStart:startup","session_id":"80c1ceac-d63b-4ada-868a-1401a84ecdf3"}
+{"t":1798024719183,"t_ms":926,"kind":"out","type":"system","subtype":"hook_started","hook_event":"UserPromptSubmit","hook_name":"UserPromptSubmit","session_id":"80c1ceac-d63b-4ada-868a-1401a84ecdf3"}
+{"t":1798024719183,"t_ms":926,"kind":"out","type":"system","subtype":"hook_started","hook_event":"UserPromptSubmit","hook_name":"UserPromptSubmit","session_id":"80c1ceac-d63b-4ada-868a-1401a84ecdf3"}
+{"t":1798024719206,"t_ms":949,"kind":"out","type":"system","subtype":"hook_response","hook_event":"SessionStart","hook_name":"SessionStart:startup","outcome":"success","exit_code":0,"stdoutLen":0,"stderr":"","session_id":"80c1ceac-d63b-4ada-868a-1401a84ecdf3"}
+{"t":1798024719206,"t_ms":949,"kind":"out","type":"system","subtype":"hook_response","hook_event":"SessionStart","hook_name":"SessionStart:startup","outcome":"success","exit_code":0,"stdoutLen":0,"stderr":"","session_id":"80c1ceac-d63b-4ada-868a-1401a84ecdf3"}
+{"t":1798024719212,"t_ms":955,"kind":"out","type":"system","subtype":"init","session_id":"80c1ceac-d63b-4ada-868a-1401a84ecdf3"}
+{"t":1798024719223,"t_ms":966,"kind":"out","type":"system","subtype":"hook_response","hook_event":"UserPromptSubmit","hook_name":"UserPromptSubmit","outcome":"success","exit_code":0,"stdoutLen":0,"stderr":"","session_id":"80c1ceac-d63b-4ada-868a-1401a84ecdf3"}
+{"t":1798024719224,"t_ms":967,"kind":"out","type":"system","subtype":"hook_response","hook_event":"UserPromptSubmit","hook_name":"UserPromptSubmit","outcome":"success","exit_code":0,"stdoutLen":0,"stderr":"","session_id":"80c1ceac-d63b-4ada-868a-1401a84ecdf3"}
+{"t":1798024719633,"t_ms":1376,"kind":"agents","pollStart":1798024719543,"status":"busy","waitingFor":null,"rowKind":"interactive"}
+{"t":1798024719721,"t_ms":1464,"kind":"out","type":"system","subtype":"commands_changed","session_id":"80c1ceac-d63b-4ada-868a-1401a84ecdf3"}
+{"t":1798024720246,"t_ms":1989,"kind":"out","type":"system","subtype":"thinking_tokens","session_id":"80c1ceac-d63b-4ada-868a-1401a84ecdf3"}
+{"t":1798024721326,"t_ms":3069,"kind":"out","type":"system","subtype":"thinking_tokens","session_id":"80c1ceac-d63b-4ada-868a-1401a84ecdf3"}
+{"t":1798024721331,"t_ms":3074,"kind":"out","type":"assistant","block":"thinking"}
+{"t":1798024721491,"t_ms":3234,"kind":"out","type":"assistant","block":"tool_use","name":"Bash","id":"toolu_018DhzfWSnc84EDETsfKJEVr"}
+{"t":1798024721492,"t_ms":3235,"kind":"out","type":"system","subtype":"hook_started","hook_event":"PreToolUse","hook_name":"PreToolUse:Bash","session_id":"80c1ceac-d63b-4ada-868a-1401a84ecdf3"}
+{"t":1798024721492,"t_ms":3235,"kind":"out","type":"system","subtype":"hook_started","hook_event":"PreToolUse","hook_name":"PreToolUse:Bash","session_id":"80c1ceac-d63b-4ada-868a-1401a84ecdf3"}
+{"t":1798024721497,"t_ms":3240,"kind":"out","type":"control_request","subtype":"can_use_tool","requestId":"a38d7f6f-fdad-4864-a666-02bfc1233f9d","tool_name":"Bash","tool_use_id":"toolu_018DhzfWSnc84EDETsfKJEVr","keys":["blocked_path","description","display_name","input","permission_suggestions","subtype","tool_name","tool_use_id"]}
+{"t":1798024721497,"t_ms":3240,"kind":"out","type":"system","subtype":"hook_started","hook_event":"PermissionRequest","hook_name":"PermissionRequest:Bash","session_id":"80c1ceac-d63b-4ada-868a-1401a84ecdf3"}
+{"t":1798024721498,"t_ms":3241,"kind":"out","type":"system","subtype":"hook_started","hook_event":"PermissionRequest","hook_name":"PermissionRequest:Bash","session_id":"80c1ceac-d63b-4ada-868a-1401a84ecdf3"}
+{"t":1798024721501,"t_ms":3244,"kind":"out","type":"rate_limit_event","keys":["rate_limit_info","session_id","type","uuid","written_at"]}
+{"t":1798024721510,"t_ms":3253,"kind":"out","type":"system","subtype":"hook_response","hook_event":"PreToolUse","hook_name":"PreToolUse:Bash","outcome":"success","exit_code":0,"stdoutLen":0,"stderr":"","session_id":"80c1ceac-d63b-4ada-868a-1401a84ecdf3"}
+{"t":1798024721510,"t_ms":3253,"kind":"out","type":"system","subtype":"hook_response","hook_event":"PreToolUse","hook_name":"PreToolUse:Bash","outcome":"success","exit_code":0,"stdoutLen":0,"stderr":"","session_id":"80c1ceac-d63b-4ada-868a-1401a84ecdf3"}
+{"t":1798024721512,"t_ms":3255,"kind":"out","type":"system","subtype":"hook_response","hook_event":"PermissionRequest","hook_name":"PermissionRequest:Bash","outcome":"success","exit_code":0,"stdoutLen":0,"stderr":"","session_id":"80c1ceac-d63b-4ada-868a-1401a84ecdf3"}
+{"t":1798024722081,"t_ms":3824,"kind":"agents","pollStart":1798024721970,"status":"waiting","waitingFor":"permission prompt","rowKind":"interactive"}
+{"t":1798024724499,"t_ms":6242,"kind":"host_answered","requestId":"a38d7f6f-fdad-4864-a666-02bfc1233f9d","behavior":"allow"}
+{"t":1798024724532,"t_ms":6275,"kind":"ps","tag":"host+0ms","rows":["42017 41947 00:03 /bin/sh $HOME/Projects/agent-hub/spikes/fb111-probe/shim.sh PermissionRequest 600 $HOME/Projects/agent…","42021 42017 00:03 curl -s --fail --connect-timeout 1 --max-time 600 -X POST -H @$HOME/Projects/agent-hub/spikes/fb111-probe/out/h4…"]}
+{"t":1798024724859,"t_ms":6602,"kind":"out","type":"system","subtype":"hook_started","hook_event":"PostToolUse","hook_name":"PostToolUse:Bash","session_id":"80c1ceac-d63b-4ada-868a-1401a84ecdf3"}
+{"t":1798024724859,"t_ms":6602,"kind":"out","type":"system","subtype":"hook_started","hook_event":"PostToolUse","hook_name":"PostToolUse:Bash","session_id":"80c1ceac-d63b-4ada-868a-1401a84ecdf3"}
+{"t":1798024724860,"t_ms":6603,"kind":"out","type":"user","block":"tool_result","tool_use_id":"toolu_018DhzfWSnc84EDETsfKJEVr","is_error":false,"text":"(Bash completed with no output)"}
+{"t":1798024724876,"t_ms":6619,"kind":"out","type":"system","subtype":"hook_response","hook_event":"PostToolUse","hook_name":"PostToolUse:Bash","outcome":"success","exit_code":0,"stdoutLen":0,"stderr":"","session_id":"80c1ceac-d63b-4ada-868a-1401a84ecdf3"}
+{"t":1798024724876,"t_ms":6619,"kind":"out","type":"system","subtype":"hook_response","hook_event":"PostToolUse","hook_name":"PostToolUse:Bash","outcome":"success","exit_code":0,"stdoutLen":0,"stderr":"","session_id":"80c1ceac-d63b-4ada-868a-1401a84ecdf3"}
+{"t":1798024725066,"t_ms":6809,"kind":"agents","pollStart":1798024724984,"status":"busy","waitingFor":null,"rowKind":"interactive"}
+{"t":1798024725555,"t_ms":7298,"kind":"out","type":"assistant","block":"text","text":"DONE"}
+{"t":1798024725566,"t_ms":7309,"kind":"out","type":"system","subtype":"hook_started","hook_event":"Stop","hook_name":"Stop","session_id":"80c1ceac-d63b-4ada-868a-1401a84ecdf3"}
+{"t":1798024725568,"t_ms":7311,"kind":"out","type":"system","subtype":"hook_started","hook_event":"Stop","hook_name":"Stop","session_id":"80c1ceac-d63b-4ada-868a-1401a84ecdf3"}
+{"t":1798024725571,"t_ms":7314,"kind":"out","type":"result","subtype":"success","is_error":false,"result":"DONE","num_turns":2,"cost":0.00446709,"denials":0}
+{"t":1798024725599,"t_ms":7342,"kind":"out","type":"system","subtype":"hook_response","hook_event":"Stop","hook_name":"Stop","outcome":"success","exit_code":0,"stdoutLen":0,"stderr":"","session_id":"80c1ceac-d63b-4ada-868a-1401a84ecdf3"}
+{"t":1798024725600,"t_ms":7343,"kind":"out","type":"system","subtype":"hook_response","hook_event":"Stop","hook_name":"Stop","outcome":"success","exit_code":0,"stdoutLen":0,"stderr":"","session_id":"80c1ceac-d63b-4ada-868a-1401a84ecdf3"}
+{"t":1798024725614,"t_ms":7357,"kind":"ps","tag":"host+1000ms","rows":["42017 41947 00:04 /bin/sh $HOME/Projects/agent-hub/spikes/fb111-probe/shim.sh PermissionRequest 600 $HOME/Projects/agent…","42021 42017 00:04 curl -s --fail --connect-timeout 1 --max-time 600 -X POST -H @$HOME/Projects/agent-hub/spikes/fb111-probe/out/h4…"]}
+{"t":1798024725651,"t_ms":7394,"kind":"agents","pollStart":1798024725567,"status":"idle","waitingFor":null,"rowKind":"interactive"}
+{"t":1798024725678,"t_ms":7421,"kind":"turn_done"}
+{"t":1798024726038,"t_ms":7781,"kind":"held_state","held":[{"id":1,"closed":false,"answered":false}]}
+{"t":1798024728721,"t_ms":10464,"kind":"ps","tag":"before-stdin-end","rows":["42017 41947 00:07 /bin/sh $HOME/Projects/agent-hub/spikes/fb111-probe/shim.sh PermissionRequest 600 $HOME/Projects/agent…","42021 42017 00:07 curl -s --fail --connect-timeout 1 --max-time 600 -X POST -H @$HOME/Projects/agent-hub/spikes/fb111-probe/out/h4…"]}
+{"t":1798024729264,"t_ms":11007,"kind":"exit","code":0,"sig":null}
+{"t":1798024729274,"t_ms":11017,"kind":"agents","pollStart":1798024729182,"status":null,"waitingFor":null,"rowKind":null}
+{"t":1798024730266,"t_ms":12009,"kind":"done"}

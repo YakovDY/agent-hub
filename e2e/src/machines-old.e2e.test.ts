@@ -14,6 +14,7 @@ import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   chmodSync,
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -47,6 +48,30 @@ const archive = (version: string) =>
 const available = (version: string) =>
   process.platform === "darwin" && process.arch === "arm64" && existsSync(archive(version));
 
+/**
+ * The releases before 0.6.3 were built in the first, private repository, and their manifests name
+ * its commits. The same commits here, after the history was rewritten (docs/decisions.md,
+ * 2026-12-23).
+ */
+const REWRITTEN: Readonly<Record<string, string>> = {
+  "0.3.1": "27e201e6bf0c9397c33af6fbe8e9da791f78d4fe",
+  "0.4.0": "80b06e560ebbb14b756cfa44530b478780f69b65",
+  "0.5.0": "57847ae14f03c83c479d0adb5f30412af52f0ee3",
+  "0.6.1": "f667c744f04f409af45b21df0bca4546b909d89c",
+};
+
+/** `commit` when this repository has it, otherwise the commit it became. */
+function commitHere(version: string, commit: string): string {
+  try {
+    execFileSync("git", ["-C", REPO_ROOT, "cat-file", "-e", `${commit}^{commit}`], {
+      stdio: "ignore",
+    });
+    return commit;
+  } catch {
+    return REWRITTEN[version] ?? commit;
+  }
+}
+
 async function until<T>(
   what: string,
   probe: () => Promise<T>,
@@ -71,7 +96,7 @@ function unpack(version: string): { root: string; commit: string; dir: string } 
   mkdirSync(join(dir, "install", "versions"), { recursive: true });
   renameSync(join(dir, top as string), root);
   const manifest = JSON.parse(readFileSync(join(RELEASES, version, "manifest.json"), "utf8"));
-  return { root, commit: manifest.commit as string, dir };
+  return { root, commit: commitHere(version, manifest.commit as string), dir };
 }
 
 /**
@@ -418,7 +443,7 @@ describe.skipIf(!available("0.4.0"))("a 0.4.0 hub looking at the present one", O
 });
 
 // FB-94 B1: the present core drives every plugin through ops the older ones do not know.
-for (const version of ["0.5.0", "0.6.1"]) {
+for (const version of ["0.5.0", "0.6.1", "0.8.0"]) {
   for (const old of ["b", "a"] as const) {
     const name = `a ${version} hub ${old === "b" ? "as the other computer" : "looking at the present one"}`;
     describe.skipIf(!available(version))(name, OPTIONS, () => {
@@ -449,7 +474,7 @@ for (const version of ["0.5.0", "0.6.1"]) {
  * outlive the core: the host of the older release is driven by the present core, and the rows
  * either version wrote are read by the other.
  */
-describe.each(["0.5.0", "0.6.1"])("a Claude session started by %s", (version) => {
+describe.each(["0.5.0", "0.6.1", "0.8.0"])("a Claude session started by %s", (version) => {
   describe.skipIf(!available(version))("over an update", OPTIONS, () => {
     const cleanups: Array<() => void | Promise<void>> = [];
     afterAll(async () => {
@@ -534,9 +559,26 @@ describe.each(["0.5.0", "0.6.1"])("a Claude session started by %s", (version) =>
           const one = (await client.snapshot()).sessions.find((s) => s.sessionId === sessionId);
           return one?.holder === "host" && one.state === "idle" ? one : null;
         });
-      const swap = async (bundle?: string) => {
+      /** The database as `update-run` copies it, and how many messages it knows of. */
+      const saved = { at: 0, restore: () => {} };
+      const copyDatabase = () => {
+        const names = readdirSync(core.home).filter((one) =>
+          /\.(db|sqlite)(-wal|-shm)?$/.test(one),
+        );
+        const copy = mkdtempSync(join(userHome, "backup-"));
+        for (const name of names) copyFileSync(join(core.home, name), join(copy, name));
+        saved.at = told().length;
+        saved.restore = () => {
+          for (const one of readdirSync(core.home)) {
+            if (/\.(db|sqlite)(-wal|-shm)?$/.test(one)) rmSync(join(core.home, one));
+          }
+          for (const name of names) copyFileSync(join(copy, name), join(core.home, name));
+        };
+      };
+      const swap = async (bundle?: string, whileStopped?: () => void) => {
         const reuse = { home: core.home, offset: core.offset };
         expect(await core.stop()).toBe(0);
+        whileStopped?.();
         core = await startDevCore({}, { env, reuse, ...(bundle ? { bundle } : {}) });
         await client.signIn();
       };
@@ -560,7 +602,7 @@ describe.each(["0.5.0", "0.6.1"])("a Claude session started by %s", (version) =>
       const sessionId = launched.sessionId as string;
       await say(sessionId, "old, with a file");
 
-      await swap();
+      await swap(undefined, copyDatabase);
       expect(await linkedAgain(sessionId)).toMatchObject({
         effort: "high",
         effortSource: "chosen",
@@ -570,11 +612,21 @@ describe.each(["0.5.0", "0.6.1"])("a Claude session started by %s", (version) =>
         await run("sessions.setModel", { sessionId, model: "fake-other-model", effort: "low" }),
       ).toMatchObject({ model: { value: "fake-other-model" }, effort: "low" });
 
-      // Only 0.6.1 has the same database; an older one is not rolled back to by itself.
-      if (version === "0.6.1") {
-        await swap(release.root);
+      // FB-110: the host of 0.8.0 says which mode it applied; the hosts of 0.5.0 and 0.6.1 are
+      // older than 0.6.0: they take the switch and the mode is not known.
+      expect(await run("sessions.setPermissionMode", { sessionId, mode: "plan" })).toMatchObject({
+        permissionMode: version === "0.8.0" ? "plan" : null,
+      });
+
+      // Sent between the update and the rollback: the restored database never saw these.
+      let lost: [number, number] = [0, 0];
+      // 0.5.0 is not rolled back to by itself.
+      if (version !== "0.5.0") {
+        // The present database is newer, so a rollback brings back the copy the update made.
+        lost = [saved.at, told().length];
+        await swap(release.root, saved.restore);
         expect(await linkedAgain(sessionId)).toMatchObject({
-          effort: "low",
+          effort: "high",
           effortSource: "chosen",
         });
         await say(sessionId, "old again, with a file");
@@ -583,7 +635,9 @@ describe.each(["0.5.0", "0.6.1"])("a Claude session started by %s", (version) =>
       }
       const { hashes, unsent } = records();
       expect(hashes).toEqual(
-        told().map((text) => createHash("sha256").update(text, "utf8").digest("hex")),
+        told()
+          .filter((_, index) => index < lost[0] || index >= lost[1])
+          .map((text) => createHash("sha256").update(text, "utf8").digest("hex")),
       );
       expect(unsent).toEqual({ n: 0 });
       await run("sessions.stop", { sessionId });

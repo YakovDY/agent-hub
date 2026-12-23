@@ -277,6 +277,7 @@ export const MACHINE_COMMAND_OPS: ReadonlySet<OpName> = new Set([
   "session.launch",
   "session.continue",
   "session.setModel",
+  "session.setPermissionMode",
 ]);
 /** FB-94: ops that hand the agent something: their answer still counts after the timeout. */
 const LATE_OPS: ReadonlySet<string> = new Set<OpName>([

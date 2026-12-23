@@ -98,7 +98,7 @@ jobs:
           path: release
       - name: Smoke with its state, install layout and homes under the folder
         run: |
-          $name = -join [char[]](0x42F, 0x43A, 0x456, 0x432)
+          $name = -join [char[]](0x406, 0x440, 0x438, 0x43D, 0x430)
           $temp = "$env:RUNNER_TEMP\$name smoke"
           New-Item -ItemType Directory -Force $temp | Out-Null
           $env:TEMP = $temp; $env:TMP = $temp
@@ -107,7 +107,7 @@ jobs:
       - name: Install with install.ps1 into a profile under the folder, then use agent-hub.cmd
         run: |
           $ErrorActionPreference = "Stop"
-          $name = -join [char[]](0x42F, 0x43A, 0x456, 0x432)
+          $name = -join [char[]](0x406, 0x440, 0x438, 0x43D, 0x430)
           $user = "$env:RUNNER_TEMP\$name profile"
           $release = "$user\release"; $bin = "$user\.local\bin"; $local = "$user\AppData\Local"
           New-Item -ItemType Directory -Force $release, $bin, $local | Out-Null
@@ -160,7 +160,7 @@ jobs:
       - name: What the hub wrote
         if: always()
         run: |
-          $name = -join [char[]](0x42F, 0x43A, 0x456, 0x432)
+          $name = -join [char[]](0x406, 0x440, 0x438, 0x43D, 0x430)
           $h = "$env:RUNNER_TEMP\$name profile\.agent-hub"
           foreach ($f in "service.err.log", "service.out.log") { "== $f"; Get-Content "$h\logs\$f" -Tail 30 -Encoding UTF8 -ErrorAction SilentlyContinue }
           exit 0

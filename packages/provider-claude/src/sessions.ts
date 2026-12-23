@@ -41,6 +41,7 @@ import {
   type Root,
 } from "@agent-hub/core/internal/domain/membership";
 import type { Logger } from "@agent-hub/platform/log";
+import { hostTellsPermissionMode } from "@agent-hub/session-host/protocol";
 import { alertOfError, type ClaudeAccount } from "./account.ts";
 import type { AgentRow } from "./agents-poller/row.ts";
 import {
@@ -54,10 +55,12 @@ import {
 import { type HostView, type PluginRoute, steerOf } from "./control/message-router.ts";
 import type { HookGapWatch } from "./hook-gap.ts";
 import type { BackgroundItem, HookEventName } from "./hook-ingress/meta.ts";
+import type { PermissionModes } from "./permission-modes.ts";
 import type {
   HistoryHealthSignal,
   HookSignal,
   HostSignal,
+  ModeSignal,
   PollSignal,
   ProbeSignal,
   RegistryRoute,
@@ -198,6 +201,17 @@ export interface ClaudeEntry {
   /** FB-72: the effort of the transcript's latest assistant row (memory only). */
   effortRead: string | null;
   /**
+   * FB-110: the permission mode last told by the session's host, a switch of the hub or a
+   * main-agent hook, whichever came last; null: not known. Kept in the plugin's storage.
+   */
+  permissionMode: string | null;
+  /** FB-110: when the hub last switched the mode (monotonic ms, memory only). */
+  modeSwitchedAt: number | null;
+  /** FB-110: the mode held before that switch (memory only). */
+  modeBefore: string | null;
+  /** FB-110: the mode of the last hook not believed inside the window (memory only). */
+  modeDropped: string | null;
+  /**
    * FB-54: the main agent's pending background work by id (memory only, never stored); an idle
    * session with a non-empty set shows `waiting_background`. Empty after a restart until the
    * next hook.
@@ -225,8 +239,17 @@ export interface ClaudeEntry {
     state: SessionState;
     firstSight: boolean;
     ended: boolean;
+    /** FB-110: the mode before the start. */
+    permissionMode: string | null;
   } | null;
 }
+
+/**
+ * FB-110: how long after a switch of the hub a hook that names another mode is not believed.
+ * Hooks are asynchronous and carry no time of their own; `hook-shim/events.json` gives one 3 s to
+ * arrive, so a later one was sent after the switch.
+ */
+export const LATE_HOOK_MS = 5_000;
 
 /** FB-54: one pending background item of a session. */
 export interface BackgroundEntry {
@@ -293,6 +316,8 @@ function originOf(signal: Signal): BatchOrigin {
       return { source: "host", at: toTime(signal.at.wall), sampled: false };
     case "title":
       return { source: "title", at: toTime(signal.at.wall), sampled: false };
+    case "mode":
+      return { source: "host", at: toTime(signal.at.wall), sampled: false };
     case "pollFailed":
       return { source: "poll", at: toTime(signal.endedAt.wall), settle: true };
     case "historyHealth":
@@ -357,6 +382,8 @@ export interface ClaudeSessionsOptions {
   /** H15 tombstone length (`endTombstoneMs`, default 10 000). */
   endTombstoneMs?: number;
   log?: Logger;
+  /** FB-110: the stored permission modes; absent: modes are memory only (tests). */
+  modes?: Pick<PermissionModes, "get" | "set">;
   /** Row P5′ (AD-55): the session has an open `question` attention request (late-bound). */
   hasOpenQuestion?: (sessionId: string) => boolean;
   /** The `no-hooks` rule (`hook-gap.ts`): fed by the poll and the admitted hooks. */
@@ -483,10 +510,40 @@ export class ClaudeSessions {
       const entry = this.own.get(id);
       if (!entry) continue;
       entry.record.warning = this.warningOf(entry.record);
+      this.keepMode(entry);
       inputs.push(this.inputOf(entry));
     }
     const origin: BatchOrigin = { source: "resend", at: toTime(now), sampled: false };
     this.emitter.emit(inputs, origin, { wall: now, mono: 0 }, true);
+  }
+
+  /**
+   * FB-110: writes a known mode down, and gives a session at rest the one written down. An
+   * unknown mode of a running session erases nothing; `forgetMode` does.
+   */
+  private keepMode(entry: ClaudeEntry): void {
+    const { sessionId, live } = entry.record;
+    if (entry.permissionMode !== null) this.options.modes?.set(sessionId, entry.permissionMode);
+    else if (!live) entry.permissionMode = this.options.modes?.get(sessionId) ?? null;
+  }
+
+  /** FB-110: another process runs the session: its mode is unknown until someone tells it. */
+  private forgetMode(entry: ClaudeEntry): void {
+    entry.permissionMode = null;
+    entry.modeSwitchedAt = null;
+    entry.modeDropped = null;
+    this.options.modes?.set(entry.record.sessionId, null);
+  }
+
+  /** FB-110: a host holds the session or is expected to (not merely the hub launched it once). */
+  private hostBound(record: SessionRecord): boolean {
+    return record.holder === "host" || this.hostViews.has(record.sessionId);
+  }
+
+  /** FB-110: a linked host that reports its mode is the only source of it. */
+  private hostTellsMode(sessionId: string): boolean {
+    const view = this.hostViews.get(sessionId);
+    return view?.linked === true && hostTellsPermissionMode(view.hostVersion);
   }
 
   private inputOf(entry: ClaudeEntry): BatchInput {
@@ -514,6 +571,7 @@ export class ClaudeSessions {
     const inputs: BatchInput[] = [];
     for (const entry of touched.values()) {
       entry.record.warning = this.warningOf(entry.record);
+      this.keepMode(entry);
       inputs.push(this.inputOf(entry));
     }
     const origin = this.signalOrigin ?? { source: "plugin", at: toTime(now), sampled: false };
@@ -539,6 +597,7 @@ export class ClaudeSessions {
       display,
       model: entry.modelRead ? { value: entry.modelRead, displayName: entry.modelRead } : null,
       effort: EffortLevel.safeParse(entry.effortRead).data ?? null,
+      permissionMode: entry.permissionMode,
     };
   }
 
@@ -600,6 +659,11 @@ export class ClaudeSessions {
       const held = record.holder === "host" && record.live && row !== undefined;
       const holder: Holder = record.holder === "host" && !held ? "none" : record.holder;
       const entry = newEntry({ ...record, holder });
+      // FB-110: the process of a running session may be a new one or have changed its mode
+      // meanwhile: unknown until a hook or a host tells it.
+      entry.permissionMode = record.live
+        ? null
+        : (this.options.modes?.get(record.sessionId) ?? null);
       this.own.add(entry);
       ids.push(record.sessionId);
       if (held && row !== undefined) {
@@ -664,6 +728,7 @@ export class ClaudeSessions {
       removedAt: row.removedAt == null ? null : Date.parse(row.removedAt),
       firstSeenAt: Date.parse(row.firstSeenAt),
       startedAt: row.startedAt === null ? null : Date.parse(row.startedAt),
+      ...(row.createdAt == null ? {} : { createdAt: Date.parse(row.createdAt) }),
       lastActivityAt,
       lastHookAt: row.lastHookAt == null ? null : Date.parse(row.lastHookAt),
       alert: row.alert,
@@ -936,6 +1001,8 @@ export class ClaudeSessions {
         return this.applyHistoryHealth(signal);
       case "title":
         return this.applyTitle(signal);
+      case "mode":
+        return this.applyMode(signal);
     }
   }
 
@@ -994,6 +1061,7 @@ export class ClaudeSessions {
       if (entry.missCount >= MISSES_TO_GONE || dead) this.gone(entry, now);
     }
 
+    this.settleDroppedModes(signal.endedAt.mono, now, touched);
     changes.push(...this.finish(touched, now));
     this.options.hookGap?.evaluate(signal.endedAt.mono, (id) => this.hookGapTracked(id));
     return changes;
@@ -1066,6 +1134,7 @@ export class ClaudeSessions {
       if (entry) this.own.touch(entry, touched, now);
       this.clearSecondWriter(sessionId, view, "probe");
     }
+    this.settleDroppedModes(signal.at.mono, now, touched);
     return this.finish(touched, now);
   }
 
@@ -1438,7 +1507,10 @@ export class ClaudeSessions {
     const custom = titleOf(signal.customTitle);
     const model = signal.model === undefined ? entry.modelRead : signal.model;
     const effort = signal.effort === undefined ? entry.effortRead : signal.effort;
+    // FB-113: the first value stays; a resume appends to the same transcript.
+    const createdAt = entry.record.createdAt == null ? signal.createdAt : undefined;
     if (
+      createdAt === undefined &&
       entry.titles.custom === custom &&
       entry.modelRead === model &&
       entry.effortRead === effort
@@ -1448,9 +1520,30 @@ export class ClaudeSessions {
     const touched: TouchedSessions<ClaudeEntry> = new Map();
     const now = signal.at.wall;
     this.own.touch(entry, touched, now);
+    if (createdAt !== undefined) entry.record.createdAt = createdAt;
     entry.titles.custom = custom;
     entry.modelRead = model;
     entry.effortRead = effort;
+    return this.finish(touched, now);
+  }
+
+  /** FB-110: a mode the host told, or one the hub's own switch applied. */
+  private applyMode(signal: ModeSignal): Change[] {
+    const entry = this.own.get(signal.sessionId);
+    if (!entry) return [];
+    if (signal.switched) {
+      entry.modeSwitchedAt = signal.at.mono;
+      entry.modeDropped = null;
+      // A repeated switch to the mode already held keeps what was there before it.
+      if (signal.mode !== entry.permissionMode) entry.modeBefore = entry.permissionMode;
+    }
+    if (entry.permissionMode === signal.mode) return [];
+    const touched: TouchedSessions<ClaudeEntry> = new Map();
+    const now = signal.at.wall;
+    this.own.touch(entry, touched, now);
+    entry.permissionMode = signal.mode;
+    // Unknown erases the written one too: it is no longer true.
+    if (signal.mode === null) this.options.modes?.set(entry.record.sessionId, null);
     return this.finish(touched, now);
   }
 
@@ -1601,6 +1694,12 @@ export class ClaudeSessions {
     view.continued = frame.origin === "continue";
     view.hostVersion = frame.hostVersion;
     this.hostViews.set(sessionId, view);
+    // FB-110: a host that reports its mode is believed, "not known" included. An older one only
+    // names the launch's mode: right for the process just started, maybe stale on a relink.
+    if (hostTellsPermissionMode(frame.hostVersion) || launchedByHub) {
+      if (frame.permissionMode === null) this.forgetMode(entry);
+      else entry.permissionMode = frame.permissionMode;
+    }
 
     const { record } = entry;
     record.prompted = true; // FB-34: a hub-hosted or continued session is never a ghost
@@ -1792,8 +1891,11 @@ export class ClaudeSessions {
         // so it keeps a removal (a prompt, a tool, a permission or a question clears it through
         // R1) and the session's times (`settleNoWork`).
         this.startProcess(entry, signal.pid, now);
+        // FB-110: a new process not started by the hub takes its mode from the settings.
+        if (!this.hostBound(record)) this.forgetMode(entry);
       } else if (!created && signal.pid !== null && signal.pid !== record.pid) {
         // H2: a live session under a new PID; its state is unchanged (e.g. `source=compact`).
+        if (!this.hostBound(record)) this.forgetMode(entry);
         record.pid = signal.pid;
         record.startedAt = null;
       }
@@ -1832,6 +1934,11 @@ export class ClaudeSessions {
       this.trackHookIdle(entry, signal);
       this.trackBackground(entry, signal);
     }
+    // FB-110: the main agent's own mode (a Shift+Tab in the terminal shows with the next hook);
+    // a subagent may run in another.
+    if (event !== "SessionEnd" && meta.agent_id === undefined && meta.permission_mode) {
+      this.hookMode(entry, meta.permission_mode, at.mono);
+    }
     // `SessionEnd` carries no title.
     const title = event === "SessionEnd" ? null : titleOf(meta.session_title);
     if (title !== null) entry.titles.hook = title;
@@ -1844,6 +1951,43 @@ export class ClaudeSessions {
     this.refreshActivity(entry, now);
     this.followRegistry(record);
     return pollSoon;
+  }
+
+  /** FB-110: the mode a main-agent hook names, unless a host or a fresh switch knows better. */
+  private hookMode(entry: ClaudeEntry, mode: string, mono: number): void {
+    if (this.hostTellsMode(entry.record.sessionId)) return;
+    const late = entry.modeSwitchedAt !== null && mono - entry.modeSwitchedAt < LATE_HOOK_MS;
+    if (late && mode !== entry.permissionMode) {
+      entry.modeDropped = mode;
+      return;
+    }
+    entry.modeDropped = null;
+    entry.permissionMode = mode;
+  }
+
+  /**
+   * FB-110: the window of a switch is over and no newer hook or switch came: the hook not
+   * believed then is the last word. One naming the mode from before the switch may as well be a
+   * late one as a switch back, so the mode is then unknown, never a guess. Run by the poll and
+   * the probe ticks: there is no timer of its own.
+   */
+  private settleDroppedModes(
+    mono: number,
+    now: number,
+    touched: TouchedSessions<ClaudeEntry>,
+  ): void {
+    for (const entry of this.own.all()) {
+      const dropped = entry.modeDropped;
+      if (dropped === null || entry.modeSwitchedAt === null) continue;
+      if (mono - entry.modeSwitchedAt < LATE_HOOK_MS) continue;
+      entry.modeDropped = null;
+      const { sessionId, live } = entry.record;
+      if (!live || this.hostTellsMode(sessionId)) continue;
+      this.own.touch(entry, touched, now);
+      const clear = entry.modeBefore !== null && dropped !== entry.modeBefore;
+      entry.permissionMode = clear ? dropped : null;
+      if (!clear) this.options.modes?.set(sessionId, null);
+    }
   }
 
   /**
@@ -2103,6 +2247,7 @@ export class ClaudeSessions {
       state: record.state,
       firstSight,
       ended: false,
+      permissionMode: entry.permissionMode,
     };
   }
 
@@ -2121,6 +2266,7 @@ export class ClaudeSessions {
       return;
     }
     record.lastActivityAt = rest.lastActivityAt;
+    entry.permissionMode = rest.permissionMode;
     if (record.state === rest.state) record.stateSince = rest.stateSince;
     rest.ended = true;
   }
@@ -2195,6 +2341,8 @@ export class ClaudeSessions {
     this.markRest(entry);
     record.live = true;
     if (pid !== record.pid) {
+      // FB-110: not proven to be the process whose mode is held.
+      if (!this.hostBound(record)) this.forgetMode(entry);
       record.pid = pid;
       record.startedAt = null;
     }
@@ -2318,6 +2466,9 @@ export class ClaudeSessions {
     const expected = this.hostViews.get(record.sessionId)?.expected === true;
     if (expected) clearRemoval(entry);
     else this.markRest(entry);
+    // FB-110: after `markRest`, which gives the mode back if this process does no work.
+    const same = row.pid === record.pid && row.startedAt === record.startedAt;
+    if (!same && !this.hostBound(record)) this.forgetMode(entry);
     record.live = true;
     record.endReason = null;
     entry.tombstone = null;
@@ -2349,6 +2500,8 @@ export class ClaudeSessions {
   private refresh(entry: ClaudeEntry, row: AgentRow, signal: PollSignal, now: number): void {
     const { record } = entry;
     entry.missCount = 0;
+    const newProcess = record.pid !== null && row.pid !== undefined && row.pid !== record.pid;
+    if (newProcess && !this.hostBound(record)) this.forgetMode(entry);
     this.followRow(record, row);
     const polled = this.mapRow(row);
     if (!polled) return; // P8
@@ -2587,6 +2740,10 @@ function newEntry(record: SessionRecord): ClaudeEntry {
     titles: { hook: null, custom: null },
     modelRead: null,
     effortRead: null,
+    permissionMode: null,
+    modeSwitchedAt: null,
+    modeBefore: null,
+    modeDropped: null,
     record,
     missCount: 0,
     probeDeadCount: 0,

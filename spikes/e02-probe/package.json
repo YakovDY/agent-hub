@@ -2,6 +2,7 @@
   "name": "e02-probe",
   "version": "0.0.0",
   "private": true,
+  "license": "Apache-2.0",
   "type": "module",
   "description": "E02 spike: Agent SDK session host, session reading, MCP share attribution",
   "dependencies": {

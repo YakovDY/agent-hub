@@ -2,6 +2,7 @@ import {
   CommandNames,
   UpdateStatus,
   UpdatesCheckAccepted,
+  UpdatesConfigureAccepted,
   UpdatesInstallAccepted,
   UpdatesRollbackAccepted,
 } from "@agent-hub/contract";
@@ -54,6 +55,16 @@ export async function rollbackUpdate(
       ...(acceptSettings ? { acceptSettings: true } : {}),
     },
     { token, schema: UpdatesRollbackAccepted },
+  );
+  return result.updates;
+}
+
+/** `updates.configure` (FB-108): install a downloaded version by itself while the hub is free. */
+export async function configureUpdates(token: string, autoInstall: boolean): Promise<UpdateStatus> {
+  const { result } = await sendCommand(
+    CommandNames.updatesConfigure,
+    { autoInstall },
+    { token, schema: UpdatesConfigureAccepted },
   );
   return result.updates;
 }

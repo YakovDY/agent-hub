@@ -1,12 +1,20 @@
 /**
  * FB-64 D4 over HTTP: `GET /api/v1/updates` (token) and `updates.check`, `updates.install`,
- * `updates.rollback` (idempotent by `commandId`; 409 codes; 422 in a checkout).
+ * `updates.rollback` (idempotent by `commandId`; 409 codes; 422 in a checkout). FB-108:
+ * `updates.configure`, and what the API tells the update about the hub being in use.
  */
-import { type UpdateStatus, UpdatesCheckAccepted } from "@agent-hub/contract";
+import { request as httpRequest } from "node:http";
+import {
+  PairResponse,
+  type UpdateStatus,
+  UpdatesCheckAccepted,
+  UpdatesConfigureAccepted,
+} from "@agent-hub/contract";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { UpdatesPort } from "../../src/api/updates-routes.ts";
+import { HubUse } from "../../src/domain/updates/busy.ts";
 import { createTestApi, pairedDevice, type TestApi } from "../support/api.ts";
-import { type DeviceClient, newCommandId } from "../support/device-client.ts";
+import { DeviceClient, newCommandId } from "../support/device-client.ts";
 
 const STATUS: UpdateStatus = {
   state: "current",
@@ -23,10 +31,16 @@ describe("updates routes (FB-64)", () => {
   let client: DeviceClient;
   let calls: string[];
   let enabled: boolean;
+  let use: HubUse;
+  let clock: number;
+  let held: Promise<void> | null;
 
   beforeEach(async () => {
     calls = [];
     enabled = true;
+    held = null;
+    clock = Date.now();
+    use = new HubUse(() => clock);
     const port: UpdatesPort = {
       get enabled() {
         return enabled;
@@ -34,6 +48,7 @@ describe("updates routes (FB-64)", () => {
       status: () => STATUS,
       check: async () => {
         calls.push("check");
+        await held;
         return { ...STATUS, state: "ready" };
       },
       install: (request) => {
@@ -51,12 +66,18 @@ describe("updates routes (FB-64)", () => {
           ? { ok: true, status: { ...STATUS, state: "installing" } }
           : { ok: false, httpStatus: 409, code: "update_changed", message: "Another version." };
       },
+      configure: (autoInstall) => {
+        calls.push(`configure ${autoInstall}`);
+        return enabled
+          ? { ok: true, status: { ...STATUS, autoInstall } }
+          : { ok: false, httpStatus: 422, code: "unsupported", message: "Checkout." };
+      },
       rollback: (request) => {
         calls.push(`rollback ${request.version}`);
         return { ok: false, httpStatus: 409, code: "update_data_loss", message: "Older data." };
       },
     };
-    api = await createTestApi({ updates: port });
+    api = await createTestApi({ updates: port, use, listen: true });
     client = await pairedDevice(api);
   });
   afterEach(async () => {
@@ -124,5 +145,87 @@ describe("updates routes (FB-64)", () => {
       "install 3.0.0 true",
       "rollback 0.9.0",
     ]);
+  });
+
+  it("configure turns the automatic install on; a checkout refuses; a core device may not", async () => {
+    const on = await client.command("updates.configure", {
+      commandId: newCommandId(),
+      autoInstall: true,
+    });
+    expect(on.status).toBe(200);
+    expect(UpdatesConfigureAccepted.parse(on.body).result.updates.autoInstall).toBe(true);
+    enabled = false;
+    const refused = await client.command("updates.configure", {
+      commandId: newCommandId(),
+      autoInstall: false,
+    });
+    expect(refused.status).toBe(422);
+    expect(calls).toEqual(["configure true", "configure false"]);
+
+    const core = await DeviceClient.create(api.http);
+    const paired = await api.http({
+      method: "POST",
+      url: "/api/v1/pair",
+      body: {
+        code: api.auth.createPairingCode(api.port()).code,
+        name: "Other hub",
+        publicKey: core.publicKey,
+        role: "core",
+      },
+    });
+    core.deviceId = PairResponse.parse(paired.body).device.deviceId;
+    await core.signIn();
+    const forbidden = await core.command("updates.configure", {
+      commandId: newCommandId(),
+      autoInstall: true,
+    });
+    expect(forbidden.status).toBe(403);
+    expect(calls).toEqual(["configure true", "configure false"]);
+  });
+
+  it("counts a person's command and conversation read as use, the page's own requests not", async () => {
+    const get = (url: string) => client.http({ method: "GET", url, token: client.token ?? "" });
+    await get("/api/v1/updates");
+    await client.command("sessions.markSeen", { commandId: newCommandId() });
+    await get("/api/v1/sessions/none/conversation?limit=1");
+    expect(use.personRecently).toBe(false);
+    await get("/api/v1/sessions/none/conversation");
+    expect(use.personRecently).toBe(true);
+    clock += 3_600_000;
+    expect(use.personRecently).toBe(false);
+    await client.command("updates.check", { commandId: newCommandId() });
+    expect(use.personRecently).toBe(true);
+  });
+
+  it("a command that still runs counts until it ends", async () => {
+    let release = () => {};
+    held = new Promise((done) => {
+      release = done;
+    });
+    const answer = client.command("updates.check", { commandId: newCommandId() });
+    await expect.poll(() => use.commandRunning).toBe(true);
+    release();
+    await answer;
+    expect(use.commandRunning).toBe(false);
+  });
+
+  it("an upload counts while its body arrives, also when it breaks off", async () => {
+    const [host, port] = api.host.split(":");
+    const sent = httpRequest({
+      host,
+      port: Number(port),
+      method: "POST",
+      path: "/api/v1/uploads?name=a.txt",
+      headers: {
+        authorization: `Bearer ${client.token}`,
+        "content-type": "application/octet-stream",
+        "content-length": "100000",
+      },
+    });
+    sent.on("error", () => {});
+    sent.write("x".repeat(10_000));
+    await expect.poll(() => use.uploading).toBe(true);
+    sent.destroy();
+    await expect.poll(() => use.uploading).toBe(false);
   });
 });

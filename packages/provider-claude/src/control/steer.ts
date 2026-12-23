@@ -1,8 +1,8 @@
 /**
- * E02, FB-72, FB-94: a session's interrupt, stop and model or effort switch over its channel (the
- * host link or the Swttch route). Refusals keep the API's status and closed-list codes.
+ * E02, FB-72, FB-94, FB-110: a session's interrupt, stop, model or effort switch and permission mode
+ * switch over its channel (the host link or the Swttch route). Refusals keep the API's status and closed-list codes.
  */
-import { EffortLevel, ErrorCodes } from "@agent-hub/contract";
+import { EffortLevel, ErrorCodes, PermissionMode } from "@agent-hub/contract";
 import type { ProjectModelsPort } from "@agent-hub/core/internal/api/steer-ports";
 import { hostTakesSettings } from "@agent-hub/session-host/protocol";
 import { SAFE_MODEL, type SenderPort, type SendRefused } from "./ports.ts";
@@ -13,6 +13,11 @@ export type StopOutcome = { ok: true } | SendRefused;
 /** A switch that took: the applied values (`model` is the id the agent reports or was given). */
 export type SetModelOutcome =
   | { ok: true; delivery: "host" | "plugin"; model: string | null; effort: EffortLevel | null }
+  | SendRefused;
+
+/** FB-110: a permission mode switch that took: the mode in effect. */
+export type SetPermissionModeOutcome =
+  | { ok: true; delivery: "host" | "plugin"; mode: string | null }
   | SendRefused;
 
 export interface SteerDeps {
@@ -156,6 +161,56 @@ export function createSteer(deps: SteerDeps) {
         appliedEffort ??= effort;
       }
       return { ok: true, delivery: "host", model: appliedModel, effort: appliedEffort };
+    },
+    async setPermissionMode(input: {
+      sessionId: string;
+      mode: string;
+    }): Promise<SetPermissionModeOutcome> {
+      const target = sender.channelFor("setPermissionMode", input.sessionId);
+      if (!target.ok) return target;
+      // FB-110: bypass only where the hub itself launched the session in it; never through the
+      // IDE plugin. The session host refuses it too.
+      if (
+        input.mode === "bypassPermissions" &&
+        (target.channel !== "host" || target.link.bypassAllowed !== true)
+      ) {
+        return refuse(
+          400,
+          ErrorCodes.badRequest,
+          "Only a session launched without permission checks can return to that mode.",
+        );
+      }
+      if (target.channel === "plugin") {
+        const outcome = await sender.viaPlugin(
+          input.sessionId,
+          target.pid,
+          { action: "set_permission_mode", mode: input.mode },
+          null,
+        );
+        if (!outcome.ok) return outcome;
+        // The route answers only `ok`: the requested mode is the applied one.
+        return { ok: true, delivery: "plugin", mode: input.mode };
+      }
+      const mode = PermissionMode.safeParse(input.mode);
+      if (!mode.success) return refuse(400, ErrorCodes.badRequest, "Unknown permission mode.");
+      const result = await target.link.command({ t: "set_permission_mode", mode: mode.data });
+      if (result.kind === "failed") return failed("The session host did not answer.");
+      if (!result.ack.ok) {
+        if (result.ack.code === "bad_frame") {
+          return refuse(400, ErrorCodes.badRequest, "The agent does not accept this mode.");
+        }
+        if (result.ack.code === "not_accepting") {
+          return refuse(409, ErrorCodes.channelBusy, "The session host is not accepting commands.");
+        }
+        return failed("The session host failed the command.");
+      }
+      // The agent did not confirm, or an older host names no mode: not known.
+      const applied = result.ack.detail?.permissionMode;
+      return {
+        ok: true,
+        delivery: "host",
+        mode: typeof applied === "string" ? applied : null,
+      };
     },
     async interrupt(input: { sessionId: string }): Promise<InterruptOutcome> {
       const target = sender.channelFor("interrupt", input.sessionId);

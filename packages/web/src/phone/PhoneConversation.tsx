@@ -166,9 +166,9 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
             session={composerFor(rosterSession, machine, now) ?? rosterSession}
             initialOpen={takeOverOpen}
             provider={provider}
-            onTakeOver={(text, commandId) =>
+            onTakeOver={(text, commandId, settings) =>
               authSession.authed((token) =>
-                continueSession(token, { sessionId, text, takeOver: true }, commandId),
+                continueSession(token, { sessionId, text, takeOver: true, ...settings }, commandId),
               )
             }
           />

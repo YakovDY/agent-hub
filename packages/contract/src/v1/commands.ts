@@ -85,10 +85,12 @@ export const CommandNames = {
   sessionsStop: "sessions.stop",
   sessionsContinue: "sessions.continue",
   sessionsSetModel: "sessions.setModel",
+  sessionsSetPermissionMode: "sessions.setPermissionMode",
   providersRefreshUsage: "providers.refreshUsage",
   updatesCheck: "updates.check",
   updatesInstall: "updates.install",
   updatesRollback: "updates.rollback",
+  updatesConfigure: "updates.configure",
   attentionAnswer: "attention.answer",
   subagentsAskStatus: "subagents.askStatus",
   subagentsMarkFalseAlarm: "subagents.markFalseAlarm",
@@ -595,6 +597,26 @@ export const SessionsSetModelAccepted = CommandAccepted(
 export type SessionsSetModelAccepted = z.infer<typeof SessionsSetModelAccepted>;
 
 /**
+ * `sessions.setPermissionMode` (FB-110): switches the permission mode of a live session without a
+ * turn, also mid-turn; a request already waiting stays open. Where `steer.permissionMode` is true.
+ * The accepted result carries the mode in effect (the agent may apply another one than asked),
+ * null when the switch was taken but the agent did not say which mode is in effect (the session
+ * reads unknown until it does), and the session's wire form. Rejections: `session_not_found` 404, `session_not_live`
+ * 409, `unsupported` 422 (`details.reason` as `steer.permissionModeReason`), `bad_request` 400
+ * (`bypassPermissions`, unless the hub launched the session in it; a mode the agent does not
+ * accept), `channel_failed` 502.
+ */
+export const SessionsSetPermissionMode = CommandBase.extend({
+  sessionId: z.string(),
+  mode: PermissionMode,
+});
+export type SessionsSetPermissionMode = z.infer<typeof SessionsSetPermissionMode>;
+export const SessionsSetPermissionModeAccepted = CommandAccepted(
+  z.object({ permissionMode: z.string().nullable(), session: Session }),
+);
+export type SessionsSetPermissionModeAccepted = z.infer<typeof SessionsSetPermissionModeAccepted>;
+
+/**
  * `providers.refreshUsage` (FB-49, AD-113): asks the plugin for fresh usage limits
  * (op `usage.refresh`); at most once per 30 s per plugin, later calls get the cached value.
  * Result `{usage}`: null when the plugin has none. `GET /api/v1/providers/{id}/usage` reads the
@@ -647,3 +669,15 @@ export const UpdatesRollback = CommandBase.extend({
 export type UpdatesRollback = z.infer<typeof UpdatesRollback>;
 export const UpdatesRollbackAccepted = CommandAccepted(z.object({ updates: UpdateStatus }));
 export type UpdatesRollbackAccepted = z.infer<typeof UpdatesRollbackAccepted>;
+
+/**
+ * `updates.configure` (FB-108): whether a downloaded version installs itself while nobody uses
+ * the hub. Kept in `config.json` (`updates.autoInstall`) and applied at once. 422 `unsupported`
+ * in a checkout.
+ */
+export const UpdatesConfigure = CommandBase.extend({
+  autoInstall: z.boolean(),
+});
+export type UpdatesConfigure = z.infer<typeof UpdatesConfigure>;
+export const UpdatesConfigureAccepted = CommandAccepted(z.object({ updates: UpdateStatus }));
+export type UpdatesConfigureAccepted = z.infer<typeof UpdatesConfigureAccepted>;

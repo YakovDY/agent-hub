@@ -32,9 +32,24 @@ export function outcomeText(outcome: RunOutcome): string {
   if (outcome.status === "rolled_back") {
     return `Version ${to} did not work (${outcome.reason}); agent-hub ${from} runs again.${settingsNote(outcome.result)}`;
   }
+  if (outcome.reason === "service_unavailable") {
+    return unavailableText(outcome.result);
+  }
   return outcome.reason === "return"
     ? `The update to ${to} failed and agent-hub ${from} did not come back by itself (return). Point current at versions/${from}, restore backup/hub-update-${from}-to-${to}.db if the schema differs, and run agent-hub restart; the log is logs/update-run.log.${settingsNote(outcome.result)}`
     : `The update to ${to} was not done (${outcome.reason}); agent-hub ${from} keeps running.`;
+}
+
+/** FB-112: nothing was stopped; which version runs, and the service manager's own way out. */
+function unavailableText(result: UpdateResult): string {
+  const { from, to, kind, hint, running } = result;
+  const run = kind === "rollback" ? `Going back to ${to}` : `The update to ${to}`;
+  const stays =
+    running === to
+      ? `agent-hub ${to} runs and was not stopped; agent-hub rollback goes back to ${from}`
+      : `agent-hub ${running ?? from} was not stopped and keeps running`;
+  const way = hint ?? "agent-hub doctor says what is wrong.";
+  return `${run} was not ${running === undefined ? "done" : "finished"} (service_unavailable): this computer could not start agent-hub again after stopping it, so ${stays}. ${way}${running === to ? "" : " Then try again."}`;
 }
 
 /** What is left for the user when the way back could not restore the older settings. */

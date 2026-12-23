@@ -10,6 +10,7 @@ Personal project: a hub that discovers, monitors, launches and remotely controls
 - Never read, search or edit tracked files in other folders under `~/Projects/`: each is an independent client project this repo has no context on. For hub integration you may add or change local untracked files there (e.g. `.claude/settings.local.json`); name the project first.
 - Before building any component, check `_bmad-output/` for research on existing tools; if none covers it, research first (`bmad-deep-recon`) instead of writing our own.
 - Never route session content through third-party relays or services, including Anthropic Remote Control: sessions carry sensitive client data. Remote access goes only to the hub's core on this Mac through a private tunnel authenticated by keys (self-hosted WireGuard or Tailscale); never expose the hub on a public port or via Tailscale Funnel.
+- The repository is public since 2026-12-23. Never write a client project's name, a session's text, an e-mail address, a device or tailnet name, or a home folder path into anything tracked (docs, fixtures, commit messages): say "a client project". Look through `git diff origin/master` for them before each push.
 
 ## Where things are
 

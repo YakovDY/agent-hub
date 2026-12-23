@@ -65,6 +65,9 @@ export function controlBody(sessionId: string, request: ControlRequest): string 
   if (request.action === "set_model") {
     return JSON.stringify({ sessionId, action: "set_model", model: request.model });
   }
+  if (request.action === "set_permission_mode") {
+    return JSON.stringify({ sessionId, action: "set_permission_mode", mode: request.mode });
+  }
   if (request.action === "activity") return JSON.stringify({ sessionId, action: "activity" });
   return JSON.stringify({ sessionId, action: "interrupt" });
 }

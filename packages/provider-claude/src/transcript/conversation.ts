@@ -30,6 +30,7 @@ import { CONVERSATION_LIMITS, type ConversationItem, isStatusAsk } from "@agent-
 import type { HubRecords } from "@agent-hub/contract/provider/v2";
 import { defaultTranscriptRoot } from "../conversation-watch.ts";
 import { type AttachmentOptions, foldAttachments } from "./attachments.ts";
+import { authorOf, type RecordMarks, recordMarks } from "./author.ts";
 import { parseSetModelText } from "./model.ts";
 import {
   looksLikeQuestionResult,
@@ -45,6 +46,7 @@ import {
   type SegmentStore,
   type StitchScope,
   stitchOrphans,
+  transcriptState,
 } from "./stitch.ts";
 import { type ConversationReader, flatItems, type MappedMessage } from "./types.ts";
 
@@ -250,19 +252,26 @@ function unrecognized(base: Base, type: string, subtype: string | null): Convers
 /** The origin of a user text, given the text (null for a block without one). */
 type OriginOf = (text: string | null) => "agent" | "elsewhere" | "hub";
 
+/** What the record and its text say about one user text block. */
+interface Who {
+  originOf: OriginOf;
+  marks: RecordMarks;
+}
+
 const sha256Hex = (text: string): string => createHash("sha256").update(text, "utf8").digest("hex");
 
 function mapUserBlock(
   base: Base,
   block: unknown,
-  originOf: OriginOf,
+  who: Who,
   questions: QuestionCtx,
 ): ConversationItem {
-  if (typeof block === "string") return userText(base, block, originOf(block));
+  const { originOf } = who;
+  if (typeof block === "string") return userText(base, block, originOf(block), who.marks);
   if (!isObject(block)) return unrecognized(base, "user", null);
   switch (block.type) {
     case "text":
-      return userText(base, str(block.text) ?? "", originOf(str(block.text) ?? ""));
+      return userText(base, str(block.text) ?? "", originOf(str(block.text) ?? ""), who.marks);
     case "tool_result": {
       const asked = questionResult(base, block, questions);
       if (asked !== null) return asked;
@@ -279,14 +288,17 @@ function mapUserBlock(
       };
     }
     case "image":
-    case "document":
+    case "document": {
+      const origin = originOf(null);
       return {
         ...base,
         kind: "user_text",
         cut: false,
-        origin: originOf(null),
+        origin,
+        author: authorOf(null, origin, who.marks, false),
         text: `[${block.type}]`,
       };
+    }
     default:
       return unrecognized(base, "user", str(block.type));
   }
@@ -296,15 +308,18 @@ function userText(
   base: Base,
   text: string,
   origin: "agent" | "elsewhere" | "hub",
+  marks: RecordMarks,
 ): ConversationItem {
   if (text.startsWith(INTERRUPTED_PREFIX)) {
     return textItem(base, "system_notice", text, { notice: { subtype: "interrupted" } });
   }
   // FB-87: a status ask the hub sent is marked, so the hub's own view can leave it out.
-  if (origin === "hub" && isStatusAsk(text)) {
-    return textItem(base, "user_text", text, { origin, statusAsk: true });
-  }
-  return textItem(base, "user_text", text, { origin });
+  const statusAsk = origin === "hub" && isStatusAsk(text);
+  return textItem(base, "user_text", text, {
+    origin,
+    author: authorOf(text, origin, marks, statusAsk),
+    ...(statusAsk ? { statusAsk } : {}),
+  });
 }
 
 function mapAssistantBlock(
@@ -506,9 +521,10 @@ function mapOne(
       }
       return "elsewhere";
     };
+    const who: Who = { originOf, marks: recordMarks(source) };
     const items =
       type === "user"
-        ? blocks.map((block, i) => mapUserBlock(base(i), block, originOf, questions))
+        ? blocks.map((block, i) => mapUserBlock(base(i), block, who, questions))
         : blocks.map((block, i) =>
             mapAssistantBlock(
               base(i),
@@ -741,21 +757,23 @@ export function createSdkConversationReader(
     dir: string,
     offset: number,
     scope: StitchScope,
-  ): Promise<{ messages: readonly unknown[]; earlier: boolean }> {
+  ): Promise<{ messages: readonly unknown[]; earlier: boolean; missing: boolean }> {
     const whole = offset === 0 || stitched.has(sessionId);
     const raw = await sdk.getSessionMessages(sessionId, {
       dir,
       includeSystemMessages: true,
       ...(!whole && offset > 0 ? { offset } : {}),
     });
-    if (!whole) return { messages: raw, earlier: false };
+    if (!whole) return { messages: raw, earlier: false, missing: false };
     const text = await readTranscriptText(locateTranscript(transcriptRoot, sessionId, dir));
+    const report: { lost?: boolean } = {};
     const joined = await stitchOrphans(
       raw,
       text,
       (sessionStore: SegmentStore) =>
         sdk.getSessionMessages(sessionId, { dir, includeSystemMessages: true, sessionStore }),
       scope,
+      report,
     );
     if (joined !== raw) {
       if (stitched.size >= 256) stitched.clear();
@@ -763,15 +781,20 @@ export function createSdkConversationReader(
     } else {
       stitched.delete(sessionId);
     }
-    const { messages, earlier } = markBoundaries(joined, text);
-    return { messages: offset > 0 ? messages.slice(offset) : messages, earlier };
+    const marked = markBoundaries(joined, text);
+    const { messages, earlier } = marked;
+    return {
+      messages: offset > 0 ? messages.slice(offset) : messages,
+      earlier,
+      missing: marked.missing || report.lost === true,
+    };
   }
 
   return {
     async read(sessionId, dir, options = {}) {
       checkDir(dir);
       const offset = options.offset ?? 0;
-      const { messages, earlier } = await readMessages(
+      const { messages, earlier, missing } = await readMessages(
         sessionId,
         dir,
         offset,
@@ -792,7 +815,12 @@ export function createSdkConversationReader(
       const head = mapped[0];
       if (earlier && offset === 0 && head !== undefined && options.scope !== "all")
         head.earlier = true;
+      if (missing && offset === 0 && head !== undefined) head.missing = true;
       return census(mapped);
+    },
+    async transcript(sessionId, dir) {
+      checkDir(dir);
+      return transcriptState(transcriptRoot, sessionId, dir);
     },
     async listSubagents(sessionId, dir) {
       checkDir(dir);
