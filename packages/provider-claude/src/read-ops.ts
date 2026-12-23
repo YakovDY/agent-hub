@@ -77,9 +77,9 @@ function fullListing(args: { projectRoot: string; trusted?: boolean | undefined 
 export function createReadOps(side: () => ReadSide | null): ReadOps {
   /**
    * The list a paged read of one project goes on with: the hub follows the cursors at once, so
-   * the directories are listed for the first page only.
+   * the directories are listed for the first page only. One per project root.
    */
-  const listings = new Map<string, Listing>();
+  const listings = new Map<string, { dirs: string; listing: Listing }>();
   const ready = (): ReadSide => {
     const value = side();
     if (value === null) throw new ProviderError("internal", "not prepared");
@@ -115,7 +115,8 @@ export function createReadOps(side: () => ReadSide | null): ReadOps {
       const { transcriptReader, heldTitle, onHistory } = ready();
       const dirs = [args.projectRoot, ...(args.folders ?? [])];
       const key = JSON.stringify(dirs);
-      let listing = args.cursor === undefined ? undefined : listings.get(key);
+      const held = args.cursor === undefined ? undefined : listings.get(args.projectRoot);
+      let listing = held?.dirs === key ? held.listing : undefined;
       if (listing === undefined) {
         try {
           listing = (await listSessionsIn(transcriptReader, dirs)).sort(
@@ -138,8 +139,8 @@ export function createReadOps(side: () => ReadSide | null): ReadOps {
       const page = rest.slice(0, args.limit);
       const last = page.at(-1);
       const more = rest.length > page.length && last !== undefined;
-      if (more) listings.set(key, listing);
-      else listings.delete(key);
+      if (more) listings.set(args.projectRoot, { dirs: key, listing });
+      else listings.delete(args.projectRoot);
       return {
         items: page.map((entry) => ({
           sessionId: entry.sessionId,
