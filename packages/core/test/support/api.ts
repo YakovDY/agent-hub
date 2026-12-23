@@ -273,6 +273,8 @@ export interface TestApiOptions {
   launch?: NonNullable<ApiContext["launch"]>;
   /** FB-64: the update service behind `GET /updates` and `updates.*`. */
   updates?: NonNullable<ApiContext["updates"]>;
+  /** FB-108: told of requests and running commands. */
+  use?: NonNullable<ApiContext["use"]>;
   /** FB-49 P11: the session context route's reader. */
   sessionContext?: NonNullable<ApiContext["sessionContext"]>;
   /** The folder listing (default: the real child process). */
@@ -714,6 +716,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     ...(options.launch ? { launch: options.launch } : {}),
     ...(options.usage ? { usage: options.usage } : {}),
     ...(options.updates ? { updates: options.updates } : {}),
+    ...(options.use ? { use: options.use } : {}),
     ...(options.folderRunner ? { folderRunner: options.folderRunner } : {}),
     ...(options.sessionContext ? { sessionContext: options.sessionContext } : {}),
     push: {

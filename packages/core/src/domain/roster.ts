@@ -432,6 +432,17 @@ export class Roster {
     return this.entries.size;
   }
 
+  /**
+   * FB-108: the wire form of every session that may be at work: live, working or waiting, in the
+   * roster or not (a removed session whose process still runs works all the same).
+   */
+  possiblyAtWork(): Session[] {
+    return [...this.entries.values()]
+      .map((entry) => entry.record)
+      .filter((record) => record.live || record.state === "working" || record.state === "waiting")
+      .map((record) => this.wire(record));
+  }
+
   /** Live sessions (the load sampler's `live_sessions`). */
   liveCount(): number {
     let count = 0;

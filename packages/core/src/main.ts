@@ -46,6 +46,7 @@ import { type ControlPort, gatewayControl } from "./api/steer-control.ts";
 import { checkStore } from "./check-store.ts";
 import { type Config, ConfigError, loadConfig, optionKeyPath } from "./config.ts";
 import { defaultProviders, REMOTE_PACKAGE } from "./config-defaults.ts";
+import { writeAutoInstall } from "./config-write.ts";
 import { coreOs, readCoreInfo } from "./core-info.ts";
 import { ArtifactService } from "./domain/artifacts.ts";
 import { gatewayDelivery, gatewayDetail } from "./domain/attention/gateway-delivery.ts";
@@ -74,6 +75,7 @@ import { Roster } from "./domain/roster.ts";
 import { commitChanges } from "./domain/roster-sink.ts";
 import { SessionSettings } from "./domain/session-settings.ts";
 import { runSleepSweep, SLEEP_SWEEP_INTERVAL_MS } from "./domain/sleep-sweep.ts";
+import { busyReason, HubUse } from "./domain/updates/busy.ts";
 import { UpdateService } from "./domain/updates/service.ts";
 import { bundlePorts, fetchSource } from "./domain/updates/wiring.ts";
 import { UploadService } from "./domain/uploads.ts";
@@ -1053,6 +1055,7 @@ async function boot(): Promise<Running> {
   // the offer, and a detached `update-run` of the new version does the switch.
   const layout = detectLayout(import.meta.url);
   let launching = 0;
+  const hubUse = new HubUse(Date.now);
   // A throwaway hub runs from the real install and must not update or roll it back.
   const bundle = layout.kind === "bundle" && !settings.throwaway ? layout : null;
   const updatePorts = bundle ? bundlePorts({ layout: bundle, stateDir: paths.home }) : null;
@@ -1060,6 +1063,16 @@ async function boot(): Promise<Running> {
     version: info.coreVersion,
     enabled: bundle !== null && updatePorts !== null,
     config: config.updates,
+    saveAutoInstall: (value) => writeAutoInstall(paths.config, value),
+    busy: () =>
+      busyReason({
+        openRequests: () => attentionRequests.openSummaries(),
+        launching: () => launching > 0,
+        sessions: () => roster.possiblyAtWork(),
+        own: (sessionId) => owners.ofSession(sessionId) === null,
+        use: hubUse,
+        now: Date.now,
+      }),
     platform: `${process.platform}-${process.arch}`,
     source: bundle
       ? fetchSource(bundle.installRoot, config.updates.npmRegistry)
@@ -1074,8 +1087,12 @@ async function boot(): Promise<Running> {
       hasVersion: () => false,
     },
     schema: () => readUserVersion(db),
-    held: () => {
-      if (attentionRequests.openSummaries().length > 0) return "approval";
+    held: (automatic) => {
+      const open = attentionRequests.openSummaries();
+      // FB-108: an update the hub starts by itself does not wait for another computer's request.
+      if (open.some((request) => !automatic || owners.ofSession(request.sessionId) === null)) {
+        return "approval";
+      }
       return launching > 0 ? "launch" : null;
     },
     startRun: updatePorts?.startRun ?? (() => Promise.resolve()),
@@ -1343,6 +1360,7 @@ async function boot(): Promise<Running> {
       launch: launchService,
       usage: usageService,
       updates,
+      use: hubUse,
       remote: remoteAccess,
       machines,
       machineProjects: new MachineProjects({

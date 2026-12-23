@@ -252,3 +252,24 @@ describe("recordsOf", () => {
     expect(roster.entry("demo:a")?.record.title).toBeNull();
   });
 });
+
+describe("possiblyAtWork (FB-108)", () => {
+  it("lists what may be at work, not what sleeps or has ended", () => {
+    roster.applyBatch(
+      "demo",
+      [
+        first("working"),
+        first("asking", { state: "waiting" }),
+        first("open", { state: "idle", live: true }),
+        first("asleep", { state: "idle" }),
+        { kind: "ended", sessionId: "demo:asleep", data: { state: "asleep" } },
+      ],
+      at(),
+    );
+    expect(roster.possiblyAtWork().map((s) => s.sessionId)).toEqual([
+      "demo:working",
+      "demo:asking",
+      "demo:open",
+    ]);
+  });
+});

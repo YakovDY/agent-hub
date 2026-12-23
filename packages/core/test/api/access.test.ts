@@ -67,6 +67,7 @@ const PORTS = {
     check: async () => ({}),
     install: async () => ({}),
     rollback: async () => ({}),
+    configure: () => ({}),
   },
 } as never;
 
