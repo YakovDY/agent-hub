@@ -1,6 +1,6 @@
 /** Reading the launcher's spec: one JSON line on stdin, then EOF (AD-41). */
 import { isAbsolute } from "node:path";
-import { HostSpec } from "@agent-hub/contract/host";
+import { HostSpec } from "./protocol/v1.ts";
 
 /** Most bytes the host reads from stdin. */
 export const SPEC_MAX_BYTES = 1024 * 1024;

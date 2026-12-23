@@ -6,8 +6,8 @@
  * Refusals keep the API's status and closed-list codes.
  */
 import { EffortLevel, ErrorCodes, toTime } from "@agent-hub/contract";
-import { hostTakesSettings } from "@agent-hub/contract/host";
 import type { OpArgs, OpName, OpValue } from "@agent-hub/contract/provider/v2";
+import { hostTakesSettings } from "@agent-hub/session-host/protocol";
 import { ulid } from "ulid";
 import {
   AttachmentDelivery,

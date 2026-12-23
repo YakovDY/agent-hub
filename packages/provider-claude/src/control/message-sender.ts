@@ -10,7 +10,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { SessionRecord } from "@agent-hub/contract";
 import { ErrorCodes } from "@agent-hub/contract";
-import { hostTakesUploads } from "@agent-hub/contract/host";
 import type {
   ChannelTarget,
   PluginChannel,
@@ -25,6 +24,7 @@ import {
 } from "@agent-hub/core/internal/domain/attachments";
 import type { AnswerLedger } from "@agent-hub/core/internal/domain/metrics/answers";
 import { UploadError, type UploadService } from "@agent-hub/core/internal/domain/uploads";
+import { hostTakesUploads } from "@agent-hub/session-host/protocol";
 import { ulid } from "ulid";
 import type { HostLinks } from "../host-link/link.ts";
 import type { ClaudeSessions } from "../sessions.ts";

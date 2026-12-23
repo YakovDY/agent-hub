@@ -7,6 +7,8 @@
  */
 import { timingSafeEqual } from "node:crypto";
 import type { Server, Socket } from "node:net";
+import { ipc as defaultIpc, type Ipc } from "@agent-hub/platform/ipc";
+import type { HostLog } from "./log.ts";
 import {
   type AckFrame,
   CoreToHostFrame,
@@ -20,9 +22,7 @@ import {
   type HostToCoreFrame,
   LineSplitter,
   type ReadyFrame,
-} from "@agent-hub/contract/host";
-import { ipc as defaultIpc, type Ipc } from "@agent-hub/platform/ipc";
-import type { HostLog } from "./log.ts";
+} from "./protocol/v1.ts";
 
 export interface HostServerOptions {
   /** The socket file; on win32 (pipes) the pipe name, `spec.endpoint`. */

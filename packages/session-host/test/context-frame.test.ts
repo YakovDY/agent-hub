@@ -1,6 +1,6 @@
 /** FB-49 P11: the host `context` frame and the one parser of the SDK answer. */
 import { describe, expect, it } from "vitest";
-import { ContextFrame, HostToCoreFrame, parseContextUsage } from "../src/host/v1.ts";
+import { ContextFrame, HostToCoreFrame, parseContextUsage } from "../src/protocol/v1.ts";
 
 const answer = {
   totalTokens: 19210,

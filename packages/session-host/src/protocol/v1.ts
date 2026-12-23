@@ -1,7 +1,7 @@
 /**
- * Session-host socket protocol v1 (AD-37, AD-44): the frames between the core's host-link
+ * Session-host socket protocol v1 (AD-37, AD-44): the frames between the Claude plugin's host-link
  * and one session host, and the spec the launcher writes to the host's stdin. One source of
- * truth for both sides. Not part of API v1 (`v1Schemas`): interfaces never see these frames.
+ * truth for both sides, exported as `@agent-hub/session-host/protocol`. Not part of API v1 (`v1Schemas`): interfaces never see these frames.
  *
  * Transport: a Unix stream socket `<hostsDir>/<sessionId>.sock` (dir 0700, socket 0600) that
  * the host creates and serves; newline-delimited JSON, UTF-8, at most `HOST_MAX_LINE_BYTES`
@@ -10,12 +10,10 @@
  * (`@agent-hub/platform/ipc`); the `hello` frame and the protocol version are unchanged. Permission input (`input`) lives in host and core
  * memory only and is never logged (C9).
  */
+import { EffortLevel, INLINE_IMAGE_MAX_BYTES, PermissionMode } from "@agent-hub/contract";
 import { z } from "zod";
-import { EffortLevel } from "../v1/project-models.ts";
-import { PermissionMode } from "../v1/steer.ts";
-import { INLINE_IMAGE_MAX_BYTES } from "../v1/uploads.ts";
 
-/** Re-exported for the session host (it imports only `@agent-hub/contract/host`). */
+/** Re-exported: a reader of the frames needs no second import. */
 export { EffortLevel };
 
 export const HOST_PROTOCOL_VERSION = 1;

@@ -29,7 +29,6 @@ import { watch as fsWatch } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type Health, toTime } from "@agent-hub/contract";
-import { SWTTCH_HOLDER_OWNER_PREFIX, SWTTCH_PINNED_ACTIONS } from "@agent-hub/contract/host";
 import type { PluginSendResult, PluginSendTarget } from "@agent-hub/core/internal/api/steer-ports";
 import { Membership, type Root } from "@agent-hub/core/internal/domain/membership";
 import {
@@ -41,6 +40,10 @@ import {
   type Timers,
 } from "@agent-hub/platform/clock";
 import type { Logger } from "@agent-hub/platform/log";
+import {
+  SWTTCH_HOLDER_OWNER_PREFIX,
+  SWTTCH_PINNED_ACTIONS,
+} from "@agent-hub/session-host/protocol";
 import { answerToolVersionOk } from "../attention/route-pin.ts";
 import { isAlive as processIsAlive } from "../process-probe.ts";
 import type { RegistryEntry, RegistryRoute, RegistrySignal } from "../signals.ts";

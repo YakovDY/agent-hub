@@ -7,10 +7,10 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import type { Server } from "node:net";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { encodeFrame, LineSplitter } from "@agent-hub/contract/host";
+import { encodeFrame, LineSplitter } from "@agent-hub/session-host/protocol";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { pipeIpc } from "../../../test-support/pipe-ipc.ts";
-import { listHosts, recordedHostAddresses } from "../src/install/hosts.ts";
+import { pipeIpc } from "../../../../test-support/pipe-ipc.ts";
+import { listHosts, recordedHostAddresses } from "./hosts.ts";
 
 const TOKEN = "h".repeat(43);
 const A = "0b5f6c2e-1111-4111-8111-111111111111";

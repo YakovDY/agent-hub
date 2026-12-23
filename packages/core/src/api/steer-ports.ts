@@ -11,7 +11,7 @@ import type {
   ProjectModels,
   SessionCommands,
 } from "@agent-hub/contract";
-import type { AckFrame, HostCommandFrame } from "@agent-hub/contract/host";
+import type { AckFrame, HostCommandFrame } from "@agent-hub/session-host/protocol";
 import type { PendingAnswer } from "../domain/metrics/answers.ts";
 
 /** A model alias or id as Claude Code takes it (`opus`, `claude-opus-4-8`, `opus[1m]`); FB-68. */

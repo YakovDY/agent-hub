@@ -14,8 +14,8 @@
 
 import { existsSync, readdirSync, rmdirSync, rmSync } from "node:fs";
 import { join, relative, sep } from "node:path";
+import type { ProviderSetup, SetupContext } from "@agent-hub/contract/provider/setup";
 import { defaultPackages } from "@agent-hub/core/internal/config-defaults";
-import { ipc as defaultIpc } from "@agent-hub/platform/ipc";
 import { installRoot, listVersions, readCurrent, removeCurrent } from "@agent-hub/platform/layout";
 import { NPM_DIR } from "@agent-hub/platform/npm-package";
 import type { ServiceManager } from "@agent-hub/platform/service";
@@ -25,13 +25,6 @@ import {
   type InstallPaths,
   installPaths,
 } from "../install/context.ts";
-import {
-  type HostEntry,
-  type HostSource,
-  listHosts,
-  type StopOutcome,
-  stopHost,
-} from "../install/hosts.ts";
 import { isOurLink } from "../install/link.ts";
 import { readManifest } from "../install/manifest.ts";
 import { connectedSetups, type LoadedSetup, setupContext } from "../install/providers.ts";
@@ -69,30 +62,15 @@ function isKeptData(name: string): boolean {
   return name === "backup" || name === "hub.db" || name.startsWith("hub.db-");
 }
 
-/** Files and dirs running hub agents need (kept while any still runs). */
-function isHostFile(name: string, pipes: boolean): boolean {
-  if (name === "hosts" || name === "host.token" || name === "logs") return true;
-  // win32: the hosts' pipe names live in hub.db, so a running host needs it to stay findable.
-  return pipes && (name === "hub.db" || name.startsWith("hub.db-"));
+/** True for a state-dir entry that running agents need (`RunningAgents.keep`). */
+function isAgentFile(name: string, keep: readonly string[]): boolean {
+  return keep.some((entry) => {
+    if (!entry.endsWith("*")) return name === entry.replace(/\/$/, "");
+    const base = entry.slice(0, -1);
+    return name === base || name.startsWith(`${base}-`);
+  });
 }
 
-/** win32 hosts are found by their records in `hub.db`, not by socket files. */
-function hostSource(ctx: InstallContext, paths: InstallPaths): HostSource {
-  return { ...(ctx.ipc ? { ipc: ctx.ipc } : {}), hubDb: join(paths.stateDir, "hub.db") };
-}
-
-function pipes(ctx: InstallContext): boolean {
-  return (ctx.ipc ?? defaultIpc).pipes;
-}
-
-/** One host as printed: session id, pid and project root (or why it could not be read). */
-function hostLine(host: HostEntry): string {
-  if (host.unreachable === null) return `${host.sessionId} pid ${host.pid} ${host.projectRoot}`;
-  if (host.unreachable === "busy") {
-    return `${host.sessionId} (busy: another connection holds it)`;
-  }
-  return `${host.sessionId} (unreachable: ${host.unreachable})`;
-}
 /** Files only an agent-hub state dir holds (common names like `bin/` prove nothing). */
 const HUB_FILES = [
   "install-manifest.json",
@@ -119,13 +97,37 @@ function stateDirProblem(paths: InstallPaths): string | null {
   return null;
 }
 
-function hostsPlan(hosts: readonly HostEntry[], flags: UninstallFlags): string[] {
-  if (hosts.length === 0) return ["Hub agents: none running"];
+/** The running agents of every setup that knows about such, and what they need kept. */
+interface Agents {
+  lines: string[];
+  keep: string[];
+}
+
+interface AgentSetup {
+  setup: ProviderSetup;
+  context: SetupContext;
+}
+
+async function runningAgents(setups: readonly AgentSetup[], hubRuns: boolean): Promise<Agents> {
+  const lines: string[] = [];
+  const keep = new Set<string>();
+  for (const { setup, context } of setups) {
+    const found = await setup.runningAgents?.(context, { hubRuns });
+    if (!found || found.agents.length === 0) continue;
+    lines.push(...found.agents);
+    for (const entry of found.keep) keep.add(entry);
+  }
+  return { lines, keep: [...keep] };
+}
+
+function hostsPlan(hosts: Agents, flags: UninstallFlags): string[] {
+  const count = hosts.lines.length;
+  if (count === 0) return ["Hub agents: none running"];
   return [
     flags.stopHosts
-      ? `Hub agents: ${hosts.length} running; stop each (stop with interrupt, SIGTERM after 10 s)`
-      : `Hub agents: ${hosts.length} running; leave them running (--stop-hosts stops them)`,
-    ...hosts.map((host) => `  ${hostLine(host)}`),
+      ? `Hub agents: ${count} running; stop each (stop with interrupt, SIGTERM after 10 s)`
+      : `Hub agents: ${count} running; leave them running (--stop-hosts stops them)`,
+    ...hosts.lines.map((line) => `  ${line}`),
   ];
 }
 
@@ -151,11 +153,7 @@ function versionFolders(root: string): string[] {
 }
 
 /** The plan lines for a bundle's `current` and version folders; from a checkout, what stays. */
-function bundleLines(
-  ctx: InstallContext,
-  hosts: readonly HostEntry[],
-  flags: UninstallFlags,
-): string[] {
+function bundleLines(ctx: InstallContext, hosts: Agents, flags: UninstallFlags): string[] {
   const root = bundleRoot(ctx);
   if (root === null) return [];
   const folders = versionFolders(root);
@@ -168,7 +166,7 @@ function bundleLines(
         ];
   }
   const current = join(root, "current");
-  if (hosts.length > 0 && !flags.stopHosts) {
+  if (hosts.lines.length > 0 && !flags.stopHosts) {
     return [
       `Bundle: ${current} and ${folders.length} version folder(s) (leave: hub agents run from them)`,
     ];
@@ -193,11 +191,11 @@ function planText(
   service: ServiceManager,
   setupLines: readonly string[],
   flags: UninstallFlags,
-  hosts: readonly HostEntry[],
+  hosts: Agents,
   stuck: boolean,
 ): string {
   const { keepData } = flags;
-  const keepHosts = hosts.length > 0 && !flags.stopHosts;
+  const keepHosts = hosts.lines.length > 0 && !flags.stopHosts;
   const stateProblem = existsSync(paths.stateDir) ? stateDirProblem(paths) : "absent";
   return [
     "agent-hub uninstall plan",
@@ -215,14 +213,9 @@ function planText(
           : keepData || keepHosts
             ? `remove all but ${[
                 ...(keepData ? ["hub.db*", "backup/"] : []),
+                // `--keep-data` already lists hub.db*.
                 ...(keepHosts
-                  ? [
-                      "hosts/",
-                      "host.token",
-                      "logs/",
-                      // win32: the records in hub.db, unless --keep-data already lists it.
-                      ...(pipes(ctx) && !keepData ? ["hub.db*"] : []),
-                    ]
+                  ? hosts.keep.filter((entry) => !(keepData && entry === "hub.db*"))
                   : []),
               ].join(", ")}`
             : "remove"
@@ -234,66 +227,56 @@ function planText(
 function removeStateDir(
   paths: InstallPaths,
   keepData: boolean,
-  keepHosts: boolean,
-  hostPipes: boolean,
+  agentFiles: readonly string[],
 ): void {
-  if (!keepData && !keepHosts) {
+  if (!keepData && agentFiles.length === 0) {
     rmSync(paths.stateDir, { recursive: true, force: true });
     return;
   }
   for (const name of readdirSync(paths.stateDir)) {
     if (keepData && isKeptData(name)) continue;
-    if (keepHosts && isHostFile(name, hostPipes)) continue;
+    if (isAgentFile(name, agentFiles)) continue;
     rmSync(join(paths.stateDir, name), { recursive: true, force: true });
   }
 }
 
-const STOP_WORDS: Record<StopOutcome, string> = {
-  stopped: "stopped",
-  terminated: "terminated (SIGTERM after the stop timed out)",
-  still_running: "still running after SIGTERM",
-  unreachable: "unreachable: not stopped",
-};
+/** "a, b and c". */
+function andList(items: readonly string[]): string {
+  return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+}
 
 /**
- * Lists the live hosts again (the core is stopped now, so `busy` clears) and stops them when
- * asked. Returns how many still run afterwards.
+ * Lists the running agents again (the core is stopped now, so a busy one clears) and stops them
+ * when asked. Returns how many may still run afterwards and what they need kept.
  */
 async function handleHosts(
   io: Io,
-  ctx: InstallContext,
-  paths: InstallPaths,
+  setups: readonly AgentSetup[],
   stop: boolean,
-): Promise<number> {
-  const hosts = await listHosts(paths.hostsDir, paths.hostToken, undefined, hostSource(ctx, paths));
-  if (hosts.length === 0) return 0;
+): Promise<{ running: number; keep: string[] }> {
   if (!stop) {
-    const lines = hosts.map((host) => `  ${hostLine(host)}\n`).join("");
-    io.out(`Hub agents left running (${hosts.length}; --stop-hosts stops them):\n${lines}`);
-    return hosts.length;
+    const { lines, keep } = await runningAgents(setups, false);
+    if (lines.length > 0) {
+      const text = lines.map((line) => `  ${line}\n`).join("");
+      io.out(`Hub agents left running (${lines.length}; --stop-hosts stops them):\n${text}`);
+    }
+    return { running: lines.length, keep };
   }
-  const outcomes = await Promise.all(
-    hosts.map(
-      async (host): Promise<StopOutcome> =>
-        host.unreachable === null
-          ? stopHost(
-              paths.hostsDir,
-              paths.hostToken,
-              host,
-              ctx.hostStopGraceMs,
-              undefined,
-              undefined,
-              ctx.ipc,
-            )
-          : "unreachable",
-    ),
-  );
-  const lines = hosts
-    .map((host, i) => `  ${hostLine(host)}: ${STOP_WORDS[outcomes[i] ?? "unreachable"]}\n`)
-    .join("");
-  io.out(`Hub agents:\n${lines}`);
-  return outcomes.filter((outcome) => outcome === "still_running" || outcome === "unreachable")
-    .length;
+  let text = "";
+  let running = 0;
+  const keep = new Set<string>();
+  for (const { setup, context } of setups) {
+    const stopped = await setup.stopAgents?.(context);
+    if (!stopped) continue;
+    for (const agent of stopped.agents) {
+      text += `  ${agent.line}: ${agent.outcome}\n`;
+      if (!agent.running) continue;
+      running += 1;
+      for (const entry of stopped.keep) keep.add(entry);
+    }
+  }
+  if (text !== "") io.out(`Hub agents:\n${text}`);
+  return { running, keep: [...keep] };
 }
 
 export async function uninstallCommand(
@@ -314,12 +297,32 @@ export async function uninstallCommand(
   const service = await buildService(ctx, paths, manifest);
   const recorded = manifest?.setups ?? defaultPackages();
   const connected = await connectedSetups(paths, ctx.setupLoader, recorded);
-  const stuck = connected.failures.filter((failure) => recorded.includes(failure.specifier));
+  // Agents started by a default plugin may still run when the config no longer connects it, so
+  // its setup is asked about them too; it is not undone unless it is in the lists above.
+  const known = new Set([
+    ...connected.setups.map((loaded) => loaded.specifier),
+    ...connected.failures.map((failure) => failure.specifier),
+  ]);
+  const others = await connectedSetups(paths, ctx.setupLoader, defaultPackages(), {
+    configVersion: 2,
+    providers: [],
+  });
+  const unknownAgents = others.failures.filter((failure) => !known.has(failure.specifier));
+  const stuck = [
+    ...connected.failures.filter((failure) => recorded.includes(failure.specifier)),
+    ...unknownAgents,
+  ];
+  const context = (loaded: LoadedSetup) =>
+    setupContext(ctx, paths, loaded.setup, connected.config, manifest?.record ?? null);
   const runs = connected.setups.map((loaded: LoadedSetup) => ({
     loaded,
-    context: setupContext(ctx, paths, loaded.setup, connected.config, manifest?.record ?? null),
+    context: context(loaded),
   }));
-  for (const failure of connected.failures) {
+  const agentSetups: AgentSetup[] = [
+    ...connected.setups,
+    ...others.setups.filter((loaded) => !known.has(loaded.specifier)),
+  ].map((loaded) => ({ setup: loaded.setup, context: context(loaded) }));
+  for (const failure of [...connected.failures, ...unknownAgents]) {
     io.err(`agent-hub uninstall: ${failure.message}; its setup is not undone.\n`);
   }
   if (stuck.length > 0) {
@@ -329,8 +332,7 @@ export async function uninstallCommand(
   }
 
   try {
-    // No busy retry here: while the core runs it holds every host's one connection.
-    const hosts = await listHosts(paths.hostsDir, paths.hostToken, 0, hostSource(ctx, paths));
+    const hosts = await runningAgents(agentSetups, true);
     const setupLines = runs.flatMap((run) =>
       run.loaded.setup.uninstallPlan(run.context, manifest?.record ?? null),
     );
@@ -365,7 +367,7 @@ export async function uninstallCommand(
 
     // 4. Hub agents (the core is stopped: list them, and stop them with --stop-hosts).
     step = "hosts";
-    const running = await handleHosts(io, ctx, paths, flags.stopHosts);
+    const { running, keep } = await handleHosts(io, agentSetups, flags.stopHosts);
 
     // 5. State dir (what running hosts need stays).
     step = "state dir";
@@ -373,10 +375,10 @@ export async function uninstallCommand(
       const problem = stateDirProblem(paths);
       if (problem) io.err(`agent-hub uninstall: left ${paths.stateDir} in place: ${problem}.\n`);
       else {
-        removeStateDir(paths, flags.keepData, running > 0, pipes(ctx));
+        removeStateDir(paths, flags.keepData, keep);
         if (running > 0) {
           io.out(
-            `Kept ${pipes(ctx) ? "hosts/, host.token, logs/ and hub.db*" : "hosts/, host.token and logs/"} in ${paths.stateDir}: ${running} hub agent(s) still run.\n`,
+            `Kept ${andList(keep)} in ${paths.stateDir}: ${running} hub agent(s) still run.\n`,
           );
         }
       }

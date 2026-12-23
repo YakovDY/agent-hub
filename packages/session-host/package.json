@@ -2,8 +2,15 @@
   "name": "@agent-hub/session-host",
   "version": "0.1.0",
   "private": true,
-  "description": "One detached process per hub-held session: an Agent SDK query behind a 0600 Unix socket (AD-39, AD-44).",
+  "description": "The Claude plugin's session process: one detached process per hub-held session, an Agent SDK query behind a 0600 Unix socket (AD-39, AD-44), and the protocol of that socket.",
   "type": "module",
+  "exports": {
+    "./protocol": {
+      "development": "./src/protocol/v1.ts",
+      "types": "./dist/protocol/v1.d.ts",
+      "default": "./dist/protocol/v1.js"
+    }
+  },
   "bin": {
     "agent-hub-session-host": "dist/main.js"
   },
