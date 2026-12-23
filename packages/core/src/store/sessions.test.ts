@@ -131,6 +131,7 @@ describe("sessions store", () => {
       "seen_turn_end_at",
       "prompted",
       "hub_title",
+      "created_at",
     ]);
     upsertSession(db, record());
     const raw = db.prepare("SELECT * FROM sessions").get() as Record<string, unknown>;

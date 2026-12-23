@@ -261,14 +261,16 @@ describe("conversation routes", () => {
     expect(api.conversationSdk.calls).toEqual([]);
   });
 
-  it("answers 503 when the transcript is gone or the SDK read fails; [] of a live session is empty", async () => {
+  it("answers 404 for a missing transcript, 503 when the SDK read fails; [] of a live session is empty", async () => {
     poll([
       { sessionId: LIVE, pid: 101 },
       { sessionId: ASLEEP, pid: 102 },
     ]);
     api.deadPids.add(102);
     poll([{ sessionId: LIVE, pid: 101 }]);
-    expectError(await conversation(ASLEEP), 503, "transcript_unavailable");
+    // FB-113: certainly no file: a lasting answer of its own, on the outline too.
+    expectError(await conversation(ASLEEP), 404, "transcript_missing");
+    expectError(await conversation(ASLEEP, "/outline"), 404, "transcript_missing");
     const empty = ConversationPage.parse((await conversation(LIVE)).body);
     expect(empty).toMatchObject({ items: [], headItemId: null, olderCursor: null, live: true });
     api.conversationSdk.set(LIVE, [userMessage(LIVE, "hi")]);

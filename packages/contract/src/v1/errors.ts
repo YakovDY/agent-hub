@@ -41,6 +41,8 @@ export const ErrorCodes = {
   // E02 additions (steer.ts).
   transcriptUnavailable: "transcript_unavailable",
   subagentNotFound: "subagent_not_found",
+  // FB-113: the session is not live and certainly has no transcript; retrying is no use (404).
+  transcriptMissing: "transcript_missing",
   sessionNotLive: "session_not_live",
   sessionNotWorking: "session_not_working",
   channelBusy: "channel_busy",

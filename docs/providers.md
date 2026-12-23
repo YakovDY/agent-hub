@@ -123,7 +123,7 @@ When the Mac wakes, the hub sends `reconcile {trigger: "wake", budgetMs}` to eve
 
 | Event | Data | Notes |
 |---|---|---|
-| `session.upsert` | `{sessionId, cwd?, state?, waitingFor?, activity?, title?, pid?, live?, origin?, holder?, steer?, model?, effort?, effortSource?, permissionMode?, backgroundTasks?, toolErrorAt?, context?, endReason?, warning?, startedAt?}` | an absent field is unchanged, `null` clears it; the first upsert of a session needs `cwd` and `state`; an upsert with a `state` other than `asleep`/`ended` and no `live` means live. While working, an absent `activity` means `thinking`. The web has words for these `waitingFor` values: `permission_prompt` or `permission`, `question`, `input_needed`, `idle_prompt`; any other reads as another reason |
+| `session.upsert` | `{sessionId, cwd?, state?, waitingFor?, activity?, title?, pid?, live?, origin?, holder?, steer?, model?, effort?, effortSource?, permissionMode?, backgroundTasks?, toolErrorAt?, context?, endReason?, warning?, startedAt?, createdAt?}` | an absent field is unchanged, `null` clears it; the first upsert of a session needs `cwd` and `state`; an upsert with a `state` other than `asleep`/`ended` and no `live` means live. While working, an absent `activity` means `thinking`. The web has words for these `waitingFor` values: `permission_prompt` or `permission`, `question`, `input_needed`, `idle_prompt`; any other reads as another reason. `createdAt` is when the conversation was first started (never the current run's start); leave it out when you do not know it, the first value stays |
 | `session.ended` | `{sessionId, state: asleep\|ended, endReason?}` | |
 | `turn.started` / `turn.ended` | `{sessionId, at, promptHash?}` | see [Turns](#turns) |
 | `subagent.upsert` | `{sessionId, agentId, agentType?, shape?, parentToolUseId?, state: running\|finished, endReason?, openTool?}` | see [Subagents](#subagents) |
@@ -213,6 +213,7 @@ Throw `new ProviderError(code, message?, {details})` from an op. The hub maps th
 | `not_found`, `session_not_found` | 404 `session_not_found` |
 | `subagent_not_found` | 404 `subagent_not_found` |
 | `transcript_unavailable` | 503 `transcript_unavailable` |
+| `transcript_missing` | 404 `transcript_missing`: certainly no transcript of a session that is not live |
 | `not_live` | 409 `session_not_live` |
 | `busy` | 409 `channel_busy` (`details.reason` passed on) |
 | `not_working` | 409 `session_not_working` |

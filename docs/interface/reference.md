@@ -241,7 +241,7 @@ Token needed. Who may call: the user's devices and another hub.
 
 Answer (200): [ConversationPage](#conversationpage).
 
-Errors: 404 `session_not_found`; 422 `unsupported`; 502 `channel_failed`; 503 `transcript_unavailable`.
+Errors: 404 `session_not_found`, `transcript_missing`; 422 `unsupported`; 502 `channel_failed`; 503 `transcript_unavailable`.
 
 ### `GET /api/v1/sessions/:sessionId/conversation/outline`
 
@@ -256,7 +256,7 @@ Token needed. Who may call: the user's devices and another hub.
 
 Answer (200): [ConversationOutline](#conversationoutline).
 
-Errors: 404 `session_not_found`; 422 `unsupported`; 502 `channel_failed`; 503 `transcript_unavailable`.
+Errors: 404 `session_not_found`, `transcript_missing`; 422 `unsupported`; 502 `channel_failed`; 503 `transcript_unavailable`.
 
 ### `GET /api/v1/sessions/:sessionId/subagents/:agentId/conversation`
 
@@ -2182,7 +2182,7 @@ Treat a code you do not know as a general failure.
 | Every command | 502 | `unknown_outcome` |
 | What needs the `projects` right | 403 | `right_missing` |
 
-All codes: `already_resolved`, `artifact_missing`, `artifact_not_found`, `artifact_too_large`, `ask_not_possible`, `attention_not_found`, `bad_request`, `channel_busy`, `channel_failed`, `color_invalid`, `command_closed`, `command_id_reused`, `device_not_found`, `device_unknown`, `episode_not_flagged`, `file_not_found`, `folder_trust_required`, `history_unavailable`, `host_limit_reached`, `host_not_allowed`, `hub_outdated`, `ignored_folders_invalid`, `internal`, `invalid_answers`, `key_already_paired`, `key_invalid`, `launch_failed`, `length_required`, `local_only`, `machine_address_invalid`, `machine_is_self`, `machine_known`, `machine_link_invalid`, `machine_not_found`, `machine_outdated`, `machine_pairing_not_found`, `machine_pairing_refused`, `machine_unreachable`, `nonce_invalid`, `not_answerable`, `not_found`, `not_hub_held`, `pair_request_mismatch`, `pair_request_not_found`, `pair_request_revealed`, `pair_requests_full`, `pairing_code_expired`, `pairing_code_invalid`, `pairing_locked`, `pairing_unavailable`, `path_already_registered`, `path_forbidden`, `path_not_directory`, `path_not_found`, `path_not_readable`, `path_outside_project`, `path_overlaps`, `project_not_found`, `push_disabled`, `push_endpoint_invalid`, `push_not_subscribed`, `rate_limited`, `remote_origin_unset`, `remote_unavailable`, `right_missing`, `role_forbidden`, `session_active`, `session_live`, `session_not_found`, `session_not_live`, `session_not_working`, `signature_invalid`, `sleep_sweep_invalid`, `subagent_not_found`, `title_invalid`, `token_expired`, `transcript_unavailable`, `transfer_interrupted`, `unauthenticated`, `unknown_outcome`, `unsupported`, `update_busy`, `update_changed`, `update_data_loss`, `update_settings_consent`, `upload_bound_elsewhere`, `upload_expired`, `upload_not_found`, `upload_quota`, `upload_sent`, `upload_too_large`, `upload_type`.
+All codes: `already_resolved`, `artifact_missing`, `artifact_not_found`, `artifact_too_large`, `ask_not_possible`, `attention_not_found`, `bad_request`, `channel_busy`, `channel_failed`, `color_invalid`, `command_closed`, `command_id_reused`, `device_not_found`, `device_unknown`, `episode_not_flagged`, `file_not_found`, `folder_trust_required`, `history_unavailable`, `host_limit_reached`, `host_not_allowed`, `hub_outdated`, `ignored_folders_invalid`, `internal`, `invalid_answers`, `key_already_paired`, `key_invalid`, `launch_failed`, `length_required`, `local_only`, `machine_address_invalid`, `machine_is_self`, `machine_known`, `machine_link_invalid`, `machine_not_found`, `machine_outdated`, `machine_pairing_not_found`, `machine_pairing_refused`, `machine_unreachable`, `nonce_invalid`, `not_answerable`, `not_found`, `not_hub_held`, `pair_request_mismatch`, `pair_request_not_found`, `pair_request_revealed`, `pair_requests_full`, `pairing_code_expired`, `pairing_code_invalid`, `pairing_locked`, `pairing_unavailable`, `path_already_registered`, `path_forbidden`, `path_not_directory`, `path_not_found`, `path_not_readable`, `path_outside_project`, `path_overlaps`, `project_not_found`, `push_disabled`, `push_endpoint_invalid`, `push_not_subscribed`, `rate_limited`, `remote_origin_unset`, `remote_unavailable`, `right_missing`, `role_forbidden`, `session_active`, `session_live`, `session_not_found`, `session_not_live`, `session_not_working`, `signature_invalid`, `sleep_sweep_invalid`, `subagent_not_found`, `title_invalid`, `token_expired`, `transcript_missing`, `transcript_unavailable`, `transfer_interrupted`, `unauthenticated`, `unknown_outcome`, `unsupported`, `update_busy`, `update_changed`, `update_data_loss`, `update_settings_consent`, `upload_bound_elsewhere`, `upload_expired`, `upload_not_found`, `upload_quota`, `upload_sent`, `upload_too_large`, `upload_type`.
 
 ## Data types
 
@@ -2404,6 +2404,10 @@ Variant 4:
 | `expired` | boolean | yes |  |
 | `preview` | boolean | yes |  |
 
+### ConversationAuthor
+
+`"person"`, `"system"`, `"agent"`.
+
 ### ConversationItem
 
 One piece of a conversation: a text, a tool call, a result, a notice.
@@ -2417,6 +2421,7 @@ One piece of a conversation: a text, a tool call, a result, a notice.
 | `parentToolUseId` | string or null | yes |  |
 | `cut` | boolean | yes | Something was shortened to the size limits. |
 | `origin` | [ConversationOrigin](#conversationorigin) or `null` |  |  |
+| `author` | [ConversationAuthor](#conversationauthor) or `null` |  | `user_text` only: `person`, `system` (injected by the agent program or the hub) or `agent`. Null: cannot be told; absent: not said (an older hub or plugin). Neither means a person. |
 | `text` | string |  | Markdown written by the user or the agent. Never render it as HTML. |
 | `statusAsk` | boolean |  | A fixed status question the hub sent; usually hidden. |
 | `peer` | boolean |  | Sent by another agent; usually hidden. |
@@ -2488,7 +2493,8 @@ One piece of a conversation: a text, a tool call, a result, a notice.
 | `session` | object |  | The session's project and title, also when it is not on the list. |
 | `session.projectId` | string | yes |  |
 | `session.title` | string or null | yes |  |
-| `truncated` | boolean | yes |  |
+| `truncated` | boolean | yes | Only this: some item on the page was cut to the size limits (that item has `cut: true`). Unrelated to missing history: see `olderCursor` and `historyStartsAt`. |
+| `historyStartsAt` | [Time](#time) |  | Earlier history is known to be missing and cannot be read; the oldest readable item is from this time. Only on the page that reaches it. Absent: complete, or not known. |
 | `reset` | boolean |  | With `after`: the items are the newest page, not a continuation. |
 
 ### ConversationPermissionChange
@@ -3049,6 +3055,7 @@ One agent conversation, running or recent.
 | `effortSource` | `"default"`, `"chosen"` |  |  |
 | `permissionMode` | string or `null` |  |  |
 | `context` | [SessionContext](#sessioncontext) or `null` |  | How full the context window is. |
+| `createdAt` | [Time](#time) or `null` |  | When the conversation was first started; a resume does not change it (`startedAt` is the current run). Null or absent: not known. |
 
 ### SessionCommand
 

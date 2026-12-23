@@ -91,6 +91,7 @@ const PLAIN = [
   "holder",
   "endReason",
   "startedAt",
+  "createdAt",
   "alert",
   "alertAt",
   "lastHookAt",
@@ -140,6 +141,7 @@ export function persistedOf(record: SessionRecord): Persisted {
     holder: record.holder,
     endReason: record.endReason,
     startedAt: reportedTime(record.startedAt),
+    ...(record.createdAt == null ? {} : { createdAt: reportedTime(record.createdAt) }),
     alert: capped(record.alert, 64),
     alertAt: orNull(record.alertAt),
     lastHookAt: orNull(record.lastHookAt),
@@ -280,6 +282,8 @@ export class BatchEmitter {
       if (input.hubOwned === true) item.hubOwned = true;
     }
     for (const key of PLAIN) {
+      // A key without a value is one not reported (FB-113: an unknown `createdAt`).
+      if (persisted[key] === undefined) continue;
       if (first || !same(before.persisted[key], persisted[key])) {
         item[key] = persisted[key];
         changed = true;

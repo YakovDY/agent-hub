@@ -372,7 +372,7 @@ export const ROUTES = {
     }),
     result: ConversationPage,
     errors: {
-      404: ["session_not_found"],
+      404: ["session_not_found", "transcript_missing"],
       ...PROVIDER_ERRORS,
       503: ["transcript_unavailable"],
     },
@@ -391,7 +391,7 @@ export const ROUTES = {
     }),
     result: ConversationOutline,
     errors: {
-      404: ["session_not_found"],
+      404: ["session_not_found", "transcript_missing"],
       ...PROVIDER_ERRORS,
       503: ["transcript_unavailable"],
     },

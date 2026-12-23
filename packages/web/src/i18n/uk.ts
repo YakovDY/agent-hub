@@ -1045,6 +1045,7 @@ export const messages = {
   "errors.conversation.session_not_found":
     "Хаб не знає цієї сесії, або вона поза всіма зареєстрованими проєктами",
   "errors.conversation.subagent_not_found": "У цієї сесії немає такого сліду субагента",
+  "errors.conversation.transcript_missing": "У цієї сесії немає журналу розмови",
   "errors.conversation.transcript_unavailable":
     "Не вдалося прочитати журнал сесії; його могли видалити",
   "conversation.user.hub": "Ви (хаб)",

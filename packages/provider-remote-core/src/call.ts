@@ -25,6 +25,7 @@ const CODES: Readonly<Record<string, ProviderErrorCode>> = {
   session_not_found: "session_not_found",
   subagent_not_found: "subagent_not_found",
   transcript_unavailable: "transcript_unavailable",
+  transcript_missing: "transcript_missing",
   session_not_live: "not_live",
   session_live: "live",
   session_not_working: "not_working",

@@ -728,6 +728,7 @@ export class ClaudeSessions {
       removedAt: row.removedAt == null ? null : Date.parse(row.removedAt),
       firstSeenAt: Date.parse(row.firstSeenAt),
       startedAt: row.startedAt === null ? null : Date.parse(row.startedAt),
+      ...(row.createdAt == null ? {} : { createdAt: Date.parse(row.createdAt) }),
       lastActivityAt,
       lastHookAt: row.lastHookAt == null ? null : Date.parse(row.lastHookAt),
       alert: row.alert,
@@ -1506,7 +1507,10 @@ export class ClaudeSessions {
     const custom = titleOf(signal.customTitle);
     const model = signal.model === undefined ? entry.modelRead : signal.model;
     const effort = signal.effort === undefined ? entry.effortRead : signal.effort;
+    // FB-113: the first value stays; a resume appends to the same transcript.
+    const createdAt = entry.record.createdAt == null ? signal.createdAt : undefined;
     if (
+      createdAt === undefined &&
       entry.titles.custom === custom &&
       entry.modelRead === model &&
       entry.effortRead === effort
@@ -1516,6 +1520,7 @@ export class ClaudeSessions {
     const touched: TouchedSessions<ClaudeEntry> = new Map();
     const now = signal.at.wall;
     this.own.touch(entry, touched, now);
+    if (createdAt !== undefined) entry.record.createdAt = createdAt;
     entry.titles.custom = custom;
     entry.modelRead = model;
     entry.effortRead = effort;

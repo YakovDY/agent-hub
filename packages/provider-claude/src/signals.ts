@@ -169,6 +169,8 @@ export interface TitleSignal {
   kind: "title";
   sessionId: string;
   customTitle: string | null;
+  /** FB-113: the conversation's first start, from the same read; absent: not read. */
+  createdAt?: number;
   /**
    * FB-72: the model of the transcript's latest assistant message (memory only); undefined = not
    * read this time, null = the transcript has none yet.

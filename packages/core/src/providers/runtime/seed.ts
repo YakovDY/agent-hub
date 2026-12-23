@@ -21,6 +21,7 @@ export function storedOwnSession(record: SessionRecord, ownId: string): StoredOw
     holder: record.holder,
     endReason: record.endReason,
     startedAt: record.startedAt === null ? null : toTime(record.startedAt),
+    ...(record.createdAt == null ? {} : { createdAt: toTime(record.createdAt) }),
     lastActivityAt: toTime(record.lastActivityAt),
     lastTurnEndAt: record.lastTurnEndAt === null ? null : toTime(record.lastTurnEndAt),
     alert: record.alert,

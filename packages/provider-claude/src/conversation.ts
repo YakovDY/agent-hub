@@ -10,7 +10,9 @@
  * without a read of the transcript. Every read is scoped to the one session id (C5).
  *
  * Absence is ambiguous: the SDK answers `[]` both for an empty and for a missing transcript.
- * `[]` for a live session is an empty page; for a not-live one it is `transcript_unavailable`.
+ * `[]` for a live session is an empty page. For a not-live one the file says which it is (FB-113):
+ * certainly none is `transcript_missing`, a file without a conversation is an empty page, and
+ * anything else is `transcript_unavailable`.
  *
  * Paging: the newest `limit` items before the `before` cursor's item (`olderCursor` =
  * base64url JSON `{b: itemId}` of the page's first item; `headItemId` on the newest page
@@ -63,6 +65,16 @@ export interface LocatedSession {
 
 const notFound = () => new ProviderError("session_not_found");
 const unavailable = () => new ProviderError("transcript_unavailable");
+/** The time of the oldest readable item, when the read says something before it is gone. */
+function startOf(
+  mapped: readonly MappedMessage[],
+  page: Pick<ConversationPage, "olderCursor">,
+): { historyStartsAt?: string } {
+  if (page.olderCursor !== null || mapped[0]?.missing !== true) return {};
+  const at = flatItems(mapped).find((item) => item.at !== null)?.at;
+  return at == null ? {} : { historyStartsAt: at };
+}
+
 const noSubagent = () => new ProviderError("subagent_not_found");
 const badCursor = () => new ProviderError("bad_request", "bad cursor");
 
@@ -323,7 +335,7 @@ export class ClaudeConversation {
       return this.after(located, request.after, request.limit, hub);
     }
     const mapped = await this.readAll(located, "recent", hub);
-    if (mapped.length === 0 && !located.live) throw unavailable();
+    if (mapped.length === 0) await this.requireTranscript(located);
     const items = flatItems(mapped);
     this.remember(located.sessionId, mapped);
     const earlier = mapped[0]?.earlier === true;
@@ -332,12 +344,14 @@ export class ClaudeConversation {
       // the compaction (FB-93). The recent part never comes through here again.
       const itemId = decodeItemCursor(request.before);
       if (items.findIndex((item) => item.itemId === itemId) <= 0) {
-        const full = flatItems(await this.readAll(located, "all", hub));
+        const whole = await this.readAll(located, "all", hub);
+        const found = pageItems(flatItems(whole), request);
         return {
           sessionId,
           agentId: null,
           live: located.live,
-          ...pageItems(full, request),
+          ...found,
+          ...startOf(whole, found),
           headItemId: null,
         };
       }
@@ -353,6 +367,7 @@ export class ClaudeConversation {
       agentId: null,
       live: located.live,
       ...paged,
+      ...startOf(mapped, paged),
       headItemId: request.before === null ? (items.at(-1)?.itemId ?? null) : null,
     };
   }
@@ -381,7 +396,7 @@ export class ClaudeConversation {
       if (mapped[0]?.uuid !== known.lastUuid) offset = 0;
     }
     if (offset === 0) mapped = await this.readAll(located, "recent", hub);
-    if (mapped.length === 0 && !located.live && offset === 0) throw unavailable();
+    if (mapped.length === 0 && offset === 0) await this.requireTranscript(located);
     let fresh: ConversationItem[] | null = null;
     let head: string | null = null;
     if (offset > 0 && known !== undefined) {
@@ -466,7 +481,7 @@ export class ClaudeConversation {
   ): Promise<ConversationOutline> {
     const located = await this.locate(sessionId, context.at);
     const mapped = await this.readAll(located, "all", context.hub);
-    if (mapped.length === 0 && !located.live) throw unavailable();
+    if (mapped.length === 0) await this.requireTranscript(located);
     return outlineItems(flatItems(mapped), sessionId, query);
   }
 
@@ -496,6 +511,19 @@ export class ClaudeConversation {
       live: located.live,
       ...pageItems(flatItems(mapped), request),
     };
+  }
+
+  /** After a read without a message: returns when an empty page is the truth, else throws. */
+  private async requireTranscript(located: LocatedSession): Promise<void> {
+    if (located.live) return;
+    let state: string | undefined;
+    try {
+      state = await this.options.reader.transcript?.(located.sessionId, located.dir);
+    } catch (error) {
+      this.logFailure(located.sessionId, null, error);
+    }
+    if (state === "missing") throw new ProviderError("transcript_missing");
+    if (state !== "empty") throw unavailable();
   }
 
   private async timed(

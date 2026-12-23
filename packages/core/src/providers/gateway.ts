@@ -122,6 +122,8 @@ export function mapProviderError(provider: string, error: unknown): ApiError {
         ErrorCodes.transcriptUnavailable,
         "The session's transcript could not be read.",
       );
+    case "transcript_missing":
+      return new ApiError(404, ErrorCodes.transcriptMissing, "The session has no transcript.");
     case "subagent_not_found":
       return new ApiError(404, ErrorCodes.subagentNotFound, "Unknown subagent of this session.");
     case "unsupported":

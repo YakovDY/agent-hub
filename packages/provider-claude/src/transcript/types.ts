@@ -34,7 +34,15 @@ export interface MappedMessage {
    * part before a context compaction that this read did not include (`scope: "all"` does).
    */
   earlier?: true;
+  /**
+   * FB-113, on the first message of a whole or recent read: something was written before it that
+   * cannot be read.
+   */
+  missing?: true;
 }
+
+/** FB-113: why the SDK answered `[]` for a session: see `ConversationReader.transcript`. */
+export type TranscriptState = "missing" | "empty" | "unreadable";
 
 /** Reads one session's conversation (or one subagent's trace), mapped. Never stores content. */
 export interface ConversationReader {
@@ -50,6 +58,12 @@ export interface ConversationReader {
     dir: string,
     options?: { offset?: number; scope?: "recent" | "all"; hub?: HubRecords },
   ): Promise<MappedMessage[]>;
+  /**
+   * FB-113, after a read that answered `[]`: `missing` only when it is certain that no transcript
+   * file of the session exists; `empty` for a readable file without a conversation; `unreadable`
+   * for everything else. A reader that cannot tell leaves it out.
+   */
+  transcript?(sessionId: string, dir: string): Promise<TranscriptState>;
   /** The session's subagent ids. */
   listSubagents(sessionId: string, dir: string): Promise<string[]>;
   /** One subagent's trace, mapped with its `agentId`. */

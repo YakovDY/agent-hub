@@ -273,3 +273,21 @@ describe("possiblyAtWork (FB-108)", () => {
     ]);
   });
 });
+
+describe("createdAt (FB-113)", () => {
+  it("is absent until a provider says it; the first value stays through a resume", () => {
+    roster.applyBatch("demo", [first("a", { startedAt: T0 })], at());
+    expect(roster.wireSession("demo:a")?.createdAt).toBeUndefined();
+    const upsert = (data: object) => ({
+      kind: "upsert" as const,
+      sessionId: "demo:a",
+      data,
+    });
+    roster.applyBatch("demo", [upsert({ createdAt: T0 - 1000 })], at(T0 + 1));
+    roster.applyBatch("demo", [upsert({ startedAt: T0 + 2, createdAt: T0 + 2 })], at(T0 + 2));
+    expect(roster.wireSession("demo:a")).toMatchObject({
+      createdAt: new Date(T0 - 1000).toISOString(),
+      startedAt: new Date(T0 + 2).toISOString(),
+    });
+  });
+});

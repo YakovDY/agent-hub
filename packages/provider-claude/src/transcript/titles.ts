@@ -19,6 +19,8 @@ import { titleText } from "./history.ts";
 
 export interface SessionTitles {
   customTitle: string | null;
+  /** FB-113: the timestamp of the transcript's first row (SDK `createdAt`), epoch ms. */
+  createdAt?: number;
 }
 
 /** The SDK call this module needs. */
@@ -40,7 +42,7 @@ function lazyGetSessionInfo(): GetSessionInfoFn {
 
 /**
  * The titles of one session, or null when the SDK has no such session (`undefined`). Only
- * only `customTitle` is read (SDK `summary` is the last prompt when no title exists: never a
+ * `customTitle` and `createdAt` are read (SDK `summary` is the last prompt when no title exists: never a
  * title); throws on a bad `dir` or an SDK failure.
  */
 export async function readSessionTitles(
@@ -54,7 +56,13 @@ export async function readSessionTitles(
   const info = await getSessionInfo(sessionId, { dir });
   if (info === null || info === undefined || typeof info !== "object") return null;
   const source = info as Record<string, unknown>;
-  return { customTitle: titleText(source.customTitle) };
+  const { createdAt } = source;
+  return {
+    customTitle: titleText(source.customTitle),
+    ...(typeof createdAt === "number" && createdAt > 0 && createdAt <= 8.64e15
+      ? { createdAt }
+      : {}),
+  };
 }
 
 export const TITLE_DEBOUNCE_MS = 3_000;
@@ -197,6 +205,7 @@ export class TitleRefresher {
         kind: "title",
         sessionId,
         customTitle: titles?.customTitle ?? null,
+        ...(titles?.createdAt !== undefined ? { createdAt: titles.createdAt } : {}),
         ...(model !== undefined ? { model } : {}),
         ...(effort !== undefined ? { effort } : {}),
         at: stampOf(this.clock),

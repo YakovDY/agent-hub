@@ -90,6 +90,7 @@ export function upsertItemOf(
     upsert.startedAt = data.startedAt === null ? null : Date.parse(data.startedAt);
   }
   const ms = (value: string) => Date.parse(value);
+  if (data.createdAt != null) upsert.createdAt = ms(data.createdAt);
   const msOrNull = (value: string | null) => (value === null ? null : Date.parse(value));
   if (data.at !== undefined) upsert.at = ms(data.at);
   if (data.stateSince !== undefined) upsert.stateSince = ms(data.stateSince);

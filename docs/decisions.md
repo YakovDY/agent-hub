@@ -2221,3 +2221,14 @@ Windows' `tar.exe` (libarchive) failed on the one non-ASCII name in the win32 zi
 - **The watch** looks every 60 s while a version is `ready` and installs after 10 free minutes; a gap over 3 minutes between looks starts them again. The 3 minutes above are that gap, so no look misses an action.
 - **One automatic try per version and process;** a version whose last run failed or was returned from, or a run left in `update.json`, waits for the click. Held in the last moment, an automatic install goes back to watching and never becomes `waiting`.
 - **Additive fields** `autoInstall`, `autoBlocked` (the card must not promise an install that will not come) and `lastInstalled`.
+
+## 2026-12-23: FB-113, the history says who wrote, where it starts, and when a transcript is gone
+
+All additions to API v1 and the provider protocol are optional; a hub or plugin that omits them keeps working, and a linked hub passes them on.
+
+- **`user_text.author`** (`person`, `system`, `agent`, null; `provider-claude/src/transcript/author.ts`). It reads what `getSessionMessages` returns (`origin.kind`, `isCompactSummary`, `is_meta`) and then the text's opening. A record with no marker and no known opening is a person's: Claude Code marks no typed prompt in every version. A record marked otherwise that fits no rule is null. The guard's messages are known by `GUARD_MESSAGE_PREFIX`; a test holds `scripts/guard/lib/messages.mjs` to it.
+- **A compaction whose `logicalParentUuid` was never written** no longer hides what came before: the rows before any boundary are read whether or not that row exists. `historyStartsAt` is sent only when something is known to be missing (nothing before a boundary, a segment that could not be read, the segment bound); absent means complete or unknown.
+- **`truncated`** means only that an item of the page was cut.
+- **`Session.createdAt`** is the SDK's `createdAt` (the transcript's first timestamp) from the title read the plugin already makes; the first value is kept (migration `0032`). A session that has not been read, or has no transcript, has none.
+- **`transcript_missing` (404)** only for a session that is not live and certainly has no file; a readable file without a conversation is an empty page; everything else stays 503 `transcript_unavailable`. `sessions.continue` keeps its own `transcript_unavailable` (404). A socket subscription is refused with it after the first read, not before: locating a session reads no transcript.
+
