@@ -934,3 +934,15 @@ To build:
 3. The banner names the right system: "на цьому Mac" only on a Mac; in WSL a hint about Windows.
 
 Seen on the Mac 2026-12-23 and fixed with it: under load a `tailscale` call that ran out of time showed as "Tailscale зупинено" and was taken back a minute later. A call with no answer now changes nothing until the third in a row, and then says only that the state cannot be read.
+
+## FB-113 — What a reader of the API cannot tell about a conversation (2026-12-23)
+
+From the user: a script of theirs reads the hub's API for a time log, and its figures were too high; the agent that reads them proposed five changes. Checked by the orchestrator in the code and on real sessions (structure and times only):
+
+1. **The start of a conversation is lost after a compaction (a bug, also in the hub's own chat).** `stitchOrphans` (`packages/provider-claude/src/transcript/stitch.ts`) goes past a `compact_boundary` only when the row its `logicalParentUuid` names is in the file. In one session of today two of three boundaries name a row that Claude Code never wrote, so 1.5 hours are not shown, `olderCursor` is null and nothing says so. The rows are all in the file. To build: when that row is missing, take the rows before the boundary all the same (`markBoundaries`' `earlier` too), with a test on such a file.
+2. **Who wrote a `user_text`.** Task notifications, the compaction summary and the guard's wake-ups come as `user_text` with `origin` `elsewhere` or `hub`; on that day 180 of about 370 such items. The hub knows the rule (`injectedTag`, `COMPACTION_SUMMARY_PREFIX`) but keeps it to the outline and the web client. To build: an additive `author: person | system | agent` on the item; the guard marks its own messages.
+3. **`truncated` is misread.** It means "an item on this page was cut to the size limits", not "the history is incomplete". To build: say it in the reference; with 1 fixed, an explicit `historyStartsAt` only where a part really cannot be read.
+4. **`startedAt` moves when a session is resumed:** it is the start of the present process. To build: an additive `createdAt` on `Session`, as the history item has.
+5. **`transcript_unavailable` for a session with no transcript file.** Seen for a terminal session that lived 14 seconds. Why the file is missing is not known. To build: a reason of its own ("no transcript was written") instead of a general failure.
+
+**Status: waiting for the user's word.** The user's script works around 2 and reports 1; it cannot get the lost part back.
