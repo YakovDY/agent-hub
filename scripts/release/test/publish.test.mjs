@@ -118,8 +118,11 @@ describe.skipIf(process.platform === "win32")("release:publish", () => {
     const empty = tmp();
     dirs.push(empty);
     // `tar` lists the archives before `gh` is asked for; only `gh` is missing here.
-    const tar = execFileSync("/bin/sh", ["-c", "command -v tar"], { encoding: "utf8" }).trim();
-    symlinkSync(tar, join(empty, "tar"));
+    // GNU tar runs `gzip` from the PATH.
+    for (const tool of ["tar", "gzip"]) {
+      const path = execFileSync("/bin/sh", ["-c", `command -v ${tool}`], { encoding: "utf8" });
+      symlinkSync(path.trim(), join(empty, tool));
+    }
     vi.stubEnv("PATH", empty);
     const say = quiet();
     expect(await publish({ out, yes: true, keys })).toBe(1);

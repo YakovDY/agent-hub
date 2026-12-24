@@ -409,13 +409,17 @@ describe("history and conversation parity (FB-94 A4)", { timeout: 180_000 }, () 
 function normalize(text: string, folders: ReadonlyArray<[string, string]>): string {
   let out = text;
   for (const [path, name] of folders) out = out.replaceAll(path, name);
-  return out
-    .replace(/\bprj_[0-9A-HJKMNP-TV-Z]{26}\b/g, "<project-id>")
-    .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z/g, (m) =>
-      m.startsWith("2026-11") || m.startsWith("2026-12-01") || m.startsWith("2026-01")
-        ? m
-        : "<time>",
-    )
-    .replace(/"(nextCursor|olderCursor|cursor)":"[^"]+"/g, '"$1":"<$1>"')
-    .replace(/"(lastPollAt|lastHookAt)":(null|"<time>")/g, '"$1":"<at>"');
+  return (
+    out
+      .replace(/\bprj_[0-9A-HJKMNP-TV-Z]{26}\b/g, "<project-id>")
+      .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z/g, (m) =>
+        m.startsWith("2026-11") || m.startsWith("2026-12-01") || m.startsWith("2026-01")
+          ? m
+          : "<time>",
+      )
+      .replace(/"(nextCursor|olderCursor|cursor)":"[^"]+"/g, '"$1":"<$1>"')
+      .replace(/"(lastPollAt|lastHookAt)":(null|"<time>")/g, '"$1":"<at>"')
+      // Swttch is asked on macOS only, where the fixture was recorded; elsewhere it is off.
+      .replace(process.platform === "darwin" ? /$^/ : /"swttch":"disabled"/g, '"swttch":"absent"')
+  );
 }
