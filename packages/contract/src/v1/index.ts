@@ -154,6 +154,7 @@ import {
   MachinePairing,
   MachinePairingId,
   MachinePairingState,
+  ReachableComputer,
 } from "./machines.ts";
 import { Meta } from "./meta.ts";
 import { FreshnessRow, TrendMetrics, WeeklyMetrics } from "./metrics.ts";
@@ -465,6 +466,7 @@ export {
   MachinePairing,
   MachinePairingId,
   MachinePairingState,
+  ReachableComputer,
 } from "./machines.ts";
 export {
   CORE_BYTES_FEATURE,
@@ -898,6 +900,7 @@ export const v1Schemas = {
   MachinePairingId,
   MachinePairingState,
   MachinePairing,
+  ReachableComputer,
   MachineList,
   DiscoveredHub,
   MachineDiscovery,

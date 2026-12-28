@@ -2,6 +2,7 @@ import { z } from "zod";
 import { CommandId, Time } from "./common.ts";
 import { Device, DeviceRights, PairingCode } from "./devices.ts";
 import { ErrorBody } from "./errors.ts";
+import { CoreId } from "./gateway.ts";
 import { Machine, MachineId, MachineLabel, MachinePairing, MachinePairingId } from "./machines.ts";
 import { PairRequestAnswerResult, PairRequestId } from "./pair-requests.ts";
 import { EffortLevel } from "./project-models.ts";
@@ -181,10 +182,16 @@ export type RemoteDisableAccepted = z.infer<typeof RemoteDisableAccepted>;
 export const MachinesPair = CommandBase.extend({
   origin: z.string().min(1).max(512).optional(),
   link: z.string().min(1).max(512).optional(),
+  /** FB-116: with `coreId`, pair with that computer through this linked one. */
+  via: MachineId.optional(),
+  coreId: CoreId.optional(),
   label: MachineLabel.optional(),
-}).refine((body) => (body.origin === undefined) !== (body.link === undefined), {
-  message: "exactly one of origin or link",
-});
+}).refine(
+  (body) =>
+    (body.via === undefined) === (body.coreId === undefined) &&
+    [body.origin, body.link, body.via].filter((way) => way !== undefined).length === 1,
+  { message: "exactly one of origin, link, or via with coreId" },
+);
 export type MachinesPair = z.infer<typeof MachinesPair>;
 export const MachinesPairAccepted = CommandAccepted(
   z.object({ machine: Machine.nullable(), pairing: MachinePairing.nullable() }),

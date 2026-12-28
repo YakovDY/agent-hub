@@ -38,6 +38,7 @@ import { REASON_OUTDATED, remoteSessionId } from "./forward.ts";
 import { SYSTEM_TIMERS, type Timers } from "./http.ts";
 import type { RemoteLink } from "./link.ts";
 import { shiftTimes, tolerantParse } from "./parse.ts";
+import { refusedByGateway } from "./road.ts";
 import { notSent, refusal } from "./send.ts";
 
 export const TICKET_MS = 60_000;
@@ -434,7 +435,7 @@ export function createBytes(link: RemoteLink, options: BytesOptions = {}): Bytes
     method: "GET" | "POST",
     headers: Record<string, string | number>,
   ) => {
-    let auth: { origin: string; token: string };
+    let auth: Awaited<ReturnType<RemoteLink["streamAuth"]>>;
     try {
       auth = await transfer.within(SILENCE_MS, (done, failed) => {
         link.streamAuth().then(done, failed);
@@ -443,7 +444,8 @@ export function createBytes(link: RemoteLink, options: BytesOptions = {}): Bytes
       transfer.fail(ErrorCodes.machineUnreachable);
       return null;
     }
-    const url = new URL(pathThere(args), auth.origin);
+    // Joined as text: a road through other hubs has a path of its own before the API's.
+    const url = new URL(`${auth.origin}${pathThere(args)}`);
     const secure = url.protocol === "https:";
     if (!secure && !(url.protocol === "http:" && LOOPBACK.has(url.hostname))) {
       transfer.fail(ErrorCodes.channelFailed);
@@ -454,6 +456,7 @@ export function createBytes(link: RemoteLink, options: BytesOptions = {}): Bytes
       agent: false,
       headers: {
         ...headers,
+        ...auth.headers,
         authorization: `Bearer ${auth.token}`,
         "accept-encoding": "identity",
       },
@@ -498,7 +501,21 @@ export function createBytes(link: RemoteLink, options: BytesOptions = {}): Bytes
     } catch {
       code = undefined;
     }
+    // A gateway on the road: the way broke, not the file.
+    if (typeof code === "string" && code.startsWith("gateway_")) {
+      return ErrorCodes.transferInterrupted;
+    }
     return typeof code === "string" && CODES_THERE.has(code) ? code : ErrorCodes.channelFailed;
+  };
+
+  /** Whether a 401 or 403 is a gateway's own; the body is read either way. */
+  const gateRefused = async (transfer: Transfer, response: IncomingMessage): Promise<boolean> => {
+    const text = await readSmall(transfer, response, MAX_ERROR_BYTES).catch(() => "");
+    try {
+      return refusedByGateway({ status: response.statusCode ?? 0, body: JSON.parse(text) });
+    } catch {
+      return false;
+    }
   };
 
   const readSmall = (transfer: Transfer, response: IncomingMessage, max: number) =>
@@ -523,8 +540,11 @@ export function createBytes(link: RemoteLink, options: BytesOptions = {}): Bytes
       const there = await answerThere(transfer, made.response, SILENCE_MS);
       if (there === null) return transfer.fail(ErrorCodes.transferInterrupted);
       there.on("error", () => {});
-      if (there.statusCode === 401) {
-        link.forgetToken(made.token);
+      if (there.statusCode === 401 || there.statusCode === 403) {
+        // FB-116: a gateway's refusal is about its token, not about ours.
+        if (await gateRefused(transfer, there)) await link.renewGate();
+        else if (there.statusCode === 401) link.forgetToken(made.token);
+        else return transfer.fail(ErrorCodes.channelFailed);
         made.upstream.destroy();
         if (attempt === 0) continue;
         return transfer.fail(ErrorCodes.transferInterrupted);
@@ -594,8 +614,10 @@ export function createBytes(link: RemoteLink, options: BytesOptions = {}): Bytes
     if (there === null) return transfer.fail(ErrorCodes.transferInterrupted);
     transfer.answered = true;
     there.on("error", () => {});
-    if (there.statusCode === 401) {
-      link.forgetToken(made.token);
+    if (there.statusCode === 401 || there.statusCode === 403) {
+      if (await gateRefused(transfer, there)) void link.renewGate();
+      else if (there.statusCode === 401) link.forgetToken(made.token);
+      else return transfer.fail(ErrorCodes.channelFailed);
       return transfer.fail(ErrorCodes.transferInterrupted);
     }
     // It waited too long for the body: the link, not the file.

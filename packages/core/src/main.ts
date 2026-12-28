@@ -725,6 +725,7 @@ async function boot(): Promise<Running> {
       }
     },
     onUsage: (provider, usage) => bus.publish(EventTypes.providerUsage, { provider, usage }),
+    onRoadRefused: (provider, via) => machinesRef?.roadRefused(provider, via),
     seed: (provider) =>
       roster.recordsOf(provider).flatMap((record) => {
         const own = runtime.ownSessionId(provider, record.sessionId);
@@ -791,7 +792,7 @@ async function boot(): Promise<Running> {
           instance: record.id,
           label: record.label,
           options: {
-            origin: record.origin,
+            origin: record.origin ?? null,
             deviceId: record.deviceId,
             privateKeyJwk: record.privateKeyJwk,
             coreId: record.coreId,
@@ -805,6 +806,7 @@ async function boot(): Promise<Running> {
         await runtime.reconnectInstance(id);
       },
       rename: (id, label) => runtime.setInstanceLabel(id, label),
+      roads: (id, origin, roads) => runtime.setInstanceRoads(id, origin, roads),
       takenIds: () => runtime.takenIds(),
       status: (id) => runtime.info().find((item) => item.id === id)?.machine ?? null,
     },

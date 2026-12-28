@@ -12,6 +12,9 @@
  *   closes, or changes its epoch all the time, is asked less and less often.
  * - 4401 and 401 sign in again without showing a loss. 4403 and `device_unknown` mean
  *   `unpaired`: it then dials only on `wake()`.
+ * - FB-116: each attempt tries the roads in turn, the computer's own address first. Only the
+ *   computer's own refusal means `unpaired`; a gateway's is about the road. A change of road
+ *   shows no loss and keeps the sessions; what is under way finishes on the old one.
  */
 import {
   authChallengeMessage,
@@ -27,6 +30,7 @@ import {
   type Project,
   Session,
 } from "@agent-hub/contract";
+import type { ViaRoad } from "@agent-hub/contract/provider/v2";
 import {
   errorCodeOf,
   type HttpRequest,
@@ -40,6 +44,17 @@ import {
 import { Limiter } from "./limiter.ts";
 import { Mirror, type MirrorChange, type RemoteState } from "./mirror.ts";
 import { shiftTimes, tolerantParse } from "./parse.ts";
+import {
+  DIRECT_TIMEOUT_MS,
+  GATEWAY_REASON,
+  gateHeaders,
+  PROBE_MS,
+  RENEW_WAIT_MS,
+  type Road,
+  refusedByGateway,
+  roadKey,
+  roadsOf,
+} from "./road.ts";
 
 export const PING_MS = 15_000;
 export const PONG_MS = 10_000;
@@ -60,8 +75,10 @@ const MAX_RESYNCS = 6;
 const RESYNC_WINDOW_MS = 60_000;
 
 export interface LinkRecord {
-  /** The other hub's origin: `https:`, or `http:` for a loopback name. */
-  origin: string;
+  /** The other hub's origin: `https:`, or `http:` for a loopback name; null: it has none. */
+  origin?: string | null;
+  /** FB-116: the roads through other hubs, as the core has them. */
+  roads?: ViaRoad[];
   deviceId: string;
   privateKeyJwk: JsonWebKey;
   coreId: string;
@@ -75,7 +92,13 @@ export interface SocketLike {
 
 export interface LinkDeps {
   fetch?: typeof fetch;
-  WebSocket?: new (url: string) => SocketLike;
+  /** `options` only on a road through other hubs. */
+  WebSocket?: new (
+    url: string,
+    options?: { headers: Record<string, string> },
+  ) => SocketLike;
+  /** FB-116: a gateway refused; the core is to sign in there again and send the roads. */
+  renewRoad?: (via: string[]) => void;
   now?: () => number;
   timers?: Timers;
 }
@@ -108,6 +131,13 @@ export interface LinkRequest {
 }
 
 type Lane = "interactive" | "background" | null;
+
+/** The computer's own word that our pairing is over: not an error code that only reads so. */
+class PairingRefused extends LinkError {
+  constructor() {
+    super("unpaired");
+  }
+}
 
 function versionNumbers(version: string): number[] {
   return (version.split(/[-+]/)[0] ?? "").split(".").map((part) => Number(part) || 0);
@@ -162,9 +192,7 @@ function base64url(bytes: ArrayBuffer): string {
 export class RemoteLink {
   private readonly options: LinkOptions;
   private readonly fetchFn: typeof fetch;
-  private readonly Socket: new (
-    url: string,
-  ) => SocketLike;
+  private readonly Socket: NonNullable<LinkDeps["WebSocket"]>;
   private readonly now: () => number;
   private readonly timers: Timers;
   private readonly limiter = new Limiter(MAX_REQUESTS);
@@ -190,6 +218,7 @@ export class RemoteLink {
   private metaEpoch: string | null = null;
   private lastSeen: number | null = null;
   private lastReauthAt: number | null = null;
+  private lastGateAt: number | null = null;
   /** Events that arrive while a new snapshot is read; null: none is being read. */
   private buffer: EventEnvelope[] | null = null;
   /** The size of `buffer`, as text. */
@@ -204,11 +233,24 @@ export class RemoteLink {
   private pingTimer: unknown = null;
   private pongTimer: unknown = null;
   private graceTimer: unknown = null;
+  private probeTimer: unknown = null;
+  private origin: string | null;
+  private vias: ViaRoad[];
+  /** The road that requests take now. */
+  private road: Road | null;
+  /** An attempt is going through the roads; it decides what a refusal means. */
+  private trying = false;
+  private readonly renewals = new Map<string, Promise<void>>();
+  /** Told when the roads arrive. */
+  private readonly roadWaits = new Set<() => void>();
 
   constructor(options: LinkOptions) {
     this.options = options;
     this.fetchFn = options.fetch ?? fetch;
-    this.Socket = options.WebSocket ?? (WebSocket as unknown as new (url: string) => SocketLike);
+    this.Socket = options.WebSocket ?? (WebSocket as unknown as NonNullable<LinkDeps["WebSocket"]>);
+    this.origin = options.record.origin ?? null;
+    this.vias = options.record.roads ?? [];
+    this.road = roadsOf(this.origin, this.vias)[0] ?? null;
     this.now = options.now ?? Date.now;
     this.timers = options.timers ?? SYSTEM_TIMERS;
     this.offsetMs = options.clockOffsetMs ?? 0;
@@ -300,6 +342,33 @@ export class RemoteLink {
     this.drop();
     this.clearTimer("retryTimer");
     this.clearTimer("graceTimer");
+    for (const done of [...this.roadWaits]) done();
+  }
+
+  /**
+   * FB-116: the roads as the core has them now. A link on a road that is gone takes another one;
+   * one that is down dials at once.
+   */
+  setRoads(origin: string | null, vias: ViaRoad[]): void {
+    const before = JSON.stringify(roadsOf(this.origin, this.vias));
+    const newAddress = origin !== this.origin;
+    this.origin = origin;
+    this.vias = vias;
+    for (const done of [...this.roadWaits]) done();
+    const roads = roadsOf(origin, vias);
+    const same = roads.find((road) => this.road && roadKey(road) === roadKey(this.road));
+    // New tokens for the road in use.
+    if (same) this.road = same;
+    if (this.stopped || this.trying || this.current.link === "unpaired") return;
+    if (this.ready) {
+      if (!same) void this.connect();
+      // An address it did not have is asked at once.
+      else if (newAddress) void this.probe();
+      else this.armProbe();
+    } else if (JSON.stringify(roads) !== before) {
+      this.attempt = 0;
+      void this.connect();
+    }
   }
 
   /** The computer woke, or the user asks: ping a ready socket, else dial now. */
@@ -307,6 +376,7 @@ export class RemoteLink {
     if (this.stopped) return;
     if (this.ready) {
       this.ping();
+      void this.probe();
       return;
     }
     this.attempt = 0;
@@ -340,7 +410,11 @@ export class RemoteLink {
    * What a request made outside the link needs: the origin and a token. A body that is streamed
    * cannot be sent a second time after a 401, so a token near its end is renewed beforehand.
    */
-  async streamAuth(): Promise<{ origin: string; token: string }> {
+  async streamAuth(): Promise<{
+    origin: string;
+    headers: Record<string, string>;
+    token: string;
+  }> {
     if (this.stopped) throw new LinkError("stopped");
     const { link } = this.current;
     if (link === "unpaired" || link === "outdated" || link === "main_outdated") {
@@ -348,7 +422,14 @@ export class RemoteLink {
     }
     if (this.token !== null && this.now() - this.tokenAt >= TOKEN_RENEW_MS) this.token = null;
     const token = this.token ?? (await this.signIn(this.lifetime.signal));
-    return { origin: this.options.record.origin, token };
+    const road = this.road;
+    if (road === null) throw new LinkError("unreachable");
+    return { origin: road.base, headers: gateHeaders(road), token };
+  }
+
+  /** A gateway refused a transfer made outside the link. */
+  async renewGate(): Promise<void> {
+    if (this.road) await this.renew(this.road);
   }
 
   /** The other hub did not accept this token: the next request signs in again. */
@@ -358,8 +439,46 @@ export class RemoteLink {
 
   // --- requests ---------------------------------------------------------------------------
 
-  private url(path: string): string {
-    return `${this.options.record.origin}${path}`;
+  /** Asks the core for new roads and waits for them; one question at a time for each road. */
+  private renew(road: Road): Promise<void> {
+    if (road.via.length === 0 || !this.options.renewRoad) return Promise.resolve();
+    const key = roadKey(road);
+    let renewal = this.renewals.get(key);
+    if (!renewal) {
+      renewal = new Promise<void>((resolve) => {
+        const done = () => {
+          this.timers.clearTimeout(timer);
+          this.roadWaits.delete(done);
+          this.renewals.delete(key);
+          resolve();
+        };
+        const timer = this.timers.setTimeout(done, RENEW_WAIT_MS);
+        this.roadWaits.add(done);
+      });
+      this.renewals.set(key, renewal);
+      this.options.renewRoad(road.via);
+    }
+    return renewal;
+  }
+
+  /**
+   * One request over the road in use. A gateway's refusal is met with one renewal of its token
+   * (nothing was carried then, so it is safe to send again); else there is no answer.
+   */
+  private async carried(path: string, request: HttpRequest): Promise<HttpResponse> {
+    for (let renewed = false; ; renewed = true) {
+      const road = this.road;
+      if (road === null) throw new LinkError("unreachable");
+      const response = await httpRequest(this.fetchFn, this.timers, `${road.base}${path}`, {
+        ...request,
+        headers: gateHeaders(road),
+      });
+      if (road.via.length === 0 || !refusedByGateway(response)) return response;
+      const early = response.status === 401 || response.status === 403;
+      if (renewed || !early) throw new LinkError("unreachable");
+      await this.renew(road);
+      if (request.signal?.aborted) throw new LinkError("stopped");
+    }
   }
 
   /**
@@ -379,7 +498,7 @@ export class RemoteLink {
       const left = until - this.now();
       if (left <= 0) throw new LinkError("timeout");
       onSend?.();
-      const response = await httpRequest(this.fetchFn, this.timers, this.url(path), {
+      const response = await this.carried(path, {
         ...request,
         timeoutMs: Math.min(request.timeoutMs, left),
       });
@@ -438,8 +557,8 @@ export class RemoteLink {
   private refused(response: HttpResponse): LinkError {
     const code = errorCodeOf(response);
     if (code === "device_unknown" || code === "signature_invalid") {
-      this.becomeUnpaired();
-      return new LinkError("unpaired");
+      this.refusedPairing();
+      return new PairingRefused();
     }
     return new LinkError(response.status >= 500 ? "unreachable" : code);
   }
@@ -479,6 +598,7 @@ export class RemoteLink {
 
   // --- the connection ---------------------------------------------------------------------
 
+  /** One attempt: the roads in turn, the computer's own address first. */
   private async connect(): Promise<void> {
     if (this.stopped) return;
     this.drop();
@@ -488,35 +608,92 @@ export class RemoteLink {
     const abort = new AbortController();
     this.abort = abort;
     const { signal } = abort;
-    try {
-      const answer = await this.http(
-        "/api/meta",
-        { method: "GET", timeoutMs: REQUEST_TIMEOUT_MS, signal },
-        null,
-      );
-      if (gen !== this.gen) return;
-      if (answer.status !== 200) throw new LinkError("unreachable");
-      const meta = readMeta(answer.body);
-      const facts = { version: meta.coreVersion, os: meta.os, features: meta.features };
-      if (meta.apiVersion > 1 || newerVersion(meta.minClientVersion, this.options.clientVersion)) {
-        this.unusable("main_outdated", facts);
+    const roads = roadsOf(this.origin, this.vias);
+    this.trying = true;
+    let refused = false;
+    for (const road of roads) {
+      this.road = road;
+      // A sign-in under way was for the road before.
+      this.signing = null;
+      try {
+        const short = road.via.length === 0 && roads.length > 1;
+        await this.dial(gen, signal, short ? DIRECT_TIMEOUT_MS : REQUEST_TIMEOUT_MS);
+        if (gen === this.gen) this.trying = false;
         return;
+      } catch (error) {
+        if (gen !== this.gen) return;
+        // Through a gateway it is surely that computer's own word; at an address another
+        // computer may have taken, only when there is no other road to ask.
+        if (error instanceof PairingRefused) {
+          refused ||= road.via.length > 0 || roads.length === 1;
+        }
       }
-      if (!meta.features.includes(CORE_LINK_FEATURE)) {
-        this.unusable("outdated", facts);
-        return;
-      }
-      this.current = { ...this.current, ...facts };
-      // A restarted core forgot its tokens.
-      if (this.metaEpoch !== meta.epoch) this.token = null;
-      this.metaEpoch = meta.epoch;
-      if (this.mirror.state?.epoch !== meta.epoch) await this.readSnapshot(gen, signal);
-      else if (this.token === null) await this.signIn(signal);
-      if (gen !== this.gen) return;
-      this.openSocket(gen);
-    } catch {
-      this.failed(gen);
     }
+    this.trying = false;
+    if (refused) this.becomeUnpaired();
+    else this.failed(gen);
+  }
+
+  private async dial(gen: number, signal: AbortSignal, timeoutMs: number): Promise<void> {
+    const answer = await this.http("/api/meta", { method: "GET", timeoutMs, signal }, null);
+    if (gen !== this.gen) return;
+    if (answer.status !== 200) throw new LinkError("unreachable");
+    const meta = readMeta(answer.body);
+    const facts = { version: meta.coreVersion, os: meta.os, features: meta.features };
+    if (meta.apiVersion > 1 || newerVersion(meta.minClientVersion, this.options.clientVersion)) {
+      this.unusable("main_outdated", facts);
+      return;
+    }
+    if (!meta.features.includes(CORE_LINK_FEATURE)) {
+      this.unusable("outdated", facts);
+      return;
+    }
+    this.current = { ...this.current, ...facts };
+    // A restarted core forgot its tokens.
+    if (this.metaEpoch !== meta.epoch) this.token = null;
+    this.metaEpoch = meta.epoch;
+    if (this.mirror.state?.epoch !== meta.epoch) await this.readSnapshot(gen, signal);
+    else if (this.token === null) await this.signIn(signal);
+    if (gen !== this.gen) return;
+    this.openSocket(gen);
+  }
+
+  /** The computer's own refusal outside an attempt: another road may still know better. */
+  private refusedPairing(): void {
+    if (this.trying) return;
+    if (this.road?.via.length === 0 && this.vias.length > 0) this.lost();
+    else this.becomeUnpaired();
+  }
+
+  private armProbe(): void {
+    this.clearTimer("probeTimer");
+    if (!this.origin || !this.road?.via.length) return;
+    this.probeTimer = this.timers.setTimeout(() => {
+      this.probeTimer = null;
+      void this.probe();
+    }, PROBE_MS);
+  }
+
+  /** On a road through others: back to its own address once that answers as the same hub. */
+  private async probe(): Promise<void> {
+    const { origin, gen } = this;
+    if (!this.ready || !origin || !this.road?.via.length) return;
+    this.clearTimer("probeTimer");
+    let epoch: string | null = null;
+    try {
+      const answer = await httpRequest(this.fetchFn, this.timers, `${origin}/api/meta`, {
+        method: "GET",
+        timeoutMs: DIRECT_TIMEOUT_MS,
+        signal: this.lifetime.signal,
+      });
+      if (answer.status === 200) epoch = readMeta(answer.body).epoch;
+    } catch {
+      epoch = null;
+    }
+    if (gen !== this.gen) return;
+    // Nothing is waited for: what was sent finishes on the connection it took.
+    if (epoch !== null && epoch === this.mirror.state?.epoch) void this.connect();
+    else this.armProbe();
   }
 
   private async readSnapshot(gen: number, signal: AbortSignal): Promise<void> {
@@ -529,8 +706,8 @@ export class RemoteLink {
     if (coreId === null) throw new LinkError("bad_answer");
     // Another computer (or a reset one) answers at this address: our pairing is not with it.
     if (coreId !== this.options.record.coreId) {
-      this.becomeUnpaired();
-      throw new LinkError("unpaired");
+      this.refusedPairing();
+      throw new PairingRefused();
     }
     const generatedAt = (answer.body as { generatedAt?: unknown }).generatedAt;
     const ahead = Date.parse(String(generatedAt)) - (sentAt + receivedAt) / 2;
@@ -542,7 +719,13 @@ export class RemoteLink {
   }
 
   private openSocket(gen: number): void {
-    const socket = new this.Socket(this.url("/api/v1/events").replace(/^http/, "ws"));
+    const road = this.road;
+    if (road === null) throw new LinkError("unreachable");
+    const url = `${road.base}/api/v1/events`.replace(/^http/, "ws");
+    const socket =
+      road.gate === null
+        ? new this.Socket(url)
+        : new this.Socket(url, { headers: gateHeaders(road) });
     this.socket = socket;
     const mine = () => gen === this.gen && this.socket === socket;
     // No `ready` in time: the other side does not answer.
@@ -568,7 +751,8 @@ export class RemoteLink {
       }
     });
     socket.addEventListener("close", (event: never) => {
-      if (mine()) this.onClose((event as { code: number }).code);
+      const { code, reason } = event as { code: number; reason?: string };
+      if (mine()) this.onClose(code, reason ?? "");
     });
     socket.addEventListener("error", () => {});
   }
@@ -668,7 +852,12 @@ export class RemoteLink {
     }
   }
 
-  private onClose(code: number): void {
+  private onClose(code: number, reason: string): void {
+    const road = this.road;
+    if (road?.via.length && reason.startsWith(GATEWAY_REASON)) {
+      this.gatewayClosed(road, code);
+      return;
+    }
     if (code === CloseCodes.revoked) {
       this.becomeUnpaired();
       return;
@@ -684,6 +873,25 @@ export class RemoteLink {
       }
     }
     this.lost();
+  }
+
+  /** The gateway ended it: about the road, so never `unpaired`. */
+  private gatewayClosed(road: Road, code: number): void {
+    const at = this.now();
+    const again = this.lastGateAt !== null && at - this.lastGateAt < REAUTH_MS;
+    this.lastGateAt = at;
+    if (code !== CloseCodes.unauthenticated || again) {
+      // The core learns at once that this road may be closed.
+      void this.renew(road);
+      this.lost();
+      return;
+    }
+    // Its token ran out: a new one, and no loss is shown.
+    this.drop();
+    const gen = ++this.gen;
+    void this.renew(road).then(() => {
+      if (gen === this.gen && !this.stopped) void this.connect();
+    });
   }
 
   // --- states -----------------------------------------------------------------------------
@@ -703,6 +911,8 @@ export class RemoteLink {
       next.link === this.current.link &&
       next.version === this.current.version &&
       next.os === this.current.os &&
+      next.roadCores?.join() === this.current.roadCores?.join() &&
+      (next.roadCores === undefined) === (this.current.roadCores === undefined) &&
       next.features?.join() === this.current.features?.join();
     this.current = next;
     if (same) return;
@@ -716,7 +926,8 @@ export class RemoteLink {
   private online(): void {
     this.onlineAt ??= this.now();
     this.clearTimer("graceTimer");
-    this.set("online");
+    this.set("online", { roadCores: this.road?.via ?? [] });
+    this.armProbe();
   }
 
   private armGrace(): void {
@@ -782,6 +993,8 @@ export class RemoteLink {
   /** Lets go of the socket and of the requests of the current attempt. */
   private drop(): void {
     this.ready = false;
+    this.trying = false;
+    this.clearTimer("probeTimer");
     this.buffer = null;
     this.resyncAgain = false;
     this.resyncDue = false;
@@ -822,7 +1035,9 @@ export class RemoteLink {
     }, PONG_MS);
   }
 
-  private clearTimer(name: "retryTimer" | "pingTimer" | "pongTimer" | "graceTimer"): void {
+  private clearTimer(
+    name: "retryTimer" | "pingTimer" | "pongTimer" | "graceTimer" | "probeTimer",
+  ): void {
     if (this[name] !== null) this.timers.clearTimeout(this[name]);
     this[name] = null;
   }

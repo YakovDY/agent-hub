@@ -5,6 +5,7 @@
 import { z } from "zod";
 import { Time } from "./common.ts";
 import { CoreOs } from "./folders.ts";
+import { CoreId } from "./gateway.ts";
 import { MachineLinkStatus } from "./providers.ts";
 
 /** The provider id of the machine's link. */
@@ -14,12 +15,19 @@ export type MachineId = z.infer<typeof MachineId>;
 export const MachineLabel = z.string().trim().min(1).max(64);
 export type MachineLabel = z.infer<typeof MachineLabel>;
 
-export const Machine = MachineLinkStatus.extend({
+export const Machine = MachineLinkStatus.omit({ roadCores: true }).extend({
   id: MachineId,
   label: z.string().min(1).max(64),
-  /** The other hub's address. */
+  /** The other hub's address; empty for a computer reached only through another one (FB-116). */
   origin: z.string(),
   addedAt: Time,
+  /**
+   * FB-116: the road in use, as the machines it goes through, the first one first; empty:
+   * direct. Absent: not known.
+   */
+  via: z.array(MachineId).max(3).optional(),
+  /** FB-116: that computer lets this one use it as a way to others. */
+  gateway: z.boolean().optional(),
 });
 export type Machine = z.infer<typeof Machine>;
 
@@ -44,13 +52,30 @@ export const MachinePairing = z.object({
   /** `failed`: an error code (`machine_known`, `machine_is_self`, ...); else null. */
   reason: z.string().nullable(),
   expiresAt: Time,
+  /** FB-116: a pairing through that machine (`origin` is then empty) with the computer `coreId`. */
+  via: MachineId.optional(),
+  coreId: CoreId.optional(),
 });
 export type MachinePairing = z.infer<typeof MachinePairing>;
+
+/** FB-116: a computer not added here yet that a linked one can carry this hub to. */
+export const ReachableComputer = z.object({
+  coreId: CoreId,
+  /** The name the user of the machine `via` gave it. */
+  label: z.string().min(1).max(64),
+  /** The machine it is known through. */
+  via: MachineId,
+  /** That machine's link to it. */
+  link: MachineLinkStatus.shape.link,
+});
+export type ReachableComputer = z.infer<typeof ReachableComputer>;
 
 /** `GET /api/v1/machines` and the data of `machines.changed`. */
 export const MachineList = z.object({
   items: z.array(Machine),
   pairings: z.array(MachinePairing),
+  /** FB-116: absent from an older hub. */
+  reachable: z.array(ReachableComputer).optional(),
 });
 export type MachineList = z.infer<typeof MachineList>;
 

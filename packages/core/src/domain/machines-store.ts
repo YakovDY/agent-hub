@@ -11,17 +11,26 @@ import { z } from "zod";
 import type { Logger } from "../log.ts";
 import { machineOrigin } from "./machines-client.ts";
 
-export const MachineRecord = z.object({
-  version: z.literal(1),
+const Common = z.object({
   id: MachineId,
   label: MachineLabel,
-  /** As `machineOrigin` gives it: an edited file must not send our proof of the key elsewhere. */
-  origin: z.string().refine((origin) => machineOrigin(origin) === origin),
   deviceId: DeviceId,
   privateKeyJwk: z.looseObject({ kty: z.literal("EC"), d: z.string() }),
   coreId: z.string().min(1),
   addedAt: Time,
 });
+
+/** As `machineOrigin` gives it: an edited file must not send our proof of the key elsewhere. */
+const Origin = z.string().refine((origin) => machineOrigin(origin) === origin);
+
+/**
+ * `version` 1 has its own address, as before FB-116. Version 2 has none (reached through another
+ * computer only): an older core cannot read it, skips it and keeps the file.
+ */
+export const MachineRecord = z.discriminatedUnion("version", [
+  Common.extend({ version: z.literal(1), origin: Origin }),
+  Common.extend({ version: z.literal(2), origin: z.undefined().optional() }),
+]);
 export type MachineRecord = z.infer<typeof MachineRecord>;
 
 export class MachineStore {

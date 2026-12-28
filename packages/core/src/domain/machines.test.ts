@@ -129,6 +129,7 @@ class FakeRuntime implements MachineRuntime {
   }
   async reconnect() {}
   rename() {}
+  roads() {}
   takenIds() {
     return this.taken;
   }

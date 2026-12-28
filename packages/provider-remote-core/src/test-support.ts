@@ -97,9 +97,9 @@ export class FakeSocket implements SocketLike {
   }
 
   /** The other side closes. */
-  drop(code: number): void {
+  drop(code: number, reason = ""): void {
     this.closed = true;
-    this.fire("close", { code });
+    this.fire("close", { code, reason });
   }
 }
 
@@ -125,6 +125,8 @@ export class FakeHub {
   readonly calls: string[] = [];
   readonly sockets: FakeSocket[] = [];
   readonly socketUrls: string[] = [];
+  /** What each socket was opened with besides its address. */
+  readonly socketOptions: unknown[] = [];
   /** Sent right after `ready`. */
   onReady: (socket: FakeSocket) => void = () => {};
   /** Held answers of other routes, for the request limit. */
@@ -241,10 +243,11 @@ export class FakeHub {
     return json({ path });
   };
 
-  WebSocket(): new (url: string) => FakeSocket {
+  WebSocket(): new (url: string, options?: unknown) => FakeSocket {
     const hub = this;
     return class extends FakeSocket {
-      constructor(url: string) {
+      constructor(url: string, options?: unknown) {
+        hub.socketOptions.push(options);
         super(hub, url);
       }
     };

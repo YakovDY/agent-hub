@@ -1545,6 +1545,8 @@ Connects another computer's hub, by its address (the user confirms there) or by 
 | `commandId` | [CommandId](#commandid) | yes |  |
 | `origin` | string |  | The other hub's address. Give this or `link`. |
 | `link` | string |  | A pairing link made on the other hub. |
+| `via` | [MachineId](#machineid) |  |  |
+| `coreId` | [CoreId](#coreid) |  |  |
 | `label` | [MachineLabel](#machinelabel) |  |  |
 
 Result:
@@ -1729,6 +1731,7 @@ The other computers or their pairings changed; the whole list. Sent to the user'
 |---|---|---|---|
 | `items` | list of [Machine](#machine) | yes |  |
 | `pairings` | list of [MachinePairing](#machinepairing) | yes | Pairings started here that wait for the other computer's user. |
+| `reachable` | list of [ReachableComputer](#reachablecomputer) |  |  |
 
 ### The road `ANY /api/v1/via/:coreId/*`
 
@@ -2739,6 +2742,8 @@ string.
 | `label` | string | yes |  |
 | `origin` | string | yes |  |
 | `addedAt` | [Time](#time) | yes |  |
+| `via` | list of [MachineId](#machineid) |  |  |
+| `gateway` | boolean |  |  |
 
 ### MachineDiscovery
 
@@ -2768,6 +2773,7 @@ string.
 |---|---|---|---|
 | `items` | list of [Machine](#machine) | yes |  |
 | `pairings` | list of [MachinePairing](#machinepairing) | yes | Pairings started here that wait for the other computer's user. |
+| `reachable` | list of [ReachableComputer](#reachablecomputer) |  |  |
 
 ### MachinePairing
 
@@ -2780,6 +2786,8 @@ string.
 | `state` | [MachinePairingState](#machinepairingstate) | yes |  |
 | `reason` | string or null | yes |  |
 | `expiresAt` | [Time](#time) | yes |  |
+| `via` | [MachineId](#machineid) |  |  |
+| `coreId` | [CoreId](#coreid) |  |  |
 
 ### MachinePairingId
 
@@ -3013,6 +3021,7 @@ string.
 | `version` | string or `null` | yes |  |
 | `os` | [CoreOs](#coreos) or `null` | yes |  |
 | `features` | list of string |  |  |
+| `roadCores` | list of string |  |  |
 | `label` | string | yes |  |
 
 ### ProviderNotice
@@ -3050,6 +3059,15 @@ string.
 | `keys` | object | yes |  |
 | `keys.p256dh` | string | yes |  |
 | `keys.auth` | string | yes |  |
+
+### ReachableComputer
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `coreId` | [CoreId](#coreid) | yes |  |
+| `label` | string | yes |  |
+| `via` | [MachineId](#machineid) | yes |  |
+| `link` | [MachineLink](#machinelink) | yes |  |
 
 ### RemoteAccess
 

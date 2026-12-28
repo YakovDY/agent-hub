@@ -21,7 +21,7 @@ import { MachineError } from "./machines-client.ts";
 import { isColor } from "./projects.ts";
 
 export interface MachineProjectsDeps {
-  machines: Pick<Machines, "list">;
+  machines: Pick<Machines, "list"> & Partial<Pick<Machines, "expectRight">>;
   /** The provider gateway, for the machine's own plugin. */
   call: <O extends OpName>(provider: string, op: O, args: OpArgs<O>) => Promise<OpValue<O>>;
   /** The reported project with the user's choices; null when it did not arrive. */
@@ -111,5 +111,6 @@ export class MachineProjects {
       throw new MachineError(ErrorCodes.machineOutdated, 409, "Update the other hub.");
     }
     await this.deps.call(id, "rights.request", { rights });
+    if (rights.includes("gateway")) this.deps.machines.expectRight?.();
   }
 }

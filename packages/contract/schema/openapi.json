@@ -18684,6 +18684,14 @@
               "maxLength": 64
             }
           },
+          "roadCores": {
+            "maxItems": 3,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
           "label": {
             "type": "string",
             "minLength": 1,
@@ -18770,6 +18778,16 @@
           },
           "addedAt": {
             "$ref": "#/components/schemas/Time"
+          },
+          "via": {
+            "maxItems": 3,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MachineId"
+            }
+          },
+          "gateway": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -18824,6 +18842,12 @@
           },
           "expiresAt": {
             "$ref": "#/components/schemas/Time"
+          },
+          "via": {
+            "$ref": "#/components/schemas/MachineId"
+          },
+          "coreId": {
+            "$ref": "#/components/schemas/CoreId"
           }
         },
         "required": [
@@ -18834,6 +18858,31 @@
           "state",
           "reason",
           "expiresAt"
+        ]
+      },
+      "ReachableComputer": {
+        "type": "object",
+        "properties": {
+          "coreId": {
+            "$ref": "#/components/schemas/CoreId"
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "via": {
+            "$ref": "#/components/schemas/MachineId"
+          },
+          "link": {
+            "$ref": "#/components/schemas/MachineLink"
+          }
+        },
+        "required": [
+          "coreId",
+          "label",
+          "via",
+          "link"
         ]
       },
       "DiscoveredHub": {
@@ -18896,6 +18945,12 @@
             "minLength": 1,
             "maxLength": 512,
             "description": "A pairing link made on the other hub."
+          },
+          "via": {
+            "$ref": "#/components/schemas/MachineId"
+          },
+          "coreId": {
+            "$ref": "#/components/schemas/CoreId"
           },
           "label": {
             "$ref": "#/components/schemas/MachineLabel"
@@ -21290,6 +21345,12 @@
               "$ref": "#/components/schemas/MachinePairing"
             },
             "description": "Pairings started here that wait for the other computer's user."
+          },
+          "reachable": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReachableComputer"
+            }
           }
         },
         "required": [
@@ -22173,6 +22234,14 @@
           },
           "features": {
             "maxItems": 32,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "roadCores": {
+            "maxItems": 3,
             "type": "array",
             "items": {
               "type": "string",

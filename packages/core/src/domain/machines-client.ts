@@ -9,7 +9,10 @@ import {
   CommandNames,
   CoreOs,
   DeviceId,
+  type DeviceRight,
   ErrorCodes,
+  GATEWAY_TOKEN_HEADER,
+  LinkedComputers,
   PairRequestCreated,
   PairRequestRevealed,
   type PublicKeyJwk,
@@ -55,6 +58,16 @@ const refused = (code: string) =>
   new MachineError(ErrorCodes.machinePairingRefused, 409, "The other hub refused to pair.", {
     code,
   });
+
+/** The gateway's code when this answer is its own refusal; null: the computer's. */
+function roadRefusal(status: number, body: unknown): string | null {
+  const error = (body as { error?: { code?: unknown; details?: { at?: unknown } } } | null)?.error;
+  if (typeof error?.code !== "string") return null;
+  const gateway =
+    error.code.startsWith("gateway_") ||
+    ((status === 401 || status === 403) && error.details?.at === "gateway");
+  return gateway ? error.code.slice(0, 64) : null;
+}
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
@@ -142,6 +155,16 @@ export class HubClient {
       } catch {
         body = null;
       }
+      // FB-116: a gateway's own refusal is about the road, never about the computer behind.
+      const road = roadRefusal(response.status, body);
+      if (road !== null) {
+        throw new MachineError(
+          ErrorCodes.machineUnreachable,
+          502,
+          "The way through the other computer is closed.",
+          { road },
+        );
+      }
       return {
         status: response.status,
         body: typeof body === "object" ? (body as Record<string, unknown> | null) : null,
@@ -150,6 +173,16 @@ export class HubClient {
       if (error instanceof MachineError) throw error;
       throw unreachable();
     }
+  }
+
+  /** FB-116: the same calls through a road: its gate tokens go with each. */
+  through(gate: string): HubClient {
+    return new HubClient((input, init) =>
+      this.fetchFn(input, {
+        ...init,
+        headers: { ...(init?.headers as Record<string, string>), [GATEWAY_TOKEN_HEADER]: gate },
+      }),
+    );
   }
 
   private static codeOf(answer: Answer): string {
@@ -212,6 +245,7 @@ export class HubClient {
     name: string,
     publicKey: PublicKeyJwk,
     clientNonce: string,
+    rights: DeviceRight[],
   ): Promise<{ requestId: string; nonceCommit: string }> {
     const created = await this.call(origin, "/api/v1/pair/requests", {
       body: {
@@ -219,8 +253,8 @@ export class HubClient {
         publicKey,
         role: "core",
         commit: await pairRequestCommit(clientNonce),
-        // FB-104: the other hub's dialog names it; an older hub ignores it and grants none.
-        rights: ["projects"],
+        // FB-104: the other hub's dialog names them; an older hub ignores them and grants none.
+        rights,
       },
     });
     if (created.status === 404) {
@@ -300,6 +334,32 @@ export class HubClient {
     const token = answer.body?.token;
     if (answer.status !== 200 || typeof token !== "string") throw refused(HubClient.codeOf(answer));
     return token;
+  }
+
+  async signInWith(origin: string, deviceId: string, jwk: JsonWebKey): Promise<string> {
+    const key = await crypto.subtle.importKey(
+      "jwk",
+      jwk,
+      { name: "ECDSA", namedCurve: "P-256" },
+      false,
+      ["sign"],
+    );
+    return this.signIn(origin, deviceId, key);
+  }
+
+  /**
+   * FB-116: `GET /api/v1/links`. `refused`: it does not let us; `expired`: our token is over;
+   * null: no usable answer.
+   */
+  async links(
+    origin: string,
+    token: string,
+  ): Promise<LinkedComputers["items"] | "refused" | "expired" | null> {
+    const answer = await this.call(origin, "/api/v1/links", { token });
+    if (answer.status === 401) return "expired";
+    if (answer.status === 403 || answer.status === 404) return "refused";
+    if (answer.status !== 200) return null;
+    return LinkedComputers.safeParse(answer.body).data?.items ?? null;
   }
 
   /** `Snapshot.core.coreId`; null when the other hub does not give one. */

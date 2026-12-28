@@ -37,6 +37,8 @@ export interface HttpRequest {
   method: string;
   body?: unknown;
   token?: string;
+  /** FB-116: the road's own headers. */
+  headers?: Record<string, string>;
   timeoutMs: number;
   signal?: AbortSignal;
 }
@@ -78,6 +80,7 @@ export async function httpRequest(
     const response = await fetchFn(url, {
       method: request.method,
       headers: {
+        ...request.headers,
         ...(request.body === undefined ? {} : { "content-type": "application/json" }),
         ...(request.token ? { authorization: `Bearer ${request.token}` } : {}),
       },

@@ -55,6 +55,18 @@ import {
 export const ProviderId = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/);
 const OwnSessionId = z.string().regex(/^[A-Za-z0-9._-]{1,90}$/);
 
+/**
+ * FB-116: a road through other hubs: where to send requests, and one gateway token per step for
+ * the header `x-agent-hub-gate`. The tokens live for hours; never stored or logged.
+ */
+export const ViaRoad = z.object({
+  /** The core ids of the gateways, the first one first. */
+  via: z.array(z.string().max(64)).min(1).max(3),
+  base: z.string().max(2048),
+  gate: z.string().max(4096),
+});
+export type ViaRoad = z.infer<typeof ViaRoad>;
+
 /** Protocol versions this contract speaks (AD-103). */
 export const PROVIDER_API = Object.freeze({ min: 1, max: 2 });
 
@@ -801,6 +813,11 @@ export const NoteSchemas = {
   "sessions.resend": z.object({
     sessionIds: z.array(OwnSessionId).min(1).max(PROVIDER_V2_LIMITS.batchItems),
   }),
+  /**
+   * FB-116: the roads to the other computer as the core has them now; sent to a `machine` package
+   * only, when they change and after `road.refused`. `origin` is its own address, null without one.
+   */
+  "roads.set": z.object({ origin: z.string().nullable(), roads: z.array(ViaRoad).max(16) }),
 } as const;
 export type NoteName = keyof typeof NoteSchemas;
 export type NoteArgs<N extends NoteName> = z.infer<(typeof NoteSchemas)[N]>;
@@ -1083,6 +1100,11 @@ export const EventSchemas = {
   notice: ProviderNotice.extend({ active: z.boolean() }),
   /** FB-83: accepted from a `machine` package only. */
   "link.changed": MachineLinkStatus,
+  /**
+   * FB-116: accepted from a `machine` package only. A gateway of the road through `via` (core
+   * ids) refused: the core signs in there anew and sends `roads.set`.
+   */
+  "road.refused": z.object({ via: z.array(z.string().max(64)).min(1).max(3) }),
   /**
    * FB-83 R5: accepted from a `machine` package only. Replaces the texts of its `hello`: those
    * of the other computer's plugins (option and trust labels) are known only once linked.

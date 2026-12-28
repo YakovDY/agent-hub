@@ -4,10 +4,15 @@
  * runtime which links to run. A step that fails leaves nothing behind: no file, no worker, and a
  * device already accepted over there is revoked.
  *
+ * FB-116: a computer may also be added and reached through a linked one (`machine-roads.ts`);
+ * the link plugins get the roads from here.
+ *
  * Logs carry machine and pairing ids and codes only: never a key, a token, a nonce, a code, a
  * host name or an origin.
  */
 import {
+  CORE_GATEWAY_FEATURE,
+  type DeviceRight,
   ErrorCodes,
   type Machine,
   type MachineDiscovery,
@@ -15,11 +20,14 @@ import {
   type MachineList,
   type MachinePairing,
   type PublicKeyJwk,
+  type ReachableComputer,
   toTime,
 } from "@agent-hub/contract";
+import type { ViaRoad } from "@agent-hub/contract/provider/v2";
 import { ulid } from "ulid";
 import type { Logger } from "../log.ts";
 import type { TailscaleExec } from "../remote-check.ts";
+import { MachineRoads } from "./machine-roads.ts";
 import {
   HubClient,
   type HubMeta,
@@ -39,6 +47,11 @@ const MAX_PENDING = 3;
 const REQUEST_MS = 5 * 60_000;
 /** When to try again to revoke a device that a failed pairing left on the other hub. */
 const CLEANUP_MS: readonly number[] = [5000, 30_000, 120_000, 600_000];
+/** FB-116: how often the gateways are asked what they are linked to. */
+const LEARN_MS = 60_000;
+/** While a right was just asked for, or a page looks: its answer should show soon. */
+const EAGER_MS = 5000;
+const EAGER_FOR_MS = 5 * 60_000;
 
 /** What the machines need of the provider runtime (the domain does not import it). */
 export interface MachineRuntime {
@@ -50,6 +63,8 @@ export interface MachineRuntime {
   takenIds(): readonly string[];
   /** The link as the provider shows it; null before the runtime knows it. */
   status(id: string): MachineLinkStatus | null;
+  /** FB-116: hands the link the computer's own address and the roads through others. */
+  roads(id: string, origin: string | null, roads: ViaRoad[]): void;
 }
 
 export interface MachinesOptions {
@@ -72,6 +87,7 @@ export interface MachinesOptions {
   now?: () => number;
   pollMs?: number;
   cleanupMs?: readonly number[];
+  learnMs?: number;
   /** Is version `a` newer than `b`. */
   newer?: (a: string, b: string) => boolean;
 }
@@ -81,7 +97,19 @@ interface Keys {
   privateKeyJwk: MachineRecord["privateKeyJwk"];
 }
 
+/** Whom a pairing is with: an address, or a computer reached through a linked one. */
+type Target = { origin: string } | { coreId: string; through: string };
+
+const targetKey = (target: Target) => ("origin" in target ? target.origin : target.coreId);
+
+/** How the other computer is asked right now. */
+interface Reach {
+  base: string;
+  client: HubClient;
+}
+
 interface Pending {
+  target: Target;
   view: MachinePairing;
   keys: Keys;
   requestId: string;
@@ -150,7 +178,7 @@ export class Machines {
   private readonly records = new Map<string, MachineRecord>();
   private loaded = false;
   private readonly pending = new Map<string, Pending>();
-  /** Pairings on their way to `pending`, by origin. */
+  /** Pairings on their way to `pending`, by their target. */
   private readonly opening = new Map<string, Promise<MachinePairing>>();
   private readonly removing = new Map<string, Promise<{ revoked: boolean }>>();
   private readonly cleanups = new Set<NodeJS.Timeout>();
@@ -158,6 +186,16 @@ export class Machines {
   private readonly unlinked = new Set<(coreId: string) => void>();
   private published = "";
   private stopped = false;
+  private readonly roads: MachineRoads;
+  /** The machines whose link is up, to notice one that comes up. */
+  private readonly online = new Set<string>();
+  /** What each link was last given, as text. */
+  private readonly pushed = new Map<string, string>();
+  /** Learning and handing out run one after another. */
+  private work: Promise<void> = Promise.resolve();
+  private learnTimer: NodeJS.Timeout | null = null;
+  private learnedAt = 0;
+  private eagerUntil = 0;
 
   constructor(options: MachinesOptions) {
     this.options = options;
@@ -165,6 +203,12 @@ export class Machines {
     this.client = new HubClient(options.fetch);
     this.now = options.now ?? Date.now;
     this.newer = options.newer ?? newerVersion;
+    this.roads = new MachineRoads({
+      computers: () => [...this.records.values()],
+      client: this.client,
+      ownCoreId: options.ownCoreId,
+      now: this.now,
+    });
   }
 
   /** Starts a link for every record; a record that is this hub or a double is not started. */
@@ -180,6 +224,7 @@ export class Machines {
       this.records.set(record.id, record);
     }
     this.changed();
+    this.schedulePoll();
   }
 
   /** False when the runtime does not take the link. */
@@ -198,17 +243,21 @@ export class Machines {
     }
     for (const timer of this.cleanups) clearTimeout(timer);
     this.cleanups.clear();
+    if (this.learnTimer) clearTimeout(this.learnTimer);
   }
 
   // --- reads ------------------------------------------------------------------------------
 
   private machine(record: MachineRecord): Machine {
     const status = this.options.runtime.status(record.id);
+    const via = status?.roadCores?.map((coreId) => this.byCore(coreId)?.id);
     return {
       id: record.id,
       label: record.label,
-      origin: record.origin,
+      origin: record.origin ?? "",
       addedAt: record.addedAt,
+      gateway: this.roads.lets(record.coreId),
+      ...(via?.every((id) => id !== undefined) ? { via: via as string[] } : {}),
       link: status?.link ?? "connecting",
       since: status?.since ?? record.addedAt,
       lastSeenAt: status?.lastSeenAt ?? null,
@@ -228,8 +277,27 @@ export class Machines {
     return record === undefined || Date.parse(record.addedAt) > since;
   }
 
+  private byCore(coreId: string): MachineRecord | undefined {
+    return [...this.records.values()].find((record) => record.coreId === coreId);
+  }
+
+  /** FB-116: what the gateways know and this hub does not have yet, one row each. */
+  private reachable(): ReachableComputer[] {
+    const found = new Map<string, ReachableComputer>();
+    for (const { coreId, label, link, through } of this.roads.listed()) {
+      const via = this.byCore(through)?.id;
+      if (via === undefined || coreId === this.options.ownCoreId() || this.byCore(coreId)) continue;
+      // Of several, one that reaches it now.
+      if (!found.has(coreId) || (link === "online" && found.get(coreId)?.link !== "online")) {
+        found.set(coreId, { coreId, label, via, link });
+      }
+    }
+    return [...found.values()];
+  }
+
   list(): MachineList {
     return {
+      reachable: this.reachable(),
       items: [...this.records.values()].map((record) => this.machine(record)),
       pairings: [...this.pending.values()]
         .filter((pairing) => !pairing.cancelled)
@@ -237,15 +305,17 @@ export class Machines {
     };
   }
 
-  /** FB-116: what the road may lead to, with the address only the core uses. */
+  /**
+   * FB-116: what the road may lead to, with the address only the core uses. Only computers with an
+   * address of their own: the gateway goes nowhere but to an address of a record.
+   */
   links(): Array<{ coreId: string; label: string; origin: string; link: Machine["link"] }> {
-    return [...this.records.values()]
-      .filter((record) => !this.removing.has(record.id))
-      .map((record) => {
-        const { coreId, origin } = record;
-        const { label, link } = this.machine(record);
-        return { coreId, label, origin, link };
-      });
+    return [...this.records.values()].flatMap((record) => {
+      const { coreId, origin } = record;
+      if (origin === undefined || this.removing.has(record.id)) return [];
+      const { label, link } = this.machine(record);
+      return [{ coreId, label, origin, link }];
+    });
   }
 
   /** Called as soon as a computer is being removed. */
@@ -256,6 +326,103 @@ export class Machines {
 
   /** Publishes `machines.changed` when the list differs from the last one sent. */
   changed(): void {
+    this.watchLinks();
+    this.publishList();
+  }
+
+  // --- roads (FB-116) ---------------------------------------------------------------------
+
+  /** A link that came up is asked what it knows; one that is not paired any more is forgotten. */
+  private watchLinks(): void {
+    const came: MachineRecord[] = [];
+    for (const record of this.records.values()) {
+      const link = this.options.runtime.status(record.id)?.link;
+      if (link === "online" && !this.online.has(record.id)) came.push(record);
+      if (link === "online") this.online.add(record.id);
+      else this.online.delete(record.id);
+      if (link === "unpaired") this.roads.forget(record.coreId);
+    }
+    if (came.length > 0) void this.refresh(came);
+  }
+
+  private run(job: () => Promise<void>): Promise<void> {
+    this.work = this.work
+      .then(() => (this.stopped ? undefined : job()))
+      .catch(() => {
+        this.options.log.warn("machine_roads_failed", {});
+      });
+    return this.work;
+  }
+
+  /** Asks these computers (default: all that are up) and hands every link its roads. */
+  refresh(records?: readonly MachineRecord[]): Promise<void> {
+    return this.run(async () => {
+      const ask = records ?? [...this.records.values()].filter((one) => this.online.has(one.id));
+      if (records === undefined) this.learnedAt = this.now();
+      await Promise.all(
+        ask.map((record) =>
+          this.roads.learn(record.coreId, this.options.runtime.status(record.id)?.features),
+        ),
+      );
+      await this.handOut();
+      this.publishList();
+    });
+  }
+
+  /** A page looks: asked again unless that was just done. */
+  refreshSoon(): void {
+    if (this.now() - this.learnedAt >= EAGER_MS && this.online.size > 0) void this.refresh();
+  }
+
+  /** `force`: these links wait for their roads, changed or not. */
+  private async handOut(force: readonly string[] = []): Promise<void> {
+    for (const record of [...this.records.values()]) {
+      const roads = await this.roads.roads(record.coreId);
+      // Removed while its gateways were asked.
+      if (this.records.get(record.id) === undefined) continue;
+      const origin = record.origin ?? null;
+      const text = JSON.stringify([origin, roads]);
+      // Nothing to say to a link that never had a road through others.
+      if (roads.length === 0 && !this.pushed.has(record.id) && !force.includes(record.id)) continue;
+      if (text === this.pushed.get(record.id) && !force.includes(record.id)) continue;
+      this.pushed.set(record.id, text);
+      this.options.runtime.roads(record.id, origin, roads);
+    }
+  }
+
+  /** A link's road was refused by a gateway: sign in there anew and hand the roads again. */
+  roadRefused(id: string, via: readonly string[]): void {
+    void this.run(async () => {
+      for (const coreId of via) {
+        this.roads.dropToken(coreId);
+        const gate = this.byCore(coreId);
+        if (gate) {
+          await this.roads.learn(coreId, this.options.runtime.status(gate.id)?.features);
+        }
+      }
+      await this.handOut([id]);
+      this.publishList();
+    });
+  }
+
+  /** The right `gateway` was asked of a computer: its answer is looked for more often. */
+  expectRight(): void {
+    this.eagerUntil = this.now() + EAGER_FOR_MS;
+    this.schedulePoll();
+  }
+
+  private schedulePoll(): void {
+    if (this.stopped) return;
+    if (this.learnTimer) clearTimeout(this.learnTimer);
+    const eager = this.now() < this.eagerUntil;
+    this.learnTimer = setTimeout(
+      () => void this.refresh().then(() => this.schedulePoll()),
+      this.options.learnMs ?? (eager ? EAGER_MS : LEARN_MS),
+    );
+    this.learnTimer.unref();
+  }
+
+  private publishList(): void {
     const list = this.list();
     const text = JSON.stringify(list);
     if (text === this.published) return;
@@ -269,7 +436,7 @@ export class Machines {
       exec: this.options.tailscale(),
       client: this.client,
       epoch: this.options.epoch,
-      knownOrigins: new Set([...this.records.values()].map((record) => record.origin)),
+      knownOrigins: new Set([...this.records.values()].flatMap((record) => record.origin ?? [])),
       clientVersion: this.options.clientVersion,
       newer: this.newer,
     }).finally(() => {
@@ -284,14 +451,30 @@ export class Machines {
     return [...this.records.values()].some((record) => record.origin === origin);
   }
 
-  private async check(origin: string): Promise<HubMeta> {
-    if (origin === this.options.ownOrigin()) {
+  /** How a target is asked now; null: no way to it answers. */
+  private async reach(target: Target): Promise<Reach | null> {
+    if ("origin" in target) return { base: target.origin, client: this.client };
+    const ways = await this.roads.ways(target.coreId);
+    for (const way of ways.filter((one) => one.via.at(-1) === target.through)) {
+      const client = this.roads.client(way);
+      try {
+        await client.meta(way.base);
+        return { base: way.base, client };
+      } catch (error) {
+        if (!(error instanceof MachineError)) throw error;
+      }
+    }
+    return null;
+  }
+
+  private async check(target: Target, reach: Reach): Promise<HubMeta> {
+    if ("origin" in target && target.origin === this.options.ownOrigin()) {
       throw new MachineError(ErrorCodes.machineIsSelf, 409, "This address is this hub.");
     }
-    if (this.known(origin)) {
+    if ("origin" in target && this.known(target.origin)) {
       throw new MachineError(ErrorCodes.machineKnown, 409, "This hub is already connected.");
     }
-    const meta = await this.client.meta(origin);
+    const meta = await reach.client.meta(reach.base);
     if (meta.epoch === this.options.epoch) {
       throw new MachineError(ErrorCodes.machineIsSelf, 409, "This address is this hub.");
     }
@@ -307,6 +490,8 @@ export class Machines {
   async pair(input: {
     origin?: string | undefined;
     link?: string | undefined;
+    via?: string | undefined;
+    coreId?: string | undefined;
     label?: string | undefined;
   }): Promise<{ machine: Machine | null; pairing: MachinePairing | null }> {
     if (input.link !== undefined) {
@@ -314,7 +499,9 @@ export class Machines {
       if (!link) {
         throw new MachineError(ErrorCodes.machineLinkInvalid, 400, "Not a pairing link.");
       }
-      await this.check(link.origin);
+      const target = { origin: link.origin };
+      const reach = { base: link.origin, client: this.client };
+      await this.check(target, reach);
       const keys = await newKeys();
       const deviceId = await this.client.pairWithCode(
         link.origin,
@@ -323,56 +510,102 @@ export class Machines {
         keys.publicKey,
       );
       try {
-        const machine = await this.finish(link.origin, input.label, keys, deviceId);
+        const machine = await this.finish(target, reach, input.label, keys, deviceId);
         this.changed();
         return { machine, pairing: null };
       } catch (error) {
-        await this.abandon(link.origin, deviceId, keys.privateKeyJwk);
+        await this.abandon(target, deviceId, keys.privateKeyJwk);
         throw error;
       }
     }
-    const origin = machineOrigin(input.origin ?? "");
-    if (!origin) {
-      throw new MachineError(ErrorCodes.machineAddressInvalid, 400, "Not a hub address.");
+    let target: Target;
+    let label = input.label;
+    if (input.via !== undefined && input.coreId !== undefined) {
+      const found = await this.throughMachine(input.via, input.coreId);
+      target = { coreId: input.coreId, through: found.through };
+      label ??= found.label;
+    } else {
+      const origin = machineOrigin(input.origin ?? "");
+      if (!origin) {
+        throw new MachineError(ErrorCodes.machineAddressInvalid, 400, "Not a hub address.");
+      }
+      target = { origin };
     }
+    const key = targetKey(target);
     const open = [...this.pending.values()].filter(
       (pairing) => !pairing.cancelled && pairing.view.state === "pending",
     );
-    const same = open.find((pairing) => pairing.view.origin === origin);
+    const same = open.find((pairing) => targetKey(pairing.target) === key);
     if (same) return { machine: null, pairing: same.view };
-    let opening = this.opening.get(origin);
+    let opening = this.opening.get(key);
     if (!opening) {
       if (open.length + this.opening.size >= MAX_PENDING) {
         throw new MachineError(ErrorCodes.pairRequestsFull, 429, "Too many pairings are open.");
       }
-      opening = this.open(origin, input.label).finally(() => this.opening.delete(origin));
-      this.opening.set(origin, opening);
+      opening = this.open(target, label).finally(() => this.opening.delete(key));
+      this.opening.set(key, opening);
     }
     return { machine: null, pairing: await opening };
   }
 
-  private async open(origin: string, label: string | undefined): Promise<MachinePairing> {
-    await this.check(origin);
+  /** FB-116: the computer `coreId` as the machine `via` knows it now. */
+  private async throughMachine(via: string, coreId: string) {
+    const gate = this.record(via);
+    if (coreId === this.options.ownCoreId()) {
+      throw new MachineError(ErrorCodes.machineIsSelf, 409, "That computer is this one.");
+    }
+    if (this.byCore(coreId)) {
+      throw new MachineError(ErrorCodes.machineKnown, 409, "This hub is already connected.");
+    }
+    await this.refresh([gate]);
+    const found = this.roads
+      .listed()
+      .find((item) => item.through === gate.coreId && item.coreId === coreId);
+    if (!found) {
+      throw new MachineError(
+        ErrorCodes.machineUnreachable,
+        502,
+        "That computer cannot be reached through this one.",
+      );
+    }
+    return found;
+  }
+
+  private async open(target: Target, label: string | undefined): Promise<MachinePairing> {
+    const reach = await this.reach(target);
+    if (!reach) {
+      throw new MachineError(ErrorCodes.machineUnreachable, 502, "The other hub does not answer.");
+    }
+    const meta = await this.check(target, reach);
     const keys = await newKeys();
     const clientNonce = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString(
       "base64url",
     );
     const startedAt = this.now();
-    const request = await this.client.requestPairing(
-      origin,
+    // An older hub refuses the whole request for a right's name it does not know.
+    const rights: DeviceRight[] = meta.features.includes(CORE_GATEWAY_FEATURE)
+      ? ["projects", "gateway"]
+      : ["projects"];
+    const request = await reach.client.requestPairing(
+      reach.base,
       this.options.deviceName,
       keys.publicKey,
       clientNonce,
+      rights,
     );
+    const through =
+      "origin" in target ? null : { via: this.byCore(target.through)?.id, coreId: target.coreId };
     const pairing: Pending = {
+      target,
       view: {
         pairingId: `mp_${ulid()}`,
-        origin,
-        label: label ?? hostLabel(origin),
+        origin: "origin" in target ? target.origin : "",
+        label: label ?? ("origin" in target ? hostLabel(target.origin) : "hub"),
         code: "",
         state: "pending",
         reason: null,
         expiresAt: toTime(startedAt + REQUEST_MS),
+        ...(through?.via ? { via: through.via, coreId: through.coreId } : {}),
       },
       keys,
       requestId: request.requestId,
@@ -383,7 +616,12 @@ export class Machines {
       timer: null,
     };
     try {
-      const code = await this.client.revealPairing(origin, request, keys.publicKey, clientNonce);
+      const code = await reach.client.revealPairing(
+        reach.base,
+        request,
+        keys.publicKey,
+        clientNonce,
+      );
       pairing.view = { ...pairing.view, code };
     } catch (error) {
       // The request may be on the other hub's screen all the same: an acceptance is watched for
@@ -393,9 +631,11 @@ export class Machines {
       this.schedule(pairing);
       throw error;
     }
-    // An ended pairing of the same address is replaced.
+    // An ended pairing with the same computer is replaced.
     for (const [id, other] of this.pending) {
-      if (other.view.origin === origin && other.view.state !== "pending") this.pending.delete(id);
+      if (targetKey(other.target) === targetKey(target) && other.view.state !== "pending") {
+        this.pending.delete(id);
+      }
     }
     this.pending.set(pairing.view.pairingId, pairing);
     this.options.log.info("machine_pairing", { pairing: pairing.view.pairingId });
@@ -429,28 +669,34 @@ export class Machines {
 
   private async poll(pairing: Pending): Promise<void> {
     if (this.stopped) return;
-    const { origin } = pairing.view;
+    const { target } = pairing;
+    const reach = await this.reach(target);
     const answer =
-      pairing.deviceId === null
-        ? await this.client.pairingStatus(
-            origin,
+      pairing.deviceId !== null
+        ? { deviceId: pairing.deviceId }
+        : reach &&
+          (await reach.client.pairingStatus(
+            reach.base,
             pairing.requestId,
             pairing.clientNonce,
             Math.max(1000, Math.min(10_000, pairing.deadline - this.now())),
-          )
-        : { deviceId: pairing.deviceId };
+          ));
     if (this.stopped) return;
     const over = this.now() >= pairing.deadline;
     if (over && answer && "deviceId" in answer) {
-      await this.abandon(origin, answer.deviceId, pairing.keys.privateKeyJwk);
+      await this.abandon(target, answer.deviceId, pairing.keys.privateKeyJwk);
       this.end(pairing, "expired", null);
       return;
     }
     if (answer && "deviceId" in answer) {
       pairing.deviceId = answer.deviceId;
       try {
+        if (!reach) {
+          throw new MachineError(ErrorCodes.machineUnreachable, 502, "No way to the other hub.");
+        }
         await this.finish(
-          origin,
+          target,
+          reach,
           pairing.view.label,
           pairing.keys,
           answer.deviceId,
@@ -465,7 +711,7 @@ export class Machines {
           this.schedule(pairing);
           return;
         }
-        await this.abandon(origin, answer.deviceId, pairing.keys.privateKeyJwk);
+        await this.abandon(target, answer.deviceId, pairing.keys.privateKeyJwk);
         this.end(pairing, "failed", code);
       }
       return;
@@ -486,41 +732,54 @@ export class Machines {
    * failure leaves nothing here; the caller then abandons the device over there.
    */
   private async finish(
-    origin: string,
+    target: Target,
+    { base, client }: Reach,
     label: string | undefined,
     keys: Keys,
     deviceId: string,
     cancelled: () => boolean = () => false,
   ): Promise<Machine> {
-    const token = await this.signIn(origin, deviceId, keys.privateKeyJwk);
-    const coreId = await this.client.coreId(origin, token);
+    const token = await client.signInWith(base, deviceId, keys.privateKeyJwk);
+    const coreId = await client.coreId(base, token);
     if (coreId === null) {
       throw new MachineError(ErrorCodes.machineOutdated, 409, "Update the other hub.");
     }
     if (coreId === this.options.ownCoreId()) {
       throw new MachineError(ErrorCodes.machineIsSelf, 409, "This address is this hub.");
     }
-    if (
-      this.known(origin) ||
-      [...this.records.values()].some((record) => record.coreId === coreId)
-    ) {
-      throw new MachineError(ErrorCodes.machineKnown, 409, "This hub is already connected.");
+    if ("coreId" in target && coreId !== target.coreId) {
+      throw new MachineError(ErrorCodes.machineUnreachable, 502, "Another computer answered.");
+    }
+    const origin = "origin" in target ? target.origin : undefined;
+    const known = () => new MachineError(ErrorCodes.machineKnown, 409, "Already connected.");
+    const same = this.byCore(coreId);
+    if ((origin !== undefined && this.known(origin)) || (same && (same.origin || !origin))) {
+      throw known();
     }
     // The user may have cancelled while the hub was answering.
     if (cancelled()) {
       throw new MachineError(ErrorCodes.machinePairingNotFound, 404, "Cancelled.");
     }
-    const name = label ?? hostLabel(origin);
-    const record: MachineRecord = {
-      version: 1,
+    if (same && origin !== undefined) {
+      // A computer reached through another one has an address too. It keeps the device (and
+      // the rights) it has, if that one works there; the new device goes.
+      await this.client.signInWith(origin, same.deviceId, same.privateKeyJwk).catch(() => {
+        throw known();
+      });
+      await client.revoke(base, token, deviceId).catch(() => false);
+      return this.addressed(same, origin);
+    }
+    const name = label ?? (origin === undefined ? "hub" : hostLabel(origin));
+    const common = {
       id: this.freeId(name, origin),
       label: name,
-      origin,
       deviceId,
       privateKeyJwk: keys.privateKeyJwk,
       coreId,
       addedAt: toTime(this.now()),
     };
+    const record: MachineRecord =
+      origin === undefined ? { version: 2, ...common } : { version: 1, ...common, origin };
     this.store.write(record);
     this.records.set(record.id, record);
     if (!this.start(record)) {
@@ -529,17 +788,29 @@ export class Machines {
       throw new MachineError(ErrorCodes.internal, 500, "The link could not be started.");
     }
     this.options.log.info("machine_added", { machine: record.id });
+    // Not waited for: a gateway that does not answer must not hold the command.
+    void this.run(() => this.handOut());
     return this.machine(record);
+  }
+
+  private async addressed(record: MachineRecord, origin: string): Promise<Machine> {
+    const next: MachineRecord = { ...record, version: 1, origin };
+    this.store.write(next);
+    this.records.set(next.id, next);
+    this.options.log.info("machine_address_added", { machine: next.id });
+    void this.run(() => this.handOut([next.id]));
+    return this.machine(next);
   }
 
   /** Revokes our device after a failed pairing: now, and later when the hub cannot be reached. */
   private async abandon(
-    origin: string,
+    target: Target,
     deviceId: string,
     key: MachineRecord["privateKeyJwk"],
     tries = 0,
   ): Promise<void> {
-    if (await this.revoke(origin, deviceId, key)) return;
+    const reach = await this.reach(target);
+    if (reach && (await this.revoke(reach, deviceId, key))) return;
     const delay = (this.options.cleanupMs ?? CLEANUP_MS)[tries];
     if (this.stopped || delay === undefined) {
       this.options.log.warn("machine_device_left", {});
@@ -547,15 +818,15 @@ export class Machines {
     }
     const timer = setTimeout(() => {
       this.cleanups.delete(timer);
-      void this.abandon(origin, deviceId, key, tries + 1);
+      void this.abandon(target, deviceId, key, tries + 1);
     }, delay);
     timer.unref();
     this.cleanups.add(timer);
   }
 
   /** A slug of the label, else of the host name, that no provider and no file holds. */
-  private freeId(label: string, origin: string): string {
-    const base = slug(label) || slug(hostLabel(origin)) || "machine";
+  private freeId(label: string, origin: string | undefined): string {
+    const base = slug(label) || (origin ? slug(hostLabel(origin)) : "") || "machine";
     const taken = new Set([...this.options.runtime.takenIds(), ...this.records.keys()]);
     let id = base;
     for (let n = 2; taken.has(id) || this.store.holds(id); n += 1) id = `${base}-${n}`;
@@ -611,40 +882,39 @@ export class Machines {
   private async removeRecord(record: MachineRecord): Promise<{ revoked: boolean }> {
     const { id } = record;
     for (const listener of this.unlinked) listener(record.coreId);
-    const revoked = await this.revoke(record.origin, record.deviceId, record.privateKeyJwk);
+    const revoked = await this.revokeThere(record);
     await this.options.runtime.remove(id);
     this.options.forgetState(id);
     // Last: until here no new machine can get this id.
     this.store.remove(id);
     this.records.delete(id);
+    this.pushed.delete(id);
+    this.online.delete(id);
+    this.roads.forget(record.coreId);
     this.options.log.info("machine_removed", { machine: id, revoked });
+    // Whoever was reached through it loses that road.
+    void this.run(() => this.handOut());
     this.changed();
     return { revoked };
   }
 
-  private async signIn(
-    origin: string,
-    deviceId: string,
-    jwk: MachineRecord["privateKeyJwk"],
-  ): Promise<string> {
-    const key = await crypto.subtle.importKey(
-      "jwk",
-      jwk,
-      { name: "ECDSA", namedCurve: "P-256" },
-      false,
-      ["sign"],
-    );
-    return this.client.signIn(origin, deviceId, key);
+  /** Our own device there, revoked over whichever road gets through. */
+  private async revokeThere(record: MachineRecord): Promise<boolean> {
+    for (const way of await this.roads.ways(record.coreId)) {
+      const reach = { base: way.base, client: this.roads.client(way) };
+      if (await this.revoke(reach, record.deviceId, record.privateKeyJwk)) return true;
+    }
+    return false;
   }
 
   private async revoke(
-    origin: string,
+    { base, client }: Reach,
     deviceId: string,
     jwk: MachineRecord["privateKeyJwk"],
   ): Promise<boolean> {
     try {
-      const token = await this.signIn(origin, deviceId, jwk);
-      return await this.client.revoke(origin, token, deviceId);
+      const token = await client.signInWith(base, deviceId, jwk);
+      return await client.revoke(base, token, deviceId);
     } catch (error) {
       // Already revoked over there.
       return error instanceof MachineError && error.details?.code === "device_unknown";

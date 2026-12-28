@@ -28,7 +28,7 @@ import type { ApiContext } from "./server.ts";
 
 export type MachinesPort = Pick<
   Machines,
-  "list" | "discover" | "pair" | "cancelPairing" | "rename" | "reconnect" | "remove"
+  "list" | "discover" | "pair" | "cancelPairing" | "rename" | "reconnect" | "remove" | "refreshSoon"
 >;
 
 export type MachineProjectsPort = Pick<MachineProjects, "folders" | "register" | "requestRights">;
@@ -53,7 +53,11 @@ export function registerMachinesRoutes(app: FastifyInstance, ctx: ApiContext): v
   const machines = ctx.machines;
   if (!machines) return;
   const guard = { onRequest: requireToken(ctx) };
-  app.get("/api/v1/machines", guard, async () => machines.list());
+  app.get("/api/v1/machines", guard, async () => {
+    // FB-116: what the gateways know may have changed; the answer does not wait for it.
+    machines.refreshSoon();
+    return machines.list();
+  });
   app.get("/api/v1/machines/discover", guard, async () => machines.discover());
 
   registerAsyncCommand(app, ctx, {
