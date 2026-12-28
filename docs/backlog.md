@@ -1083,7 +1083,7 @@ From the user: on a phone in the desktop view the header's "Увага", "Ком
 
 - The name is drawn by one component in most places (`components/MachineLabel.tsx`); check the chat's header, which has to get the same icon.
 - `GET /api/meta` of every hub already tells its system (`os`: `macos`, `windows`, `linux`, `wsl`). What is missing is the system of a linked computer on its way to the page: an optional `os` beside `label` in `ProviderMachine` and in `Machine`, filled from the other hub's meta when the link opens and kept, so the icon stays while the computer is away. A hub that does not say its system gets a plain computer icon.
-- WSL: recommendation, the penguin; the name tells it from a Linux computer.
+- **Confirmed by the user, 2026-12-28:** the icons are the systems' own logos (Apple's apple, the Windows window, Linux's Tux), not drawings of our own; WSL has the penguin and is told from Linux by its name. One colour, that of the text, as inline SVG in the client (nothing loaded from outside). The repository is public: take the shapes from a set whose licence allows it, name the source, and say in the README's credits that the logos belong to their owners.
 - The name of the computer whose hub is open comes from FB-126, so build that first or together.
 - `ComputersMenu` shows nothing until a computer is linked; that stays.
 - Check at about 980 px (a phone's desktop view), at 1200 px and with a long name, which is cut with an ellipsis in the button only, with the full name in the menu.
@@ -1096,7 +1096,7 @@ From the user: a field in the settings for this computer's name. When its hub is
 
 - **Today:** the hub that adds a computer names it by the first part of the host in its address (`hostLabel` in `core/src/domain/machines.ts`), and the name can be changed there by hand. The other side shows the system's host name (`deviceName` in `core/src/main.ts`). Neither can be set on the computer itself.
 - **Wanted:** the field "Ім'я пристрою" in the settings of each hub, 1 to 64 characters; empty means the system's host name. It is used as the first name of the computer when another hub adds it, in the request the other side confirms, and in the header's menu (FB-125).
-- **Recommendation for later changes:** a changed name reaches the linked hubs too, unless the user renamed the computer there by hand; a name given by hand always wins. Computers linked before this keep the names they have.
+- **Later changes (confirmed by the user, 2026-12-28):** a changed name reaches the linked hubs too, unless the user renamed the computer there by hand; a name given by hand always wins. Computers linked before this keep the names they have.
 - **Privacy:** the name is told only to signed-in devices and linked or pairing hubs, not in the open `GET /api/meta`. A hub too old to tell its name is named from its address, as now.
 - Touches: core (setting, pairing, link), contract (one optional field), web settings on the desktop and the phone.
 
