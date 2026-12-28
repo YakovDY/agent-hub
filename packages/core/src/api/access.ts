@@ -100,7 +100,9 @@ export const COMMAND_ACCESS: Readonly<Record<CommandName, Access>> = {
   [CommandNames.devicesSetRights]: "person",
   [CommandNames.machinesRegisterProject]: "person",
   [CommandNames.machinesRequestRights]: "person",
-  [CommandNames.devicesCreatePairingCode]: "person",
+  [CommandNames.machinesOpen]: "person",
+  // FB-116: a linked hub gets a person's code only; the handler sees to it.
+  [CommandNames.devicesCreatePairingCode]: "core:gateway",
   [CommandNames.devicesAnswerPairRequest]: "person",
   [CommandNames.remoteEnable]: "person",
   [CommandNames.remoteDisable]: "person",

@@ -1,4 +1,4 @@
-import type { Device } from "@agent-hub/contract";
+import type { Device, DeviceRight } from "@agent-hub/contract";
 import { useCallback, useEffect, useState } from "react";
 import { listDevices, revokeDevice } from "../api/devices.ts";
 import { setDeviceRights } from "../api/machines.ts";
@@ -13,6 +13,7 @@ import { UpdatesCard } from "../components/UpdatesCard.tsx";
 import { t } from "../i18n/uk.ts";
 import { ProjectsSettings } from "../pages/ProjectsSettings.tsx";
 import { DevicePairing, DevicesList } from "../pages/SettingsPage.tsx";
+import { knownRights } from "../state/machines.ts";
 import { writeLayout } from "./layout.ts";
 import { useLink } from "./link-health.ts";
 
@@ -73,9 +74,10 @@ export function PhoneSettings() {
     });
   }, [reload]);
 
-  async function takeRights(device: Device) {
+  async function takeRight(device: Device, right: DeviceRight) {
     try {
-      await session.authed((token) => setDeviceRights(token, device.deviceId, []));
+      const rest = knownRights(device.rights).filter((one) => one !== right);
+      await session.authed((token) => setDeviceRights(token, device.deviceId, rest));
       reload();
     } catch {
       setError(t("phone.devicesFailed"));
@@ -117,7 +119,7 @@ export function PhoneSettings() {
       <SettingsCard title={t("settings.devices")}>
         {error && <p className="error">{error}</p>}
         {devices === null && !error && <p className="muted">{t("common.loading")}</p>}
-        {devices && <DevicesList devices={devices} onRevoke={revoke} onTakeRights={takeRights} />}
+        {devices && <DevicesList devices={devices} onRevoke={revoke} onTakeRight={takeRight} />}
         <DevicePairing remoteOrigin={remoteOrigin} />
       </SettingsCard>
       <UpdatesCard />

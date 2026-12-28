@@ -119,6 +119,8 @@ export const MachineLinkStatus = z.object({
    * Absent: not known.
    */
   roadCores: z.array(z.string().max(64)).max(3).optional(),
+  /** FB-116: the other hub's own `Meta.remoteOrigin`; null: it has none; absent: not known. */
+  remoteOrigin: z.string().max(512).nullable().optional(),
 });
 export type MachineLinkStatus = z.infer<typeof MachineLinkStatus>;
 

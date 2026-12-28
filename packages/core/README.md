@@ -35,6 +35,7 @@ npx vitest run --project @agent-hub/core
 - **Rights are denied by default.** A new route or command needs a line in `src/api/access.ts`; a test fails without it.
 - **The road (`src/api/gateway/`) only carries.** It reaches linked computers only, by core id, under `/api/`; `authorization` is never read; nothing carried is stored or logged.
 - **Roads to other computers (`src/domain/machine-roads.ts`, FB-116).** Only a record's address is stored; roads through others are worked out from `GET /links`. The sign-in at a gateway stays in the core: a link plugin gets tokens, never a gateway's key. A record without an address is `version: 2`, which an older core skips and keeps.
+- **A linked hub with `gateway` can make a person's device here (FB-116, `machines.open`).** Its code is for a person only, bound to this hub's remote address when it has one, short-lived, rate limited, never stored; taking `gateway` back drops unused codes. The device it made stays until revoked and carries that hub's name.
 - **No agent is named here.** `src/boundary.test.ts` holds the list of old exceptions. It may only get shorter.
 - **A project may be on another computer.** `src/owner-boundary.test.ts` watches every place that touches a project's folder.
 - **A migration that was released is never changed.** Add a new one with the next number.

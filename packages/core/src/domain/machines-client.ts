@@ -12,6 +12,7 @@ import {
   type DeviceRight,
   ErrorCodes,
   GATEWAY_TOKEN_HEADER,
+  hubPageOrigin,
   LinkedComputers,
   PairRequestCreated,
   PairRequestRevealed,
@@ -69,21 +70,8 @@ function roadRefusal(status: number, body: unknown): string | null {
   return gateway ? error.code.slice(0, 64) : null;
 }
 
-const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
-
 /** The origin as `scheme://host[:port]`: `https:`, or `http:` for a loopback name; else null. */
-export function machineOrigin(value: string): string | null {
-  let url: URL;
-  try {
-    url = new URL(value.trim());
-  } catch {
-    return null;
-  }
-  const scheme =
-    url.protocol === "https:" || (url.protocol === "http:" && LOOPBACK.has(url.hostname));
-  const bare = url.username === "" && url.password === "" && url.search === "" && url.hash === "";
-  return scheme && bare && url.pathname === "/" ? url.origin : null;
-}
+export const machineOrigin: (value: string) => string | null = hubPageOrigin;
 
 /** A "pair another device" link: `<origin>/pair#code=K7QM-2XRT` (`/m/pair` for a phone). */
 export function parsePairingLink(link: string): { origin: string; code: string } | null {

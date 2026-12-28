@@ -15,7 +15,47 @@ export type MachineId = z.infer<typeof MachineId>;
 export const MachineLabel = z.string().trim().min(1).max(64);
 export type MachineLabel = z.infer<typeof MachineLabel>;
 
-export const Machine = MachineLinkStatus.omit({ roadCores: true }).extend({
+/**
+ * The address a hub's page may be opened at (FB-116): `https:`, or `http:` for a loopback name,
+ * with nothing but host and port. Null for anything else; what another computer says of itself
+ * goes through this before it becomes a link.
+ */
+export function hubPageOrigin(value: unknown): string | null {
+  if (typeof value !== "string" || value.length > 512) return null;
+  let url: URL;
+  try {
+    url = new URL(value.trim());
+  } catch {
+    return null;
+  }
+  const scheme =
+    url.protocol === "https:" ||
+    (url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname));
+  const bare = url.username === "" && url.password === "" && url.search === "" && url.hash === "";
+  return scheme && bare && url.pathname === "/" ? url.origin : null;
+}
+
+/**
+ * A path inside the interface that a page may be sent on to (FB-116): it starts with one `/`,
+ * and is no other host, scheme, the API or a pairing page. Null for anything else.
+ */
+export function safeNextPath(value: unknown): string | null {
+  if (typeof value !== "string" || value.length > 2048) return null;
+  if (!value.startsWith("/") || value.startsWith("//") || /[\\\s\p{Cc}]/u.test(value)) return null;
+  const base = "https://hub.invalid";
+  const url = new URL(value, base);
+  if (url.origin !== base || url.pathname.startsWith("//")) return null;
+  if (/^\/(api(\/|$)|(m\/)?pair\/?$)/i.test(url.pathname)) return null;
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+
+/** A session id of another computer without this hub's machine prefix, as that hub knows it. */
+export function remoteSessionId(ownId: string): string {
+  const match = /^p\.([a-z][a-z0-9-]{0,31})\.(.+)$/.exec(ownId);
+  return match ? `${match[1]}:${match[2]}` : ownId;
+}
+
+export const Machine = MachineLinkStatus.omit({ roadCores: true, remoteOrigin: true }).extend({
   id: MachineId,
   label: z.string().min(1).max(64),
   /** The other hub's address; empty for a computer reached only through another one (FB-116). */
@@ -28,6 +68,13 @@ export const Machine = MachineLinkStatus.omit({ roadCores: true }).extend({
   via: z.array(MachineId).max(3).optional(),
   /** FB-116: that computer lets this one use it as a way to others. */
   gateway: z.boolean().optional(),
+  /** FB-116: that computer's core id. */
+  coreId: CoreId.optional(),
+  /**
+   * FB-116: where that hub's page can be opened: the address it says it has, else the one this
+   * hub reaches it at; null: none. It comes from that computer: see `hubPageOrigin`.
+   */
+  pageOrigin: z.string().max(512).nullable().optional(),
 });
 export type Machine = z.infer<typeof Machine>;
 

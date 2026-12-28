@@ -10,6 +10,7 @@ import {
   type FolderListing,
   MachineId,
   MachinesCancelPairing,
+  MachinesOpen,
   MachinesPair,
   MachinesReconnect,
   MachinesRegisterProject,
@@ -31,7 +32,10 @@ export type MachinesPort = Pick<
   "list" | "discover" | "pair" | "cancelPairing" | "rename" | "reconnect" | "remove" | "refreshSoon"
 >;
 
-export type MachineProjectsPort = Pick<MachineProjects, "folders" | "register" | "requestRights">;
+export type MachineProjectsPort = Pick<
+  MachineProjects,
+  "folders" | "register" | "requestRights" | "open"
+>;
 
 async function outcome(
   commandId: string,
@@ -134,6 +138,14 @@ export function registerMachineProjectRoutes(app: FastifyInstance, ctx: ApiConte
     },
   );
 
+  registerAsyncCommand(app, ctx, {
+    name: CommandNames.machinesOpen,
+    schema: MachinesOpen,
+    // The address may carry a one-time code: the answer is never stored.
+    secret: true,
+    run: (body) =>
+      outcome(body.commandId, async () => ({ url: await projects.open(body.id, body.path) })),
+  });
   registerAsyncCommand(app, ctx, {
     name: CommandNames.machinesRegisterProject,
     schema: MachinesRegisterProject,

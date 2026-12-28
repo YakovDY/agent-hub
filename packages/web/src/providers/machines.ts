@@ -1,4 +1,4 @@
-import type { AttentionSummary, Project, ProviderMachine } from "@agent-hub/contract";
+import type { AttentionSummary, Machine, Project, ProviderMachine } from "@agent-hub/contract";
 import { formatShortDateTime, formatTime } from "../i18n/format.ts";
 import { t } from "../i18n/uk.ts";
 import { can, type WebProvider } from "./capabilities.ts";
@@ -204,4 +204,13 @@ export function countedAttention<
   T extends Pick<AttentionSummary, "projectId" | "answerable" | "answerAtCode">,
 >(items: readonly T[], projects: readonly Project[], providers: readonly WebProvider[]): T[] {
   return items.filter((item) => requestBlockedBy(providers, projects, item) === null);
+}
+
+/** The state line of a computer in a list: it always says something. */
+export function machineListState(
+  machine: ProviderMachine | Pick<Machine, "link" | "since" | "label">,
+  now: number,
+): string {
+  if (machine.link === "online") return t("machines.online");
+  return machineStateText(machine as ProviderMachine, now) ?? t("machines.connecting");
 }

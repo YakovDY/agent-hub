@@ -252,6 +252,7 @@ export function createRemotePlugin(instance: string, deps: PluginDeps = {}): Pro
       "folders.list": (args) => part(projects).list(args),
       "project.register": (args) => part(projects).register(args),
       "rights.request": (args) => part(projects).requestRights(args),
+      "pairing.create": () => part(projects).pairingCode(),
       "subagent.ask": (args) => part(subagents).ask(args),
       "subagent.falseAlarm": (args) => part(subagents).falseAlarm(args),
       stop: () => {

@@ -68,6 +68,7 @@ export const CommandNames = {
   machinesRemove: "machines.remove",
   machinesRegisterProject: "machines.registerProject",
   machinesRequestRights: "machines.requestRights",
+  machinesOpen: "machines.open",
   pushSubscribe: "push.subscribe",
   pushUnsubscribe: "push.unsubscribe",
   pushTest: "push.test",
@@ -290,6 +291,20 @@ export const MachinesRequestRights = CommandBase.extend({
 export type MachinesRequestRights = z.infer<typeof MachinesRequestRights>;
 export const MachinesRequestRightsAccepted = CommandAccepted(z.object({}));
 export type MachinesRequestRightsAccepted = z.infer<typeof MachinesRequestRightsAccepted>;
+
+/**
+ * `machines.open` (FB-116, a person's device): where to open the page of machine `id` at `path`
+ * (default `/`). When that hub lets this one, `url` carries a one-time code that pairs the
+ * browser there; else it is the plain page. Never stored. Rejections: `machine_not_found` 404,
+ * `machine_unreachable` 409 (no address a page can be opened at).
+ */
+export const MachinesOpen = CommandBase.extend({
+  id: MachineId,
+  path: z.string().max(2048).optional(),
+});
+export type MachinesOpen = z.infer<typeof MachinesOpen>;
+export const MachinesOpenAccepted = CommandAccepted(z.object({ url: z.string() }));
+export type MachinesOpenAccepted = z.infer<typeof MachinesOpenAccepted>;
 
 /**
  * `projects.update`: rename, recolour (any upper-case `#RRGGBB`) and/or reshape (E05, AD-93);

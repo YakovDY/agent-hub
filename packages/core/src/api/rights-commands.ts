@@ -102,6 +102,8 @@ export function registerRightsCommands(app: FastifyInstance, ctx: ApiContext): v
             declined: asked.some((right) => !row.rights.includes(right)),
           });
           if (!row.rights.includes("gateway")) {
+            // Nor is a code it asked for good any more (FB-116).
+            auth.codes.dropDevice(device.id);
             auth.relays.closeDevice(device.id, CloseCodes.revoked, "right taken back");
           }
           log.info("device_rights_set", { deviceId: device.id, count: row.rights.length });

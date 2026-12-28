@@ -14,6 +14,7 @@ import {
   CORE_GATEWAY_FEATURE,
   type DeviceRight,
   ErrorCodes,
+  hubPageOrigin,
   type Machine,
   type MachineDiscovery,
   type MachineLinkStatus,
@@ -256,6 +257,9 @@ export class Machines {
       label: record.label,
       origin: record.origin ?? "",
       addedAt: record.addedAt,
+      coreId: record.coreId,
+      // What the other hub says of itself is data: only a pure page address comes through.
+      pageOrigin: hubPageOrigin(status?.remoteOrigin) ?? hubPageOrigin(record.origin),
       gateway: this.roads.lets(record.coreId),
       ...(via?.every((id) => id !== undefined) ? { via: via as string[] } : {}),
       link: status?.link ?? "connecting",

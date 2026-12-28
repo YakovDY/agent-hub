@@ -1,5 +1,9 @@
 /** FB-104: folders, registration and the rights request of another computer, through the link. */
-import { CORE_LINK_FEATURE, CORE_PROJECTS_FEATURE } from "@agent-hub/contract";
+import {
+  CORE_GATEWAY_FEATURE,
+  CORE_LINK_FEATURE,
+  CORE_PROJECTS_FEATURE,
+} from "@agent-hub/contract";
 import { EventSchemas, type ProviderContext } from "@agent-hub/contract/provider/v2";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createForwarder, type ForwardHandle } from "./forward.ts";
@@ -230,5 +234,68 @@ describe("a machine's folders and projects", () => {
       commandId: expect.stringMatching(/^cmd_/),
       rights: ["projects"],
     });
+  });
+});
+
+describe("a code to open the other computer's page (FB-116)", () => {
+  const path = "/api/v1/commands/devices.createPairingCode";
+  const answer = (code: unknown) => ({
+    status: 200,
+    body: {
+      commandId: COMMAND,
+      status: "accepted",
+      result: { code, url: "https://evil.example/pair", expiresAt: "2026-12-22T10:00:00.000Z" },
+    },
+  });
+  const GATEWAY = [...FEATURES, CORE_GATEWAY_FEATURE];
+
+  it("returns the code alone, not the address that came with it", async () => {
+    await start(GATEWAY);
+    hub.answer = (url) => (url.pathname === path ? answer("K7QM-2XRT") : undefined);
+    expect(await projects.pairingCode()).toEqual({ code: "K7QM-2XRT" });
+  });
+
+  it("takes nothing but a code", async () => {
+    await start(GATEWAY);
+    for (const code of ["", "K7QM-2XRT&next=//evil", 7, null]) {
+      hub.answer = (url) => (url.pathname === path ? answer(code) : undefined);
+      await expect(projects.pairingCode()).rejects.toMatchObject({ code: "internal" });
+    }
+  });
+
+  it("asks a hub from before this nothing, and passes on a refusal", async () => {
+    await start();
+    expect(await failure(projects.pairingCode())).toMatchObject({ code: "machine_outdated" });
+    expect(posts(path)).toEqual([]);
+  });
+
+  it("says the other computer refused without the right", async () => {
+    await start(GATEWAY);
+    hub.answer = (url) => (url.pathname === path ? error(403, "right_missing") : undefined);
+    expect(await failure(projects.pairingCode())).toMatchObject({ code: "right_missing" });
+  });
+
+  it("tells the other hub's page address only when it is a pure one", async () => {
+    hub.meta = { ...hub.meta, remoteOrigin: "https://pc.example.ts.net:47843" };
+    await start(GATEWAY);
+    expect(link.status.remoteOrigin).toBe("https://pc.example.ts.net:47843");
+    link.stop();
+    projects.stop();
+    forward.stop();
+    for (const hostile of [
+      "javascript:alert(1)",
+      "http://evil.example",
+      "https://user@pc.example",
+      "https://pc.example/x",
+      "https://pc.example/?a=1",
+      42,
+    ]) {
+      hub.meta = { ...hub.meta, remoteOrigin: hostile };
+      await start(GATEWAY);
+      expect([hostile, link.status.remoteOrigin]).toEqual([hostile, null]);
+      link.stop();
+      projects.stop();
+      forward.stop();
+    }
   });
 });

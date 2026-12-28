@@ -1,4 +1,4 @@
-import type { FormFactor } from "@agent-hub/contract";
+import { type FormFactor, safeNextPath } from "@agent-hub/contract";
 import { type FormEvent, useState } from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
 import { session } from "../auth/session.ts";
@@ -18,6 +18,11 @@ const ERROR_TEXT: Record<string, PlainKey> = {
 function codeFromHash(): string {
   const params = new URLSearchParams(window.location.hash.replace(/^#/, ""));
   return params.get("code") ?? "";
+}
+
+/** `#next=`: where to go once paired (FB-116); only a path inside this interface. */
+export function nextFromHash(hash: string = window.location.hash): string | null {
+  return safeNextPath(new URLSearchParams(hash.replace(/^#/, "")).get("next"));
 }
 
 function errorText(error: unknown): string {
@@ -55,6 +60,7 @@ export function PairPage({
   defaultName?: string;
 } = {}) {
   const [code, setCode] = useState(codeFromHash);
+  const [next] = useState(() => nextFromHash());
   const [name, setName] = useState(defaultName);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -65,7 +71,7 @@ export function PairPage({
     setError(null);
     try {
       await submitPairing({ code, name, formFactor }, (c, n, f) => session.pair(c, n, f));
-      navigate(home, { replace: true });
+      navigate(next ?? home, { replace: true });
     } catch (failure) {
       setError(errorText(failure));
     } finally {
@@ -76,11 +82,15 @@ export function PairPage({
   return (
     <section>
       <h2>{t("pair.heading")}</h2>
-      <p className="muted">
-        {t("pair.hintBefore")}
-        <code>agent-hub pair</code>
-        {t("pair.hintAfter")}
-      </p>
+      {next !== null && code !== "" ? (
+        <p>{t("pair.fromHub")}</p>
+      ) : (
+        <p className="muted">
+          {t("pair.hintBefore")}
+          <code>agent-hub pair</code>
+          {t("pair.hintAfter")}
+        </p>
+      )}
       <form className="form" onSubmit={onSubmit}>
         <label>
           {t("pair.code")}

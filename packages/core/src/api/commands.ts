@@ -23,7 +23,7 @@ import {
   inTransaction,
   type StoredCommand,
 } from "../store/commands.ts";
-import { deleteDevice } from "../store/devices.ts";
+import { deleteDevice, getDevice } from "../store/devices.ts";
 import { NOTHING_FOREIGN } from "./depth.ts";
 import { ApiError } from "./errors.ts";
 import type { OriginKind } from "./host-guard.ts";
@@ -164,6 +164,8 @@ export interface AsyncCommandSpec<S extends z.ZodType<{ commandId: string }>> {
    * and a repeat that finds only that row gets 502 `unknown_outcome`.
    */
   once?: boolean;
+  /** The answer holds a secret (FB-116): it is never stored, a repeat runs again. */
+  secret?: true;
   /** Runs outside any transaction; its outcome (accepted or rejected) is persisted. */
   run(
     body: z.output<S>,
@@ -288,7 +290,7 @@ export function registerAsyncCommand<S extends z.ZodType<{ commandId: string }>>
         inFlight.set(commandId, entry);
         try {
           outcome = await entry.result;
-          if (outcome.httpStatus !== 500) {
+          if (outcome.httpStatus !== 500 && !spec.secret) {
             try {
               inTransaction(db, () =>
                 insertCommand(db, {
@@ -363,7 +365,12 @@ export function registerCommand<S extends z.ZodType<{ commandId: string }>>(
         if (start) return fromStart(start, spec.name, bodyHash);
         const remembered = auth.getPairingCommand(commandId);
         if (remembered) {
-          if (remembered.name !== spec.name || remembered.bodyHash !== bodyHash) {
+          if (
+            remembered.name !== spec.name ||
+            remembered.bodyHash !== bodyHash ||
+            // A code is told again only to the device that asked for it.
+            remembered.deviceId !== request.deviceId
+          ) {
             return reused(commandId);
           }
           return accepted(commandId, remembered.code);
@@ -521,7 +528,20 @@ export function registerDeviceCommands(app: FastifyInstance, ctx: ApiContext): v
     persist: false,
     run(body, call) {
       const remoteOrigin = ctx.meta().remoteOrigin ?? null;
-      if (body.target === "remote" && remoteOrigin === null) {
+      // FB-116 (AD-130): a linked hub with the right `gateway` asks for a person's code.
+      const asking = getDevice(db, call.deviceId ?? "");
+      const hub = asking?.role === "core" ? asking : null;
+      // Where its user's browser can redeem it is this hub's business, not the caller's.
+      const target = hub ? (remoteOrigin === null ? "local" : "remote") : body.target;
+      if (hub && !auth.limits.hubPairing.take(hub.id)) {
+        return rejected(
+          body.commandId,
+          429,
+          ErrorCodes.rateLimited,
+          "Too many codes were asked for; try again later.",
+        );
+      }
+      if (target === "remote" && remoteOrigin === null) {
         return rejected(
           body.commandId,
           400,
@@ -530,16 +550,18 @@ export function registerDeviceCommands(app: FastifyInstance, ctx: ApiContext): v
         );
       }
       const code = auth.createPairingCode(ctx.apiPort(), {
-        target: body.target,
+        target,
         formFactor: body.formFactor,
         remoteOrigin,
         madeBy: call.deviceId,
+        ...(hub ? { viaHub: { id: hub.id, name: hub.name } } : {}),
       });
       auth.rememberPairingCommand(body.commandId, {
         name: CommandNames.devicesCreatePairingCode,
         bodyHash: call.bodyHash,
         code,
         expiresAt: Date.parse(code.expiresAt),
+        deviceId: call.deviceId,
       });
       return accepted(body.commandId, code);
     },

@@ -192,6 +192,7 @@ describe("planFor", () => {
       "machines-control",
       "machines-files",
       "machines-gateway",
+      "machines-open",
       "providers",
     ]);
     expect(plan.gate).toEqual([]);

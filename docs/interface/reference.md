@@ -27,7 +27,7 @@ of the repository.
 - [Files and artifacts](#files-and-artifacts): [`GET /api/v1/sessions/:sessionId/artifacts`](#get-apiv1sessionssessionidartifacts), [`GET /api/v1/artifacts/:artifactId/content`](#get-apiv1artifactsartifactidcontent), [`GET /api/v1/sessions/:sessionId/file`](#get-apiv1sessionssessionidfile), [`POST /api/v1/uploads`](#post-apiv1uploads), [`DELETE /api/v1/uploads/:uploadId`](#delete-apiv1uploadsuploadid), [`GET /api/v1/uploads/:uploadId/content`](#get-apiv1uploadsuploadidcontent), [`artifact.shared`](#event-artifactshared), [`artifact.updated`](#event-artifactupdated)
 - [Agent providers](#agent-providers): [`GET /api/v1/providers/:provider/usage`](#get-apiv1providersproviderusage), [`providers.refreshUsage`](#command-providersrefreshusage), [`provider.updated`](#event-providerupdated), [`provider.usage`](#event-providerusage)
 - [Devices](#devices): [`GET /api/v1/devices`](#get-apiv1devices), [`GET /api/v1/pair/requests`](#get-apiv1pairrequests), [`devices.createPairingCode`](#command-devicescreatepairingcode), [`devices.revoke`](#command-devicesrevoke), [`devices.answerPairRequest`](#command-devicesanswerpairrequest), [`devices.requestRights`](#command-devicesrequestrights), [`devices.setRights`](#command-devicessetrights), [`device.paired`](#event-devicepaired), [`device.updated`](#event-deviceupdated), [`device.revoked`](#event-devicerevoked), [`pairRequests.changed`](#event-pairrequestschanged)
-- [Other computers](#other-computers): [`GET /api/v1/machines`](#get-apiv1machines), [`GET /api/v1/links`](#get-apiv1links), [`GET /api/v1/machines/discover`](#get-apiv1machinesdiscover), [`GET /api/v1/machines/:id/folders`](#get-apiv1machinesidfolders), [`machines.pair`](#command-machinespair), [`machines.cancelPairing`](#command-machinescancelpairing), [`machines.rename`](#command-machinesrename), [`machines.reconnect`](#command-machinesreconnect), [`machines.remove`](#command-machinesremove), [`machines.registerProject`](#command-machinesregisterproject), [`machines.requestRights`](#command-machinesrequestrights), [`machines.changed`](#event-machineschanged), [`/api/v1/via/:coreId/*`](#the-road-any-apiv1viacoreid)
+- [Other computers](#other-computers): [`GET /api/v1/machines`](#get-apiv1machines), [`GET /api/v1/links`](#get-apiv1links), [`GET /api/v1/machines/discover`](#get-apiv1machinesdiscover), [`GET /api/v1/machines/:id/folders`](#get-apiv1machinesidfolders), [`machines.pair`](#command-machinespair), [`machines.cancelPairing`](#command-machinescancelpairing), [`machines.rename`](#command-machinesrename), [`machines.reconnect`](#command-machinesreconnect), [`machines.remove`](#command-machinesremove), [`machines.registerProject`](#command-machinesregisterproject), [`machines.requestRights`](#command-machinesrequestrights), [`machines.open`](#command-machinesopen), [`machines.changed`](#event-machineschanged), [`/api/v1/via/:coreId/*`](#the-road-any-apiv1viacoreid)
 - [Remote address and phone notifications](#remote-address-and-phone-notifications): [`GET /api/v1/push/key`](#get-apiv1pushkey), [`GET /api/v1/remote`](#get-apiv1remote), [`remote.enable`](#command-remoteenable), [`remote.disable`](#command-remotedisable), [`push.subscribe`](#command-pushsubscribe), [`push.unsubscribe`](#command-pushunsubscribe), [`push.test`](#command-pushtest)
 - [Updates and metrics](#updates-and-metrics): [`GET /api/v1/metrics/weekly`](#get-apiv1metricsweekly), [`GET /api/v1/metrics/trend`](#get-apiv1metricstrend), [`GET /api/v1/updates`](#get-apiv1updates), [`updates.check`](#command-updatescheck), [`updates.install`](#command-updatesinstall), [`updates.configure`](#command-updatesconfigure), [`updates.rollback`](#command-updatesrollback), [`updates.changed`](#event-updateschanged)
 - [Event socket](#event-socket)
@@ -1300,9 +1300,9 @@ Errors: only the common ones.
 
 ### Command `devices.createPairingCode`
 
-Makes a one-time code and link for pairing another device of the user.
+Makes a one-time code and link for pairing another device of the user. A linked hub with the right `gateway` may ask too: it gets a code for a person's device, valid 2 minutes, a few at a time, and `target` is this hub's own choice.
 
-`POST /api/v1/commands/devices.createPairingCode`. Who may call: the user's devices.
+`POST /api/v1/commands/devices.createPairingCode`. Who may call: the user's devices, and another hub the user allowed to pass through.
 
 ```json
 {
@@ -1326,7 +1326,7 @@ Result:
 | `expiresAt` | [Time](#time) | yes |  |
 | `url` | string | yes | The pairing page of the standard interface with the code in it. |
 
-Errors: 400 `remote_origin_unset`.
+Errors: 400 `remote_origin_unset`; 403 `right_missing`; 429 `rate_limited`.
 
 ### Command `devices.revoke`
 
@@ -1720,6 +1720,34 @@ Result:
 No fields.
 
 Errors: 404 `machine_not_found`; 409 `hub_outdated`, `machine_outdated`, `pairing_unavailable`; 422 `unsupported`; 429 `rate_limited`; 502 `channel_failed`, `machine_unreachable`.
+
+### Command `machines.open`
+
+Says where to open the page of another computer, with a one-time code that pairs this browser there when that hub allows it.
+
+`POST /api/v1/commands/machines.open`. Who may call: the user's devices.
+
+```json
+{
+  "commandId": "cmd_01J9Z3K5V7X8Y9Z0A1B2C3D4E5",
+  "id": "pc",
+  "path": "/"
+}
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `commandId` | [CommandId](#commandid) | yes |  |
+| `id` | [MachineId](#machineid) | yes |  |
+| `path` | string |  |  |
+
+Result:
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `url` | string | yes |  |
+
+Errors: 404 `machine_not_found`; 409 `machine_unreachable`.
 
 ### Event `machines.changed`
 
@@ -2744,6 +2772,8 @@ string.
 | `addedAt` | [Time](#time) | yes |  |
 | `via` | list of [MachineId](#machineid) |  |  |
 | `gateway` | boolean |  |  |
+| `coreId` | [CoreId](#coreid) |  |  |
+| `pageOrigin` | string or `null` |  |  |
 
 ### MachineDiscovery
 
@@ -3022,6 +3052,7 @@ string.
 | `os` | [CoreOs](#coreos) or `null` | yes |  |
 | `features` | list of string |  |  |
 | `roadCores` | list of string |  |  |
+| `remoteOrigin` | string or `null` |  |  |
 | `label` | string | yes |  |
 
 ### ProviderNotice

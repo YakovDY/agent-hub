@@ -12,6 +12,7 @@ import {
   type Machine,
   type MachinesRegisterProject,
   type Project,
+  safeNextPath,
 } from "@agent-hub/contract";
 import type { OpArgs, OpName, OpValue } from "@agent-hub/contract/provider/v2";
 import { ApiError } from "../api/errors.ts";
@@ -102,6 +103,38 @@ export class MachineProjects {
     const project = this.deps.choose(id, remoteId, look);
     if (!project) throw unknownOutcome();
     return project;
+  }
+
+  /**
+   * FB-116 (AD-130): where the page of that computer opens at `path`. With a one-time code of
+   * that hub when it lets this one; else the plain page, which then pairs the usual way. The
+   * address is the one checked by `hubPageOrigin`, never a link that computer sent.
+   */
+  async open(id: string, path = "/"): Promise<string> {
+    const machine = this.deps.machines.list().items.find((item) => item.id === id);
+    if (!machine) {
+      throw new MachineError(ErrorCodes.machineNotFound, 404, "Unknown machine.");
+    }
+    const next = safeNextPath(path);
+    if (next === null) throw new MachineError(ErrorCodes.badRequest, 400, "Not a page path.");
+    const origin = machine.pageOrigin;
+    if (!origin) {
+      throw new MachineError(
+        ErrorCodes.machineUnreachable,
+        409,
+        "That computer has no address a page can be opened at.",
+      );
+    }
+    if (machine.link === "online" && machine.features?.includes(CORE_GATEWAY_FEATURE)) {
+      try {
+        const { code } = await this.deps.call(id, "pairing.create", {});
+        const page = next === "/m" || next.startsWith("/m/") ? "/m/pair" : "/pair";
+        return `${origin}${page}#code=${code}&next=${encodeURIComponent(next)}`;
+      } catch {
+        // Not allowed, an older hub or no answer: the page without a code.
+      }
+    }
+    return `${origin}${next}`;
   }
 
   async requestRights(id: string, rights: DeviceRight[]): Promise<void> {

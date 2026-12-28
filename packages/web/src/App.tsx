@@ -7,6 +7,7 @@ import {
   restoredToast,
   useRestored,
 } from "./components/Banner.tsx";
+import { ComputersMenu } from "./components/ComputersMenu.tsx";
 import { healthToasts } from "./components/HealthBanner.tsx";
 import { useNow } from "./components/SessionRow.tsx";
 import { type Toast, ToastStack } from "./components/ToastStack.tsx";
@@ -22,7 +23,7 @@ import { HistoryPage, parseHistoryPath } from "./pages/HistoryPage.tsx";
 import { HomePage } from "./pages/HomePage.tsx";
 import { LaunchPage } from "./pages/LaunchPage.tsx";
 import { MetricsPage } from "./pages/MetricsPage.tsx";
-import { PairPage } from "./pages/PairPage.tsx";
+import { nextFromHash, PairPage } from "./pages/PairPage.tsx";
 import { SettingsPage } from "./pages/SettingsPage.tsx";
 import { deviceSignals, isPhoneDevice, phonePairRedirect } from "./phone/device.ts";
 import { LayoutSwitch, useNarrowScreen } from "./phone/LayoutSwitch.tsx";
@@ -102,7 +103,10 @@ export function App() {
       if (phonePair) window.location.replace(phonePair);
       else navigate("/pair", { replace: true });
     }
-    if (state.status === "ready" && path === "/pair") navigate("/", { replace: true });
+    // Already paired here: the page asked for (FB-116), and the link's code stays unused.
+    if (state.status === "ready" && path === "/pair") {
+      navigate(nextFromHash() ?? "/", { replace: true });
+    }
   }, [state.status, path]);
 
   // The roster loads the snapshot, then opens the socket; it runs only while signed in.
@@ -227,6 +231,7 @@ export function App() {
     if (staleClient) toasts.push(reloadToast(() => window.location.reload()));
   }
 
+  const ready = state.status === "ready";
   // The way back to the phone layout shows on a phone-sized screen or a device paired as a phone.
   const showSwitch =
     state.status === "ready" &&
@@ -243,9 +248,11 @@ export function App() {
         title={
           <>
             <h1 className="visually-hidden">{t("app.name")}</h1>
-            {showSwitch && (
+            {/* FB-116: the home list has the menu in its own header. */}
+            {(showSwitch || (ready && hub !== "home")) && (
               <div className="title-row">
-                <LayoutSwitch from="desktop" />
+                {ready && hub !== "home" && <ComputersMenu />}
+                {showSwitch && <LayoutSwitch from="desktop" />}
               </div>
             )}
             <ToastStack toasts={toasts} />

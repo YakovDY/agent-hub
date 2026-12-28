@@ -35,6 +35,8 @@ export interface DropButtonProps {
   className?: string;
   /** Which way the menu opens; `up` where the button sits in a clipping, scrolling area. */
   placement?: "down" | "up";
+  /** Menu-only mode with words in place of "⋯". */
+  menuText?: string;
 }
 
 /** Where the open menu sits: fixed in the viewport so no clipping ancestor can cut it (FB-53). */
@@ -187,6 +189,7 @@ export function DropButton({
   disabled = false,
   className,
   placement = "down",
+  menuText,
 }: DropButtonProps) {
   const menuId = useId();
   const [open, setOpen] = useState(false);
@@ -196,7 +199,12 @@ export function DropButton({
   const nodes = useRef<Array<HTMLElement | null>>([]);
   const menu = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<MenuPlacement | null>(null);
-  const klass = ["dropbutton", primary === undefined && "dropbutton-menuonly", className]
+  const klass = [
+    "dropbutton",
+    primary === undefined && "dropbutton-menuonly",
+    menuText !== undefined && "dropbutton-words",
+    className,
+  ]
     .filter(Boolean)
     .join(" ");
 
@@ -338,7 +346,12 @@ export function DropButton({
           openAt(where);
         }}
       >
-        {primary === undefined ? (
+        {menuText !== undefined ? (
+          <>
+            {menuText}
+            <span className="chev" aria-hidden="true" />
+          </>
+        ) : primary === undefined ? (
           <span aria-hidden="true">⋯</span>
         ) : (
           <span className="chev" aria-hidden="true" />

@@ -7,7 +7,7 @@ import {
 } from "@agent-hub/contract";
 import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
-import { discoverMachines } from "../api/machines.ts";
+import { discoverMachines, type PairTarget } from "../api/machines.ts";
 import { session } from "../auth/session.ts";
 import { messages, type PlainKey, t } from "../i18n/uk.ts";
 import { machinesStore, useMachines } from "../state/machines.ts";
@@ -53,7 +53,12 @@ export function addStep(
   if ("machine" in started) return { kind: "done", name: started.machine.label };
   const pairing = pairings.find((p) => p.pairingId === started.pairingId);
   if (pairing === undefined) {
-    const machine = machines.find((m) => m.origin === started.origin);
+    // One reached through another has no address: it is known by its core id (FB-116).
+    const machine = machines.find((m) =>
+      started.coreId !== undefined
+        ? m.coreId === started.coreId
+        : started.origin !== "" && m.origin === started.origin,
+    );
     return machine === undefined ? { kind: "choose" } : { kind: "done", name: machine.label };
   }
   if (pairing.state === "pending") return { kind: "waiting", pairing };
@@ -287,11 +292,52 @@ export function PairingProgress({
   );
 }
 
-/** "Додати комп'ютер": finds a hub, shows the code and waits for the other hub's user. */
+/** The steps before the code when the computer is chosen already (FB-116). */
+export function StartingThrough({
+  busy,
+  error,
+  onRetry,
+  onClose,
+}: {
+  busy: boolean;
+  error: string | null;
+  onRetry: () => void;
+  onClose: () => void;
+}) {
+  if (busy || error === null) {
+    return (
+      <p className="muted" role="status">
+        {t("machines.dialog.starting")}
+      </p>
+    );
+  }
+  return (
+    <>
+      <p className="error" role="alert">
+        {error}
+      </p>
+      <div className="hub-modal-actions">
+        <button type="button" className="btn-ghost" onClick={onClose}>
+          {t("machines.dialog.close")}
+        </button>
+        <button type="button" className="btn-primary" onClick={onRetry}>
+          {t("machines.dialog.retry")}
+        </button>
+      </div>
+    </>
+  );
+}
+
+/**
+ * "Додати комп'ютер": finds a hub, shows the code and waits for the other hub's user. With
+ * `through` (FB-116) the computer is known already and the pairing starts at once.
+ */
 export function AddMachineDialog({
+  through,
   onClose,
   returnFocus,
 }: {
+  through?: { via: string; coreId: string };
   onClose: () => void;
   returnFocus?: () => HTMLElement | null;
 }) {
@@ -328,12 +374,18 @@ export function AddMachineDialog({
       });
   }, []);
 
+  const begun = useRef(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once per dialog; `start` is new on every render
   useEffect(() => {
-    look();
-    return () => running.current?.abort();
+    if (through === undefined) {
+      look();
+      return () => running.current?.abort();
+    }
+    if (!begun.current) start(through);
+    begun.current = true;
   }, [look]);
 
-  function start(target: { origin: string } | { link: string }) {
+  function start(target: PairTarget) {
     setBusy(true);
     setError(null);
     machinesStore
@@ -379,7 +431,9 @@ export function AddMachineDialog({
           ×
         </button>
       </div>
-      {step.kind === "choose" ? (
+      {step.kind === "choose" && through !== undefined ? (
+        <StartingThrough busy={busy} error={error} onRetry={() => start(through)} onClose={close} />
+      ) : step.kind === "choose" ? (
         <ChooseMachine
           search={search}
           busy={busy}
@@ -389,7 +443,15 @@ export function AddMachineDialog({
           onLink={(text) => start(pairTarget(text))}
         />
       ) : (
-        <PairingProgress step={step} onCancel={drop} onRetry={drop} onClose={close} />
+        <PairingProgress
+          step={step}
+          onCancel={through === undefined ? drop : close}
+          onRetry={() => {
+            drop();
+            if (through !== undefined) start(through);
+          }}
+          onClose={close}
+        />
       )}
     </Modal>
   );

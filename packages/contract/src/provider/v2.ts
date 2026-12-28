@@ -123,6 +123,7 @@ export const OP_TIMEOUT_MS = Object.freeze({
   "folders.list": 15_000,
   "project.register": 15_000,
   "rights.request": 10_000,
+  "pairing.create": 8000,
   "bytes.open": 10_000,
   "artifacts.list": 10_000,
   "upload.remove": 10_000,
@@ -691,6 +692,16 @@ export const OpSchemas = {
   },
   /** FB-104, `ownsProjects` packages: asks the other computer's user for rights. */
   "rights.request": { args: z.object({ rights: DeviceRights.min(1) }), value: NoArgs },
+  /**
+   * FB-116, `machine` packages: a one-time code of the other computer that pairs a browser of
+   * the user there. The value is a secret: it goes into the command's answer and nowhere else.
+   */
+  "pairing.create": {
+    args: NoArgs,
+    value: z.object({
+      code: z.string().regex(/^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/),
+    }),
+  },
   /**
    * FB-83 R6, `machine` packages: a one-time way to move a file between the two computers. The
    * plugin listens on `127.0.0.1:port`; the core sends one request there with the ticket in

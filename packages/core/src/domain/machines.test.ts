@@ -432,6 +432,30 @@ describe("Machines: link and records", () => {
     await removing;
   });
 
+  it("gives a computer's page address only as a pure one, and its core id (FB-116)", async () => {
+    const service = machines();
+    await service.pair({ link: LINK });
+    const said = (remoteOrigin: string | null | undefined) => {
+      runtime.status = () => ({
+        link: "online",
+        since: "2026-12-22T10:00:00.000Z",
+        lastSeenAt: null,
+        version: null,
+        os: null,
+        ...(remoteOrigin === undefined ? {} : { remoteOrigin }),
+      });
+      return service.list().items[0];
+    };
+    expect(said("https://pc.tail.ts.net")).toMatchObject({
+      coreId: CORE,
+      pageOrigin: "https://pc.tail.ts.net",
+    });
+    // Not known, none there, or not a page: the address this hub reaches it at.
+    for (const value of [undefined, null, "javascript:alert(1)", "http://evil.example"]) {
+      expect([value, said(value)?.pageOrigin]).toEqual([value, PC]);
+    }
+  });
+
   it("does not take a later pairing under the same id for the one a command went to", async () => {
     let now = Date.parse("2026-12-22T10:00:00.000Z");
     const service = machines({ now: () => now });

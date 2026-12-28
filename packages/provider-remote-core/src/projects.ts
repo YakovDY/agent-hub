@@ -22,6 +22,10 @@ import { createSender, record, refusal, unknownOutcome } from "./send.ts";
 export const LIST_MS = 13_000;
 export const REGISTER_MS = 13_000;
 export const RIGHTS_MS = 8000;
+/** A person waits with an open tab: not long. */
+export const CODE_MS = 6000;
+
+const CODE = /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/;
 
 /** The other hub's refusals this hub passes on; anything else is a plain failure. */
 const PASSED: Readonly<Record<string, number>> = {
@@ -64,6 +68,8 @@ export interface MachineProjectOps {
   list(args: OpArgs<"folders.list">): Promise<OpValue<"folders.list">>;
   register(args: OpArgs<"project.register">): Promise<OpValue<"project.register">>;
   requestRights(args: OpArgs<"rights.request">): Promise<OpValue<"rights.request">>;
+  /** FB-116: a one-time code that pairs a browser of the user with that computer. */
+  pairingCode(): Promise<OpValue<"pairing.create">>;
   stop(): void;
 }
 
@@ -135,6 +141,27 @@ export function createProjects(
       if (response === null) throw unreachable();
       if (response.status !== 200) throw refusedBy(response);
       return {};
+    },
+
+    async pairingCode() {
+      usable();
+      // An older hub lets no other hub ask: nothing is sent.
+      if (!link.features.includes(CORE_GATEWAY_FEATURE)) {
+        throw refused(409, ErrorCodes.machineOutdated);
+      }
+      const response = await once("/api/v1/commands/devices.createPairingCode", {
+        method: "POST",
+        body: { commandId: newCommandId() },
+        timeoutMs: CODE_MS,
+      });
+      if (response === null) throw unreachable();
+      if (response.status !== 200) throw refusedBy(response);
+      // The code only: the address it came with is that computer's word and is not used.
+      const { code } = record(record(response.body).result);
+      if (typeof code !== "string" || !CODE.test(code)) {
+        throw new ProviderError("internal", "bad_answer");
+      }
+      return { code };
     },
 
     stop() {

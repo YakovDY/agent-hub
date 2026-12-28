@@ -82,3 +82,4 @@ The pictures are protected by a test with stored checksums (`src/meadow/art/gold
 - **No text in components.** Texts live in `src/i18n/uk.ts`; a test finds others.
 - **No names of agents** outside `src/providers/`. Ask what the agent can do, not which one it is.
 - The page must work with the keyboard, on a phone and with reduced motion.
+- **The page stays with the core that served it (FB-116).** Another computer is opened by a link or a navigation to its own hub, only after `hubPageOrigin` accepted the address; `next` after pairing goes through `safeNextPath`.

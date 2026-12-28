@@ -1387,10 +1387,33 @@ export const messages = {
   "pairRequest.whatProjects":
     "Після дозволу він бачитиме ваші проєкти й розмови, відповідатиме на запити, запускатиме агентів і писатиме їм, переглядатиме назви тек і додаватиме проєкти на цьому комп’ютері.",
   "rightsRequest.title": "Дати ще один дозвіл?",
-  "rightsRequest.what": (p: { name: string }) =>
-    `«${p.name}» просить ще один дозвіл: переглядати назви тек і додавати проєкти на цьому комп’ютері, також із пристроїв, під’єднаних до нього.`,
+  "rightsRequest.titleMany": "Дати ще дозволи?",
+  "rightsRequest.what": (p: { name: string }) => `«${p.name}» просить дозвіл:`,
+  "rightsRequest.projects":
+    "Переглядати назви тек і додавати проєкти на цьому комп’ютері, також із пристроїв, під’єднаних до нього.",
+  "rightsRequest.gateway":
+    "Діставатися через цей хаб комп’ютерів, під’єднаних до нього, і відкривати сторінку цього хаба без коду: як ваш пристрій, з повним доступом.",
+  "pairRequest.whatGateway":
+    "Також він зможе через цей хаб діставатися комп’ютерів, під’єднаних до нього, і відкривати сторінку цього хаба без коду: як ваш пристрій, з повним доступом.",
   "settings.rights.projects": "Може переглядати назви тек і додавати проєкти",
   "settings.rights.takeProjects": "Заборонити переглядати теки й додавати проєкти",
+  "settings.rights.gateway":
+    "Може діставатися під’єднаних комп’ютерів через цей хаб і відкривати його сторінку без коду",
+  "settings.rights.takeGateway": "Заборонити шлях через цей хаб і відкривати його сторінку",
+  // FB-116: computers reached through others, and the hub of another computer.
+  "machines.via": (p: { name: string }) => `через ${p.name}`,
+  "machines.reachable": "Відомі через під’єднані комп’ютери",
+  "machines.reachable.add": "Додати",
+  "machines.askGateway": "Попросити дозвіл на шлях",
+  "machines.gatewayAsked": (p: { name: string }) =>
+    `Запит на шлях надіслано. Підтвердьте його на «${p.name}».`,
+  "computers.menu": "Комп’ютери",
+  "computers.this": "цей комп’ютер",
+  "computers.noAddress": "адреса невідома",
+  "offline.title": (p: { name: string }) => `«${p.name}» не відповідає.`,
+  "offline.titleThis": "Хаб не відповідає.",
+  "offline.open": "Відкрити на іншому комп’ютері:",
+  "pair.fromHub": "Код уже вписано: натисніть «Спарити».",
   "settings.deviceActions": (p: { name: string }) => `Дії з пристроєм ${p.name}`,
 } as const;
 

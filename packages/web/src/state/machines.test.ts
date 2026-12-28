@@ -1,6 +1,7 @@
 import { type EventEnvelope, EventTypes, type ResyncFrame } from "@agent-hub/contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client.ts";
+import * as devices from "../api/devices.ts";
 import * as api from "../api/machines.ts";
 import {
   type MachinesDeps,
@@ -9,6 +10,7 @@ import {
   PairRequestsStore,
 } from "./machines.ts";
 
+vi.mock("../api/devices.ts");
 vi.mock("../api/machines.ts");
 
 const T = "2026-12-01T10:00:00.000Z";
@@ -191,5 +193,37 @@ describe("pair requests store", () => {
     );
     await store.answer(one.requestId, true);
     expect(store.getState().items).toEqual([]);
+  });
+});
+
+describe("answering a paired hub's question (FB-116)", () => {
+  const asked = (rights: string[]) =>
+    ({ deviceId: "dev_1", name: "Mac", rights, createdAt: T }) as never;
+
+  async function answer(held: string[] | undefined, rights: string[], accept: boolean) {
+    const store = new PairRequestsStore();
+    vi.mocked(api.getPairRequests).mockResolvedValue({ items: [], rightsRequests: [] });
+    store.start(deps().value);
+    vi.mocked(devices.listDevices).mockResolvedValue([
+      { deviceId: "dev_1", ...(held ? { rights: held } : {}) } as never,
+    ]);
+    await store.answerRights(asked(rights), accept);
+    store.stop();
+    return vi.mocked(api.setDeviceRights).mock.calls.at(-1)?.[2];
+  }
+
+  it("adds what was asked to what the hub already has", async () => {
+    expect(await answer(["projects"], ["gateway"], true)).toEqual(["projects", "gateway"]);
+    expect(await answer(undefined, ["gateway"], true)).toEqual(["gateway"]);
+    expect(await answer(["gateway"], ["projects"], true)).toEqual(["projects", "gateway"]);
+  });
+
+  it("keeps what it had when refused", async () => {
+    expect(await answer(["projects"], ["gateway"], false)).toEqual(["projects"]);
+    expect(await answer(undefined, ["projects", "gateway"], false)).toEqual([]);
+  });
+
+  it("sends no right this page cannot name", async () => {
+    expect(await answer(["projects"], ["root"], true)).toEqual(["projects"]);
   });
 });

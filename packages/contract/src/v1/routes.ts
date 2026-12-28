@@ -1044,13 +1044,14 @@ export const COMMANDS = {
     errors: { 404: ["not_found"], 422: ["unsupported"], 502: ["channel_failed"] },
   },
   [N.devicesCreatePairingCode]: {
-    summary: "Makes a one-time code and link for pairing another device of the user.",
+    summary:
+      "Makes a one-time code and link for pairing another device of the user. A linked hub with the right `gateway` may ask too: it gets a code for a person's device, valid 2 minutes, a few at a time, and `target` is this hub's own choice.",
     topic: "devices",
-    access: "person",
+    access: "core:gateway",
     body: C.DevicesCreatePairingCode,
     accepted: C.DevicesCreatePairingCodeAccepted,
     example: { target: "remote", formFactor: "phone" },
-    errors: { 400: ["remote_origin_unset"] },
+    errors: { 400: ["remote_origin_unset"], 429: ["rate_limited"] },
   },
   [N.devicesRevoke]: {
     summary: "Ends a device's pairing. Another hub may revoke only itself.",
@@ -1178,6 +1179,16 @@ export const COMMANDS = {
       429: ["rate_limited"],
       502: ["machine_unreachable", "channel_failed"],
     },
+  },
+  [N.machinesOpen]: {
+    summary:
+      "Says where to open the page of another computer, with a one-time code that pairs this browser there when that hub allows it.",
+    topic: "machines",
+    access: "person",
+    body: C.MachinesOpen,
+    accepted: C.MachinesOpenAccepted,
+    example: { id: EXAMPLE.machineId, path: "/" },
+    errors: { 404: ["machine_not_found"], 409: ["machine_unreachable"] },
   },
   [N.remoteEnable]: {
     summary:

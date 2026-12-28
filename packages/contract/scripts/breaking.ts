@@ -3,7 +3,13 @@ import { compareSchema } from "./contract-check.ts";
 import { isObject, type Json } from "./openapi.ts";
 
 /** Who may call, from the fewest to the most; a move down takes something away. */
-const ACCESS_RANK = ["person", "core:projects", "core", "public"];
+const ACCESS_RANK: Readonly<Record<string, number>> = {
+  person: 0,
+  "core:projects": 1,
+  "core:gateway": 1,
+  core: 2,
+  public: 3,
+};
 const PREFIX = "#/components/schemas/";
 
 /** The schema with every `$ref` replaced by what it names. */
@@ -41,7 +47,9 @@ function jsonSchema(holder: unknown): unknown {
 }
 
 function narrowed(before: unknown, after: unknown): boolean {
-  return ACCESS_RANK.indexOf(String(after)) < ACCESS_RANK.indexOf(String(before));
+  if (before === after) return false;
+  // Between the two rights some hub loses it, too.
+  return (ACCESS_RANK[String(after)] ?? -1) <= (ACCESS_RANK[String(before)] ?? -1);
 }
 
 function removedKeys(before: unknown, after: unknown, what: string, out: string[]): void {

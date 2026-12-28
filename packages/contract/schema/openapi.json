@@ -10007,13 +10007,13 @@
           "Devices"
         ],
         "summary": "Makes a one-time code and link for pairing another device of the user.",
-        "description": "Makes a one-time code and link for pairing another device of the user.",
+        "description": "Makes a one-time code and link for pairing another device of the user. A linked hub with the right `gateway` may ask too: it gets a code for a person's device, valid 2 minutes, a few at a time, and `target` is this hub's own choice.",
         "security": [
           {
             "deviceToken": []
           }
         ],
-        "x-access": "person",
+        "x-access": "core:gateway",
         "x-command": "devices.createPairingCode",
         "requestBody": {
           "required": true,
@@ -10085,8 +10085,9 @@
             }
           },
           "403": {
-            "description": "Error: role_forbidden.",
+            "description": "Error: right_missing, role_forbidden.",
             "x-error-codes": [
+              "right_missing",
               "role_forbidden"
             ],
             "content": {
@@ -10129,6 +10130,26 @@
             "description": "Error: host_not_allowed.",
             "x-error-codes": [
               "host_not_allowed"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandRejected"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Error: rate_limited.",
+            "x-error-codes": [
+              "rate_limited"
             ],
             "content": {
               "application/json": {
@@ -12553,6 +12574,214 @@
             "x-error-codes": [
               "channel_failed",
               "machine_unreachable",
+              "unknown_outcome"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandRejected"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/commands/machines.open": {
+      "post": {
+        "operationId": "machines.open",
+        "tags": [
+          "Other computers"
+        ],
+        "summary": "Says where to open the page of another computer, with a one-time code that pairs this browser there when that hub allows it.",
+        "description": "Says where to open the page of another computer, with a one-time code that pairs this browser there when that hub allows it.",
+        "security": [
+          {
+            "deviceToken": []
+          }
+        ],
+        "x-access": "person",
+        "x-command": "machines.open",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "commandId": "cmd_01J9Z3K5V7X8Y9Z0A1B2C3D4E5",
+                "id": "pc",
+                "path": "/"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/MachinesOpen"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Accepted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MachinesOpenAccepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error: bad_request.",
+            "x-error-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandRejected"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error: device_unknown, token_expired, unauthenticated.",
+            "x-error-codes": [
+              "device_unknown",
+              "token_expired",
+              "unauthenticated"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandRejected"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error: role_forbidden.",
+            "x-error-codes": [
+              "role_forbidden"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandRejected"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error: machine_not_found.",
+            "x-error-codes": [
+              "machine_not_found"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandRejected"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error: command_closed, command_id_reused, machine_unreachable.",
+            "x-error-codes": [
+              "command_closed",
+              "command_id_reused",
+              "machine_unreachable"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandRejected"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "421": {
+            "description": "Error: host_not_allowed.",
+            "x-error-codes": [
+              "host_not_allowed"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandRejected"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error: internal.",
+            "x-error-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandRejected"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Error: unknown_outcome.",
+            "x-error-codes": [
               "unknown_outcome"
             ],
             "content": {
@@ -18692,6 +18921,17 @@
               "maxLength": 64
             }
           },
+          "remoteOrigin": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 512
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "label": {
             "type": "string",
             "minLength": 1,
@@ -18788,6 +19028,20 @@
           },
           "gateway": {
             "type": "boolean"
+          },
+          "coreId": {
+            "$ref": "#/components/schemas/CoreId"
+          },
+          "pageOrigin": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 512
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -19172,6 +19426,25 @@
           "commandId",
           "id",
           "rights"
+        ]
+      },
+      "MachinesOpen": {
+        "type": "object",
+        "properties": {
+          "commandId": {
+            "$ref": "#/components/schemas/CommandId"
+          },
+          "id": {
+            "$ref": "#/components/schemas/MachineId"
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 2048
+          }
+        },
+        "required": [
+          "commandId",
+          "id"
         ]
       },
       "CoreId": {
@@ -21715,6 +21988,34 @@
           "result"
         ]
       },
+      "MachinesOpenAccepted": {
+        "type": "object",
+        "properties": {
+          "commandId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "const": "accepted"
+          },
+          "result": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url"
+            ]
+          }
+        },
+        "required": [
+          "commandId",
+          "status",
+          "result"
+        ]
+      },
       "LinkedComputers": {
         "type": "object",
         "properties": {
@@ -22247,6 +22548,17 @@
               "type": "string",
               "maxLength": 64
             }
+          },
+          "remoteOrigin": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 512
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [

@@ -6044,3 +6044,69 @@ a.row-action:hover {
     padding: 0 4px;
   }
 }
+
+/* FB-116: the menu of computers in a header, and the panel shown while the core is away. */
+.dropbutton-words .dropbutton-caret {
+  width: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding-inline: var(--space-2);
+  white-space: nowrap;
+}
+
+.title-row > .computers-menu {
+  margin-right: auto;
+}
+
+.machines-reachable {
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-md);
+}
+
+.offline-panel {
+  position: fixed;
+  z-index: 20;
+  left: 50%;
+  bottom: var(--space-4);
+  transform: translateX(-50%);
+  width: min(360px, calc(100vw - 24px));
+  max-height: 60dvh;
+  overflow: auto;
+  padding: var(--space-3) var(--space-4);
+  color: var(--text);
+  background: var(--surface-overlay);
+  border: var(--bw) solid var(--border);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-2);
+  overflow-wrap: anywhere;
+}
+
+.offline-panel p {
+  margin: 0;
+}
+
+.offline-title {
+  font-weight: 600;
+}
+
+.offline-panel ul {
+  list-style: none;
+  margin: var(--space-1) 0 0;
+  padding: 0;
+}
+
+.offline-panel a {
+  display: flex;
+  align-items: center;
+  min-height: var(--control-h);
+}
+
+/* Above the phone's tab bar. */
+.offline-panel-phone {
+  bottom: calc(56px + var(--space-3) + env(safe-area-inset-bottom));
+}
+
+.offline-panel-phone a {
+  min-height: 44px;
+}

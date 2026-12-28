@@ -42,6 +42,8 @@ import {
   DevicesSetRightsAccepted,
   MachinesCancelPairing,
   MachinesCancelPairingAccepted,
+  MachinesOpen,
+  MachinesOpenAccepted,
   MachinesPair,
   MachinesPairAccepted,
   MachinesReconnect,
@@ -330,6 +332,8 @@ export {
   DevicesSetRightsAccepted,
   MachinesCancelPairing,
   MachinesCancelPairingAccepted,
+  MachinesOpen,
+  MachinesOpenAccepted,
   MachinesPair,
   MachinesPairAccepted,
   MachinesReconnect,
@@ -458,6 +462,7 @@ export {
 export { isIgnoredByAny, matchesIgnoredFolder } from "./ignored-folders.ts";
 export {
   DiscoveredHub,
+  hubPageOrigin,
   Machine,
   MachineDiscovery,
   MachineId,
@@ -467,6 +472,8 @@ export {
   MachinePairingId,
   MachinePairingState,
   ReachableComputer,
+  remoteSessionId,
+  safeNextPath,
 } from "./machines.ts";
 export {
   CORE_BYTES_FEATURE,
@@ -926,6 +933,8 @@ export const v1Schemas = {
   MachinesRegisterProjectAccepted,
   MachinesRequestRights,
   MachinesRequestRightsAccepted,
+  MachinesOpen,
+  MachinesOpenAccepted,
   CoreId,
   LinkedComputer,
   LinkedComputers,

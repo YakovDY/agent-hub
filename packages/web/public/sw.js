@@ -1,8 +1,9 @@
 // agent-hub service worker (hand-written, AD-21): caches the app shell, never /api.
-// Navigations are network-first with the cached shell as offline fallback; other same-origin
+// Navigations are network-first with the cached shell as fallback when offline or when the
+// tunnel answers for a hub that is down (502 to 504, FB-116); other same-origin
 // GETs (hashed build assets, icons, manifest) are cache-first and cached on first use.
 
-const CACHE = "agent-hub-shell-v3";
+const CACHE = "agent-hub-shell-v4";
 const SHELL = [
   "/",
   "/m/",
@@ -58,6 +59,9 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
+          if (response.status >= 502 && response.status <= 504) {
+            return caches.match(shell).then((cached) => cached ?? response);
+          }
           if (response.ok) {
             const copy = response.clone();
             // A phone deep link is answered with the desktop document: keep the phone shell.

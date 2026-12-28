@@ -9,6 +9,7 @@ They start a real core in a temporary folder on free ports. Your installed hub i
 | the example page in headless Chrome    | `npm run interface:smoke [-- --shots <dir>]` (exit 77 without Chrome)                                                        | no                |
 | two linked hubs                        | `AGENT_HUB_E2E=1 npx vitest run --project @agent-hub/e2e src/machines.e2e.test.ts`                                           | no                |
 | a hub through another one (FB-116)     | `AGENT_HUB_E2E=1 npx vitest run --project @agent-hub/e2e src/machines-gateway.e2e.test.ts`                                   | no                |
+| the page of another computer (FB-116)  | `AGENT_HUB_E2E=1 npx vitest run --project @agent-hub/e2e src/machines-open.e2e.test.ts`                                      | no                |
 | a released old hub linked (FB-83)      | `AGENT_HUB_E2E=1 npx vitest run --project @agent-hub/e2e src/machines-old.e2e.test.ts` (needs the bundles; before a release) | no                |
 | what your change can break             | `npm run e2e:changed`                                                                                                        | usually yes       |
 | the whole gate                         | `npm run e2e`                                                                                                                | yes               |

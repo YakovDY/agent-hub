@@ -15,7 +15,7 @@ import { inTransaction } from "../../store/commands.ts";
 import type { Db } from "../../store/db.ts";
 import { deleteDevice, deviceRole, hasDeviceRight } from "../../store/devices.ts";
 import { ApiError } from "../errors.ts";
-import { PairingCodes } from "./codes.ts";
+import { PairingCodes, type ViaHub } from "./codes.ts";
 import { PairRequests } from "./pair-requests.ts";
 import { SourceBuckets, TokenBucket } from "./rate-limit.ts";
 import { RightsRequests } from "./rights-requests.ts";
@@ -107,6 +107,8 @@ export interface PairingCommand {
   bodyHash: string;
   code: PairingCode;
   expiresAt: number;
+  /** The device that asked. */
+  deviceId: string | null;
 }
 
 export interface AuthStateOptions {
@@ -146,6 +148,8 @@ export class AuthState {
     pairRequestBySource: SourceBuckets;
     pairStatus: TokenBucket;
     pairStatusBySource: SourceBuckets;
+    /** FB-116: codes a linked hub asks for, per hub. */
+    hubPairing: SourceBuckets;
   };
   readonly sockets = new SocketRegistry();
   /** FB-116: what is being carried through the road; closed like sockets, never counted as one. */
@@ -187,6 +191,7 @@ export class AuthState {
       pairRequestBySource: new SourceBuckets({ capacity: 5, windowMs: 5 * 60_000, now }),
       pairStatus: new TokenBucket({ capacity: 300, now }),
       pairStatusBySource: new SourceBuckets({ capacity: 60, now }),
+      hubPairing: new SourceBuckets({ capacity: 5, windowMs: 5 * 60_000, now }),
     };
   }
 
@@ -213,6 +218,8 @@ export class AuthState {
       remoteOrigin?: string | null | undefined;
       /** The asking device, whose revocation ends the code; absent: the command line. */
       madeBy?: string | null | undefined;
+      /** FB-116: a linked hub asked: a short-lived code for a person's device. */
+      viaHub?: ViaHub | undefined;
     } = {},
   ): PairingCode {
     const target = options.target ?? "local";
@@ -223,8 +230,12 @@ export class AuthState {
         "No remoteOrigin is configured; run `agent-hub remote set-origin <https-url>`.",
       );
     }
-    const issued = this.codes.create(target, options.madeBy ?? null);
-    this.log.info("pairing_code_created", { expiresAt: toTime(issued.expiresAt), target });
+    const issued = this.codes.create(target, options.madeBy ?? null, options.viaHub ?? null);
+    this.log.info("pairing_code_created", {
+      expiresAt: toTime(issued.expiresAt),
+      target,
+      ...(options.viaHub ? { via: options.viaHub.id } : {}),
+    });
     const path = options.formFactor === "phone" ? "/m/pair" : "/pair";
     return {
       code: issued.code,
