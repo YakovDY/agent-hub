@@ -113,6 +113,26 @@ describe("sent messages the agent has not read (FB-120)", () => {
     expect(store.list("s")).toMatchObject([{ agentMessageId: "a", files: ["notes.txt"] }]);
   });
 
+  it("after the turn: takes the user's item with the same text, under another id", async () => {
+    store.add("s", { agentMessageId: "a", text: "go on", files: [] });
+    const old = { itemId: "o:0", kind: "user_text" as const, text: "go on" };
+    const last = { itemId: "l:0", kind: "assistant_text" as const, text: "done" };
+    store.settle("s", [old, last], false);
+    const own = { itemId: "own-1", kind: "user_text" as const, text: "go on" };
+    await checkPending(store, "s", ["a"], async () => ({ items: [old, last, own] }), vi.fn());
+    expect(store.list("s")).toEqual([]);
+    // The older one alone is not it.
+    store.add("s", { agentMessageId: "b", text: "go on", files: [] });
+    store.settle("s", [old, last], false);
+    await checkPending(store, "s", ["b"], async () => ({ items: [old, last] }), vi.fn());
+    expect(phases("s")).toEqual([["b", "unseen"]]);
+  });
+
+  it("keeps no slash command", () => {
+    noteSent(store, "s", { agentMessageId: "a" }, "/compact", []);
+    expect(store.list("s")).toEqual([]);
+  });
+
   it("takes a turn as over unless the session works or waits", () => {
     expect(["working", "waiting"].map((state) => turnOver({ state }))).toEqual([false, false]);
     expect(["idle", "asleep", "ended"].map((state) => turnOver({ state }))).toEqual([

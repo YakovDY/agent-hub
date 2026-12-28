@@ -4,6 +4,7 @@ import { t } from "../i18n/uk.ts";
 import {
   checkPending,
   PENDING_QUIET_MS,
+  type PendingItems,
   type PendingMessage,
   pendingMessages,
   shownPending,
@@ -21,14 +22,14 @@ export function usePendingMessages({
 }: {
   /** Null: a view that sends nothing (a subagent trace). */
   sessionId: string | null;
-  items: ReadonlyArray<{ itemId: string }>;
+  items: PendingItems;
   hasOlder: boolean;
   /** The newest page is loaded: before it nothing is drawn. */
   ready: boolean;
   /** No turn is running. */
   quiet: boolean;
   /** A read of the newest page that leaves the view as it is. */
-  read: () => Promise<{ items: ReadonlyArray<{ itemId: string }> }>;
+  read: () => Promise<{ items: PendingItems }>;
   reload: () => unknown;
 }): readonly PendingMessage[] {
   const snapshot = () => pendingMessages.list(sessionId ?? "");

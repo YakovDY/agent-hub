@@ -247,7 +247,11 @@ export type DeliveredAttachment = z.infer<typeof DeliveredAttachment>;
 
 const Options = z.record(z.string(), z.string());
 const Attachments = z.array(DeliveredAttachment);
-/** FB-94: the agent's own id of the user message the op delivered (the hub marks it as its own). */
+/**
+ * FB-94: the agent's own id of the user message the op delivered (the hub marks it as its own).
+ * FB-120: its items have `itemId` `<agentMessageId>:<n>`; until one is there the chat shows the
+ * message as waiting. Leave it out when the items carry another id.
+ */
 const AgentMessageId = z.string().min(1).max(200).optional();
 const Delivery = z.object({
   delivery: z.string(),

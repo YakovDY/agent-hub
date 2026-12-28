@@ -193,7 +193,11 @@ describe("the command path of a hub with Claude alone (FB-94 B1)", { timeout: 18
       const kept =
         result === undefined
           ? answer.body
-          : { ...(answer.body as object), result: { ...result, session: undefined } };
+          : {
+              ...(answer.body as object),
+              // `agentMessageId` (FB-120) is newer than the record.
+              result: { ...result, session: undefined, agentMessageId: undefined },
+            };
       steps.push({ step: name, status: answer.status, body: kept });
       // Under load the CLI reads a delivered text later than the command is answered.
       const text = (body.text ?? body.prompt) as string | undefined;

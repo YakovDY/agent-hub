@@ -3,6 +3,7 @@
  * Kept in the page's memory only, per session. The item that replaces one has the message's own
  * id: `<agentMessageId>:<block index>`.
  */
+import type { ConversationItem } from "@agent-hub/contract";
 
 /** `held`: not shown yet; `unseen`: the turn ended and the chat still has no such item. */
 export type PendingPhase = "held" | "waiting" | "unseen";
@@ -24,11 +25,30 @@ export const PENDING_QUIET_MS = 5_000;
 
 const NONE: readonly PendingMessage[] = [];
 
-type Items = ReadonlyArray<{ itemId: string }>;
+export type PendingItems = ReadonlyArray<
+  Pick<ConversationItem, "itemId"> & Partial<Pick<ConversationItem, "kind" | "text">>
+>;
+type Items = PendingItems;
 
 export function hasArrived(items: Items, agentMessageId: string): boolean {
   const prefix = `${agentMessageId}:`;
   return items.some((item) => item.itemId.startsWith(prefix));
+}
+
+/**
+ * The user's item with the same text, from the place where the message was sent on. For agents
+ * whose items do not carry the message's id; asked only after the turn, since a text may repeat.
+ */
+function sameTextArrived(items: Items, message: PendingMessage): boolean {
+  const from = Math.max(
+    0,
+    items.findIndex((item) => item.itemId === message.after),
+  );
+  const text = message.text.trim();
+  return (
+    text !== "" &&
+    items.slice(from).some((item) => item.kind === "user_text" && item.text?.trim() === text)
+  );
 }
 
 /** The messages to draw under `items`. */
@@ -86,6 +106,12 @@ export class PendingStore {
     if (changed) this.put(sessionId, next);
   }
 
+  drop(sessionId: string, ids: readonly string[]): void {
+    const list = this.list(sessionId);
+    const next = list.filter((m) => !ids.includes(m.agentMessageId));
+    if (next.length !== list.length) this.put(sessionId, next);
+  }
+
   markUnseen(sessionId: string, ids: readonly string[]): void {
     this.change(sessionId, ids, null, "unseen");
   }
@@ -115,7 +141,10 @@ export class PendingStore {
 
 export const pendingMessages = new PendingStore();
 
-/** Keeps a sent message when its answer names it; without the name nothing changes. */
+/**
+ * Keeps a sent message when its answer names it; without the name nothing changes. A slash
+ * command may leave no item with its id, so it is not kept.
+ */
 export function noteSent(
   store: PendingStore,
   sessionId: string,
@@ -124,7 +153,7 @@ export function noteSent(
   files: readonly string[],
 ): void {
   const id = (answer as { agentMessageId?: unknown } | null | undefined)?.agentMessageId;
-  if (typeof id === "string" && id !== "") {
+  if (typeof id === "string" && id !== "" && !text.startsWith("/")) {
     store.add(sessionId, { agentMessageId: id, text, files });
   }
 }
@@ -154,8 +183,13 @@ export async function checkPending(
   }
   if (stale()) return;
   if (ids.some((id) => hasArrived(items, id))) reload();
+  const missing = store
+    .list(sessionId)
+    .filter((m) => ids.includes(m.agentMessageId) && !hasArrived(items, m.agentMessageId));
+  const known = missing.filter((m) => sameTextArrived(items, m)).map((m) => m.agentMessageId);
+  store.drop(sessionId, known);
   store.markUnseen(
     sessionId,
-    ids.filter((id) => !hasArrived(items, id)),
+    missing.map((m) => m.agentMessageId).filter((id) => !known.includes(id)),
   );
 }
