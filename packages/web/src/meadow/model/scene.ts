@@ -127,13 +127,18 @@ export interface Slime extends Smooth {
   leaves?: number;
   /** Main slimes: yawns so far (seeds which take plays). */
   yawns?: number;
+  /**
+   * Main slimes: a sleeper that was activated or handled owes the way to sleep (FB-122): the
+   * yawn, the walk to its slot, sleep. It plays once nothing keeps the slime awake or held.
+   */
+  bedtime?: boolean;
 }
 
 /**
  * Where a main slime stands in the dormitory (FB-58). `gather`: walking to its slot (after
  * `delay` seconds; the yawn of story S3 plays in that time). `rest`: standing in its slot.
  * `leave`: stepping out of the pile after waking, to `to` (a fraction of the field). `out`: asleep
- * but not in the pile (carried away, or no room). Presentation only: smoothing never sees it.
+ * but not in the pile (handled or activated and not on its way back yet, or no room). Presentation only: smoothing never sees it.
  */
 export interface DormState {
   phase: "gather" | "rest" | "leave" | "out";
@@ -593,6 +598,7 @@ export class Scene {
     if (prev !== null && prev.sessionId !== next?.sessionId) {
       const m = this.slimes.get(slimeId(prev.sessionId));
       if (m !== undefined && m.raw === "sleep") {
+        m.bedtime = true;
         const rnd = mulberry32(fnv1a(`${m.sessionId}:awake:${m.awakeCount++}`));
         m.awakeUntil = now + AWAKE_MIN_MS + rnd() * AWAKE_SPAN_MS;
       }
@@ -602,6 +608,8 @@ export class Scene {
       if (m !== undefined && !m.leaving) {
         m.awakeUntil = undefined;
         if (m.raw === "sleep") {
+          m.bedtime = true;
+          this.#interrupt(m, now);
           if (m.anim !== "idle") showNow(m, "idle", now);
           else m.pending = null;
           this.#touch(m);
@@ -737,10 +745,33 @@ export class Scene {
   /** A hand takes a slime: it leaves the pile at once (its slot frees once it is a pitch away). */
   lifted(id: string, now: number): void {
     const slime = this.slimes.get(id);
-    if (slime === undefined || slime.dorm === undefined) return;
+    if (slime === undefined) return;
+    if (slime.kind === "main" && slime.raw === "sleep") slime.bedtime = true;
+    if (slime.dorm === undefined) return;
     this.dorm.leave(id);
     const asleep = slime.raw === "sleep" || slime.anim === "sleep";
     slime.dorm = asleep ? { phase: "out", slot: null, since: now, delay: 0 } : undefined;
+  }
+
+  /** Whether a slime stands on the slot it holds. */
+  #inSlot(slime: Slime): boolean {
+    const to = this.dorm.pointOf(slime.id);
+    const at = this.#host?.position(slime.id);
+    return to !== null && at !== undefined && Math.hypot(to.x - at.x, to.y - at.y) < 1;
+  }
+
+  /**
+   * A sleeper activated on its way to sleep (FB-122) stays awake where it is: in its slot it
+   * rests there, elsewhere the slot is given up and it takes one again at bedtime.
+   */
+  #interrupt(slime: Slime, now: number): void {
+    if (slime.dorm?.phase !== "gather") return;
+    if (this.#inSlot(slime)) {
+      slime.dorm = { phase: "rest", slot: slime.dorm.slot, since: now, delay: 0 };
+      return;
+    }
+    this.dorm.release(slime.id);
+    slime.dorm = { phase: "out", slot: null, since: now, delay: 0 };
   }
 
   /** A member whose status moved on and now shows it: it steps one pitch out of the pile. */
@@ -771,12 +802,13 @@ export class Scene {
    * resync, and not while its extra atlas is not baked. One of the two takes is drawn per yawn.
    * `delay` holds the walk back for the length of the take.
    */
-  #yawn(slime: Slime, host: DormHost): void {
+  #yawn(slime: Slime, host: DormHost, bedtime = false): void {
     const d = slime.dorm;
     const to = this.dorm.pointOf(slime.id);
     const at = host.position(slime.id);
     if (d === undefined || to === null || at === undefined) return;
-    if (slime.quiet || Math.hypot(to.x - at.x, to.y - at.y) < YAWN_MIN_PX) return;
+    // At bedtime (FB-122) it yawns wherever it stands, in its slot too.
+    if (!bedtime && (slime.quiet || Math.hypot(to.x - at.x, to.y - at.y) < YAWN_MIN_PX)) return;
     if (host.canYawn?.(slime) === false) return;
     const n = variantCount("yawn", false);
     const take = fnv1a(`${slime.sessionId}:yawn:${slime.yawns ?? 0}`) % n;
@@ -805,14 +837,21 @@ export class Scene {
         continue;
       }
       const asleep = slime.raw === "sleep";
+      // A real change of state ends what was owed.
+      if (!asleep) slime.bedtime = false;
       const shownSleep = slime.anim === "sleep";
       if (d === undefined) {
         if (shownSleep) joiners.push(slime);
       } else if (d.phase === "gather") {
         if (!asleep) {
-          // Resumed or nudged on the way: it stands where it is and shows its new status.
-          this.dorm.release(slime.id);
-          slime.dorm = undefined;
+          // Resumed or nudged on the way: it stands where it is and shows its new status. One
+          // that yawns in its slot is still a member, and steps out as a resting one does.
+          if (this.#inSlot(slime)) {
+            slime.dorm = { phase: "rest", slot: d.slot, since: now, delay: 0 };
+          } else {
+            this.dorm.release(slime.id);
+            slime.dorm = undefined;
+          }
         }
       } else if (d.phase === "rest") {
         if (!asleep && !shownSleep) this.#wake(slime, now);
@@ -824,6 +863,12 @@ export class Scene {
       } else if (!asleep && !shownSleep) slime.dorm = undefined;
     }
     this.#settle();
+    this.#join(joiners, now);
+    this.#bedtimePass(now);
+  }
+
+  /** The new sleepers found the pile or gather to it, oldest first. */
+  #join(joiners: Slime[], now: number): void {
     if (joiners.length === 0) return;
     joiners.sort(byAge);
     const host = this.#host as DormHost;
@@ -844,6 +889,36 @@ export class Scene {
       }
       slime.dorm = { phase: "gather", slot, since: now, delay: 0 };
       this.#yawn(slime, host);
+    }
+  }
+
+  /**
+   * The way to sleep for a slime that owes it (FB-122), once it shows `sleep` and neither the
+   * awake time nor a hand, a landing or a bubble keeps it: it takes its slot (the one it holds,
+   * else a free one), yawns and walks there; in its slot it only yawns. Owed once: it cannot
+   * play again until the slime is activated or handled again.
+   */
+  #bedtimePass(now: number): void {
+    const host = this.#host as DormHost;
+    for (const slime of this.slimes.values()) {
+      if (slime.bedtime !== true || slime.leaving || slime.anim !== "sleep") continue;
+      if (this.#awake(slime, now) || host.held(slime.id)) continue;
+      const d = slime.dorm;
+      // No pile to join yet: next frame.
+      if (d === undefined || d.phase === "leave") continue;
+      slime.bedtime = false;
+      let slot = d.slot;
+      if (d.phase === "out") {
+        // The slot it was carried from may still be blocked by itself.
+        this.dorm.release(slime.id);
+        slot = this.dorm.assign(slime.id);
+        // No room in the field: it sleeps where it is.
+        if (slot === null) continue;
+      }
+      // One that has just joined may have its yawn already.
+      if (d.phase === "gather" && d.yawn !== undefined) continue;
+      slime.dorm = { phase: "gather", slot, since: now, delay: 0 };
+      this.#yawn(slime, host, true);
     }
   }
 }
