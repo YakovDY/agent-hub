@@ -2649,6 +2649,37 @@ a.row-action:hover {
   margin: 0 0 var(--space-1);
 }
 
+/* FB-115: the button that takes the suggestion sits in the field's bottom right corner; the
+   placeholder stops before it, and the resize grip gives it the corner. */
+.composer .command-wrap textarea {
+  display: block;
+}
+
+.command-wrap.suggesting textarea {
+  padding-right: calc(var(--control-h) + var(--space-3));
+  resize: none;
+}
+
+.command-wrap .suggestion-take {
+  position: absolute;
+  right: var(--space-1);
+  bottom: var(--space-1);
+  color: var(--text-muted);
+}
+
+@media (pointer: coarse) {
+  .command-wrap.suggesting textarea {
+    padding-right: calc(44px + var(--space-3));
+  }
+
+  .command-wrap .suggestion-take {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+  }
+}
+
 /* FB-45: in the launch form the field sits near the top, so the list opens downward. */
 .form .command-wrap textarea {
   width: 100%;

@@ -10,7 +10,12 @@
  * (`@agent-hub/platform/ipc`); the `hello` frame and the protocol version are unchanged. Permission input (`input`) lives in host and core
  * memory only and is never logged (C9).
  */
-import { EffortLevel, INLINE_IMAGE_MAX_BYTES, PermissionMode } from "@agent-hub/contract";
+import {
+  EffortLevel,
+  INLINE_IMAGE_MAX_BYTES,
+  PermissionMode,
+  SessionSuggestion,
+} from "@agent-hub/contract";
 import { z } from "zod";
 
 /** Re-exported: a reader of the frames needs no second import. */
@@ -172,6 +177,11 @@ export const HostSpec = z.object({
    * host without it exits 1. Not a secret: the host token is the handshake key.
    */
   endpoint: z.string().min(1).optional(),
+  /**
+   * FB-115: ask the SDK for prompt suggestions (option `promptSuggestions`), sent on as
+   * `prompt_suggestion` frames. Cannot be switched off while the session runs.
+   */
+  promptSuggestions: z.boolean().optional(),
 });
 export type HostSpec = z.infer<typeof HostSpec>;
 
@@ -575,6 +585,20 @@ export const BackgroundTasksFrame = z.object({
 });
 export type BackgroundTasksFrame = z.infer<typeof BackgroundTasksFrame>;
 
+/**
+ * FB-115 (additive to protocol v1, host 0.8.0; an older core ignores it): the user's next message
+ * as the SDK proposes it, after a turn ended. Sent only while the session is idle with no message
+ * waiting, and again after `ready` on a new connection until a message or a turn drops it. Only a
+ * host whose spec says `promptSuggestions` sends it. Text of the conversation: never logged.
+ */
+export const PromptSuggestionFrame = z.object({
+  t: z.literal("prompt_suggestion"),
+  /** Trimmed, 1..`SESSION_SUGGESTION_MAX` characters. */
+  text: SessionSuggestion.shape.text,
+  at: Time,
+});
+export type PromptSuggestionFrame = z.infer<typeof PromptSuggestionFrame>;
+
 export const HostToCoreFrame = z.discriminatedUnion("t", [
   BackgroundTasksFrame,
   ReadyFrame,
@@ -583,6 +607,7 @@ export const HostToCoreFrame = z.discriminatedUnion("t", [
   SettingsFrame,
   RateLimitFrame,
   ContextFrame,
+  PromptSuggestionFrame,
   TurnFrame,
   PermissionRequestFrame,
   PermissionClosedFrame,

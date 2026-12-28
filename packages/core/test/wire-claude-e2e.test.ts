@@ -107,6 +107,8 @@ function normalize(text: string, folders: ReadonlyArray<[string, string]>): stri
       .replace(/"(pid|hostPid|bytes|ms)":\d+/g, '"$1":0')
       .replace(/"coreId":"[^"]+"/g, '"coreId":"<core>"')
       .replace(/"os":"[^"]+"/g, '"os":"<os>"')
+      // Swttch is asked on macOS only, where the fixture was recorded; elsewhere it is off.
+      .replace(process.platform === "darwin" ? /$^/ : /"swttch":"disabled"/g, '"swttch":"absent"')
       // How many events and polls happened by the read depends on timing.
       .replace(/"seq":\d+/g, '"seq":0')
       .replace(/"lastPollAt":(null|"<time>")/g, '"lastPollAt":"<poll>"')

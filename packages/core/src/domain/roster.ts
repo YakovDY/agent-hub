@@ -142,7 +142,8 @@ export interface ProviderView {
 
 /**
  * FB-49: the record fields of a provider plugin's `session.upsert` (the runtime strips the
- * memory-only ones: steer, model, effort, background tasks, tool error, context, warning).
+ * memory-only ones: steer, model, effort, background tasks, tool error, context, suggestion,
+ * warning).
  * Absent = unchanged, `null` = cleared. Times are epoch ms.
  */
 export interface ProviderUpsert {

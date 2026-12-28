@@ -15,6 +15,7 @@ import { RenameForm } from "../components/RenameForm.tsx";
 import { SessionModelChip } from "../components/SessionModelChip.tsx";
 import { SessionRow } from "../components/SessionRow.tsx";
 import { SessionWarning } from "../components/SessionWarning.tsx";
+import { hiddenSuggestions } from "../components/suggestion.ts";
 import { TakeOverForm } from "../components/TakeOverControl.tsx";
 import { t } from "../i18n/uk.ts";
 import { bubbleText } from "../meadow/Bubbles.tsx";
@@ -116,6 +117,38 @@ describe("composer gating", () => {
     expect(none).not.toContain('role="combobox"');
     expect(none).not.toContain("chipbtn");
     expect(none).toContain("<textarea");
+  });
+
+  it("offers the suggestion only with the capability, to a running session", () => {
+    const suggestion = { text: "run the tests", at: T };
+    const able = { ...full, capabilities: { ...full.capabilities, suggestions: true } };
+    expect(composer(able, { suggestion })).toContain('placeholder="run the tests"');
+    for (const html of [
+      composer(full, { suggestion }),
+      composer(bare, { suggestion }),
+      composer(able),
+      composer(able, {
+        suggestion,
+        session: { steer: { ...steer, message: false, continue: true } },
+        onContinue: noop,
+      }),
+    ]) {
+      expect(html).not.toContain("run the tests");
+      expect(html).not.toContain("suggestion-take");
+    }
+  });
+
+  it("does not offer a dismissed suggestion again, but a newer one", () => {
+    const able = { ...full, capabilities: { ...full.capabilities, suggestions: true } };
+    hiddenSuggestions.set("s1", T);
+    try {
+      const old = composer(able, { suggestion: { text: "run the tests", at: T } });
+      expect(old).not.toContain("run the tests");
+      const newer = { text: "commit it", at: "2026-12-01T10:05:00.000Z" };
+      expect(composer(able, { suggestion: newer })).toContain('placeholder="commit it"');
+    } finally {
+      hiddenSuggestions.delete("s1");
+    }
   });
 
   it("narrows the file picker to images when the provider takes only images", () => {

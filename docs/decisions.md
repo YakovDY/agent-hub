@@ -2254,3 +2254,12 @@ All additions to API v1 and the provider protocol are optional; a hub or plugin 
 - `e2e/src/machines-old.e2e.test.ts` now also links 0.5.0 and 0.6.1 on either side, and takes one home from those releases to the present core (and, for 0.6.1, back) with a Claude host that outlives both.
 - Merged with 0.8.0 and FB-113: the permission mode switch is the op `session.setPermissionMode` alone (the plugin's `control/steer.ts`; the core's in-process sender control is gone). The mode in effect stays `session.upsert.permissionMode` and is not part of `applied`: the hub stores no chosen mode to compose it with. The switch item of the conversation stays the core's record, as for a model switch.
 - FB-113's migration `0032` means a rollback to a release with the older database restores the copy the update made; `machines-old.e2e.test.ts` does the same, and covers 0.8.0 on either side and over an update.
+
+## 2026-12-28: FB-115, the agent's proposed next message in the composer
+
+- **It is Claude Code's own feature**, not a hub prompt: the Agent SDK option `promptSuggestions` (CLI `--prompt-suggestions`) makes Claude Code send one `prompt_suggestion` after a turn. The hub makes no model call of its own (`spikes/fb115-probe/README.md`).
+- **It belongs to the plugin; for the core it is optional:** the capability `suggestions` and the optional `suggestion` of `session.upsert` and `Session`. A plugin without them changes nothing, and the web asks the capability, never the provider's name. A linked hub passes it on.
+- **Only sessions the hub hosts have it.** The suggestion exists only in the stream of the process that holds the session: Swttch shows it in PhpStorm but has no route for others to read it, and a terminal keeps its own. "Continue in the hub" brings it.
+- **On by default,** as in Claude Code itself; `providerOptions.claude.promptSuggestions: false` turns it off for new runs (the SDK cannot switch a running one). Claude Code's own `promptSuggestionEnabled: false` is respected, and it stays silent after the first turn, in plan mode, after an API error and near the usage limit. It costs one short extra answer per turn on the session's cached context.
+- **Content rule:** a suggestion is conversation text. It lives in memory only (host, plugin, core), is never stored or logged, and is on the wire only while the session is live and idle. A suggestion that arrives after the next message was sent is dropped.
+- **Never sent unasked:** Tab, → or the small button puts it in the field; the user sends it.

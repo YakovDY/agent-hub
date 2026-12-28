@@ -45,7 +45,8 @@
       "attentionMaxHeld",
       "reconcilePollTimeoutMs",
       "hookGraceMs",
-      "endTombstoneMs"
+      "endTombstoneMs",
+      "promptSuggestions"
     ]
   },
   "dependencies": {

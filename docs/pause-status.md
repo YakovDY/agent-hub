@@ -1,5 +1,15 @@
 # Pause status — handover of 2026-12-14 evening (temporary)
 
+**2026-12-28: 0.10.0 = FB-115** (the agent's proposed next message in the empty composer: Tab, → or the small button takes it, Esc turns it down).
+Checked: `npm test` 6159 (two failures: a file mode of the worktree, and a core start under load; both green after), gate 54/54, vitest e2e 34 files / 199, the page in headless Chrome with a real agent, desktop and phone size. Not tried: a real phone, a session of another computer. Not published on GitHub.
+
+To check, about 3 minutes:
+1. Launch a session from the hub, or continue one, and send two messages: about a second after the second answer the empty field shows a grey proposal; Tab puts it in, nothing is sent.
+2. The same on the phone with the button in the field's corner.
+3. A session that was already running before the update gets no proposals until it is stopped and continued.
+
+FB-94 B1 (`fb-94-b1`) has to take 0.10.0 in before its release.
+
 **2026-12-23, night: 0.9.0 = FB-113** (the API says who wrote a message, the start of a conversation before a compaction is back, `createdAt`, `transcript_missing`) **and the FB-80 follow-up** (a finished background task leaves a session the hub hosts at once).
 Checked: `npm test` 6121 (one run failed in `auth-e2e.test.ts`, whose file scan met a temporary file that vanished; green alone and in the full rerun), gate 54/54, vitest e2e 42 files / 257. The lost start was checked on a real transcript. Not tried: a real `Monitor` task in the SDK stream, the PC.
 
@@ -8,7 +18,9 @@ To check, about 5 minutes:
 2. An agent launched from the hub that waited for a background command: the slime stops waiting when the command ends.
 3. The PC's hubs (Windows, WSL) need 0.9.0 too: their sessions get the new fields only then.
 
-FB-94 B1 is brought up to 0.9.0 on the branch `fb-94-b1`; it is a release of its own, on the user's word.
+FB-94 B1 is brought up to 0.9.0 on the branch `fb-94-b1`; it is a release of its own, on the user's word, after a day or two on 0.9.0. Checked there: `npm test` 6174, vitest e2e 42 files / 284, every gate group green (E03 step 5 failed once and passed alone: the poll saw the question 7 ms before the hook, and the test took the first, already replaced request; the test should take the open one).
+
+The Mac runs 0.9.0; the user looked at it and had it published on GitHub on 2026-12-24. Checked for it: release smoke on Linux, Windows and Windows under a Cyrillic folder, a real Windows update 0.8.0 to 0.9.0, the downloads equal the signed files. The first CI run without `[skip ci]` found three tests that held on macOS only; fixed, Linux green. Once, in a container, a core of `install.test.ts` exited at start (cause unknown; green alone four times and in CI).
 
 **2026-12-23, evening: released 0.8.0 = FB-109** (dates in the chat), **FB-110** (the permission mode switched from the chat) **and FB-112** (an update in WSL never stops a hub it could not start again; a slow Tailscale is not reported as stopped).
 Checked: `npm test` 5952, gate 54/54, vitest e2e 42 files / 257, the rehearsal in Docker (all steps), release smoke on Linux, Windows and Windows under a Cyrillic folder, on macOS on this Mac (GitHub had no free macOS runner), a real Windows update 0.7.0 to 0.8.0. Not tried: a real WSL, a real phone, a live PhpStorm session.

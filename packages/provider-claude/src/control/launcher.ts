@@ -172,7 +172,10 @@ export function launchSpecOf(args: {
   projectRoot: string;
   input: Pick<LaunchInput, "permissionMode" | "model" | "effort">;
   title: string | null;
-  config: Pick<LauncherOptions["config"], "claudeBin" | "hostIdleStopMin" | "devMcpServers">;
+  config: Pick<
+    LauncherOptions["config"],
+    "claudeBin" | "hostIdleStopMin" | "devMcpServers" | "promptSuggestions"
+  >;
   paths: LauncherOptions["paths"];
   coreDev: boolean;
   swttchHolder?: { registryDir: string } | null;
@@ -196,6 +199,7 @@ export function launchSpecOf(args: {
     ...(input.model ? { model: input.model } : {}),
     ...(input.effort ? { effort: input.effort } : {}),
     ...(title ? { title } : {}),
+    ...(config.promptSuggestions ? { promptSuggestions: true } : {}),
   };
 }
 
@@ -250,6 +254,8 @@ export interface LauncherOptions {
     sessionHostEntry?: string | undefined;
     /** Dev only: copied into the host spec when `coreDev` (config `devMcpServers`). */
     devMcpServers?: Record<string, unknown> | undefined;
+    /** FB-115: the host asks the SDK for prompt suggestions. */
+    promptSuggestions?: boolean | undefined;
   };
   paths: { hosts: string; hostToken: string; logs: string };
   /** The core runs with `AGENT_HUB_DEV=1`. */
@@ -659,6 +665,7 @@ export class Launcher {
       ...(plan.title ? { title: plan.title } : {}),
       // FB-62: the session's own uploads folder, never the uploads root or the state dir.
       ...(plan.sessionUploads ? { additionalDirectories: [plan.sessionUploads] } : {}),
+      ...(config.promptSuggestions ? { promptSuggestions: true } : {}),
     };
     const entry = config.sessionHostEntry ?? defaultHostEntry();
     let child: ChildProcess;

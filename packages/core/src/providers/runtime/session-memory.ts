@@ -26,6 +26,8 @@ export interface SessionMemory {
   backgroundTasks?: Session["backgroundTasks"];
   toolErrorAt?: Session["toolErrorAt"];
   context?: SessionContext | null;
+  /** FB-115: the proposed next message (text of the conversation: never stored or logged). */
+  suggestion?: Session["suggestion"];
   warning?: string | null;
   /** P4b-1: shown on the wire in place of stored fields, never stored. */
   display?: UpsertData["display"];
@@ -57,6 +59,7 @@ export function upsertItemOf(
     if (data.permissionMode !== undefined) memory.permissionMode = data.permissionMode;
     if (data.backgroundTasks !== undefined) memory.backgroundTasks = data.backgroundTasks;
     if (data.toolErrorAt !== undefined) memory.toolErrorAt = data.toolErrorAt;
+    if (data.suggestion !== undefined) memory.suggestion = data.suggestion;
     if (data.warning !== undefined) memory.warning = data.warning;
     if (data.artifactCount !== undefined) memory.artifactCount = data.artifactCount;
     if (data.display !== undefined) {
@@ -163,6 +166,11 @@ export function memoryView(
       if (display?.stateSince !== undefined) extra.stateSince = display.stateSince;
       if (display?.activity !== undefined) extra.activity = display.activity;
       if (memory?.context !== undefined) extra.context = memory.context;
+      if (memory?.suggestion !== undefined) {
+        // Offered only between turns of a live session.
+        const idle = record.live && (display?.state ?? record.state) === "idle";
+        extra.suggestion = idle ? memory.suggestion : null;
+      }
       return { ...extra, steer: memory?.steer ?? WATCH_ONLY };
     },
     warning: (record) => sessions.get(record.sessionId)?.warning ?? null,

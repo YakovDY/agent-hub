@@ -156,6 +156,7 @@ function upsertOf(sessionId: string, session: Session, link: RemoteLink): Upsert
     permissionMode: session.permissionMode ?? null,
     ...(session.effortSource ? { effortSource: session.effortSource } : {}),
     ...(session.context === undefined ? {} : { context: session.context }),
+    suggestion: session.suggestion ?? null,
     toolErrorAt: session.toolErrorAt ?? null,
     backgroundTasks: session.backgroundTasks ?? [],
     // What the other hub offers for it; nothing from a hub that could run a command twice.
@@ -175,6 +176,7 @@ function asleepOf(upsert: Upsert, since: string): Upsert {
     activitySince: since,
     backgroundTasks: [],
     toolErrorAt: null,
+    suggestion: null,
     steer: noSteer(REASON_OFFLINE),
   };
 }

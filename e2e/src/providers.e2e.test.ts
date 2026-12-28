@@ -318,6 +318,7 @@ describe.skipIf(!ENABLED)(
           launch: true,
           models: { effort: true, switchRunning: true },
           context: { categories: true },
+          suggestions: true,
           usage: true,
         });
         expect(info.texts.held_elsewhere?.en).toBe("Held in the IDE");

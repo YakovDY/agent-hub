@@ -160,6 +160,7 @@ const manifest: Manifest = {
     artifacts: true,
     usage: true,
     context: { categories: true },
+    suggestions: true,
     activity: { toolErrors: true, background: true },
     diagnose: true,
   },
@@ -223,6 +224,8 @@ const known = new Map<string, AgentSession>();
 const hubLaunched = new Set<string>();
 const watching = new Set<string>();
 const lastContextAt = new Map<string, number>();
+/** Sessions with a proposed next message out. */
+const suggested = new Set<string>();
 const seeding = { ids: [] as string[], chunks: 0, done: false };
 
 const nowIso = () => new Date().toISOString();
@@ -508,6 +511,8 @@ function onAgentEvent(e: Record<string, unknown>): void {
       // the prompt as the agent got it: as the hub's op carried it, or the composed one announced
       // by `message.composed`. The text itself never leaves here.
       if (e.edge === "start") {
+        // capability suggestions: a new turn overtakes the proposed message.
+        if (suggested.delete(id)) emit("session.upsert", { sessionId: id, suggestion: null });
         emit("turn.started", {
           sessionId: id,
           at: nowIso(),
@@ -588,6 +593,14 @@ function onAgentEvent(e: Record<string, unknown>): void {
       });
       break;
     }
+    case "suggest":
+      // capability suggestions: the message the agent expects next, offered after a turn.
+      suggested.add(id);
+      emit("session.upsert", {
+        sessionId: id,
+        suggestion: { text: String(e.text), at: nowIso() },
+      });
+      break;
     case "commands":
       // The session's command list changed: clients read it again with `commands.list`.
       emit("commands.changed", { sessionId: id, fetchedAt: nowIso() });
@@ -878,6 +891,7 @@ export default defineProvider({
     // The user removed a session in the hub: forget it, do not touch the agent's data.
     "session.forget": async (args) => {
       known.delete(args.sessionId);
+      suggested.delete(args.sessionId);
       await link.ask("forget", { session: args.sessionId }).catch(() => {});
     },
     // capability conversation.live: only watched sessions get `conversation.changed` nudges.
