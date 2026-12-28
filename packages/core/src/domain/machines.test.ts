@@ -586,7 +586,21 @@ describe("Machines: the computer's own name (FB-126)", () => {
     service.changed();
     runtime.facts = null;
     expect(service.list().items[0]?.os).toBe("linux");
-    expect(record()).toMatchObject({ follows: true, os: "linux" });
+    expect(record()).toMatchObject({ follows: "name", os: "linux" });
+  });
+
+  it("one named by the hub it was added through takes only a name the user set there", async () => {
+    const first = machines();
+    await add(first);
+    writeFileSync(join(dir, "pc.json"), JSON.stringify({ ...record(), follows: "custom" }));
+    const service = machines();
+    service.load();
+    runtime.facts = facts("same-host-name");
+    service.changed();
+    expect(service.list().items[0]?.label).toBe("pc");
+    runtime.facts = { ...facts("Study"), deviceNameCustom: true };
+    service.changed();
+    expect(service.list().items[0]?.label).toBe("Study");
   });
 
   it("never renames a computer linked before the mark", async () => {

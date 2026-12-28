@@ -357,7 +357,9 @@ export class Machines {
     for (const record of [...this.records.values()]) {
       if (this.removing.has(record.id)) continue;
       const status = this.options.runtime.status(record.id);
-      const label = (record.follows && status?.deviceName) || record.label;
+      const followed =
+        record.follows === "name" || (record.follows === "custom" && status?.deviceNameCustom);
+      const label = (followed && status?.deviceName) || record.label;
       const os = status?.os ?? record.os;
       if (label === record.label && os === record.os) continue;
       const next: MachineRecord = { ...record, label, ...(os ? { os } : {}) };
@@ -787,7 +789,7 @@ export class Machines {
     cancelled: () => boolean = () => false,
   ): Promise<Machine> {
     const token = await client.signInWith(base, deviceId, keys.privateKeyJwk);
-    const { coreId, deviceName } = await client.identity(base, token);
+    const { coreId, deviceName, custom } = await client.identity(base, token);
     if (coreId === null) {
       throw new MachineError(ErrorCodes.machineOutdated, 409, "Update the other hub.");
     }
@@ -818,8 +820,9 @@ export class Machines {
     }
     const name =
       names.given ??
-      deviceName ??
+      (custom ? deviceName : null) ??
       names.known ??
+      deviceName ??
       (origin === undefined ? "hub" : hostLabel(origin));
     const common = {
       id: this.freeId(name, origin),
@@ -828,7 +831,9 @@ export class Machines {
       privateKeyJwk: keys.privateKeyJwk,
       coreId,
       addedAt: toTime(this.now()),
-      ...(names.given === undefined ? { follows: true } : {}),
+      ...(names.given === undefined
+        ? { follows: names.known === undefined ? ("name" as const) : ("custom" as const) }
+        : {}),
     };
     const record: MachineRecord =
       origin === undefined ? { version: 2, ...common } : { version: 1, ...common, origin };
@@ -906,7 +911,7 @@ export class Machines {
 
   rename(id: string, label: string): Machine {
     // A name given by hand always wins over the computer's own (FB-126).
-    const record = { ...this.record(id), label, follows: false };
+    const record = { ...this.record(id), label, follows: undefined };
     this.store.write(record);
     this.records.set(id, record);
     this.options.runtime.rename(id, label);

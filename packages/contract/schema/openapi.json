@@ -19079,6 +19079,9 @@
             "minLength": 1,
             "maxLength": 64
           },
+          "deviceNameCustom": {
+            "type": "boolean"
+          },
           "link": {
             "$ref": "#/components/schemas/MachineLink"
           },
@@ -22768,6 +22771,9 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 64
+          },
+          "deviceNameCustom": {
+            "type": "boolean"
           },
           "link": {
             "$ref": "#/components/schemas/MachineLink"

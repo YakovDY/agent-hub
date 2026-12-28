@@ -358,15 +358,18 @@ export class HubClient {
   async identity(
     origin: string,
     token: string,
-  ): Promise<{ coreId: string | null; deviceName: string | null }> {
+  ): Promise<{ coreId: string | null; deviceName: string | null; custom: boolean }> {
     const answer = await this.call(origin, "/api/v1/snapshot", { token });
-    const core = answer.body?.core as { coreId?: unknown; deviceName?: unknown } | undefined;
+    const core = answer.body?.core as
+      | { coreId?: unknown; deviceName?: unknown; deviceNameCustom?: unknown }
+      | undefined;
     const coreId = core?.coreId;
     const name = MachineLabel.safeParse(core?.deviceName);
     return {
       coreId:
         answer.status === 200 && typeof coreId === "string" && CORE_ID.test(coreId) ? coreId : null,
       deviceName: name.success && !/\p{Cc}/u.test(name.data) ? name.data : null,
+      custom: core?.deviceNameCustom === true,
     };
   }
 

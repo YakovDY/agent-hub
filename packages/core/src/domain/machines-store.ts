@@ -18,8 +18,12 @@ const Common = z.object({
   privateKeyJwk: z.looseObject({ kty: z.literal("EC"), d: z.string() }),
   coreId: z.string().min(1),
   addedAt: Time,
-  /** FB-126: the label follows the computer's own name; a name given by hand drops the mark. */
-  follows: z.boolean().optional().catch(undefined),
+  /**
+   * FB-126: the label follows the computer's own name; `custom`: only one the user set there,
+   * since the linked hub it was added through had a name for it (Windows and WSL of one PC have
+   * the same host name). A name given by hand here drops the mark.
+   */
+  follows: z.enum(["name", "custom"]).optional().catch(undefined),
   /** FB-125: the computer's system, kept while it is away. */
   os: CoreOs.optional().catch(undefined),
 });

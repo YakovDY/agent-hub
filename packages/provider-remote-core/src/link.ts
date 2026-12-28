@@ -831,8 +831,10 @@ export class RemoteLink {
 
   /** FB-126: the other computer's name as its snapshot and events give it. */
   private named(): void {
-    const deviceName = this.mirror.state?.core.deviceName;
-    if (deviceName) this.set(this.current.link, { deviceName });
+    const core = this.mirror.state?.core;
+    if (!core?.deviceName) return;
+    const deviceNameCustom = core.deviceNameCustom === true;
+    this.set(this.current.link, { deviceName: core.deviceName, deviceNameCustom });
   }
 
   /** A new snapshot over the open socket; the events meanwhile are applied after it. */
@@ -929,6 +931,7 @@ export class RemoteLink {
       next.version === this.current.version &&
       next.os === this.current.os &&
       next.deviceName === this.current.deviceName &&
+      next.deviceNameCustom === this.current.deviceNameCustom &&
       next.roadCores?.join() === this.current.roadCores?.join() &&
       (next.roadCores === undefined) === (this.current.roadCores === undefined) &&
       next.features?.join() === this.current.features?.join() &&

@@ -3087,6 +3087,7 @@ string.
 | Field | Type | Required | Meaning |
 |---|---|---|---|
 | `deviceName` | string |  |  |
+| `deviceNameCustom` | boolean |  |  |
 | `link` | [MachineLink](#machinelink) | yes |  |
 | `since` | [Time](#time) | yes |  |
 | `lastSeenAt` | [Time](#time) or `null` | yes |  |

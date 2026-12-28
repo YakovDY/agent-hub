@@ -59,6 +59,7 @@ export const Machine = MachineLinkStatus.omit({
   roadCores: true,
   remoteOrigin: true,
   deviceName: true,
+  deviceNameCustom: true,
 }).extend({
   id: MachineId,
   label: z.string().min(1).max(64),
