@@ -994,10 +994,10 @@ Dependencies held back, each a small task of its own: `@biomejs/biome` 2.6.12 (r
 
 Feedback: System Settings → Files and Folders lists "node" eight times; remove the extra ones and prevent new ones. Cause and solution: `docs/decisions.md` (2026-12-28, FB-118).
 
-**Status: built 2026-12-28; the old rows are removed by the user after the update.**
+**Status: built 2026-12-28 on the branch `fb-118`, for 0.12.0; the old rows are removed by the user after the update.**
 
 ## FB-119: messages between sessions, allowed per project (2026-12-28)
 
 Feedback: sessions of this project should agree on their work and on one shared e2e run; in all other projects messages between sessions stay refused. Solution: `docs/decisions.md` (2026-12-28, sessions working on this repo).
 
-**Status: in work, for 0.11.1.**
+**Status: built 2026-12-28 on the branch `fb-118`, for 0.12.0; the live check (a hosted session of a listed project gets a message, one of another project refuses it) follows the install.**
