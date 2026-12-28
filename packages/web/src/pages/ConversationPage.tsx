@@ -60,6 +60,7 @@ import {
   ConversationScroll,
   type ConversationScrollHandle,
 } from "../components/ConversationScroll.tsx";
+import { ConversationSkeleton } from "../components/ConversationSkeleton.tsx";
 import { ConversationTitle } from "../components/ConversationTitle.tsx";
 import {
   isEffortLevel,
@@ -1505,9 +1506,9 @@ export function ConversationView({
         )}
         <SearchMarkContext.Provider value={mark}>
           <ConversationScroll ref={scroll} items={shown}>
-            {state.phase === "loading" && <p className="muted">{t("common.loading")}</p>}
+            {state.phase === "loading" && <ConversationSkeleton />}
             {state.phase === "ready" && state.items.length === 0 && pending.length === 0 && (
-              <p className="muted">{t("conversation.empty")}</p>
+              <p className="muted conversation-empty">{t("conversation.empty")}</p>
             )}
             <ConversationItems
               items={state.items}

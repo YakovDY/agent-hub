@@ -2211,6 +2211,66 @@ a.row-action:hover {
   gap: var(--space-3);
 }
 
+/* In line with the messages, not in the panel's corner. */
+.conversation-empty {
+  margin: 0;
+  padding: var(--space-3);
+}
+
+/* FB-124: placeholders while the chat opens, at the bottom of the scroll area, out of its flow so
+   the scroll position after loading stays as it was. */
+.conversation-skeleton {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  animation: conversation-skeleton-wait 1ms 200ms backwards;
+}
+
+@keyframes conversation-skeleton-wait {
+  from {
+    visibility: hidden;
+  }
+}
+
+.skeleton-message {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.conversation-skeleton .bar {
+  display: block;
+  height: 12px;
+  background: var(--surface-sunken);
+  border-radius: var(--radius-s);
+}
+
+.conversation-skeleton .bar-head {
+  width: 25%;
+}
+
+.conversation-skeleton .bar-long {
+  width: 90%;
+}
+
+.conversation-skeleton .bar-medium {
+  width: 65%;
+}
+
+.conversation-skeleton .bar-short {
+  width: 40%;
+}
+
+/* The shape of your own message: a bubble pushed away from the left. */
+.skeleton-user {
+  margin-left: var(--space-6);
+  padding: var(--space-3);
+  border: var(--bw-control) solid var(--border-subtle);
+  border-radius: var(--radius-l) var(--radius-l) var(--radius-s) var(--radius-l);
+}
+
 /* In line with the messages below it, not in the panel's corner. */
 .load-earlier {
   margin: var(--space-3) var(--space-3) 0;
