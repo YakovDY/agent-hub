@@ -1049,3 +1049,13 @@ From the user: they never manage to catch the moment when an agent falls asleep 
 - Presentation only: web meadow (`model/scene.ts`, `model/motion.ts`, `engine.ts`), the yawn takes exist, no new art is expected. The sidebar keeps the exact state.
 
 **Status: from the user; not started.**
+
+## FB-123: a removed session of another computer is missing from the history while it runs (2026-12-28)
+
+From the user: sessions removed from the list in a project of a linked computer are not in its history. **A bug, confirmed on the Mac's data:** of six sessions removed here, the three asleep ones were read into the history; two removed ones whose process still ran (`idle`, `live = 1`) were not, five seconds after the removal and later. The sixth had been running too and ended since.
+
+- **Cause:** FB-90 lists a removed session that still runs, but only out of the list its provider returns. For another computer that list is the other hub's own history (`provider-remote-core/src/reads.ts`, `history`), and a removal is kept only by the hub where it was pressed (`sessions.remove` is a hub-only flag). The other hub sees a running session that nobody removed, so it leaves it out, and `ProjectHistory.join` here has nothing to join with its own record. The session is then in neither the sidebar nor the history here, until its process stops.
+- **Fix:** for a project of another computer, `domain/history.ts` adds its own records that are removed and live and that the list lacks, with `live: true`; the page then offers "Повернути в список" as for a session of this computer. No change on the other computer and none of the API. Check `sessions.restore` and opening the chat for such a session.
+- Size: small, with a test in `history-plugins.test.ts` and one with two real cores.
+
+**Status: cause found; waits for the user's word to build.**
