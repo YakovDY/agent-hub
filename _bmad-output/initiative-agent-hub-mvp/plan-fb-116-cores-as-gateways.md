@@ -1,6 +1,6 @@
 ---
 title: 'FB-116 plan: cores as gateways, and an interface that is not tied to one core'
-status: in work (the user asked for research and the build, 2026-12-28)
+status: built 2026-12-28, awaiting the user's look
 created: '2026-12-28'
 backlog: 'docs/backlog.md FB-116; builds on FB-83, FB-99, FB-104'
 decides: 'AD-126 to AD-130; amends AD-125'
@@ -63,3 +63,14 @@ Order: G1, G2, G4, G5. All additive to API v1; an older hub in the chain keeps w
 - Names, colours, removed and seen marks belong to the core whose page is open (AD-122); they do not travel.
 - Push comes from the core where the phone allowed it. A phone that allowed it on two linked cores gets an alert of the second one twice.
 - An installed app is bound to one address: another core opens in the browser, or is installed as an app of its own.
+
+## 7. Check list for the user's PC
+
+The Mac and both PC hubs need 0.12.0.
+
+1. On Windows and in WSL run `agent-hub update`, then `agent-hub doctor`.
+2. On the Mac: Налаштування → Комп'ютери, in the menu of Windows choose "Попросити дозвіл на шлях" (not there if it was allowed at pairing). On Windows press "Дозволити".
+3. On the Mac add WSL from the list of computers known through Windows ("Додати" in its menu). Compare the six digits and allow in WSL. WSL shows "через <Windows>".
+4. On the Mac's start page open the menu "Комп'ютери" and choose Windows: its hub opens; press "Спарити" once.
+5. Stop the hub on the Mac with its page open: after about 10 seconds the page offers Windows.
+6. `agent-hub doctor` on the Mac says the road for each computer.

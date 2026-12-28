@@ -281,6 +281,16 @@ export class Machines {
     return record === undefined || Date.parse(record.addedAt) > since;
   }
 
+  /** FB-116: no address of its own, and no gateway that lets us leads to it. */
+  roadless(id: string): boolean {
+    const record = this.records.get(id);
+    return (
+      record !== undefined &&
+      record.origin === undefined &&
+      this.roads.chains(record.coreId).length === 0
+    );
+  }
+
   private byCore(coreId: string): MachineRecord | undefined {
     return [...this.records.values()].find((record) => record.coreId === coreId);
   }

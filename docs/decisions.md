@@ -2260,3 +2260,15 @@ All additions to API v1 and the provider protocol are optional; a hub or plugin 
 - One component (`components/ColourField.tsx`): the last swatch of the row, multicoloured, opens the picker with HEX and R, G, B. It replaces the "Інший колір…" button of FB-71.
 - In the edit of a project the choice still saves only with "Задати колір" (or Enter). At registration there is nothing to save yet, so a valid value becomes the form's colour at once and Enter in these fields does not submit the form.
 - The rainbow is the token `--rainbow` in `tokens.css`, the same in every theme.
+
+## 2026-12-28: FB-116, a computer through another one, and moving between hubs
+
+Plan: `_bmad-output/initiative-agent-hub-mvp/plan-fb-116-cores-as-gateways.md`.
+
+- **AD-126, road and computer are two things.** A linked computer is its `coreId`. It is reached directly, else through linked computers (at most 3 steps, none twice); the direct road is tried again on each reconnect.
+- **AD-127, the gateway only carries** (`/api/v1/via/:coreId/*`): only to computers it is linked to, never to a free address; nothing carried is stored or logged. It passes the connection on, not the data, so no session shows twice. TLS ends there, so it can read what it carries.
+- **AD-128, one right, `gateway`,** given by the gateway's user; off for links that exist today.
+- **AD-129, links stay one-way.** A switch "show this computer there too" was proposed and **turned down by the user**: two-way links are more trouble than use. Whoever wants every computer opens the main one's page.
+- **AD-130, the interface moves by address.** The page stays with the core that served it and opens the hub of another computer by its own address, with a one-time code asked over the link; when the own core does not answer, the page offers the remembered ones. One page calling several cores (CORS) was rejected.
+- **What `gateway` means in practice:** the linked hub can make itself a person's device with full access. The dialog, `SECURITY.md` and the docs say so.
+- **Version:** the whole chain needs 0.12.0.

@@ -1407,6 +1407,8 @@ export const messages = {
   "machines.askGateway": "Попросити дозвіл на шлях",
   "machines.gatewayAsked": (p: { name: string }) =>
     `Запит на шлях надіслано. Підтвердьте його на «${p.name}».`,
+  "computers.open": "Відкрити",
+  "computers.openOn": (p: { name: string }) => `Відкрити на «${p.name}»`,
   "computers.menu": "Комп’ютери",
   "computers.this": "цей комп’ютер",
   "computers.noAddress": "адреса невідома",

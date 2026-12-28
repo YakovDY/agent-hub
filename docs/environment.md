@@ -92,6 +92,17 @@ Files the user attaches in the hub (composer, launch form, phone) are kept on th
 - **Behind a real `tailscale serve`:** `node --conditions=development spikes/fb83-probe/large-uploads.ts [n]` (two temporary cores, a spare HTTPS port; the mapping of the user's hub is left as it was).
 - **Known limits of files between computers:** a file over 50 MB starts about 2 s slower (only a video may be that large, so the other hub has time to refuse anything else and be heard behind `tailscale serve`); a refusal for another reason (no room there, too many uploads) of a smaller file can still read as "the transfer broke" behind `tailscale serve`; real speed over the tunnel, Windows drives and WSL are not checked from the Mac.
 
+## A computer through another one (FB-116, 2026-12-28)
+
+- **What it is.** If this hub is linked to computer B, and B is linked to computer C, this hub can reach C through B: it needs no address of C. It still links to C itself, with its own key, and C asks its user once (six digits).
+- **Update first.** Every hub in the chain needs 0.12.0: this one, the one in the middle and the far one (`agent-hub update` on each). An older hub keeps working as before and only gives no road.
+- **The right `gateway`.** B gives it to this hub, at pairing or later (the row menu of a computer in Settings, Computers: "Попросити дозвіл на шлях"; B's user allows it). With it this hub may ask which computers B is linked to, use the road through B, and open B's page without a code, **as a person's device with full access**. Take it back in the row of that hub among B's devices.
+- **Adding.** Settings, Computers: under the list, the computers known through a linked one; "Додати" in the row menu.
+- **Moving between hubs.** Menu "Комп'ютери" in the header of the start page (on the phone: on the attention and sessions tabs), "Відкрити" in the row menu of a computer, "Відкрити на «name»" in the tools of a session of another computer. When the own hub does not answer, the page offers the others.
+- **Links are one-way.** The computer you added holds no key of yours.
+- **Doctor** says the road in use for each computer (direct, or through which entry) and warns when a computer without an address of its own has no road.
+- **E2e** (no real `claude`): `AGENT_HUB_E2E=1 npx vitest run --project @agent-hub/e2e src/machines-gateway.e2e.test.ts src/machines-open.e2e.test.ts`.
+
 ## Service and restart (FB-82 X9, 2026-12-18)
 
 - `agent-hub install` registers what starts the core by itself, per OS and per user (no admin, no stored password): a LaunchAgent (macOS), a Task Scheduler logon task (Windows, running `service-runner`), a systemd user unit (Linux) or a Windows logon task that runs the core inside the WSL distro. The manifest records `service {kind, path}`; uninstall undoes the recorded kind. Logs: `logs/launchd.*.log` on macOS, `logs/service.out.log` and `service.err.log` elsewhere.

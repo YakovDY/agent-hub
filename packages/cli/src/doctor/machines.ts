@@ -85,6 +85,22 @@ function linkRow(machine: Machine): Pick<Check, "status" | "details"> {
   }
 }
 
+/** FB-116: the road in use, and a computer that nothing leads to. */
+function roadRow(machine: Machine, row: Pick<Check, "status" | "details">) {
+  if (machine.noRoad) {
+    return {
+      status: "warn" as const,
+      details: [
+        ...row.details,
+        "it has no address of its own and no linked computer gives a road to it; fix: on the computer it was added through, allow this hub the road, and update that hub",
+      ],
+    };
+  }
+  if (machine.link !== "online" || machine.via === undefined) return row;
+  const road = machine.via.length === 0 ? "direct" : `through ${machine.via.join(", then ")}`;
+  return { status: row.status, details: [...row.details, `road: ${road}`] };
+}
+
 export function machineChecks(
   machines: AdminStatus["machines"],
   stateDir: string,
@@ -92,7 +108,7 @@ export function machineChecks(
   acl: WinAcl,
 ): Check[] {
   return (machines ?? []).map((machine) => {
-    const row = linkRow(machine);
+    const row = roadRow(machine, linkRow(machine));
     const open = exposed(stateDir, machine.id, os, acl);
     return {
       id: `machine.${machine.id}`,

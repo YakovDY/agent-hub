@@ -7,6 +7,7 @@ import { events, usageStore, useRoster } from "../app-state.ts";
 import { session as authSession } from "../auth/session.ts";
 import { AccountAlertBanner } from "../components/AccountAlert.tsx";
 import { BackgroundTasks } from "../components/BackgroundTasks.tsx";
+import { OpenSessionThere } from "../components/ComputersMenu.tsx";
 import { ConversationTitle } from "../components/ConversationTitle.tsx";
 import { headerSource } from "../components/header-source.ts";
 import { MachineStateLine } from "../components/MachineStateLine.tsx";
@@ -189,6 +190,7 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
           navExtra={
             <>
               {rosterSession && <RenameItem onRename={() => setRenaming(true)} />}
+              <OpenSessionThere sessionId={sessionId} phone />
               <BackgroundTasks tasks={rosterSession?.backgroundTasks} />
               {(machine === null || can(provider, "artifacts")) && (
                 <DesktopLink sessionId={sessionId} />

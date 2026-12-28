@@ -1417,6 +1417,7 @@ async function boot(): Promise<Running> {
     // FB-49 runtime: `GET /admin/v1/providers`.
     providers: () => ({ providers: runtime.adminInfo() }),
     machines: () => machines.list().items,
+    roadless: (id) => machines.roadless(id),
     onClockJump: (ms) => wake.injectJump(ms),
     ...(loseAnswers ? { loseAnswers } : {}),
     // Doctor's drift checks: what the unprefixed plugin has seen, and the names of the

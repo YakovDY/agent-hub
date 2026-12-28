@@ -69,6 +69,8 @@ interface Tab {
   /** A real press of the mouse, so the browser takes it for the user's. */
   press(selector: string, text?: string): Promise<void>;
   go(url: string): Promise<void>;
+  /** Moves inside the loaded page: every full load signs in anew, and those are rate limited. */
+  show(path: string): Promise<void>;
 }
 
 async function openChrome(chrome: string) {
@@ -138,6 +140,11 @@ async function openChrome(chrome: string) {
       },
       async go(url) {
         await cdp.send("Page.navigate", { url });
+      },
+      async show(path) {
+        await cdp.evaluate(
+          `history.pushState(null, "", ${JSON.stringify(path)}); dispatchEvent(new PopStateEvent("popstate"))`,
+        );
       },
     };
   }
@@ -313,7 +320,7 @@ describe.skipIf(CHROME === undefined || process.platform === "win32")(
     });
 
     it("opens the other hub by one press, in the same session", async () => {
-      await page.go(`${a.core.baseUrl}/settings`);
+      await page.show(`/settings`);
       await page.sees("the card", `document.querySelector(".machines-reachable")`);
       const card = () =>
         page.cdp.evaluate(
@@ -321,10 +328,10 @@ describe.skipIf(CHROME === undefined || process.platform === "win32")(
         );
       await shots(page, "card", "1200", card);
       for (const width of ["390", "320"] as const) {
-        await page.go(`${a.core.baseUrl}/m/settings`);
+        await page.show(`/m/settings`);
         await page.sees("the phone's card", `document.querySelector(".machines-reachable")`);
         await shots(page, "card", width, card);
-        await page.go(`${a.core.baseUrl}/m/`);
+        await page.show(`/m/`);
         await page.sees("the phone's menu", `document.querySelector(".computers-menu")`);
         await shots(page, "menu", width, async () => {
           await page.cdp.evaluate(
@@ -342,27 +349,90 @@ describe.skipIf(CHROME === undefined || process.platform === "win32")(
         (await machines(a)).items.some((one) => one.via?.[0] === pc && one.link === "online"),
       );
       for (const width of ["1200", "320"] as const) {
-        await page.go(`${a.core.baseUrl}${width === "1200" ? "" : "/m"}/settings`);
+        await page.show(`${width === "1200" ? "" : "/m"}/settings`);
         await page.sees("the road", `document.body?.textContent.includes("через Studio PC")`);
         await shots(page, "card-via", width, card);
       }
       await page.cdp.send("Emulation.clearDeviceMetricsOverride");
 
-      const here = `/sessions/${encodeURIComponent(`${pc}:p.reference.s1`)}`;
-      await page.go(`${a.core.baseUrl}${here}`);
-      await page.sees("the session here", `document.body?.textContent.includes("far away")`);
+      // The header menu: the home list on the desktop, the main tabs on the phone.
+      await page.show(`/`);
+      await page.sees("the home header", `document.querySelector(".home-links .computers-menu")`);
       await shots(page, "menu", "1200", async () => {
         await page.cdp.evaluate(
           `document.querySelector(".computers-menu [aria-expanded=true]")?.click()`,
         );
         await page.press(".computers-menu .dropbutton-caret");
       });
+
+      // The row of a computer in the settings opens it too.
+      const rowMenu = async () => {
+        await page.cdp.evaluate(
+          `document.querySelector(".machines [aria-expanded=true]")?.click();
+           document.querySelector(".machines .row-menu")?.scrollIntoView({ block: "center" })`,
+        );
+        // A menu closes on a scroll: let this one pass first.
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        await page.press(".machines .row-menu .dropbutton-caret");
+        await page.sees(
+          "the entry",
+          `[...document.querySelectorAll(".machines [role=menuitem]")].some((one) => one.textContent === "Відкрити")`,
+        );
+      };
+      for (const width of ["1200", "390"] as const) {
+        await page.show(`${width === "1200" ? "" : "/m"}/settings`);
+        await page.sees(
+          "the rows",
+          `document.querySelector("${width === "1200" ? ".hub-sidebar" : ".phone"} .machines .row-menu")`,
+        );
+        await shots(page, "row-menu", width, rowMenu);
+      }
+
+      // Opens the panel and leaves it open: a press while the header still loads can miss.
+      const tools = async () => {
+        const open = `document.querySelector(".conversation-nav-open:not([hidden])")`;
+        await page.sees("the tools", `document.querySelector(".nav-tools:not([disabled])")`);
+        await page.cdp.evaluate(
+          `document.querySelector(".nav-tools[aria-expanded=true]")?.click()`,
+        );
+        await until("the open tools", async () => {
+          if (!(await page.cdp.evaluate(`Boolean(${open})`))) await page.press(".nav-tools");
+          await new Promise((resolve) => setTimeout(resolve, 700));
+          return page.cdp.evaluate<boolean>(`Boolean(${open})`);
+        });
+        await page.sees("the way there", `${open}.textContent.includes("Відкрити на «Studio PC»")`);
+        // The phone's panel is short and scrolls.
+        await page.cdp.evaluate(
+          `[...${open}.querySelectorAll("button")]
+             .find((one) => one.textContent.startsWith("Відкрити на"))
+             .scrollIntoView({ block: "center" })`,
+        );
+      };
+      const id = encodeURIComponent(`${pc}:p.reference.s1`);
+      await page.cdp.send("Emulation.clearDeviceMetricsOverride");
+      await page.show(`/m/s/${id}`);
+      await page.sees(
+        "the phone's session",
+        `document.querySelector(".phone .conversation-panel")?.textContent.includes("far away")`,
+      );
+      expect(await page.cdp.evaluate(`document.querySelector(".computers-menu")`)).toBeNull();
+      await shots(page, "tools", "390", tools);
+
+      const here = `/sessions/${id}`;
+      await page.cdp.send("Emulation.clearDeviceMetricsOverride");
+      await page.show(`${here}`);
+      await page.sees(
+        "the session here",
+        `document.querySelector(".hub-sidebar .conversation-panel")?.textContent.includes("far away")`,
+      );
+      expect(await page.cdp.evaluate(`document.querySelector(".computers-menu")`)).toBeNull();
+      await shots(page, "tools", "1200", tools);
       if (SHOTS) {
         await page.cdp.send("Emulation.clearDeviceMetricsOverride");
-        await page.go(`${a.core.baseUrl}${here}`);
+        await page.show(`${here}`);
       }
-      await page.press(".computers-menu .dropbutton-caret");
-      await page.press(".computers-menu [role=menuitem]", "Studio PC");
+      await tools();
+      await page.press(".conversation-nav-open button", "Відкрити на «Studio PC»");
       const other = await browser.tab();
       // A loopback hub serves its page as localhost: only the port says whose it is.
       await other.sees(
@@ -388,7 +458,7 @@ describe.skipIf(CHROME === undefined || process.platform === "win32")(
     });
 
     it("offers the other hub when its own core no longer answers", async () => {
-      await page.go(`${a.core.baseUrl}/`);
+      await page.show(`/`);
       await page.sees("the start page", `document.querySelector(".computers-menu")`);
       await page.cdp.send("Runtime.evaluate", {
         expression: `void window.open("${a.core.baseUrl}/m/", "_blank")`,

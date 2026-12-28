@@ -30,3 +30,4 @@ AGENT_HUB_E2E=1 npx vitest run --project @agent-hub/e2e src/machines.e2e.test.ts
 - Two hubs that link to each other must not show each other's copies in a circle.
 - A gateway's refusal (`details.at` = `gateway`, a `gateway_*` code, a close reason starting with `gateway:`) is about the road. Only the computer's own refusal means `unpaired` (FB-116).
 - A change of road keeps the session ids and what is mirrored; the core works out the roads and signs in at the gateways, so no key of a gateway reaches this plugin.
+- `pairing.create` passes on the code alone; the address the other computer sends with it is not used (FB-116).

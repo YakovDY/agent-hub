@@ -974,7 +974,7 @@ Found: it is Claude Code's own feature, offered by the Agent SDK (`promptSuggest
 
 From the user: make it possible for the interface to switch between cores. Today the page from the Mac shows Mac, Windows and WSL, the one from Windows shows Windows and WSL, the one from WSL only WSL. A link should work as a gateway: a core does not care what is connected how, so the Mac linked to Windows alone sees WSL, which is linked to Windows. The hardest part is that the interface is one address of one core.
 
-**Status: in work since 2026-12-28.** Plan and decisions AD-126 to AD-130: `_bmad-output/initiative-agent-hub-mvp/plan-fb-116-cores-as-gateways.md`; probe `spikes/fb116-probe/`.
+**Status: built 2026-12-28, awaiting the user's look.** Plan and decisions AD-126 to AD-130: `_bmad-output/initiative-agent-hub-mvp/plan-fb-116-cores-as-gateways.md`; probe `spikes/fb116-probe/`.
 
 ## FB-117: what Claude Code 2.1.358 newly offers (2026-12-28, from the version check)
 

@@ -8,9 +8,12 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { requestMachineRights } from "../api/machines.ts";
 import { useRoster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
+import { openComputer } from "../computers/open.ts";
 import { t } from "../i18n/uk.ts";
 import { loadMachines } from "../machines-wiring.ts";
+import { isPhonePath } from "../phone/routes.ts";
 import { machineListState, machineTime } from "../providers/machines.ts";
+import { usePath } from "../router.ts";
 import { machinesStore, useMachines } from "../state/machines.ts";
 import { AddMachineDialog, machineFailureText } from "./AddMachineDialog.tsx";
 import { DropButton } from "./DropButton.tsx";
@@ -54,6 +57,7 @@ export function MachineRow({
   via = null,
   asked = false,
   onAskGateway,
+  onOpen,
   now,
   renaming,
   onRename,
@@ -69,6 +73,8 @@ export function MachineRow({
   /** FB-116: the road was asked for and its answer is waited for. */
   asked?: boolean;
   onAskGateway?: () => void;
+  /** FB-116: to the page of that computer's hub. */
+  onOpen?: () => void;
   renaming: boolean;
   onRename: (label: string) => void;
   onStartRename: () => void;
@@ -144,6 +150,9 @@ export function MachineRow({
         className="row-menu"
         menuLabel={t("machines.actions", { name: machine.label })}
         items={[
+          ...(onOpen
+            ? [{ label: t("computers.open"), disabled: !machine.pageOrigin, onClick: onOpen }]
+            : []),
           { label: t("machines.rename"), onClick: onStartRename },
           // A withdrawn key never works again: only adding the computer anew helps.
           ...(machine.link === "unpaired"
@@ -214,6 +223,7 @@ export function ReachableRow({
  */
 export function MachinesCard() {
   const { support, items, pairings, reachable, failed } = useMachines();
+  const path = usePath();
   const { epoch } = useRoster();
   const now = useNow(15_000);
   // `true`: the search; else the computer to add through a linked one.
@@ -253,6 +263,7 @@ export function MachinesCard() {
               machine={machine}
               now={now}
               via={viaNames(machine, items)}
+              onOpen={() => void openComputer(machine, path, isPhonePath(path))}
               asked={now - (asked[machine.id] ?? Number.NEGATIVE_INFINITY) < RIGHT_WAIT_MS}
               onAskGateway={() =>
                 run(async () => {

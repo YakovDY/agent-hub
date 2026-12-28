@@ -44,7 +44,7 @@ The [comparison](#similar-projects) names projects that do these things.
 - Can show an interface of your own in place of ours, with a [guide](docs/interface/README.md), a library and an example.
 - Sessions started from the hub keep running when the hub restarts or updates itself.
 - Runs on macOS, Windows, Linux and WSL.
-- Can show the projects of your [other computers](#from-your-phone-and-other-computers) that run a hub too: read their sessions, answer their requests, launch agents there, write to them, open their files. Both hubs need a recent version.
+- Can show the projects of your [other computers](#from-your-phone-and-other-computers) that run a hub too: read their sessions, answer their requests, launch agents there, write to them, open their files. Both hubs need a recent version. A computer behind another one can be reached through it, and the page can move to the hub of another computer.
 - Can be installed [as a desktop app](#as-a-desktop-app-with-chrome) and on the phone's home screen.
 
 **Not built**
@@ -165,6 +165,8 @@ This was tested on Android. Notifications on iPhone were not tested.
 
 **Several computers with a hub each.** Turn on the access on each of them. Then in the settings of one hub, under **Комп’ютери** (computers), press **Додати комп’ютер** (add a computer): it finds the other hubs in your network, both screens show the same six digits, and you confirm on the other one. From then on one page shows the projects and agents of all of them.
 
+Links go one way: add the other computers on the one you usually open. A computer that only another one can reach is added through it, once that one has allowed the road; from version 0.12.0 on every computer of the chain. From the menu **Комп’ютери** you can open the hub of a linked computer, and when your own hub does not answer, the page offers the others.
+
 **If it does not work**
 
 | What you see | What to do |
@@ -198,7 +200,7 @@ An install from the code runs from this folder, so keep the folder. It does not 
 - **No relay.** Session content never goes through a third-party service. The agent itself still talks to its vendor, as it does without the hub.
 - **A private way in.** Remote access goes through Tailscale's private network. Never publish the hub with Tailscale Funnel, on a public port or through a public tunnel.
 - **Each device has its own key.** You pair it with a code that works once and for 5 minutes. You can revoke a device in the settings.
-- **A paired device can do everything.** It can read all sessions, launch agents and approve commands. Pair only devices you trust, and lock your phone. A linked *hub* of another computer gets less: it cannot open files through the hub, add projects or manage devices. It can still read sessions, start and write to agents and approve their commands, so link only computers of your own.
+- **A paired device can do everything.** It can read all sessions, launch agents and approve commands. Pair only devices you trust, and lock your phone. A linked *hub* of another computer gets less: it cannot browse folders, add projects or manage devices unless you allow it. It can still read sessions and the files they name, start and write to agents and approve their commands, so link only computers of your own. If you also allow it the road through your computer (the right `gateway`), it gets full access, like a device of yours ([details](SECURITY.md#rights-of-another-hub)).
 - **Notifications** go through your browser maker's push service (Google, Apple, Mozilla or Microsoft). It learns that a notification was sent. The text you see is made on your device.
 - **Updates** are signed. The hub asks GitHub once a day whether there is a newer version and sends nothing about you. You can switch this off. A new version is installed after your click, or, if you turn that on, by itself while nobody uses the hub.
 - **Plugins run with your rights.** Connect only those you have read.

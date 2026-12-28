@@ -57,6 +57,22 @@ describe.skipIf(process.platform === "win32")("doctor: other computers", () => {
     expect(got[1]?.details[0]).toContain("send it files or open its files");
   });
 
+  it("says the road in use, and warns when nothing leads to a computer", () => {
+    const [direct, through, away, lost] = rows(
+      machine("pc", { via: [] }),
+      machine("wsl", { via: ["pc"] }),
+      machine("far", { link: "offline", via: ["pc"] }),
+      machine("cut", { link: "offline", noRoad: true }),
+    );
+    expect(direct?.details).toContain("road: direct");
+    expect(through?.details).toContain("road: through pc");
+    expect(away?.status).toBe("skip");
+    expect(away?.details.join()).not.toContain("road");
+    expect(lost?.status).toBe("warn");
+    expect(lost?.details.join()).toContain("no linked computer gives a road");
+    expect(rows(machine("old"))[0]?.details).toEqual(["online, hub 0.5.0"]);
+  });
+
   it("warns about a key file others can read, also for a computer that is away", () => {
     rows(machine("pc"));
     chmodSync(join(dir, "machines", "pc.json"), 0o644);

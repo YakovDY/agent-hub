@@ -49,6 +49,8 @@ export interface AdminContext {
   providers?: () => AdminProviders;
   /** FB-83 R8: the other computers this hub shows. */
   machines?: () => readonly Machine[];
+  /** FB-116: whether no road leads to that computer now. */
+  roadless?: (id: string) => boolean;
   /**
    * `POST /admin/v1/shutdown` (FB-82 X7): `ready` is false until boot finished (503); `run` is
    * called once the 202 response has been written and starts the same clean stop as SIGTERM
@@ -76,10 +78,16 @@ function pushHealth(db: Db, push: { enabled: boolean; now: () => number }) {
 const USED_FEATURES = [CORE_CONTROL_FEATURE, CORE_PROJECTS_FEATURE, CORE_BYTES_FEATURE];
 
 /** `AdminStatus.machines`: absent without computers; no address and no label. */
-function machineRows(machines: readonly Machine[]): Pick<AdminStatus, "machines"> {
+function machineRows(
+  machines: readonly Machine[],
+  roadless: (id: string) => boolean,
+): Pick<AdminStatus, "machines"> {
   if (machines.length === 0) return {};
   return {
-    machines: machines.map(({ id, link, since, version, features }) => ({
+    machines: machines.map(({ id, link, since, version, features, via, origin }) => ({
+      // The road in use: through others, else its own address when it has one.
+      ...(via?.length ? { via } : origin === "" ? {} : { via: [] }),
+      ...(roadless(id) ? { noRoad: true } : {}),
       id,
       link,
       since,
@@ -151,7 +159,7 @@ export function buildAdmin(ctx: AdminContext): FastifyInstance {
         ...(ctx.push ? { push: pushHealth(ctx.db, ctx.push) } : {}),
         ...(ctx.remote?.() ? { remote: ctx.remote() } : {}),
       },
-      ...machineRows(ctx.machines?.() ?? []),
+      ...machineRows(ctx.machines?.() ?? [], ctx.roadless ?? (() => false)),
     };
   });
 

@@ -58,6 +58,10 @@ export const AdminStatus = z.object({
         since: Time,
         version: z.string().nullable(),
         missing: z.array(z.string()),
+        /** FB-116: the road in use, by local names of entries; empty: its own address. */
+        via: z.array(z.string()).optional(),
+        /** FB-116: it has no address of its own and no linked computer gives a road to it. */
+        noRoad: z.boolean().optional(),
       }),
     )
     .optional(),

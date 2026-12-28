@@ -25,6 +25,29 @@ export function computerItems(
   ];
 }
 
+/**
+ * FB-116: "Відкрити на «name»" in the tools of a session that belongs to another computer: the
+ * same session on that hub.
+ */
+export function OpenSessionThere({ sessionId, phone }: { sessionId: string; phone?: boolean }) {
+  const { items } = useMachines();
+  const path = usePath();
+  const machine = items.find((one) => sessionId.startsWith(`${one.id}:`));
+  if (!machine) return null;
+  return (
+    <p className="rename-item">
+      <button
+        type="button"
+        className="link-button"
+        disabled={!machine.pageOrigin}
+        onClick={() => void openComputer(machine, path, phone === true)}
+      >
+        {t("computers.openOn", { name: machine.label })}
+      </button>
+    </p>
+  );
+}
+
 /** FB-116: the header menu "Комп'ютери"; nothing until a computer is linked. */
 export function ComputersMenu({ phone = false }: { phone?: boolean }) {
   const { items } = useMachines();

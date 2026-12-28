@@ -3230,6 +3230,12 @@ a.row-action:hover {
   border-radius: 0 var(--radius-m) var(--radius-m) 0;
 }
 
+/* A menu button with no primary half is a whole button, not the right end of one. */
+.dropbutton-menuonly:not(.row-menu) .dropbutton-caret {
+  margin-left: 0;
+  border-radius: var(--radius-m);
+}
+
 .dropbutton-primary:hover:not(:disabled),
 .dropbutton-caret:hover:not(:disabled) {
   background: var(--control-bg-hover);
@@ -6053,10 +6059,6 @@ a.row-action:hover {
   gap: var(--space-1);
   padding-inline: var(--space-2);
   white-space: nowrap;
-}
-
-.title-row > .computers-menu {
-  margin-right: auto;
 }
 
 .machines-reachable {

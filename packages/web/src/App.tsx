@@ -7,7 +7,6 @@ import {
   restoredToast,
   useRestored,
 } from "./components/Banner.tsx";
-import { ComputersMenu } from "./components/ComputersMenu.tsx";
 import { healthToasts } from "./components/HealthBanner.tsx";
 import { useNow } from "./components/SessionRow.tsx";
 import { type Toast, ToastStack } from "./components/ToastStack.tsx";
@@ -231,7 +230,6 @@ export function App() {
     if (staleClient) toasts.push(reloadToast(() => window.location.reload()));
   }
 
-  const ready = state.status === "ready";
   // The way back to the phone layout shows on a phone-sized screen or a device paired as a phone.
   const showSwitch =
     state.status === "ready" &&
@@ -248,11 +246,9 @@ export function App() {
         title={
           <>
             <h1 className="visually-hidden">{t("app.name")}</h1>
-            {/* FB-116: the home list has the menu in its own header. */}
-            {(showSwitch || (ready && hub !== "home")) && (
+            {showSwitch && (
               <div className="title-row">
-                {ready && hub !== "home" && <ComputersMenu />}
-                {showSwitch && <LayoutSwitch from="desktop" />}
+                <LayoutSwitch from="desktop" />
               </div>
             )}
             <ToastStack toasts={toasts} />

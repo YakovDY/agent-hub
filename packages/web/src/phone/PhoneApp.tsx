@@ -250,7 +250,7 @@ export function PhoneApp() {
       {ready && (
         <header className="phone-head">
           <h1 className="visually-hidden">{t("app.name")}</h1>
-          <ComputersMenu phone />
+          {(route.kind === "attention" || route.kind === "sessions") && <ComputersMenu phone />}
           <LayoutSwitch from="phone" />
         </header>
       )}
