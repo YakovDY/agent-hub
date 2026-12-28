@@ -16,7 +16,7 @@ import {
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { macOnly } from "../../../test-support/platform.ts";
-import { SwttchHolder } from "../src/swttch-holder.ts";
+import { hostTitle, SwttchHolder } from "../src/swttch-holder.ts";
 import { alive, type HostClient, startHost, type TestHost, until } from "./support.ts";
 
 const gated = macOnly("Swttch holder protocol is macOS-only (U5)");
@@ -102,6 +102,15 @@ afterEach(async () => {
   for (const client of clients.splice(0)) await client.close().catch(() => {});
   for (const target of hosts.splice(0)) await target.dispose();
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+describe("the host's process title", () => {
+  const id = "11111111-2222-4333-8444-555555555555";
+
+  it("names the version from a bundle, and keeps the holder's owner title in front", () => {
+    expect(hostTitle(id, null)).toBe("agent-hub-host 11111111");
+    expect(hostTitle(id, "1.2.3")).toBe("agent-hub-host 11111111 1.2.3");
+  });
 });
 
 gated.describe("holder entry", { timeout: 30_000 }, () => {

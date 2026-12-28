@@ -12,6 +12,7 @@ npx vitest run --project @agent-hub/platform
 
 ## Do not break
 
+- `runtimeNode` of a bundle (`<install root>/runtime/agent-hub`) never changes: macOS ties the user's privacy permissions to that path.
 - It imports only what comes with Node.js. `src/boundary.test.ts` checks it.
 - If you need `process.platform` in another package, the code probably belongs here.
 - Secret files are readable only by the user, on every system.

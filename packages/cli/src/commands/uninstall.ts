@@ -16,7 +16,13 @@ import { existsSync, readdirSync, rmdirSync, rmSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import type { ProviderSetup, SetupContext } from "@agent-hub/contract/provider/setup";
 import { defaultPackages } from "@agent-hub/core/internal/config-defaults";
-import { installRoot, listVersions, readCurrent, removeCurrent } from "@agent-hub/platform/layout";
+import {
+  installRoot,
+  listVersions,
+  RUNTIME_NAME,
+  readCurrent,
+  removeCurrent,
+} from "@agent-hub/platform/layout";
 import { NPM_DIR } from "@agent-hub/platform/npm-package";
 import type { ServiceManager } from "@agent-hub/platform/service";
 import {
@@ -203,6 +209,8 @@ function bundleLines(
     );
   } else {
     lines.push(...folders.map((folder) => `Bundle version: ${folder} (remove)`));
+    const runtime = join(root, RUNTIME_NAME);
+    if (existsSync(runtime)) lines.push(`Service's copy of node: ${runtime} (remove)`);
   }
   return lines;
 }
@@ -442,6 +450,7 @@ export async function uninstallCommand(
         removeCurrent(root);
         for (const folder of folders) rmSync(folder, { recursive: true, force: true });
         rmSync(join(root, NPM_DIR), { recursive: true, force: true });
+        rmSync(join(root, RUNTIME_NAME), { recursive: true, force: true });
         for (const dir of [join(root, "versions"), root]) {
           try {
             rmdirSync(dir);

@@ -2260,3 +2260,11 @@ All additions to API v1 and the provider protocol are optional; a hub or plugin 
 - One component (`components/ColourField.tsx`): the last swatch of the row, multicoloured, opens the picker with HEX and R, G, B. It replaces the "Інший колір…" button of FB-71.
 - In the edit of a project the choice still saves only with "Задати колір" (or Enter). At registration there is nothing to save yet, so a valid value becomes the form's colour at once and Enter in these fields does not submit the form.
 - The rainbow is the token `--rainbow` in `tokens.css`, the same in every theme.
+
+## 2026-12-28: FB-118, one privacy permission for all versions of the hub on macOS
+
+- **Why there were many "node" rows.** macOS ties a privacy permission (Files and Folders) of a plain program to its resolved path. The core is the responsible process for every session host, `claude` and shell below it, and it ran `versions/<version>/node/bin/node`: each update was a new program with a new row and new questions.
+- **The LaunchAgent of a bundle runs a real copy of the bundled node at `<install root>/runtime/agent-hub`,** the same path in every version. Not a link: macOS resolves it. The file is replaced only when its content differs. Node's signature requirement names no version, so a newer Node there should keep the permission. Hooks, the MCP entry and the `agent-hub` command keep `current/node/bin/node`; Windows, Linux, WSL and checkouts are unchanged.
+- **A session host names its version in its process title** (`agent-hub-host <id> <version>`), since its executable no longer does; an update keeps the folders running hosts use. A host that cannot be told keeps every folder.
+- **The settings fingerprint changed,** so the first update to this release, and a rollback across it, asks once to accept the settings, on every OS.
+- **Old rows are removed by hand** ("−" in System Settings): `tccutil` takes only bundle ids or a whole service, which would drop the permissions of other programs too.

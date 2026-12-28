@@ -59,6 +59,15 @@ export function holderArgv1(sessionId: string): string {
   return `${SWTTCH_HOLDER_OWNER_PREFIX}${sessionId.slice(0, 8)}`;
 }
 
+/**
+ * A host's process title: `holderArgv1`, and from a bundle the version after it. An update keeps
+ * the version folder a title names (`cli` `update-deps.ts`).
+ */
+export function hostTitle(sessionId: string, version: string | null): string {
+  const argv1 = holderArgv1(sessionId);
+  return version === null ? argv1 : `${argv1} ${version}`;
+}
+
 function psArgs(pid: number): Promise<string | null> {
   return new Promise((resolve) => {
     execFile("ps", ["-o", "args=", "-p", String(pid)], { timeout: 3000 }, (error, stdout) => {

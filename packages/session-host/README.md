@@ -16,6 +16,8 @@ The messages are described in `src/protocol/v1.ts`, which the plugin and the com
 
 A task that ends without a new turn sends no hook, so the host tells the plugin the live and ended background tasks of its session: ids and SDK task types only (host 0.7.0). An older host sends nothing, and an older core drops the frame.
 
+Its process title is `agent-hub-host <first 8 of the session id>`, and from a release also the version it runs from. Others find hosts by that title, and an update reads the version from it, so only add to its end.
+
 ```sh
 npx vitest run --project @agent-hub/session-host
 ```

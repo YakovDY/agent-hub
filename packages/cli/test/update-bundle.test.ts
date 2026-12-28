@@ -348,6 +348,10 @@ suite("agent-hub update, rollback and the run", { timeout: 180_000 }, () => {
   it("updates: the run follows its record, the store is kept, the older version is rollbackable", async () => {
     makeRelease("9.9.2");
     assembleBundle(installRoot, "9.9.0");
+    // FB-118: the run installs nothing, and the service's copy of node still follows it.
+    const runtime = join(installRoot, "runtime", "agent-hub");
+    mkdirSync(join(installRoot, "runtime"));
+    writeFileSync(runtime, "the node of an older version");
     const result = await cli(["update", "--from", release, "--yes"]);
     expect(result.code, result.text).toBe(0);
     expect(result.text).toContain("Updated agent-hub from 9.9.1 to 9.9.2.");
@@ -357,6 +361,7 @@ suite("agent-hub update, rollback and the run", { timeout: 180_000 }, () => {
     expect((await meta())?.coreVersion).toBe("9.9.2");
     expect(marker()).toEqual(["before"]);
     expect(installed).toEqual([]);
+    expect(readFileSync(runtime).equals(readFileSync(process.execPath))).toBe(true);
     const file = readUpdateFile(t.stateDir);
     expect(file.run).toBeNull();
     expect(file.last).toMatchObject({ result: "ok", from: "9.9.1", to: "9.9.2" });

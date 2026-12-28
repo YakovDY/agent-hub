@@ -8,6 +8,7 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   readlinkSync,
   symlinkSync,
@@ -161,7 +162,11 @@ suite("agent-hub from a bundle", { timeout: 180_000 }, () => {
     await stopHubCore();
 
     const stable = join(current, "node_modules", "@agent-hub");
-    expect(plist()).toContain(join(current, "node", "bin", "node"));
+    // FB-118: the service runs its own copy of node; hooks and the link keep `current`'s.
+    const runtime = join(installRoot, "runtime", "agent-hub");
+    expect(plist()).toContain(`<string>${runtime}</string>`);
+    expect(plist()).not.toContain(join(current, "node", "bin", "node"));
+    expect(lstatSync(runtime).isFile()).toBe(true);
     expect(plist()).toContain(join(stable, "core", "dist", "main.js"));
     expect(plist()).not.toContain("versions");
     expect(readlinkSync(t.link)).toBe(join(stable, "cli", "bin", "agent-hub-bundle"));
@@ -182,6 +187,9 @@ suite("agent-hub from a bundle", { timeout: 180_000 }, () => {
     const unplan = await cli(bundleCtx, ["uninstall"]);
     expect(unplan.text).toContain(`Bundle version: ${bundle.dir} (remove)`);
     expect(unplan.text).not.toContain(join(installRoot, "versions", "mine"));
+    expect(unplan.text).toContain(
+      `Service's copy of node: ${join(installRoot, "runtime")} (remove)`,
+    );
     const gone = await cli(bundleCtx, ["uninstall", "--yes"]);
     expect(gone.code, gone.text).toBe(0);
     expect(existsSync(t.plist)).toBe(false);
@@ -192,7 +200,43 @@ suite("agent-hub from a bundle", { timeout: 180_000 }, () => {
     expect(existsSync(other.dir)).toBe(false);
     expect(existsSync(join(installRoot, "versions", "mine", "keep.txt"))).toBe(true);
     expect(existsSync(join(installRoot, "npm"))).toBe(false);
+    expect(existsSync(join(installRoot, "runtime"))).toBe(false);
     expect(() => lstatSync(current)).toThrow();
+  });
+
+  it("copies the node once, keeps an equal copy and replaces a different one", async () => {
+    activate(bundle);
+    const runtime = join(installRoot, "runtime", "agent-hub");
+    const plan = await cli(bundleCtx, ["install", "--dry-run"]);
+    expect(plan.code, plan.text).toBe(0);
+    expect(plan.text).toContain(`runs ${runtime} `);
+    expect(existsSync(join(installRoot, "runtime"))).toBe(false);
+
+    const install = async () => {
+      const done = await cli(bundleCtx, ["install", "--yes", "--no-wait"]);
+      expect(done.code, done.text).toBe(0);
+    };
+    await install();
+    const first = lstatSync(runtime);
+    expect(first.isFile()).toBe(true);
+    expect(first.mode & 0o777).toBe(0o755);
+    expect(readFileSync(runtime).equals(readFileSync(process.execPath))).toBe(true);
+    await install();
+    expect(lstatSync(runtime).ino).toBe(first.ino);
+
+    writeFileSync(runtime, "another node");
+    await install();
+    expect(readFileSync(runtime).equals(readFileSync(process.execPath))).toBe(true);
+    expect(readdirSync(join(installRoot, "runtime"))).toEqual(["agent-hub"]);
+  });
+
+  it("fails at a named step when the node cannot be copied, and loads no service", async () => {
+    activate(bundle);
+    writeFileSync(join(installRoot, "runtime"), "a file where the folder goes");
+    const failed = await cli(bundleCtx, ["install", "--yes", "--no-wait"]);
+    expect(failed.code).toBe(1);
+    expect(failed.text).toContain("failed at runtime node");
+    expect(existsSync(t.plist)).toBe(false);
   });
 
   it("takes a checkout install over in place, keeps the data, and hands it back", async () => {

@@ -989,3 +989,9 @@ Not asked for by the user; ideas to choose from. In order of worth:
 Dependencies held back, each a small task of its own: `@biomejs/biome` 2.6.12 (reformats about 22 files; after FB-94 B1 and FB-116 are merged), `web-push` 4 (ESM, named exports).
 
 **Status: waits for the user's choice.**
+
+## FB-118: many "node" rows in the Mac's privacy settings (2026-12-28)
+
+Feedback: System Settings → Files and Folders lists "node" eight times; remove the extra ones and prevent new ones. Cause and solution: `docs/decisions.md` (2026-12-28, FB-118).
+
+**Status: built 2026-12-28; the old rows are removed by the user after the update.**
