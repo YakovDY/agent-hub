@@ -989,3 +989,17 @@ Not asked for by the user; ideas to choose from. In order of worth:
 Dependencies held back, each a small task of its own: `@biomejs/biome` 2.6.12 (reformats about 22 files; after FB-94 B1 and FB-116 are merged), `web-push` 4 (ESM, named exports).
 
 **Status: waits for the user's choice.**
+
+## FB-120: a sent message is not in the chat until the agent reads it (2026-12-28)
+
+From the user: a message sent while the agent works, for example a second one right after the first, does not show in the chat until the agent has read it. Show it at once with a "waiting" mark, if possible without a new layer in the API between hubs.
+
+**Studied 2026-12-28; possible, small.**
+
+- **Where the time goes:** not in the hub. One session of this Mac: a message to an idle agent was in the transcript 38 to 79 ms after it was sent; one sent during a turn after 8.4 s. Claude Code holds it in its own queue (`queue-operation` `enqueue`, later `remove` with `absorbed_mid_turn`) and takes it in between two steps, so the wait lasts as long as the running tool. `getSessionMessages` returns it only then (`isQueuedCommand`).
+- **What already exists:** the answer to `sessions.sendMessage` comes at once, when the host has taken the message. The host makes the message's uuid itself, the core keeps it (`hub_messages.sdk_uuid`), and the item that appears later has the same uuid in its `itemId` (`<uuid>:<block>`). Checked for both cases above.
+- **Proposal:** the page shows the text under the last item with a small clock and "чекає, поки агент прочитає", from the moment the command is accepted; the item with the same uuid replaces it. The one API change: an optional field in the answer of the command (`SendResult`) with that uuid. No new route, event or frame. A linked older hub does not send the field: there the chat stays as it is today.
+- **Edges:** kept in the page's memory only, so other devices do not see it, and after a reload it shows once it is read. If the turn ends and the item has not come after a fresh read, the mark says so instead of waiting for ever. Agents without such a uuid (the Swttch route, other plugins) stay as today unless they give one.
+- Size: about 200 lines with tests, web (desktop and phone) and one field. Touches the same web files as FB-116, so after it.
+
+**Status: studied; waits for the user's word to build.**
