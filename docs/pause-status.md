@@ -1,5 +1,13 @@
 # Pause status — handover of 2026-12-14 evening (temporary)
 
+**2026-12-28, evening: 0.14.0 = FB-120** (a sent message shows in the chat at once and waits there until the agent reads it) **and FB-123** (a removed session of another computer that still runs is in the history).
+Checked on the merged tree: build, typecheck, lint; `npm test` 6417 (one failure, a file mode of the worktree, green after); gate 54/54; vitest e2e 45 files / 321 of 322 (`hooks`: under load the permission request overtook the "running Bash" state; green alone three times). The real agent's item carries the id of the answer, idle and mid-turn. Not tried: the waiting mark in the page with a real agent, a real phone, the PC. Not published on GitHub.
+
+To check, about 3 minutes:
+1. While an agent works, send a second message, on the computer and on the phone: it stands under the chat with a clock and becomes an ordinary message once the agent has read it.
+2. Remove a running session of the PC from the list: it is in that project's history with "Повернути в список". Only this Mac needs the update for that.
+3. The mark in a chat of the PC needs 0.14.0 there too; until then that chat is as before.
+
 **2026-12-28, afternoon: 0.13.0 = FB-94 B1** (messages, launch, continue, model and effort of Claude go through the same plugin protocol as any other agent's; nothing visible should change). No migration.
 Checked on the merged tree: build, typecheck, lint; `npm test` 6391 (one failure, a temp folder not empty at cleanup, green alone); gate 54/54; vitest e2e 45 files / 321, with 0.5.0 to 0.12.0 linked on either side and a Claude session of 0.12.0 kept over an update and a rollback. Not tried: PhpStorm by hand, a real phone, the PC. Not published on GitHub.
 
@@ -14,7 +22,7 @@ Checked on the merged tree: `npm test` 6313, gate 54/54, vitest e2e 36 files / 2
 To check: section 7 of `_bmad-output/initiative-agent-hub-mvp/plan-fb-116-cores-as-gateways.md` (needs 0.12.0 on both hubs of the PC). FB-118: after the update macOS may ask for folders once more; then remove the old "node" rows in System Settings, Privacy, Files and Folders.
 Published on GitHub on 2026-12-28 on the user's word, with the notes of 0.10.0 and 0.11.0, which have no release of their own; the downloads equal the signed files. If a workflow file changed on `master` after the release commit, `gh` refuses to make the tag: `git push origin <commit>:refs/tags/v<version>` first, then `release:publish`. Links stay one-way (the user, 2026-12-28).
 
-FB-117, FB-120 to FB-124 wait for the user.
+FB-117, FB-121, FB-122 and FB-124 to FB-126 wait for the user.
 
 **2026-12-28: 0.11.0 = FB-114** (a custom colour in both project forms) **and Claude Code 2.1.358 with Agent SDK 0.3.358.**
 Checked: `npm test` 6163 (six failures: one real, the tested version of Claude Code not raised, fixed; five under load, green alone), gate 54/54, vitest e2e 34 files / 199, both forms in headless Chrome in three themes at 1200, 390 and 320 px. Not published on GitHub, on the user's word (nor is 0.10.0, which the user accepted).

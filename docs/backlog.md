@@ -1014,7 +1014,7 @@ From the user: a message sent while the agent works, for example a second one ri
 - **Edges:** kept in the page's memory only, so other devices do not see it, and after a reload it shows once it is read. If the turn ends and the item has not come after a fresh read, the mark says so instead of waiting for ever. Agents without such a uuid (the Swttch route, other plugins) stay as today unless they give one.
 - Size: about 200 lines with tests, web (desktop and phone) and one field. Touches the same web files as FB-116, so after it.
 
-**Status: studied; waits for the user's word to build.**
+**Status: in 0.14.0 (2026-12-28), as proposed. No mark for slash commands. For an agent whose items carry another id, the text is looked for before the mark says the message is not shown.**
 
 ## FB-121: a context menu on the meadow (2026-12-28)
 
@@ -1058,7 +1058,7 @@ From the user: sessions removed from the list in a project of a linked computer 
 - **Fix:** for a project of another computer, `domain/history.ts` adds its own records that are removed and live and that the list lacks, with `live: true`; the page then offers "Повернути в список" as for a session of this computer. No change on the other computer and none of the API. Check `sessions.restore` and opening the chat for such a session.
 - Size: small, with a test in `history-plugins.test.ts` and one with two real cores.
 
-**Status: cause found; waits for the user's word to build.**
+**Status: fixed in 0.14.0 (2026-12-28). A project of this computer can have the same hole with a plugin whose history lists finished sessions only; not seen with Claude, left as it is.**
 
 ## FB-124: the "Завантаження…" line while a chat opens looks bad (2026-12-28)
 
