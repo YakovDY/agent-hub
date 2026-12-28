@@ -1015,3 +1015,37 @@ From the user: a message sent while the agent works, for example a second one ri
 - Size: about 200 lines with tests, web (desktop and phone) and one field. Touches the same web files as FB-116, so after it.
 
 **Status: studied; waits for the user's word to build.**
+
+## FB-121: a context menu on the meadow (2026-12-28)
+
+From the user: while tidying up agents they reach for the right mouse button, and the meadow has no menu. A prototype of its look is there already: the bubble that asks "Запитати статус?".
+
+- **On a slime or a subagent's slime:** "Прибрати"; "Зупинити", "Продовжити" or "Розбудити", whichever fits the state; "Запитати статус".
+- **On the empty meadow:** "Додати", which opens the form for a new session in the sidebar, where the project is chosen. The user also thought of choosing the project in the menu itself, but doubts it: there are many projects and the menu would grow long.
+
+**Looked at in the code, not designed yet:**
+
+- The meadow takes only the main button (`Meadow.tsx`, `onDown`); nothing in it handles `contextmenu`. On a Mac a click with Ctrl held must open the menu too.
+- The commands exist: `sessions.remove`, `sessions.interrupt`, `sessions.stop`, `sessions.continue`, `subagents.askStatus`. Asking a main agent for its status goes the way of the meadow's gestures (`model/prompt.ts`), with the same rules (3 s to cancel, once per agent per minute). No change of the API is expected.
+- Which items show follows the rules the session row and the chat use already (`rowMenuItems`: only idle, asleep and ended sessions can be removed). A subagent cannot be removed, stopped or continued by itself, so its menu has only "Запитати статус".
+- Recommendation for "Додати": one item that opens the form with a project picker, no list of projects in the menu.
+- To settle in the design: whether "Зупинити" interrupts the turn or ends the session (two different commands), and what a PhpStorm session offers.
+
+**Status: from the user; not started.**
+
+## FB-122: the way to sleep, played in full and more often (2026-12-28)
+
+From the user: they never manage to catch the moment when an agent falls asleep and walks to the group of sleepers, so that set of animations should play on more occasions.
+
+- **A sleeping agent that was activated** (clicked, or its chat opened): it shows awake for its idle time as now, then behaves as if its state had only just become asleep: the yawn, the walk to the group, sleep.
+- **A sleeping agent that was moved, shaken or slammed:** first the existing animations of a disturbed sleeper, then the same way to sleep.
+
+**What the code does today (FB-58):**
+
+- After a click the slime is awake 10 to 30 s (`AWAKE_MIN_MS`, `AWAKE_SPAN_MS` in `model/scene.ts`), standing in its place in the group, then goes straight back to the sleep animation.
+- The yawn plays only before a walk of at least 40 art px (`YAWN_MIN_PX`), so a slime that is already in its place never yawns. Here it has to yawn in place.
+- A sleeper that was carried away stays where it was put down (the user's answer of 2026-12-14). This request replaces that: it yawns and walks back to the group. The founder of a group, or a single sleeper, has nowhere to walk and only yawns.
+- A gesture also offers to ask for the status. If that is sent, the agent really wakes and its real state wins; the way to sleep plays when the question is cancelled or refused.
+- Presentation only: web meadow (`model/scene.ts`, `model/motion.ts`, `engine.ts`), the yawn takes exist, no new art is expected. The sidebar keeps the exact state.
+
+**Status: from the user; not started.**
