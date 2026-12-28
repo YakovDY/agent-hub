@@ -948,3 +948,24 @@ From the user: a script of theirs reads the hub's API for a time log, and its fi
 The user then gave the acceptance rules: `author` is null where it cannot be told; `origin`, `statusAsk`, `peer` and `startedAt` stay as they are; new fields are optional; for 5 the answer differs from a passing failure.
 
 **Status: built 2026-12-23, in 0.9.0; awaiting the user's look.** See `docs/decisions.md` (2026-12-23, FB-113). Known limit: a prompt that a script or a schedule sent carries no mark, so it reads as `person`.
+
+## FB-114 — Custom colour: at registration too, a rainbow swatch, RGB input (2026-12-24)
+
+From the user: the detailed colour choice is there only when a project is edited, not when it is registered.
+
+To build:
+1. The same custom colour choice in the registration form as in the edit of a project.
+2. Its control moves into the row of colour swatches, as a round swatch of the same size and shape, multicoloured, with no visible text (intuitive enough). It replaces the separate "advanced colour" button.
+3. Next to the HEX field, a second way to enter the colour: R, G and B as numbers (0 to 255). HEX, the numbers and the picker stay in step.
+
+Found in the code: `packages/web/src/pages/ProjectsSettings.tsx` — `PalettePicker` serves both forms, but `HexColorPicker` (`react-colorful`), the HEX field and the `advanced-colour-toggle` button are only in the project's row.
+
+**Status: not built; waiting for the user's word.**
+
+## FB-115 — The agent's proposed next message in the composer (2026-12-28)
+
+From the user: Claude and its plugins now propose the reply in the message field, taken with Tab; check whether the hub can have it, and if so add it through the plugin, optional for the core.
+
+Found: it is Claude Code's own feature, offered by the Agent SDK (`promptSuggestions`; probe `spikes/fb115-probe`). Built as the provider capability `suggestions` and `Session.suggestion` (memory only). Only sessions the hub hosts have it; Swttch hands its suggestions to nobody.
+
+**Status: built 2026-12-28, in 0.10.0; awaiting the user's look.** See `docs/decisions.md` (2026-12-28, FB-115).
