@@ -47,6 +47,7 @@ import { ProjectModelsService } from "./commands/models.ts";
 import { SessionCommandsService } from "./commands/service.ts";
 import { type ContextReading, contextReadingOf } from "./context/transcript.ts";
 import { ApprovalResponder } from "./control/approval-responder.ts";
+import { UPLOAD_TTL_HOURS } from "./control/attachment-text.ts";
 import { claudeExe, Launcher, resolveClaudeExe } from "./control/launcher.ts";
 import { MessageSender } from "./control/message-sender.ts";
 import { TakeOver } from "./control/take-over.ts";
@@ -176,6 +177,7 @@ function errorCode(error: unknown): string {
 export interface ClaudeHost {
   dataDir: string;
   uploadsDir: string;
+  uploadsTtlHours?: number;
   dev: boolean;
 }
 
@@ -187,6 +189,12 @@ export interface ClaudePluginEvents {
   host(): ClaudeHost | null;
   /** `health.changed`. */
   health(data: EventData<"health.changed">): void;
+  /** `turn.started` of an admitted prompt and `turn.ended` of a `Stop`. */
+  turn<E extends "turn.started" | "turn.ended">(ev: E, data: EventData<E>): void;
+  /** `session.upsert.applied`: what the session's host applies; null when it is gone. */
+  applied(sessionId: string, applied: EventData<"session.upsert">["applied"]): void;
+  /** `message.composed`: the hash of a hub message's text as the agent gets it. */
+  composed(sessionId: string, hubMessageId: string, promptHash: string): void;
   /** `commands.changed`. */
   commandsChanged(sessionId: string, fetchedAt: number): void;
   /** `load.sample`: a poll's CPU, an admitted hook. */
@@ -227,18 +235,7 @@ export interface ClaudePluginEvents {
 
 export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEvents): ClaudePhases {
   const { log } = events;
-  const {
-    config,
-    db,
-    bus,
-    epoch,
-    roster,
-    roots,
-    metrics,
-    uploads,
-    attentionRequests,
-    sessionSettings,
-  } = deps;
+  const { config, db, bus, epoch, roster, roots, metrics, attentionRequests } = deps;
 
   // FB-24 / FB-49 P8: ids of the short no-turn runs; their hooks and poll rows are dropped.
   const listingSessions = new ListingSessions();
@@ -298,6 +295,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
     }
     const paths = dataPaths(host.dataDir);
     const { dev, uploadsDir } = host;
+    const uploadsTtlHours = () => host.uploadsTtlHours ?? UPLOAD_TTL_HOURS;
     const claude = new ClaudeSessions({
       roots,
       membership: roster.membership,
@@ -416,6 +414,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
       log,
       census: hookCensus,
       report: (data) => events.health(data),
+      turn: (ev, data) => events.turn(ev, data),
       onPollSoon: () => poller?.requestSoon(),
       metrics,
       watchdog,
@@ -609,8 +608,9 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
         onContext: (sessionId, frame) => events.contextReported(sessionId, frame),
         onSuggestion: (sessionId, frame) => events.suggestionReported(sessionId, frame),
         onSettings: (sessionId, applied) =>
-          sessionSettings.hostReported(sessionId, {
-            model: applied.model,
+          events.applied(sessionId, {
+            model:
+              applied.model === null ? null : { value: applied.model, displayName: applied.model },
             effort: applied.effort ?? null,
           }),
         onPermissionMode: (sessionId, mode, switched) => modeApplied(sessionId, mode, switched),
@@ -618,7 +618,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
           commandsRef?.forget(sessionId);
           events.contextHostEnded(sessionId);
           events.suggestionReported(sessionId, null);
-          sessionSettings.hostEnded(sessionId);
+          events.applied(sessionId, null);
           endHostRecord(sessionId, reason);
         },
       });
@@ -686,7 +686,6 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
         log,
       });
       const launcher = new Launcher({
-        settings: sessionSettings,
         db,
         hosts: hostStore,
         roster: claude,
@@ -695,9 +694,9 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
         config: options,
         paths: { hosts: paths.hosts, hostToken: paths.hostToken, logs: paths.logs },
         coreDev: dev,
-        uploads,
+        uploadsTtlHours,
+        composed: events.composed,
         onSignal: hostSignal,
-        answers: metrics.answers,
         // FB-7: hosts announce themselves to Swttch only with the switch on, the registry dir
         // present and a Swttch of the pinned series seen (now or last time).
         swttchHolder: () =>
@@ -789,8 +788,8 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
         store: roster,
         links,
         plugin: registry,
-        answers: metrics.answers,
-        uploads,
+        composed: events.composed,
+        uploadsTtlHours,
       });
 
       // Conversations and history read through the SDK (AD-7: the only SDK callers); the core
@@ -857,12 +856,6 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
 
       const wiring: ClaudeWiring = {
         watchdog,
-        steer: {
-          launcher,
-          plugin: registry,
-          sender,
-          expectInterrupt: (sessionId) => claude.expectInterrupt(sessionId),
-        },
         sessionsCommitted: (changes) => sessionsCommitted(sink, changes),
         modelName: (sessionId, modelId) => {
           const record = claude.entry(sessionId)?.record;
@@ -891,9 +884,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
         attention,
         controlSide: {
           sender,
-          answers: metrics.answers,
           expectInterrupt: (sessionId) => claude.expectInterrupt(sessionId),
-          projectOf: (sessionId) => roster.entry(sessionId)?.record.projectId ?? null,
           models: projectModels,
           cwdOf: (sessionId) => roster.entry(sessionId)?.record.cwd ?? null,
           launcher,

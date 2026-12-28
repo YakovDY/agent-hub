@@ -33,6 +33,7 @@ npx vitest run --project @agent-hub/core
 - **It listens on loopback only** (`127.0.0.1`, and the API also on `[::1]`).
 - **No content in the database or the log.** Prompts, answers and file names stay out. The one exception is the text of a request while it is open.
 - **Rights are denied by default.** A new route or command needs a line in `src/api/access.ts`; a test fails without it.
+- **A message is delivered once, or its outcome is said to be unknown.** The record of the hub's messages and the delivery of uploads are the core's, for every plugin (`src/api/steer-control.ts`); `test/command-parity-e2e.test.ts` holds what was recorded.
 - **The road (`src/api/gateway/`) only carries.** It reaches linked computers only, by core id, under `/api/`; `authorization` is never read; nothing carried is stored or logged.
 - **Roads to other computers (`src/domain/machine-roads.ts`, FB-116).** Only a record's address is stored; roads through others are worked out from `GET /links`. The sign-in at a gateway stays in the core: a link plugin gets tokens, never a gateway's key. A record without an address is `version: 2`, which an older core skips and keeps.
 - **A linked hub with `gateway` can make a person's device here (FB-116, `machines.open`).** Its code is for a person only, bound to this hub's remote address when it has one, short-lived, rate limited, never stored; taking `gateway` back drops unused codes. The device it made stays until revoked and carries that hub's name.

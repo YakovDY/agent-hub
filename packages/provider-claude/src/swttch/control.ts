@@ -12,7 +12,7 @@
  * asks `activity` once, right before `release {interrupt: false}`, and only on the pinned 0.39
  * series; `release` has its own 30 s timeout (Swttch answers it after its turn boundary).
  */
-import type { ControlRequest, ControlResult } from "@agent-hub/core/internal/api/steer-ports";
+import type { ControlRequest, ControlResult } from "../control/ports.ts";
 import type { FetchFn } from "./capabilities.ts";
 
 export const CONTROL_TIMEOUT_MS = 5000;
@@ -21,7 +21,7 @@ export type {
   ControlFailure,
   ControlRequest,
   ControlResult,
-} from "@agent-hub/core/internal/api/steer-ports";
+} from "../control/ports.ts";
 
 export type ControlAction = ControlRequest["action"];
 

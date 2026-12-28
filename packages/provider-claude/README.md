@@ -10,6 +10,7 @@ The Claude Code plugin. It finds Claude Code sessions, reads conversations, and 
 | `src/hook-ingress/`                      | receives what Claude Code's hooks report                                                                                            |
 | `src/agents-poller/`                     | asks Claude Code for its running sessions                                                                                           |
 | `src/conversation.ts`, `src/transcript/` | reads conversations and the history list; marks them by what the hub sends with the read (`hub`)                                    |
+| `src/control/`                           | launches, continues and messages sessions; adds the block that names a message's files                                              |
 | `src/host-link/`                         | talks to the [session processes](../session-host/README.md)                                                                         |
 | `src/options.ts`                         | the plugin's settings of `config.json` with their defaults                                                                          |
 | `src/control/peer-messages.ts`           | which hosted sessions accept messages of other local sessions (`peerMessageProjects`; [environment](../../docs/environment.md))     |

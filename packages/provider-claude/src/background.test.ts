@@ -270,11 +270,7 @@ describe("FB-54 ingress fields", () => {
       schedule: (run) => run(),
       bus: new EventBus({ epoch: "ep_01J9Z3K5V7X8Y9Z0A1B2C3D4E5" }),
       log: createLogger({ dir: null }),
-      metrics: {
-        observe: () => {},
-        originOf: () => null,
-        answers: { prompt: (id: string) => calls.push(id) },
-      } as never,
+      turn: (_ev, data) => calls.push(data.sessionId),
     } as RosterSink;
     const send = (background?: HookSignal["background"], at = 5000) =>
       applyAndCommit(sink, {

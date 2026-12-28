@@ -444,25 +444,29 @@ describe("the plugin route", () => {
         },
         rescan: async () => undefined,
       } as never,
-      answers: {
-        begin: (_session: string, hash: string) => {
-          hashes.push(hash);
-          return {};
-        },
-        commit: () => undefined,
-        abort: () => undefined,
-        now: () => 0,
-      } as never,
-      uploads: ctx.api.uploads,
+      composed: (_session, _message, hash) => hashes.push(hash),
     });
-    // The session must exist for the upload to bind (a session row is not needed: bind checks the id).
-    const outcome = await sender.send({ sessionId, text: "see", attachments: [png.uploadId] });
+    const dir = `${ctx.api.uploads.root}/${sessionId}`;
+    const outcome = await sender.send({
+      sessionId,
+      text: "see",
+      attachments: [
+        {
+          uploadId: png.uploadId,
+          name: "p.png",
+          kind: "image",
+          mime: "image/png",
+          bytes: PNG.length,
+          path: `${dir}/p.png`,
+          expiresAt: "2030-01-01T00:00:00.000Z",
+        },
+      ],
+    });
     expect(outcome).toMatchObject({ ok: true, delivery: "plugin" });
     expect(sent).toHaveLength(1);
     expect(sent[0]?.text).toContain("see\n\n<hub-attachments");
-    expect(sent[0]?.text).toContain(`${ctx.api.uploads.root}/${sessionId}/`);
+    expect(sent[0]?.text).toContain(`- ${dir}/p.png (image/png, `);
     expect(sent[0]).not.toHaveProperty("images");
     expect(hashes).toEqual([sha(sent[0]?.text ?? "")]);
-    expect(ctx.api.uploads.get(png.uploadId)?.sentAt).not.toBeNull();
   });
 });

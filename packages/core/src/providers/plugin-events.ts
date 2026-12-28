@@ -59,6 +59,7 @@ const HANDLED: ReadonlySet<string> = new Set([
   "subagent.report",
   "turn.started",
   "turn.ended",
+  "message.composed",
 ]);
 
 function errorName(error: unknown): string {
@@ -99,7 +100,10 @@ export class PluginEvents {
 
   /** The runtime's `onEvent`: events this class does not own are ignored. */
   onEvent(provider: string, ev: EventName, data: Record<string, unknown>): void {
-    if (!HANDLED.has(ev) || this.options.hasOwnProducer(provider)) return;
+    // Turns and messages are the core's for every plugin, requests and subagents only without a
+    // producer of its own.
+    const ledger = ev === "message.composed" || ev.startsWith("turn.");
+    if (!HANDLED.has(ev) || (!ledger && this.options.hasOwnProducer(provider))) return;
     const caps = this.options.capabilities(provider);
     if (caps === null) return;
     try {
@@ -167,6 +171,11 @@ export class PluginEvents {
         this.options.subagents.sign(provider, sign.sessionId, sign);
         return;
       }
+      case "message.composed": {
+        const sent = data as EventData<"message.composed">;
+        this.options.turns.composed(provider, sent.sessionId, sent.hubMessageId, sent.promptHash);
+        return;
+      }
       case "turn.started": {
         const turn = data as EventData<"turn.started">;
         this.options.turns.started(provider, turn.sessionId, turn.at, turn.promptHash);
@@ -174,7 +183,9 @@ export class PluginEvents {
       }
       case "turn.ended": {
         const turn = data as EventData<"turn.ended">;
-        this.options.turns.ended(provider, turn.sessionId, turn.at);
+        if (turn.mark === false) {
+          this.options.turns.ended(provider, turn.sessionId, turn.at, false);
+        } else this.options.turns.ended(provider, turn.sessionId, turn.at);
         return;
       }
     }

@@ -9,7 +9,6 @@
  * Nothing here logs frame content: ids, codes and states only (C9).
  */
 import type { Socket } from "node:net";
-import type { CommandResult, HostCommand } from "@agent-hub/core/internal/api/steer-ports";
 import { type Clock, stampOf, systemClock } from "@agent-hub/platform/clock";
 import { ipc as defaultIpc, type Ipc } from "@agent-hub/platform/ipc";
 import type { Logger } from "@agent-hub/platform/log";
@@ -31,13 +30,14 @@ import {
   type RateLimitFrame,
   type ReadyFrame,
 } from "@agent-hub/session-host/protocol";
+import type { CommandResult, HostCommand } from "../control/ports.ts";
 import { isAlive as defaultIsAlive } from "../process-probe.ts";
 import type { HostSignal } from "../signals.ts";
 
 /** A host frame as the link received it (after `ready`). */
 export type LinkFrame = HostToCoreFrame;
 
-export type { CommandResult, HostCommand } from "@agent-hub/core/internal/api/steer-ports";
+export type { CommandResult, HostCommand } from "../control/ports.ts";
 
 /** Why `connect` failed. `absent`/`refused` mean "not listening yet" to the launcher. */
 export class LinkError extends Error {

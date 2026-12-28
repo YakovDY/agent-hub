@@ -94,12 +94,8 @@ function code(path: string): string {
 const coreFiles = (): string[] => walk(SRC).filter((path) => path.endsWith(".ts") && !isTest(path));
 const rel = (path: string): string => relative(SRC, path);
 
-/**
- * Check 1 still fails here: the sender-backed control port (`api/steer-control.ts`) and the sender
- * ports it types (`api/steer-ports.ts`) carry host frames; they serve the API test harness and
- * move into the plugin when the harness drives the steer commands through a fake gateway.
- */
-const KNOWN_IMPORTS = new Set(["api/steer-control.ts", "api/steer-ports.ts"]);
+/** Check 1 has no exception left (FB-94 B1: the sender ports are the plugin's). */
+const KNOWN_IMPORTS = new Set<string>([]);
 
 /** Check 2: files that still name Claude: the bridge to its plugin. */
 const KNOWN_NAMES = new Set(["providers/first-party.ts"]);
@@ -111,9 +107,7 @@ const KNOWN_NAMES = new Set(["providers/first-party.ts"]);
  * contract), and the list only shrinks.
  */
 const KNOWN_CLAUDE_IMPORTS = new Set([
-  "api/steer-control",
   "api/steer-ports",
-  "domain/attachments",
   "domain/attention/answers",
   "domain/attention/gateway-delivery",
   "domain/attention/requests",
@@ -123,7 +117,6 @@ const KNOWN_CLAUDE_IMPORTS = new Set([
   "domain/metrics/false-alarms",
   "domain/metrics/index",
   "domain/metrics/silence",
-  "domain/uploads",
   "domain/watchdog/model",
   "domain/watchdog/watchdog",
   "events/bus",

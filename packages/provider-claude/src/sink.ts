@@ -38,6 +38,8 @@ export interface RosterSink {
   onPollSoon?: () => void;
   /** `lastHookAt` (wall ms) last published in a `health.updated`; kept by the sink. */
   hookHealth?: { publishedAt: number | null };
+  /** Sends `turn.started` and `turn.ended`; absent in tests that count no turns. */
+  turn?: <E extends "turn.started" | "turn.ended">(ev: E, data: EventData<E>) => void;
   /** Sends a `health.changed`; absent in tests that need no health. */
   report?: (data: EventData<"health.changed">) => void;
   /** The health last reported, as JSON; kept by the sink. */
@@ -126,40 +128,41 @@ export function commitApplied(sink: RosterSink, signal: Signal, changes: Change[
 }
 
 function observe(sink: RosterSink, signal: Signal, own: Change[]): void {
-  const { roster, metrics } = sink;
+  const { roster } = sink;
   const committed = sink.committed ?? [];
   sink.committed = [];
   const changes = [...own, ...committed];
   if (
-    metrics &&
+    sink.turn &&
     signal.kind === "hook" &&
     signal.promptSha256 !== undefined &&
     // FB-54: a task notification is the agent's own wake-up, not a user prompt (AD-46).
     signal.background?.notification !== true &&
     changes.some((change) => change.kind === "hookSeen")
   ) {
-    // AD-46: an admitted prompt is a hub message (matched) or an answer given elsewhere.
-    const record = roster.entry(signal.meta.session_id)?.record;
-    if (record !== undefined) {
-      metrics.answers.prompt(
-        signal.meta.session_id,
-        record.projectId,
-        signal.promptSha256,
-        signal.at.wall,
-        record.holder,
-      );
+    // AD-46: the hub matches an admitted prompt with its own messages, else counts an answer
+    // given elsewhere.
+    if (roster.entry(signal.meta.session_id) !== undefined) {
+      sink.turn("turn.started", {
+        sessionId: signal.meta.session_id,
+        at: toTime(signal.at.wall),
+        promptHash: signal.promptSha256,
+      });
     }
   }
   if (
-    metrics &&
+    sink.turn &&
     signal.kind === "hook" &&
     signal.event === "Stop" &&
     changes.some((change) => change.kind === "hookSeen")
   ) {
-    // FB-74: a main-agent `Stop` closes one turn.
-    const record = roster.entry(signal.meta.session_id)?.record;
-    if (record !== undefined) {
-      metrics.answers.turnEnd(signal.meta.session_id, record.projectId, signal.at.wall);
+    // FB-74: a main-agent `Stop` closes one turn. The unseen mark is the session's own.
+    if (roster.entry(signal.meta.session_id) !== undefined) {
+      sink.turn("turn.ended", {
+        sessionId: signal.meta.session_id,
+        at: toTime(signal.at.wall),
+        mark: false,
+      });
     }
   }
   publishHookSide(sink, changes);

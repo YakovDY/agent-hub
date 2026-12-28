@@ -99,6 +99,8 @@ export class ProviderCallError extends Error {
   readonly code: string;
   readonly details?: Record<string, unknown>;
   readonly retryable?: boolean;
+  /** With `timeout` of a `LATE_OPS` op: the plugin's answer, should it still come. */
+  late?: Promise<unknown>;
   constructor(
     code: string,
     message?: string,
@@ -188,7 +190,7 @@ export interface RuntimeOptions {
    * FB-94: the hub's home and upload store, for `welcome.dataDir` and `uploadsDir`; `dev` for
    * `welcome.dev`. Absent: `welcome` carries none of them.
    */
-  dirs?: { home: string; uploads: string; dev: boolean };
+  dirs?: { home: string; uploads: string; uploadsTtlHours?: number; dev: boolean };
   /** FB-94: `health.changed` of a first-party plugin. */
   onHealth?: (provider: string, data: EventData<"health.changed">) => void;
   /** FB-94: `load.sample` of a first-party plugin. */
@@ -241,6 +243,12 @@ export interface RuntimeOptions {
     modelRead: string | null,
     effortRead: string | null,
   ) => Partial<Session> | undefined;
+  /** FB-94: `session.upsert.applied`, by the core's session id. */
+  onApplied?: (
+    provider: string,
+    coreSessionId: string,
+    applied: NonNullable<EventData<"session.upsert">["applied"]> | null,
+  ) => void;
   /** Hands a provider's `ProviderView` to the roster when its id is accepted. */
   registerView?: (provider: string, view: ProviderView) => void;
   /** Whether the roster holds the session (a rejected first upsert leaves no memory). */
@@ -274,6 +282,14 @@ export const MACHINE_COMMAND_OPS: ReadonlySet<OpName> = new Set([
   "session.setModel",
   "session.setPermissionMode",
 ]);
+/** FB-94: ops that hand the agent something: their answer still counts after the timeout. */
+const LATE_OPS: ReadonlySet<string> = new Set<OpName>([
+  "session.message",
+  "session.launch",
+  "session.continue",
+]);
+/** How long after its timeout such an answer is waited for. */
+const LATE_ANSWER_MS = 5 * 60_000;
 export const MACHINE_COMMAND_TIMEOUT_MS = 15_000;
 export const MACHINE_LAUNCH_TIMEOUT_MS = 60_000;
 
@@ -1291,7 +1307,11 @@ export class ProviderRuntime {
   private dirsFor(entry: Entry): { dataDir?: string; uploadsDir?: string; dev?: boolean } {
     const dirs = this.options.dirs;
     if (!dirs || entry.id === null || entry.instance !== null) return {};
-    const rest = { uploadsDir: dirs.uploads, dev: dirs.dev };
+    const rest = {
+      uploadsDir: dirs.uploads,
+      dev: dirs.dev,
+      ...(dirs.uploadsTtlHours === undefined ? {} : { uploadsTtlHours: dirs.uploadsTtlHours }),
+    };
     if (this.isFirstParty(entry) && entry.resolved?.meta.dataDir === "home") {
       return { dataDir: dirs.home, ...rest };
     }
@@ -1666,6 +1686,11 @@ export class ProviderRuntime {
     const id = entry.id;
     if (id === null) return null;
     const coreId = this.coreSessionId(id, data.sessionId);
+    if (data.applied !== undefined) {
+      this.options.onApplied?.(id, coreId, data.applied);
+      // Nothing else to apply: it may be heard before the session's first facts.
+      if (Object.keys(data).every((key) => key === "sessionId" || key === "applied")) return null;
+    }
     if (!entry.sessions.has(coreId) && !placed?.has(coreId)) {
       const known = this.options.knowsSession?.(coreId) ?? false;
       if (!known && (data.cwd === undefined || data.state === undefined)) {
@@ -1798,6 +1823,11 @@ export class ProviderRuntime {
     );
   }
 
+  /** FB-94: `manifest.hub` of a connected plugin. */
+  traits(provider: string): NonNullable<Manifest["hub"]> {
+    return this.find(provider)?.manifest?.hub ?? {};
+  }
+
   // --- storage (write-behind, AD-105) ----------------------------------------------------
 
   private storagePut(entry: Entry, key: string, value: unknown): void {
@@ -1928,7 +1958,20 @@ export class ProviderRuntime {
       const timer = setTimeout(
         () => {
           entry.pending.delete(id);
-          reject(new ProviderCallError("timeout"));
+          const error = new ProviderCallError("timeout");
+          if (LATE_OPS.has(op) && !entry.machine) {
+            error.late = new Promise((lateResolve, lateReject) => {
+              const giveUp = setTimeout(() => {
+                entry.pending.delete(id);
+                lateReject(new ProviderCallError("timeout"));
+              }, LATE_ANSWER_MS);
+              giveUp.unref();
+              entry.pending.set(id, { resolve: lateResolve, reject: lateReject, timer: giveUp });
+            });
+            // Whoever asked may not listen.
+            error.late.catch(() => undefined);
+          }
+          reject(error);
         },
         Math.max(1, timeoutMs),
       );
@@ -1985,6 +2028,22 @@ export class ProviderRuntime {
       throw new ProviderCallError("gone", undefined, { details: { sent: false } });
     }
     const started = this.now();
+    const checked = (value: unknown): OpValue<O> => {
+      if (
+        value !== undefined &&
+        Buffer.byteLength(JSON.stringify(value) ?? "") > PROVIDER_V2_LIMITS.resultBytes
+      ) {
+        this.log.warn("provider_result_invalid", { provider, op, code: "too_large" });
+        throw new ProviderCallError("too_large");
+      }
+      const candidate = value === undefined && NO_VALUE_OPS.has(op) ? {} : value;
+      const parsed = OpSchemas[op].value.safeParse(candidate);
+      if (!parsed.success) {
+        this.log.warn("provider_result_invalid", { provider, op, code: "invalid_result" });
+        throw new ProviderCallError("invalid_result");
+      }
+      return parsed.data as OpValue<O>;
+    };
     let value: unknown;
     try {
       value = await this.callEntry(
@@ -2001,22 +2060,13 @@ export class ProviderRuntime {
         code,
         durationMs: this.now() - started,
       });
+      if (error instanceof ProviderCallError && error.late !== undefined) {
+        error.late = error.late.then(checked);
+        error.late.catch(() => undefined);
+      }
       throw error;
     }
-    if (
-      value !== undefined &&
-      Buffer.byteLength(JSON.stringify(value) ?? "") > PROVIDER_V2_LIMITS.resultBytes
-    ) {
-      this.log.warn("provider_result_invalid", { provider, op, code: "too_large" });
-      throw new ProviderCallError("too_large");
-    }
-    const candidate = value === undefined && NO_VALUE_OPS.has(op) ? {} : value;
-    const parsed = OpSchemas[op].value.safeParse(candidate);
-    if (!parsed.success) {
-      this.log.warn("provider_result_invalid", { provider, op, code: "invalid_result" });
-      throw new ProviderCallError("invalid_result");
-    }
-    return parsed.data as OpValue<O>;
+    return checked(value);
   }
 
   /**

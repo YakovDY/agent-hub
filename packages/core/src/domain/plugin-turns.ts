@@ -50,22 +50,38 @@ interface Launch {
 /** One hub send in flight; opaque to the steer commands. */
 export interface MessageTicket {
   readonly kind: HubMessageKind;
-  readonly sha: string;
+  /** Replaced when the plugin says what the agent really gets (`message.composed`). */
+  sha: string;
   sessionId: string | null;
   entry: PendingAnswer | null;
   launch: Launch | null;
+  readonly hubMessageId: string | null;
   /** The mark of this send in the turn memory; null for a launch. */
   readonly sent: { at: number } | null;
 }
 
 /** What the steer commands call around a plugin's message, continue and launch ops. */
 export interface MessageLedger {
-  /** Before the op; `sessionId` is null for a launch. `text` is exactly what the op carries. */
-  begin(kind: HubMessageKind, text: string, sessionId: string | null): MessageTicket;
+  /**
+   * Before the op; `sessionId` is null for a launch whose id the plugin chooses. `text` is what
+   * the op carries; `hubMessageId` lets the plugin say it became another (`composed`).
+   */
+  begin(
+    kind: HubMessageKind,
+    text: string,
+    sessionId: string | null,
+    hubMessageId?: string,
+  ): MessageTicket;
   /** The op took: `sessionId` is the core's id of the session a launch started. */
   commit(
     ticket: MessageTicket,
-    details: { sessionId?: string; channel: AnswerChannel; deviceId?: string | null },
+    details: {
+      sessionId?: string;
+      channel: AnswerChannel;
+      deviceId?: string | null;
+      /** The agent's own id of the message (the conversation's "from the hub" mark). */
+      agentMessageId?: string | undefined;
+    },
   ): void;
   /** The op failed: nothing is counted. */
   abort(ticket: MessageTicket): void;
@@ -97,12 +113,14 @@ function remember<V>(map: Map<string, V>, key: string, value: V): void {
 export class PluginTurns {
   private readonly options: PluginTurnsOptions;
   private readonly launches = new Map<string, Launch[]>();
-  /** Per session: the `at` of its last counted `turn.started`. */
-  private readonly lastStart = new Map<string, number>();
+  /** Per session: the `at` and hash of its last counted `turn.started`. */
+  private readonly lastStart = new Map<string, { at: number; sha: string | undefined }>();
   /** Per session: the last turn ended and none started since (the ask rule). */
   private readonly turnEnded = new Map<string, true>();
   /** Per session: the `at` of its last counted `turn.ended` (survives `sessionGone`). */
   private readonly lastEnd = new Map<string, number>();
+  /** Sends in flight by their hub message id (`message.composed`). */
+  private readonly inFlight = new Map<string, { provider: string; ticket: MessageTicket }>();
   /** Per session: the last hub send no turn started for yet (a start without a hash may be its). */
   private readonly hubSent = new Map<string, { at: number }>();
   /** Wall time this core started: an end before it, with no memory, is a replay. */
@@ -150,8 +168,9 @@ export class PluginTurns {
       return;
     }
     const last = this.lastStart.get(sessionId);
-    if (last !== undefined && at <= last) return;
-    remember(this.lastStart, sessionId, at);
+    // A replay; two prompts taken in the same millisecond differ by their hash.
+    if (last !== undefined && (at < last.at || (at === last.at && promptHash === last.sha))) return;
+    remember(this.lastStart, sessionId, { at, sha: promptHash });
     this.turnEnded.delete(sessionId);
     const { answers } = this.options;
     const sent = this.hubSent.get(sessionId);
@@ -172,8 +191,23 @@ export class PluginTurns {
     answers.prompt(sessionId, entry.record.projectId, promptHash, at, entry.record.holder);
   }
 
-  /** `turn.ended`; `sessionId` is the core's id. */
-  ended(provider: string, sessionId: string, atIso: string): void {
+  /** `message.composed`: the hash of the text a send in flight reaches the agent with. */
+  composed(provider: string, sessionId: string, hubMessageId: string, sha: string): void {
+    const held = this.inFlight.get(hubMessageId);
+    if (held === undefined || held.provider !== provider || held.ticket.sessionId !== sessionId) {
+      this.options.drop(provider, "message.composed", "message_unknown");
+      return;
+    }
+    const { ticket } = held;
+    ticket.sha = sha;
+    if (ticket.entry !== null) ticket.entry.sha = sha;
+  }
+
+  /**
+   * `turn.ended`; `sessionId` is the core's id. `mark: false`: the session's own
+   * `lastTurnEndAt` says what is unseen.
+   */
+  ended(provider: string, sessionId: string, atIso: string, mark = true): void {
     const entry = this.options.roster.entry(sessionId);
     if (entry === undefined || entry.record.provider !== provider) {
       this.options.drop(provider, "turn.ended", "session_unknown");
@@ -191,8 +225,10 @@ export class PluginTurns {
     // No memory of the session and an end from before this core started: a replay after a
     // restart. It moves the mark below but is not counted.
     const counted = known === undefined ? at >= this.bootAt : at > known;
-    const mark = entry.record.lastTurnEndAt;
-    if (mark === null || at > mark) this.options.setTurnEnd(provider, sessionId, at);
+    const marked = entry.record.lastTurnEndAt;
+    if (mark && (marked === null || at > marked)) {
+      this.options.setTurnEnd(provider, sessionId, at);
+    }
     if (known !== undefined && at <= known) return;
     remember(this.lastEnd, sessionId, Math.max(at, known ?? at));
     if (counted) this.options.answers.turnEnd(sessionId, entry.record.projectId, at);
@@ -226,13 +262,20 @@ export class PluginTurns {
       if (rest.length === 0) this.launches.delete(provider);
       else this.launches.set(provider, rest);
     };
+    const settled = (ticket: MessageTicket): void => {
+      if (ticket.hubMessageId !== null) this.inFlight.delete(ticket.hubMessageId);
+    };
     return {
-      begin: (kind, text, sessionId) => {
+      begin: (kind, text, sessionId, hubMessageId) => {
         const sha = sha256(text);
+        const id = hubMessageId ?? null;
         if (sessionId !== null) {
           const sent = { at: answers.now() };
           remember(this.hubSent, sessionId, sent);
-          return { kind, sha, sessionId, entry: answers.begin(sessionId, sha), launch: null, sent };
+          const entry = answers.begin(sessionId, sha);
+          const ticket = { kind, sha, sessionId, entry, launch: null, hubMessageId: id, sent };
+          if (id !== null) this.inFlight.set(id, { provider, ticket });
+          return ticket;
         }
         const startedAt = answers.now();
         const kept = (this.launches.get(provider) ?? []).filter(
@@ -240,9 +283,10 @@ export class PluginTurns {
         );
         const launch: Launch = { sha, startedAt, sessionId: null, entry: null };
         this.launches.set(provider, [...kept, launch]);
-        return { kind, sha, sessionId: null, entry: null, launch, sent: null };
+        return { kind, sha, sessionId: null, entry: null, launch, hubMessageId: id, sent: null };
       },
       commit: (ticket, details) => {
+        settled(ticket);
         dropLaunch(ticket);
         let { entry } = ticket;
         const sessionId = ticket.launch?.sessionId ?? ticket.sessionId ?? details.sessionId;
@@ -256,13 +300,14 @@ export class PluginTurns {
         answers.commit(entry, {
           kind: ticket.kind,
           channel: details.channel,
-          sdkUuid: null,
+          sdkUuid: details.agentMessageId ?? null,
           projectId: roster.entry(sessionId)?.record.projectId ?? null,
           at: answers.now(),
           deviceId: details.deviceId,
         });
       },
       abort: (ticket) => {
+        settled(ticket);
         dropLaunch(ticket);
         // Only its own mark: an earlier message of the session may still wait for its turn.
         const own = ticket.sessionId;

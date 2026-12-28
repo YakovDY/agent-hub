@@ -248,18 +248,20 @@ describe("roster sink: metrics (origins and waits)", () => {
       )
       .all();
 
-  it("FB-74: a main-agent Stop writes one turn.end row; SubagentStop and unknown sessions none", () => {
+  it("FB-74: a main-agent Stop sends one turn.ended; SubagentStop and unknown sessions none", () => {
+    const turns: Array<[string, unknown]> = [];
+    sink.turn = (ev, data) => turns.push([ev, data]);
     hook("SessionStart", 0);
     hook("Stop", 100);
     hook("SubagentStop", 200);
-    expect(
-      db
-        .prepare("SELECT session_id, started_at, origin FROM metric_events WHERE name = 'turn.end'")
-        .all(),
-    ).toEqual([{ session_id: S1, started_at: T0 + 100, origin: "elsewhere" }]);
+    expect(turns).toEqual([
+      ["turn.ended", { sessionId: S1, at: new Date(T0 + 100).toISOString(), mark: false }],
+    ]);
   });
 
-  it("a prompt hook of a session the roster does not know counts no answer", () => {
+  it("a prompt hook of a session the roster does not know sends no turn", () => {
+    const turns: string[] = [];
+    sink.turn = (ev) => turns.push(ev);
     sink.roster = claudeRoster({
       roots: () => [{ projectId: "prj_A", rootPath: "/w/a" }],
       isAlive: () => false,
@@ -281,9 +283,36 @@ describe("roster sink: metrics (origins and waits)", () => {
     });
     expect(changes.some((c) => c.kind === "hookSeen")).toBe(true);
     expect(sink.roster.entry(S1)).toBeUndefined();
-    expect(
-      db.prepare("SELECT count(*) AS n FROM metric_events WHERE name LIKE 'answer.%'").get(),
-    ).toEqual({ n: 0 });
+    expect(turns).toEqual([]);
+  });
+
+  it("sends a turn for each prompt and Stop, none for a task notification (FB-54)", () => {
+    const turns: Array<[string, unknown]> = [];
+    sink.turn = (ev, data) => turns.push([ev, data]);
+    const prompt = (atMs: number, sha: string, notification = false) => {
+      const meta = { hook_event_name: "UserPromptSubmit" as const, session_id: S1, cwd: "/w/a" };
+      applyAndCommit(sink, {
+        kind: "hook",
+        event: "UserPromptSubmit",
+        meta,
+        fields: Object.keys(meta),
+        pid: 4242,
+        at: { wall: T0 + atMs, mono: 1000 + atMs },
+        promptSha256: sha.repeat(64),
+        ...(notification ? { background: { notification: true } } : {}),
+      });
+    };
+    const at = (ms: number) => new Date(T0 + ms).toISOString();
+    hook("SessionStart", 0);
+    prompt(10, "a");
+    prompt(10, "b");
+    hook("Stop", 11);
+    prompt(20, "c", true);
+    expect(turns).toEqual([
+      ["turn.started", { sessionId: S1, at: at(10), promptHash: "a".repeat(64) }],
+      ["turn.started", { sessionId: S1, at: at(10), promptHash: "b".repeat(64) }],
+      ["turn.ended", { sessionId: S1, at: at(11), mark: false }],
+    ]);
   });
 
   it("hook changes count from the ingress receive time", () => {

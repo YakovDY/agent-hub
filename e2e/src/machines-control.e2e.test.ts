@@ -250,7 +250,8 @@ describe.skipIf(process.platform === "win32")(
           options: { mode: "fast" },
         }),
       );
-      expect(result.sessionId).toMatch(new RegExp(`^${pc}:p\\.reference\\.ag-`));
+      // The other hub names a session of the reference plugin itself (`proposedIds`, FB-94 B1).
+      expect(result.sessionId).toMatch(new RegExp(`^${pc}:p\\.reference\\.[0-9a-f-]{36}$`));
       expect(result.session).toMatchObject({ projectId: project, provider: pc });
       expect(await agent.got("launch", prompt)).toEqual([
         expect.objectContaining({ cwd: shared, mode: "fast" }),

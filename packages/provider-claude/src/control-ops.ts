@@ -9,23 +9,16 @@
 
 import { ErrorCodes, type OptionDescriptor, PermissionMode } from "@agent-hub/contract";
 import { type OpArgs, type OpValue, ProviderError } from "@agent-hub/contract/provider/v2";
-import { type ControlPort, senderControl } from "@agent-hub/core/internal/api/steer-control";
-import type {
-  LauncherPort,
-  LaunchOutcome,
-  ProjectModelsPort,
-  SenderPort,
-  SendRefused,
-} from "@agent-hub/core/internal/api/steer-ports";
-import type { AnswerLedger } from "@agent-hub/core/internal/domain/metrics/answers";
+import type { ProjectModelsPort } from "@agent-hub/core/internal/api/steer-ports";
 import type { ClaudeAccount } from "./account.ts";
+import type { LauncherPort, LaunchOutcome, SenderPort, SendRefused } from "./control/ports.ts";
+import { createSteer } from "./control/steer.ts";
 
 /** What the control ops need; built by `createClaudePhases` once `prepare` has built the parts. */
 export interface ControlSide {
   sender: SenderPort;
   /** The hub is about to interrupt the session's host: the turn end that follows is not an error. */
   expectInterrupt: (sessionId: string) => void;
-  projectOf: (sessionId: string) => string | null;
   /** The project's models, for `null` = default and the effort check. */
   models: ProjectModelsPort;
   /** A session's recorded working directory. */
@@ -39,7 +32,6 @@ export interface ControlSide {
   rosterHas: (sessionId: string) => boolean;
   /** `claudeBin` can be started. */
   claudeUsable: () => boolean;
-  answers: Pick<AnswerLedger, "interrupt" | "now" | "commit" | "abort">;
 }
 
 export interface ControlOps {
@@ -101,25 +93,10 @@ export function createControlOps(
     folderTrust?: (root: string) => "trusted" | "ask";
   } = {},
 ): ControlOps {
-  /** The sender-backed port of the parts `prepare` built (the logic lives with the core's ports). */
-  const portOf = (): ControlPort => {
+  const ready = (): ControlSide => {
     const built = side();
     if (built === null) throw new ProviderError("not_live", "The Claude provider is not ready.");
-    const { sender, answers, expectInterrupt, projectOf, models, cwdOf } = built;
-    return senderControl({
-      sender,
-      expectInterrupt,
-      recordInterrupt: (sessionId, channel, deviceId) =>
-        answers.interrupt({
-          sessionId,
-          projectId: projectOf(sessionId),
-          channel,
-          at: answers.now(),
-          deviceId,
-        }),
-      models,
-      cwdOf,
-    });
+    return built;
   };
   /** What the launch options mean for Claude: the permission mode (`permissionMode` is an alias). */
   const permissionOf = (options: Record<string, string>) => {
@@ -135,12 +112,10 @@ export function createControlOps(
     }
     return parsed.data;
   };
-  /** Settles the answer entry of an accepted launch or continue; refuses when no session came up. */
-  const settle = (outcome: LaunchOutcome, deviceId: string | null | undefined): string => {
-    const built = side();
+  /** The session of an accepted launch or continue; refuses when no session came up. */
+  const settle = (outcome: LaunchOutcome) => {
     if (!outcome.ok) throw refusal(outcome);
-    if (built !== null && !built.rosterHas(outcome.sessionId)) {
-      if (outcome.answer) built.answers.abort(outcome.answer.pending);
+    if (side()?.rosterHas(outcome.sessionId) === false) {
       throw refusal({
         status: 502,
         code: ErrorCodes.launchFailed,
@@ -148,22 +123,10 @@ export function createControlOps(
         details: { stage: "init" },
       });
     }
-    if (outcome.answer && built !== null) {
-      built.answers.commit(outcome.answer.pending, {
-        kind: outcome.answer.kind,
-        channel: "host",
-        sdkUuid: outcome.answer.sdkUuid,
-        projectId: outcome.answer.projectId,
-        at: built.answers.now(),
-        deviceId: deviceId ?? null,
-      });
-    }
-    return outcome.sessionId;
-  };
-  const ready = (): ControlSide => {
-    const built = side();
-    if (built === null) throw new ProviderError("not_live", "The Claude provider is not ready.");
-    return built;
+    return {
+      sessionId: outcome.sessionId,
+      ...(outcome.firstUuid === null ? {} : { agentMessageId: outcome.firstUuid }),
+    };
   };
   return {
     async "launch.describe"(args) {
@@ -192,56 +155,64 @@ export function createControlOps(
       const outcome = await built.launcher.launch({
         projectId,
         prompt: args.prompt,
-        attachments: args.attachments.map((file) => file.uploadId),
+        sessionId: args.sessionId,
+        attachments: args.attachments,
+        sessionUploads: args.sessionUploads,
+        hubMessageId: args.hubMessageId,
         title: args.title,
         permissionMode: permissionOf(args.options),
         model: args.model,
         effort: args.effort,
       });
-      return { sessionId: settle(outcome, args.deviceId) };
+      return settle(outcome);
     },
     async "session.continue"(args) {
       const built = ready();
       const outcome = await built.launcher.continue({
         sessionId: args.sessionId,
         text: args.text,
-        attachments: args.attachments.map((file) => file.uploadId),
+        attachments: args.attachments,
+        sessionUploads: args.sessionUploads,
+        hubMessageId: args.hubMessageId,
         permissionMode: permissionOf(args.options),
         takeOver: args.takeOver,
         at: args.at,
         model: args.model,
         effort: args.effort,
-        deviceId: args.deviceId ?? null,
       });
-      return { sessionId: settle(outcome, args.deviceId) };
+      return settle(outcome);
     },
     async "session.message"(args) {
-      const result = await portOf().message({
+      const result = await ready().sender.send({
         sessionId: args.sessionId,
         text: args.text,
         origin: args.origin === "watchdog" ? "watchdog" : "user",
-        deviceId: args.deviceId ?? null,
-        attachments: args.attachments.map((file) => file.uploadId),
-        messageId: args.hubMessageId,
+        attachments: args.attachments,
+        sessionUploads: args.sessionUploads,
+        hubMessageId: args.hubMessageId,
       });
       if (!result.ok) throw refusal(result);
-      return { delivery: result.delivery, messageId: result.messageId };
+      return {
+        delivery: result.delivery,
+        messageId: result.messageId,
+        ...(result.agentMessageId === undefined ? {} : { agentMessageId: result.agentMessageId }),
+      };
     },
     async "session.interrupt"(args) {
-      const result = await portOf().interrupt({
-        sessionId: args.sessionId,
-        deviceId: args.deviceId ?? null,
-      });
+      const result = await createSteer(ready()).interrupt({ sessionId: args.sessionId });
       if (!result.ok) throw refusal(result);
       return { delivery: result.delivery };
     },
     async "session.stop"(args) {
-      const result = await portOf().stop({ sessionId: args.sessionId, interrupt: args.interrupt });
+      const result = await createSteer(ready()).stop({
+        sessionId: args.sessionId,
+        interrupt: args.interrupt,
+      });
       if (!result.ok) throw refusal(result);
       return {};
     },
     async "session.setModel"(args) {
-      const result = await portOf().setModel({
+      const result = await createSteer(ready()).setModel({
         sessionId: args.sessionId,
         model: args.model,
         effort: args.effort,
@@ -255,7 +226,7 @@ export function createControlOps(
     },
     async "session.setPermissionMode"(args) {
       const built = ready();
-      const result = await portOf().setPermissionMode({
+      const result = await createSteer(built).setPermissionMode({
         sessionId: args.sessionId,
         mode: args.mode,
       });

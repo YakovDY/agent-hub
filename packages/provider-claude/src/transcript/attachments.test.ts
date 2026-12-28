@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { ConversationItem } from "@agent-hub/contract";
-import { composeMessageText } from "@agent-hub/core/internal/domain/attachments";
 import type { UploadRow } from "@agent-hub/core/internal/store/uploads";
 import { describe, expect, it } from "vitest";
+import { composeMessageText } from "../control/attachment-text.ts";
 import { parseAttachmentBlock } from "./attachments.ts";
 import { flatItems, mapMessages } from "./conversation.ts";
 
@@ -34,7 +34,17 @@ const files = [
   row(ULID_A, "shot (1).png", "image", "image/png", 421_000),
   row(ULID_B, "clip.mp4", "video", "video/mp4", 38 * 1024 * 1024),
 ];
-const composed = composeMessageText("look at these", files, 12);
+/** The files as the hub's op carries them. */
+const delivered = files.map(({ path, row: file }) => ({
+  uploadId: file.id,
+  name: file.safeName,
+  kind: file.kind,
+  mime: file.mime,
+  bytes: file.bytes,
+  path,
+  expiresAt: new Date(file.expiresAt).toISOString(),
+}));
+const composed = composeMessageText("look at these", delivered, 12);
 
 const msg = (uuid: string, content: unknown) => ({
   type: "user",
@@ -165,7 +175,7 @@ describe("hub attachments in the conversation", () => {
   });
 
   it("handles an attachments-only message and folds the inline images", () => {
-    const only = composeMessageText("", files.slice(0, 1), 12);
+    const only = composeMessageText("", delivered.slice(0, 1), 12);
     const hubOrigin = { uuids: new Set<string>(), hashes: new Set([sha(only)]) };
     const items = flatItems(
       mapMessages(

@@ -2238,6 +2238,22 @@ All additions to API v1 and the provider protocol are optional; a hub or plugin 
 - **`Session.createdAt`** is the SDK's `createdAt` (the transcript's first timestamp) from the title read the plugin already makes; the first value is kept (migration `0032`). A session that has not been read, or has no transcript, has none.
 - **`transcript_missing` (404)** only for a session that is not live and certainly has no file; a readable file without a conversation is an empty page; everything else stays 503 `transcript_unavailable`. `sessions.continue` keeps its own `transcript_unavailable` (404). A socket subscription is refused with it after the first read, not before: locating a session reads no transcript.
 
+## 2026-12-23: FB-94 B1, messages, launch, continue, model and effort are the plugin's ops
+
+- The core keeps one hub-message record and one upload delivery for every plugin; Claude's plugin composes the `<hub-attachments>` block itself and has no access to the ledger, the uploads or the session settings.
+- Protocol v2, all optional: `manifest.hub {proposedIds?, reapplyEffort?}`; `sessionId`, `sessionUploads`, `hubMessageId` in the control ops; `agentMessageId` in their values; `welcome.uploadsTtlHours`; event `message.composed`; `session.upsert.applied`; `turn.ended.mark`. No migration.
+- Not as planned: the plugin does not map hashes back to the raw text. It announces the hash of the composed text before handing it over, and the rows keep storing that hash, so 0.6.0 knows them after a rollback and older rows are read as before.
+- Not as planned: `proposedIds` and `reapplyEffort` are in `manifest.hub`, not in the capabilities, which travel in the API snapshot (the recorded Claude wire must not change).
+- A launch that failed after the first message was handed over says `details.delivered`; the core keeps the files as sent and strips the key.
+- The composition of model and effort stays in the core and now serves any plugin that reports `applied`.
+- Behaviour change: an upload error of a message is reported before a refusal of the channel, and files of a refused message are bound for a moment and released.
+- `packages/core/test/command-parity-e2e.test.ts` was recorded from the code before (`fixtures/command-parity.txt`, never re-recorded).
+- The reference plugin's test "every event it sent validates" had failed since A5 (its drill sent `session` where the plugin reads `id`); fixed here.
+- Review of B1: an op that timed out in the hub is settled by the plugin's later answer (`ApiError.late`, 5 minutes), as the plugin itself did before; until then the message's files are held. A launch without a verdict never takes the files from the agent. A send under way keeps its hash however long it takes. A stored effort is not overwritten by a start that began before the user's switch.
+- `e2e/src/machines-old.e2e.test.ts` now also links 0.5.0 and 0.6.1 on either side, and takes one home from those releases to the present core (and, for 0.6.1, back) with a Claude host that outlives both.
+- Merged with 0.8.0 and FB-113: the permission mode switch is the op `session.setPermissionMode` alone (the plugin's `control/steer.ts`; the core's in-process sender control is gone). The mode in effect stays `session.upsert.permissionMode` and is not part of `applied`: the hub stores no chosen mode to compose it with. The switch item of the conversation stays the core's record, as for a model switch.
+- FB-113's migration `0032` means a rollback to a release with the older database restores the copy the update made; `machines-old.e2e.test.ts` does the same, and covers 0.8.0 on either side and over an update.
+
 ## 2026-12-28: FB-115, the agent's proposed next message in the composer
 
 - **It is Claude Code's own feature**, not a hub prompt: the Agent SDK option `promptSuggestions` (CLI `--prompt-suggestions`) makes Claude Code send one `prompt_suggestion` after a turn. The hub makes no model call of its own (`spikes/fb115-probe/README.md`).

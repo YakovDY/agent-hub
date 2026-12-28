@@ -77,16 +77,16 @@ Every message is JSON only (no functions, `Date`, `Buffer`). Session ids inside 
 
 | Op | Args to value | Needs | Timeout |
 |---|---|---|---|
-| `welcome` (note) | `{api, coreVersion, locale, projects[], options, storage, dataDir?, uploadsDir?, dev?}`; see [Folders](#folders) | always | one-way |
+| `welcome` (note) | `{api, coreVersion, locale, projects[], options, storage, dataDir?, uploadsDir?, uploadsTtlHours?, dev?}`; see [Folders](#folders) | always | one-way |
 | `sessions.resend` (note) | `{sessionIds[]}` (1 to 500 own ids): the core could not apply those sessions' last `session.batch` items; send each again, whole (every field, as a first item). Asked once per session until an apply of it succeeds, never while the core stops | always (a plugin may ignore it) | one-way |
 | `projects.set` (note) | `{projects[]}` (root, ignored folders, active) on every change | always | one-way |
 | `start` / `stop` | `{}` / `{graceMs}` | always | 10 s / grace |
 | `reconcile` | `{trigger: start\|wake, budgetMs}` to `{poll: ok\|failed\|skipped}` | inline plugins on `start` and `wake`; a worker on `wake`, and on `start` only with `resume` (see section 7) | the budget |
-| `session.message` | `{sessionId, text, attachments[], origin, hubMessageId, commandId?}` to `{delivery, messageId}` | `message` | `hostCommandTimeoutMs` (default 5 s) plus 2 s |
+| `session.message` | `{sessionId, text, attachments[], origin, hubMessageId, sessionUploads?, commandId?}` to `{delivery, messageId, agentMessageId?}` | `message` | `hostCommandTimeoutMs` (default 5 s) plus 2 s |
 | `session.interrupt` | `{sessionId, commandId?}` to `{delivery}` | `interrupt` | same |
 | `session.stop` | `{sessionId, interrupt, commandId?}` to `{}` | `stop` | same |
-| `session.launch` | `{projectRoot, prompt, attachments[], title?, model?, effort?, options, commandId?, trustFolder?}` to `{sessionId}` | `launch` | `launchTimeoutMs` (default 20 s) plus 20 s |
-| `session.continue` | `{sessionId, text, attachments[], model?, effort?, options, takeOver?, commandId?, at?}` to `{sessionId}` | `continue` | same |
+| `session.launch` | `{projectRoot, prompt, attachments[], sessionId?, sessionUploads?, hubMessageId?, title?, model?, effort?, options, commandId?, trustFolder?}` to `{sessionId, agentMessageId?}` | `launch` | `launchTimeoutMs` (default 20 s) plus 20 s |
+| `session.continue` | `{sessionId, text, attachments[], sessionUploads?, hubMessageId?, model?, effort?, options, takeOver?, commandId?, at?}` to `{sessionId, agentMessageId?}` | `continue` | same |
 | `session.setModel` | `{sessionId, model?, effort?, commandId?}` to the applied `{model?, effort?}` | `models.switchRunning` | as `session.message` |
 | `session.setPermissionMode` | `{sessionId, mode, commandId?}` to `{mode, delivery?}`, the mode now in effect; a mode your agent refuses is a `refused` result (400) | `permissionMode.switchRunning` | as `session.message` |
 | `session.forget` (note) | `{sessionId}`: the user removed it in the hub | always | one-way |
@@ -124,9 +124,10 @@ When the Mac wakes, the hub sends `reconcile {trigger: "wake", budgetMs}` to eve
 
 | Event | Data | Notes |
 |---|---|---|
-| `session.upsert` | `{sessionId, cwd?, state?, waitingFor?, activity?, title?, pid?, live?, origin?, holder?, steer?, model?, effort?, effortSource?, permissionMode?, backgroundTasks?, toolErrorAt?, context?, suggestion?, endReason?, warning?, startedAt?, createdAt?}` | an absent field is unchanged, `null` clears it; the first upsert of a session needs `cwd` and `state`; an upsert with a `state` other than `asleep`/`ended` and no `live` means live. While working, an absent `activity` means `thinking`. The web has words for these `waitingFor` values: `permission_prompt` or `permission`, `question`, `input_needed`, `idle_prompt`; any other reads as another reason. `createdAt` is when the conversation was first started (never the current run's start); leave it out when you do not know it, the first value stays. `suggestion` is `{text, at}` (at most 1000 characters): send it once the turn has ended and clear it with `null` when the next one starts; the hub keeps it in memory only and shows it only while the session is idle |
+| `session.upsert` | `{sessionId, cwd?, state?, waitingFor?, activity?, title?, pid?, live?, origin?, holder?, steer?, model?, effort?, effortSource?, permissionMode?, backgroundTasks?, toolErrorAt?, context?, suggestion?, endReason?, warning?, startedAt?, createdAt?, applied?}` | an absent field is unchanged, `null` clears it; the first upsert of a session needs `cwd` and `state`; an upsert with a `state` other than `asleep`/`ended` and no `live` means live. While working, an absent `activity` means `thinking`. The web has words for these `waitingFor` values: `permission_prompt` or `permission`, `question`, `input_needed`, `idle_prompt`; any other reads as another reason. `createdAt` is when the conversation was first started (never the current run's start); leave it out when you do not know it, the first value stays. `suggestion` is `{text, at}` (at most 1000 characters): send it once the turn has ended and clear it with `null` when the next one starts; the hub keeps it in memory only and shows it only while the session is idle |
 | `session.ended` | `{sessionId, state: asleep\|ended, endReason?}` | |
-| `turn.started` / `turn.ended` | `{sessionId, at, promptHash?}` | see [Turns](#turns) |
+| `turn.started` / `turn.ended` | `{sessionId, at, promptHash?}`, `turn.ended` also `mark?` | see [Turns](#turns) |
+| `message.composed` | `{sessionId, hubMessageId, promptHash}` | see [Turns](#turns) |
 | `subagent.upsert` | `{sessionId, agentId, agentType?, shape?, parentToolUseId?, state: running\|finished, endReason?, openTool?}` | see [Subagents](#subagents) |
 | `subagent.sign` | `{sessionId, agentId, kind: event\|output\|cpu, at, toolBusy?}` | same |
 | `subagent.report` | `{sessionId, summaries[], complete}` | only with `subagents.reported`; see [Subagents](#subagents) |
@@ -165,7 +166,16 @@ Limits: 100 open requests per plugin; `key`, ids 200 characters; `toolName` 256;
 
 ### Files of a launch
 
-`session.launch` carries `attachments[]` as `session.message` does: each has an absolute `path` you may read right away and at any time until `expiresAt` (the path is the staged file's, and it stays valid). The prompt itself is not changed. After the launch succeeds the hub binds the files to the new session by a hard link in the session's uploads folder (no copy, one quota charge), marks them sent with a message id and removes both names when they expire. A launch that fails leaves the files staged, so the user can retry. Show them under the first user message through `ConversationItem.attachments` (`uploadId` as delivered). A plugin that keeps its own hub-message ledger (Claude) is not affected.
+`session.launch` carries `attachments[]` as `session.message` does: each has an absolute `path` you may read right away and at any time until `expiresAt` (the path is the staged file's, and it stays valid). The prompt itself is not changed. After the launch succeeds the hub binds the files to the new session by a hard link in the session's uploads folder (no copy, one quota charge), marks them sent with a message id and removes both names when they expire. A launch that fails leaves the files staged, so the user can retry. Show them under the first user message through `ConversationItem.attachments` (`uploadId` as delivered). The hub keeps the record of its messages for every plugin, Claude's too.
+
+### How the hub drives an agent (`manifest.hub`)
+
+Optional; without it everything is as described above.
+
+- `proposedIds: true`: your agent takes the session id it is given. `session.launch` then carries `sessionId` (a UUID; answer with the same id) and `hubMessageId`, so the files of the first message are filed under the session before it exists, and `session.message`, `session.launch` and `session.continue` carry `sessionUploads`, the one upload folder your agent may read without asking: never another session's, never the whole store. `attachments[].path` lies in it. A refusal with `bad_request`, `session_not_found`, `session_not_live`, `session_live`, `channel_busy`, `unsupported`, `host_limit_reached` or `transcript_unavailable` leaves the files staged, and so does any refusal of a launch; a message or continue that failed otherwise counts them as handed over. An answer that comes after the hub's timeout still counts (for 5 minutes): the message is recorded and its files are marked sent or given back then; a launch whose plugin ended, or whose answer could not be read, keeps its files. A launch that failed after the first message had reached the agent says `details: {delivered: true}`.
+- `reapplyEffort: true`: your agent forgets the effort on resume, so `session.continue` carries the one last chosen in the hub.
+
+`agentMessageId` in a value is your agent's own id of the message, when it has one: the hub keeps it with its record and finds the message in the conversation by it. `applied: {model, effort}` in `session.upsert` says what the running process really uses (`null`: no process reports any more); the hub composes the session's model and effort from it and from its own record of the user's choices, and records a switch made elsewhere. `welcome.uploadsTtlHours` is how long the hub keeps an uploaded file.
 
 ### Subagents
 
@@ -181,7 +191,7 @@ Limits: 200 running subagents per session, 1000 per plugin.
 
 ### Turns
 
-Send `turn.started` and `turn.ended` once, when they happen; they are facts, not state to resend. `turn.ended` sets the "unseen" mark and counts a turn. `promptHash` is the lower-case hex SHA-256 of the prompt **exactly** as `session.message`, `session.continue` or `session.launch` carried it in `text`/`prompt` (UTF-8, without attachments). The hub matches it within 60 s against its own messages and counts the turn as the hub's; any other hash counts as an answer given elsewhere. Without it, a turn that starts within 60 s of a hub message is taken as the hub's and any other as started elsewhere, and prompts typed elsewhere are not counted. A future `at` is read as now, one older than 24 h is dropped.
+Send `turn.started` and `turn.ended` once, when they happen; they are facts, not state to resend. `turn.ended` sets the "unseen" mark and counts a turn. `promptHash` is the lower-case hex SHA-256 of the prompt **exactly** as `session.message`, `session.continue` or `session.launch` carried it in `text`/`prompt` (UTF-8, without attachments). A plugin that adds to the text (a block naming the files, say) sends `message.composed {sessionId, hubMessageId, promptHash}` with the hash of the whole text **before** it hands the text to the agent, and uses that hash from then on; without it the message would show as typed elsewhere. The hub matches it within 60 s against its own messages and counts the turn as the hub's; any other hash counts as an answer given elsewhere. Without it, a turn that starts within 60 s of a hub message is taken as the hub's and any other as started elsewhere, and prompts typed elsewhere are not counted. A future `at` is read as now, one older than 24 h is dropped. `turn.ended` with `mark: false` counts the turn and leaves the "unseen" mark to the session's own `lastTurnEndAt`.
 
 ### Sign-in and folder trust (FB-95)
 

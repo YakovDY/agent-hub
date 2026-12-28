@@ -7,6 +7,8 @@ export class ApiError extends Error {
   readonly statusCode: number;
   readonly code: string;
   readonly details: Record<string, unknown> | undefined;
+  /** An op answered as timed out whose real answer may still come (never sent to a client). */
+  late?: Promise<unknown>;
   constructor(
     statusCode: number,
     code: string,

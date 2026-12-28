@@ -6,7 +6,7 @@ import { UploadError } from "../domain/uploads.ts";
 import { mapProviderError } from "../providers/gateway.ts";
 import { ProviderCallError } from "../providers/runtime/runtime.ts";
 import { ApiError } from "./errors.ts";
-import { type ControlGateway, gatewayControl, senderControl } from "./steer-control.ts";
+import { type ControlGateway, gatewayControl } from "./steer-control.ts";
 
 const uploads = {} as never;
 
@@ -304,7 +304,7 @@ describe("gatewayControl: continuing a session only a history knows (FB-49 P14)"
       "session.continue",
       expect.objectContaining({ sessionId: "ref:h1", text: "t" }),
     );
-    expect(ledger.begin).toHaveBeenCalledWith("continue", "t", "ref:h1");
+    expect(ledger.begin).toHaveBeenCalledWith("continue", "t", "ref:h1", expect.any(String));
     expect(ledger.commit).toHaveBeenCalled();
   });
 
@@ -436,37 +436,6 @@ describe("gatewayControl: the watchdog's status ask", () => {
   });
 });
 
-describe("senderControl.setModel: a partial switch", () => {
-  it("carries the applied model when the effort frame fails after the model frame took", async () => {
-    const acks = [
-      { kind: "ack", ack: { ok: true, detail: { model: "claude-sonnet-x" } } },
-      { kind: "ack", ack: { ok: false, code: "bad_frame" } },
-    ];
-    const command = vi.fn(async () => acks.shift());
-    const port = senderControl({
-      sender: {
-        channelFor: () => ({
-          ok: true,
-          channel: "host",
-          link: { hostVersion: "999.0.0", command },
-        }),
-      } as never,
-      expectInterrupt: () => {},
-      recordInterrupt: () => {},
-      models: { get: async () => ({ models: [], defaultEffort: null }) } as never,
-      cwdOf: () => "/p",
-    });
-    await expect(
-      port.setModel({ sessionId: "s", model: "sonnet", effort: "high" }),
-    ).resolves.toMatchObject({
-      ok: false,
-      status: 400,
-      code: ErrorCodes.badRequest,
-      details: { applied: { model: "claude-sonnet-x" } },
-    });
-  });
-});
-
 describe("gatewayControl: the hub-message ledger of a plugin (FB-49 P12)", () => {
   const ticket = { kind: "message" } as never;
 
@@ -500,7 +469,7 @@ describe("gatewayControl: the hub-message ledger of a plugin (FB-49 P12)", () =>
     }) as never);
     await port.message({ sessionId: "ref:s", text: "hi", deviceId: "d" });
     expect(order).toEqual(["begin", "call"]);
-    expect(ledger.begin).toHaveBeenCalledWith("message", "hi", "ref:s");
+    expect(ledger.begin).toHaveBeenCalledWith("message", "hi", "ref:s", expect.any(String));
     expect(ledger.commit).toHaveBeenCalledWith(ticket, { channel: "host", deviceId: "d" });
     expect(ledger.abort).not.toHaveBeenCalled();
   });
@@ -517,13 +486,60 @@ describe("gatewayControl: the hub-message ledger of a plugin (FB-49 P12)", () =>
     expect(ledger.commit).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["nothing was sent: what was staged is staged again", ErrorCodes.channelBusy, {}, 1, 0],
+    ["it is unknown: the files stay the session's", ErrorCodes.channelFailed, {}, 0, 0],
+    ["the agent had it: marked sent", ErrorCodes.launchFailed, { delivered: true }, 0, 1],
+  ])("a failed message with files, %s", async (_name, code, details, released, sent) => {
+    const row = { id: "upl_1", safeName: "a", kind: "text", mime: "text/plain", bytes: 1 };
+    const fake = {
+      reserve: vi.fn(),
+      unreserve: vi.fn(),
+      get: () => ({ ...row, deletedAt: null, sentAt: null, sessionId: null, expiresAt: 1 }),
+      isExpired: () => false,
+      pathOf: () => import.meta.filename,
+      checkMessage: vi.fn(),
+      bind: vi.fn(async () => ({ ...row, sessionId: "ref:s", expiresAt: 1 })),
+      unbind: vi.fn(async () => undefined),
+      markSent: vi.fn(),
+      prepareSessionDir: vi.fn(async () => "/u/s"),
+    };
+    const ledger = { begin: vi.fn(() => ticket), commit: vi.fn(), abort: vi.fn() };
+    const port = gatewayControl({
+      gateway: {
+        call: (async () => {
+          throw new ApiError(502, code, "x", { stage: "init", ...details });
+        }) as never,
+        providerOf: () => "ref",
+      },
+      uploads: fake as never,
+      launch: { pick: async () => "ref" },
+      rootOf: () => "/proj",
+      ledger: () => ({ ...ledger, interrupt: vi.fn() }),
+      traits: { of: () => ({ proposedIds: true }), coreSessionId: (_p, own) => own },
+    });
+    await expect(
+      port.message({ sessionId: "ref:s", text: "see", attachments: ["upl_1"] }),
+    ).resolves.toEqual({
+      ok: false,
+      status: 502,
+      code,
+      message: "x",
+      details: { stage: "init" },
+    });
+    expect(ledger.abort).toHaveBeenCalledWith(ticket);
+    expect(fake.unbind).toHaveBeenCalledTimes(released);
+    expect(fake.markSent).toHaveBeenCalledTimes(sent);
+    expect(fake.unreserve).toHaveBeenCalled();
+  });
+
   it("the watchdog's ask is a ledger kind of its own", async () => {
     const { port, ledger } = ledgerPort((async () => ({
       delivery: "host",
       messageId: "m",
     })) as never);
     await port.message({ sessionId: "ref:s", text: "status?", origin: "watchdog" });
-    expect(ledger.begin).toHaveBeenCalledWith("watchdog", "status?", "ref:s");
+    expect(ledger.begin).toHaveBeenCalledWith("watchdog", "status?", "ref:s", expect.any(String));
   });
 
   it("a provider that keeps its own ledger (null) is not touched", async () => {
@@ -555,7 +571,7 @@ describe("gatewayControl: the hub-message ledger of a plugin (FB-49 P12)", () =>
   it("continue is a ledger send of kind continue", async () => {
     const { port, ledger } = ledgerPort((async () => ({ sessionId: "ref:s" })) as never);
     await port.continue({ sessionId: "ref:s", text: "again" });
-    expect(ledger.begin).toHaveBeenCalledWith("continue", "again", "ref:s");
+    expect(ledger.begin).toHaveBeenCalledWith("continue", "again", "ref:s", expect.any(String));
     expect(ledger.commit).toHaveBeenCalled();
   });
 
@@ -601,7 +617,7 @@ describe("gatewayControl: the hub-message ledger of a plugin (FB-49 P12)", () =>
         attachments: [expect.objectContaining({ uploadId: "upl_01", name: "a.txt" })],
       }),
     );
-    expect(ledger.begin).toHaveBeenCalledWith("message", "see", "ref:s");
+    expect(ledger.begin).toHaveBeenCalledWith("message", "see", "ref:s", expect.any(String));
     expect(fake.markSent).toHaveBeenCalledWith(["upl_01"], expect.stringMatching(/^msg_/));
     expect(fake.unreserve).toHaveBeenCalled();
   });

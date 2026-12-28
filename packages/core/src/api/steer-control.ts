@@ -1,13 +1,12 @@
 /**
- * FB-49 P6: how the steer commands reach a session's message, interrupt and stop. `ControlPort`
- * is the core's own shape; `gatewayControl` serves it through the provider gateway (the Claude
- * plugin answers `session.message`, `session.interrupt`, `session.stop`), `senderControl` serves
- * it from a `SenderPort` (kept for the test harness until P6 M3 deletes the sender seam).
- * Refusals keep the API's status and closed-list codes.
+ * FB-49 P6, FB-94: how the steer commands reach a session. `ControlPort` is the core's own shape;
+ * `gatewayControl` serves it through the provider gateway and keeps the hub's side of it for
+ * every plugin alike: the uploads, the ledger of hub messages and the stored effort. Refusals
+ * keep the API's status and closed-list codes.
  */
-import { EffortLevel, ErrorCodes, PermissionMode, toTime } from "@agent-hub/contract";
+import { randomUUID } from "node:crypto";
+import { type EffortLevel, ErrorCodes, toTime } from "@agent-hub/contract";
 import type { OpArgs, OpName, OpValue } from "@agent-hub/contract/provider/v2";
-import { hostTakesSettings } from "@agent-hub/session-host/protocol";
 import { ulid } from "ulid";
 import {
   AttachmentDelivery,
@@ -18,21 +17,18 @@ import { SessionNotFound, TranscriptUnavailable } from "../domain/conversation.t
 import type { HubMessageKind } from "../domain/metrics/answers.ts";
 import type { MessageLedger } from "../domain/plugin-turns.ts";
 import { UploadError, type UploadService } from "../domain/uploads.ts";
+import type { Logger } from "../log.ts";
 import type { GatewayTarget } from "../providers/gateway.ts";
 import type { LaunchService } from "../providers/launch.ts";
 import type { UploadRow } from "../store/uploads.ts";
 import { ApiError } from "./errors.ts";
-import {
-  type ContinueInput,
-  type LauncherPort,
-  type LaunchInput,
-  type LaunchOutcome,
-  type ProjectModelsPort,
-  SAFE_MODEL,
-  type SenderPort,
-  type SendOrigin,
-  type SendOutcome,
-  type SendRefused,
+import type {
+  ContinueInput,
+  LaunchInput,
+  LaunchOutcome,
+  SendOrigin,
+  SendOutcome,
+  SendRefused,
 } from "./steer-ports.ts";
 
 export type InterruptOutcome = { ok: true; delivery: "host" | "plugin" } | SendRefused;
@@ -118,6 +114,67 @@ export interface ControlGateway {
   call<O extends OpName>(target: GatewayTarget, op: O, args: OpArgs<O>): Promise<OpValue<O>>;
 }
 
+/** How the hub drives a provider (`manifest.hub`) and names its sessions. */
+export interface ProviderTraits {
+  of(provider: string): { proposedIds?: boolean | undefined; reapplyEffort?: boolean | undefined };
+  coreSessionId(provider: string, own: string): string;
+}
+
+/** The hub's stored effort of a session (`SessionSettings`). */
+export interface EffortRecords {
+  chosenEffort(sessionId: string): EffortLevel | null;
+  effortForStart(
+    sessionId: string,
+    explicit: EffortLevel | undefined,
+    deviceId?: string | null,
+    at?: number,
+  ): EffortLevel | undefined;
+  launched(sessionId: string, effort: EffortLevel | undefined): void;
+}
+
+/** A plugin's failed launch or continue that had handed over the first message all the same. */
+function takeDelivered(error: unknown): { error: unknown; delivered: boolean } {
+  if (!(error instanceof ApiError) || error.details?.delivered !== true) {
+    return { error, delivered: false };
+  }
+  const { delivered: _delivered, ...rest } = error.details;
+  return {
+    error: new ApiError(
+      error.statusCode,
+      error.code,
+      error.message,
+      Object.keys(rest).length > 0 ? rest : undefined,
+    ),
+    delivered: true,
+  };
+}
+
+/** Refusals that say the agent got nothing: the message's staged files are staged again. */
+const NOT_SENT = new Set<string>([
+  ErrorCodes.badRequest,
+  ErrorCodes.sessionNotFound,
+  ErrorCodes.sessionNotLive,
+  ErrorCodes.sessionLive,
+  ErrorCodes.channelBusy,
+  ErrorCodes.unsupported,
+  ErrorCodes.hostLimitReached,
+  ErrorCodes.transcriptUnavailable,
+]);
+
+/**
+ * The op's end is not known: the plugin ended, or its answer could not be read. The agent may be
+ * running with the files, so a launch does not take them away from it.
+ */
+const UNKNOWN_END = new Set(["timeout", "gone", "invalid_result", "too_large"]);
+
+function endUnknown(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.code === ErrorCodes.channelFailed &&
+    UNKNOWN_END.has(String(error.details?.code))
+  );
+}
+
 function refusedOf(error: ApiError): SendRefused {
   return {
     ok: false,
@@ -148,9 +205,18 @@ export function gatewayControl(options: {
   };
   /**
    * FB-49 P12: the hub-message ledger around a provider's message, continue, launch and interrupt
-   * ops; null for a provider that keeps its own (the in-process one). Absent: none is kept.
+   * ops. Absent: none is kept.
    */
   ledger?: (provider: string) => MessageLedger | null;
+  /** FB-94: absent: every provider is driven as one without traits. */
+  traits?: ProviderTraits;
+  effort?: EffortRecords;
+  log?: Pick<Logger, "warn">;
+  /**
+   * The session is on the wire. A launch or continue whose session is not is answered as
+   * failed, so its message is not recorded. Absent: every session is.
+   */
+  shown?: (sessionId: string) => boolean;
   /**
    * FB-49 P14: the location guard for a continue of a session only a plugin's history lists
    * (`SessionNotFound` → 404, `TranscriptUnavailable` → 503). Absent: no check.
@@ -213,6 +279,10 @@ export function gatewayControl(options: {
       ),
     );
   };
+  const uploadRefused = (error: UploadError): SendRefused => {
+    const { status, code, message } = uploadRefusal(error);
+    return { ok: false, status, code, message };
+  };
   const guard = async <T>(run: () => Promise<T>): Promise<T | SendRefused> => {
     try {
       return await run();
@@ -249,13 +319,79 @@ export function gatewayControl(options: {
   };
   const isRefusal = (value: unknown): value is SendRefused =>
     typeof value === "object" && value !== null && !Array.isArray(value) && "ok" in value;
+  const traitsOf = (provider: string | null) =>
+    provider === null ? {} : (options.traits?.of(provider) ?? {});
+  /** The session's own upload folder; without files the op goes on without it. */
+  const sessionFolder = async (sessionId: string, needed: boolean): Promise<string | undefined> => {
+    try {
+      return await uploads.prepareSessionDir(sessionId);
+    } catch (error) {
+      if (needed) throw error;
+      const code =
+        error instanceof UploadError
+          ? error.code
+          : String((error as NodeJS.ErrnoException).code ?? "unknown");
+      options.log?.warn("uploads_dir_failed", { sessionId, code });
+      return undefined;
+    }
+  };
   /**
-   * A message or continue of a provider whose ledger the core keeps: the uploads are bound to the
-   * session (paths go to the plugin beside the text, the text itself is the user's), the hash of
-   * the text is registered before the op, kept when it took and dropped when it failed.
+   * Runs an op and settles its records once: with its answer or, when it timed out while the
+   * plugin may still answer, with that later one (the caller has its refusal by then). `done` runs
+   * last: until then the message's files are held. The agent has what it was given whatever the
+   * hub's own store does, so a record that fails never fails the op (a retry would send twice).
    */
-  const withLedger = async <V extends object>(
-    ledger: MessageLedger,
+  const settling = async <V>(
+    run: () => Promise<V>,
+    settle: {
+      took: (value: V) => void;
+      failed: (error: unknown, delivered: boolean) => void | Promise<void>;
+      done?: () => void;
+    },
+  ): Promise<V> => {
+    const took = (value: V): V => {
+      try {
+        settle.took(value);
+      } catch (error) {
+        options.log?.warn("message_record_failed", {
+          code: String((error as NodeJS.ErrnoException | null)?.code ?? "unknown"),
+        });
+      }
+      return value;
+    };
+    const failed = async (caught: unknown): Promise<never> => {
+      const { error, delivered } = takeDelivered(caught);
+      await settle.failed(error, delivered);
+      throw error;
+    };
+    let late: Promise<V> | undefined;
+    try {
+      let value: V;
+      try {
+        value = await run();
+      } catch (error) {
+        late = error instanceof ApiError ? (error.late as Promise<V> | undefined) : undefined;
+        if (late !== undefined) throw error;
+        return await failed(error);
+      }
+      return took(value);
+    } finally {
+      if (late === undefined) settle.done?.();
+      else {
+        void late
+          .then(took, failed)
+          .catch(() => undefined)
+          .finally(settle.done);
+      }
+    }
+  };
+  /**
+   * A message, continue or launch with the hub's records: the uploads are bound to the session
+   * (paths go to the plugin beside the text, the text itself is the user's), the hash of the text
+   * is registered before the op, kept when it took and dropped when it failed.
+   */
+  const withRecords = async <V extends object>(
+    ledger: MessageLedger | null,
     run: {
       kind: HubMessageKind;
       sessionId: string;
@@ -263,36 +399,119 @@ export function gatewayControl(options: {
       ids: readonly string[] | undefined;
       messageId: string;
       deviceId: string | null | undefined;
+      /** `proposedIds`: the op carries the session's upload folder. */
+      proposed: boolean;
+      took?: () => void;
+      failed?: (error: unknown, delivered: boolean) => void;
     },
-    call: (files: OpArgs<"session.message">["attachments"]) => Promise<V>,
+    call: (
+      files: OpArgs<"session.message">["attachments"],
+      sessionUploads: string | undefined,
+    ) => Promise<V>,
   ): Promise<V | SendRefused> => {
     let prepared: PreparedAttachments | null = null;
-    if (run.ids !== undefined && run.ids.length > 0) {
-      try {
-        prepared = await delivery.prepare(run.sessionId, run.ids, run.text);
-      } catch (error) {
-        if (error instanceof UploadError) {
-          const { status, code, message } = uploadRefusal(error);
-          return { ok: false, status, code, message };
-        }
-        throw error;
-      }
-    }
-    const ticket = ledger.begin(run.kind, run.text, run.sessionId);
+    let folder: string | undefined;
     try {
-      const value = await call(prepared === null ? [] : prepared.rows.map(attachmentOf));
-      ledger.commit(ticket, {
-        channel: (value as { delivery?: unknown }).delivery === "plugin" ? "plugin" : "host",
-        deviceId: run.deviceId,
-      });
-      if (prepared !== null) delivery.markSent(prepared, run.messageId);
-      return value;
+      if (run.ids !== undefined && run.ids.length > 0) {
+        prepared = await delivery.prepare(run.sessionId, run.ids);
+      }
+      // A launch or continue always carries the folder (the agent's `additionalDirectories`), a
+      // message only when it has files.
+      if (run.proposed && (prepared !== null || run.kind === "continue" || run.kind === "launch")) {
+        folder = await sessionFolder(run.sessionId, prepared !== null);
+      }
     } catch (error) {
-      ledger.abort(ticket);
+      if (prepared !== null) {
+        await delivery.release(prepared, run.sessionId);
+        delivery.finish(prepared);
+      }
+      if (error instanceof UploadError) return uploadRefused(error);
       throw error;
-    } finally {
-      if (prepared !== null) delivery.finish(prepared);
     }
+    const files = prepared;
+    const ticket = ledger?.begin(run.kind, run.text, run.sessionId, run.messageId) ?? null;
+    return settling(() => call(files === null ? [] : files.rows.map(attachmentOf), folder), {
+      took: (value) => {
+        const {
+          delivery: channel,
+          agentMessageId,
+          sessionId: started,
+        } = value as { delivery?: unknown; agentMessageId?: string; sessionId?: string };
+        if (ticket !== null) {
+          if (started !== undefined && options.shown?.(started) === false) ledger?.abort(ticket);
+          else {
+            ledger?.commit(ticket, {
+              channel: channel === "plugin" ? "plugin" : "host",
+              deviceId: run.deviceId,
+              agentMessageId,
+            });
+          }
+        }
+        run.took?.();
+        if (files !== null) delivery.markSent(files, run.messageId);
+      },
+      failed: async (error, delivered) => {
+        if (ticket !== null) ledger?.abort(ticket);
+        run.failed?.(error, delivered);
+        if (files === null) return;
+        if (delivered) delivery.markSent(files, run.messageId);
+        else if (
+          run.kind === "launch"
+            ? !endUnknown(error)
+            : run.proposed && error instanceof ApiError && NOT_SENT.has(error.code)
+        ) {
+          await delivery.release(files, run.sessionId);
+        }
+      },
+      done: () => {
+        if (files !== null) delivery.finish(files);
+      },
+    });
+  };
+  /**
+   * A launch of a `proposedIds` provider: the hub names the session first, so its files lie in
+   * the session's own folder and its first message is recorded before the agent can answer.
+   */
+  const launchProposed = async (
+    input: LaunchRequest,
+    provider: string,
+    ids: readonly string[],
+    args: OpArgs<"session.launch">,
+  ): Promise<LaunchOutcome> => {
+    const own = randomUUID();
+    const sessionId = options.traits?.coreSessionId(provider, own) ?? own;
+    const hubMessageId = `msg_${ulid()}`;
+    /** Kept for later continues; a switch the user made since the session appeared stands. */
+    const keepEffort = () => {
+      const { effort } = options;
+      if (effort?.chosenEffort(sessionId) === null) effort.launched(sessionId, input.effort);
+    };
+    const value = await withRecords(
+      options.ledger?.(provider) ?? null,
+      {
+        kind: "launch",
+        sessionId,
+        text: input.prompt,
+        ids,
+        messageId: hubMessageId,
+        deviceId: input.deviceId,
+        proposed: true,
+        took: keepEffort,
+        failed: (_error, delivered) => {
+          if (delivered) keepEffort();
+        },
+      },
+      (files, sessionUploads) =>
+        gateway.call({ provider }, "session.launch", {
+          ...args,
+          sessionId: own,
+          hubMessageId,
+          attachments: files,
+          ...(sessionUploads === undefined ? {} : { sessionUploads }),
+        }),
+    );
+    if (isRefusal(value)) return value;
+    return { ok: true, sessionId: value.sessionId, firstUuid: null };
   };
   return {
     async launch(input) {
@@ -308,6 +527,23 @@ export function gatewayControl(options: {
         const provider = await options.launch.pick(input.projectId, input.provider);
         const asked = await folderTrust(input, provider, root);
         if (asked !== null) return asked;
+        const merged: Record<string, string> = { ...input.options };
+        if (input.permissionMode !== undefined && merged.permissions === undefined) {
+          merged.permissions = input.permissionMode;
+        }
+        const shared = {
+          projectRoot: root,
+          prompt: input.prompt,
+          ...(input.title !== undefined ? { title: input.title } : {}),
+          ...(input.model !== undefined ? { model: input.model } : {}),
+          ...(input.effort !== undefined ? { effort: input.effort } : {}),
+          options: merged,
+          ...(input.deviceId !== undefined ? { deviceId: input.deviceId } : {}),
+          ...commandOf(input),
+        };
+        if (!far && traitsOf(provider).proposedIds === true) {
+          return launchProposed(input, provider, local ?? [], { ...shared, attachments: [] });
+        }
         const ledger = options.ledger?.(provider) ?? null;
         // FB-49 P13: a plugin whose ledger the core keeps gets its launch files reserved (a
         // concurrent use is `upload_sent`), linked into the new session and marked sent.
@@ -329,25 +565,14 @@ export function gatewayControl(options: {
             files = await deliverable("", local);
             if (isRefusal(files)) return files;
           }
-          const merged: Record<string, string> = { ...input.options };
-          if (input.permissionMode !== undefined && merged.permissions === undefined) {
-            merged.permissions = input.permissionMode;
-          }
           const ticket = ledger?.begin("launch", input.prompt, null) ?? null;
           let value: OpValue<"session.launch">;
           try {
             value = await gateway.call({ provider }, "session.launch", {
-              projectRoot: root,
-              prompt: input.prompt,
+              ...shared,
               attachments: files,
               ...(far ? uploadsThere(input.attachments) : {}),
-              ...(input.title !== undefined ? { title: input.title } : {}),
-              ...(input.model !== undefined ? { model: input.model } : {}),
-              ...(input.effort !== undefined ? { effort: input.effort } : {}),
-              options: merged,
-              ...(input.deviceId !== undefined ? { deviceId: input.deviceId } : {}),
               ...(input.trustFolder !== undefined && far ? { trustFolder: input.trustFolder } : {}),
-              ...commandOf(input),
             });
           } catch (error) {
             if (ledger !== null && ticket !== null) ledger.abort(ticket);
@@ -415,7 +640,36 @@ export function gatewayControl(options: {
         }
         const local = machine === null ? input.attachments : undefined;
         const place = machine === null ? await options.placeOf?.(input.sessionId) : undefined;
-        const send = (files: OpArgs<"session.message">["attachments"]) =>
+        const messageId = `msg_${ulid()}`;
+        const provider =
+          known ?? byPrefix ?? ("provider" in target ? target.provider : null) ?? null;
+        const traits = machine === null ? traitsOf(provider) : {};
+        const kept =
+          traits.reapplyEffort === true
+            ? (options.effort?.chosenEffort(input.sessionId) ?? null)
+            : null;
+        const effort = input.effort ?? kept ?? undefined;
+        const startedAt = Date.now();
+        /** An explicit choice is stored and recorded once the agent was started with it. */
+        const chose = () => {
+          if (traits.reapplyEffort !== true) return;
+          try {
+            // A switch the user made while the agent was starting is the later choice.
+            if (options.effort?.chosenEffort(input.sessionId) !== kept) return;
+            options.effort?.effortForStart(
+              input.sessionId,
+              input.effort,
+              input.deviceId ?? null,
+              startedAt,
+            );
+          } catch (error) {
+            options.log?.warn("continue_effort_failed", {
+              sessionId: input.sessionId,
+              name: error instanceof Error ? error.name : "unknown",
+            });
+          }
+        };
+        const call = (files: OpArgs<"session.message">["attachments"], sessionUploads?: string) =>
           gateway.call(target, "session.continue", {
             ...place,
             sessionId: input.sessionId,
@@ -423,33 +677,44 @@ export function gatewayControl(options: {
             attachments: files,
             ...(machine === null ? {} : uploadsThere(input.attachments)),
             ...(input.model !== undefined ? { model: input.model } : {}),
-            ...(input.effort !== undefined ? { effort: input.effort } : {}),
+            ...(effort !== undefined ? { effort } : {}),
+            ...(sessionUploads === undefined ? {} : { sessionUploads }),
+            ...(traits.proposedIds === true ? { hubMessageId: messageId } : {}),
             options:
               input.permissionMode !== undefined ? { permissions: input.permissionMode } : {},
             ...(input.takeOver !== undefined ? { takeOver: input.takeOver } : {}),
             ...(input.deviceId !== undefined ? { deviceId: input.deviceId } : {}),
             ...commandOf(input),
           });
-        const ledger = ledgerOf(input.sessionId, byPrefix);
+        const effortKept = {
+          took: chose,
+          failed: (error: unknown) => {
+            // The agent was started (and failed): the choice stands, as it always did.
+            if (error instanceof ApiError && error.code === ErrorCodes.launchFailed) chose();
+          },
+        };
+        const ledger = ledgerOf(input.sessionId, provider);
         if (ledger !== null) {
-          const done = await withLedger(
+          const done = await withRecords(
             ledger,
             {
               kind: "continue",
               sessionId: input.sessionId,
               text: input.text,
               ids: local,
-              messageId: `msg_${ulid()}`,
+              messageId,
               deviceId: input.deviceId,
+              proposed: traits.proposedIds === true,
+              ...effortKept,
             },
-            send,
+            call,
           );
           if (isRefusal(done)) return done;
           return { ok: true, sessionId: done.sessionId, firstUuid: null } as LaunchOutcome;
         }
         const files = await deliverable(input.sessionId, local);
         if (isRefusal(files)) return files;
-        const value = await send(files);
+        const value = await settling(() => call(files), effortKept);
         return { ok: true, sessionId: value.sessionId, firstUuid: null } as LaunchOutcome;
       });
     },
@@ -458,8 +723,9 @@ export function gatewayControl(options: {
         const far = (options.machineOf?.session(input.sessionId) ?? null) !== null;
         const local = far ? undefined : input.attachments;
         const hubMessageId = `msg_${ulid()}`;
-        const send = (files: OpArgs<"session.message">["attachments"]) =>
+        const send = (files: OpArgs<"session.message">["attachments"], sessionUploads?: string) =>
           gateway.call({ sessionId: input.sessionId }, "session.message", {
+            ...(sessionUploads === undefined ? {} : { sessionUploads }),
             sessionId: input.sessionId,
             text: input.text,
             attachments: files,
@@ -472,7 +738,7 @@ export function gatewayControl(options: {
         const ledger = ledgerOf(input.sessionId);
         let value: OpValue<"session.message">;
         if (ledger !== null) {
-          const done = await withLedger(
+          const done = await withRecords(
             ledger,
             {
               kind: input.origin === "watchdog" ? "watchdog" : "message",
@@ -481,6 +747,9 @@ export function gatewayControl(options: {
               ids: local,
               messageId: hubMessageId,
               deviceId: input.deviceId,
+              proposed:
+                !far &&
+                traitsOf(gateway.providerOf?.(input.sessionId) ?? null).proposedIds === true,
             },
             send,
           );
@@ -549,250 +818,6 @@ export function gatewayControl(options: {
         });
         return { ok: true } as const;
       });
-    },
-  };
-}
-
-/**
- * The control port over a `SenderPort` (host links and the Swttch route called in-process): the
- * pre-P6 path, still used where no gateway exists (the API test harness).
- */
-export function senderControl(options: {
-  sender: SenderPort;
-  expectInterrupt: (sessionId: string) => void;
-  recordInterrupt: (sessionId: string, channel: "host" | "plugin", deviceId: string | null) => void;
-  /** The project's models (default and effort levels) and a session's working directory. */
-  models: ProjectModelsPort;
-  cwdOf: (sessionId: string) => string | null;
-  /** The in-process launcher (launch and continue only). */
-  launcher?: LauncherPort;
-}): ControlPort {
-  const { sender, expectInterrupt, recordInterrupt, models, cwdOf, launcher } = options;
-  const noLauncher = (): SendRefused => ({
-    ok: false,
-    status: 422,
-    code: ErrorCodes.unsupported,
-    message: "No provider is connected.",
-  });
-  const failed = (message: string): SendRefused => ({
-    ok: false,
-    status: 502,
-    code: ErrorCodes.channelFailed,
-    message,
-  });
-  const refuse = (
-    status: number,
-    code: string,
-    message: string,
-    details?: Record<string, unknown>,
-  ): SendRefused => ({ ok: false, status, code, message, ...(details ? { details } : {}) });
-  return {
-    launch: async (input) => (launcher ? launcher.launch(input) : noLauncher()),
-    continue: async (input) => (launcher ? launcher.continue(input) : noLauncher()),
-    async setModel(input) {
-      const bad = (message: string, details?: Record<string, unknown>) =>
-        refuse(400, ErrorCodes.badRequest, message, details);
-      const target = sender.channelFor("setModel", input.sessionId);
-      if (!target.ok) return target;
-      const cwd = cwdOf(input.sessionId);
-      if (cwd === null) return refuse(404, ErrorCodes.sessionNotFound, "Unknown session.");
-      if (target.channel === "plugin") {
-        // The Swttch route has a `set_model` action and no effort action.
-        if (input.effort !== undefined) {
-          return refuse(
-            422,
-            ErrorCodes.unsupported,
-            "The IDE plugin has no action to switch the effort.",
-            { reason: "plugin_no_effort" },
-          );
-        }
-        let model: string | undefined;
-        if (input.model === null) {
-          const list = await models.get(cwd, { trusted: true });
-          model = list.models.find((row) => row.isDefault)?.value;
-          if (model === undefined) return bad("The project's default model is not known.");
-        } else if (input.model !== undefined) {
-          if (!SAFE_MODEL.test(input.model)) {
-            return bad("The model name has characters a model name never has.");
-          }
-          model = input.model;
-        }
-        if (model === undefined) return bad("Nothing to switch.");
-        const outcome = await sender.viaPlugin(
-          input.sessionId,
-          target.pid,
-          { action: "set_model", model },
-          null,
-        );
-        if (!outcome.ok) return outcome;
-        // The route answers only `ok`: the requested value is the applied one.
-        return { ok: true, delivery: "plugin", model, effort: null };
-      }
-      if (!hostTakesSettings(target.link.hostVersion)) {
-        return refuse(
-          422,
-          ErrorCodes.unsupported,
-          "This session's host is too old to switch the model.",
-          { reason: "host_too_old" },
-        );
-      }
-      // `null` means the project default; the host always gets an explicit value (the SDK's own
-      // reset would fall to the account default, not to the project's).
-      const needsList = input.model === null || input.effort === null || input.model !== undefined;
-      const list = needsList ? await models.get(cwd, { trusted: true }) : null;
-      let model: string | undefined;
-      if (input.model === null) {
-        model = list?.models.find((row) => row.isDefault)?.value;
-        if (model === undefined) return bad("The project's default model is not known.");
-      } else if (input.model !== undefined) {
-        if (!SAFE_MODEL.test(input.model)) {
-          return bad("The model name has characters a model name never has.");
-        }
-        model = input.model;
-      }
-      let effort: EffortLevel | undefined;
-      if (input.effort === null) {
-        effort = list?.defaultEffort ?? undefined;
-        if (effort === undefined) return bad("The project's default effort is not known.");
-      } else if (input.effort !== undefined) {
-        effort = input.effort;
-      }
-      if (model !== undefined && effort !== undefined) {
-        const row = list?.models.find((item) => item.value === model);
-        if (row && row.effortLevels.length > 0 && !row.effortLevels.includes(effort)) {
-          return bad("The model does not offer this effort.", { effort });
-        }
-      }
-      let appliedModel: string | null = null;
-      let appliedEffort: EffortLevel | null = null;
-      const send = async (frame: Parameters<typeof target.link.command>[0]) => {
-        const result = await target.link.command(frame);
-        if (result.kind === "failed") return failed("The session host did not answer.");
-        if (!result.ack.ok) {
-          if (result.ack.code === "bad_frame") return bad("The agent does not accept this value.");
-          if (result.ack.code === "not_accepting") {
-            return refuse(
-              409,
-              ErrorCodes.channelBusy,
-              "The session host is not accepting commands.",
-            );
-          }
-          return failed("The session host failed the command.");
-        }
-        const detail = result.ack.detail ?? {};
-        if (typeof detail.model === "string") appliedModel = detail.model;
-        const level = EffortLevel.safeParse(detail.effort);
-        if (level.success) appliedEffort = level.data;
-        return null;
-      };
-      if (model !== undefined) {
-        const refused = await send({ t: "set_model", model });
-        if (refused) return refused;
-        appliedModel ??= model;
-      }
-      if (effort !== undefined) {
-        const refused = await send({ t: "set_effort", level: effort });
-        if (refused) {
-          // The model frame took before the effort frame failed: say which model is applied, so
-          // the core records the switch (it strips this before the API answers).
-          return appliedModel === null
-            ? refused
-            : { ...refused, details: { ...refused.details, applied: { model: appliedModel } } };
-        }
-        appliedEffort ??= effort;
-      }
-      return { ok: true, delivery: "host", model: appliedModel, effort: appliedEffort };
-    },
-    async setPermissionMode(input) {
-      const target = sender.channelFor("setPermissionMode", input.sessionId);
-      if (!target.ok) return target;
-      // FB-110: bypass only where the hub itself launched the session in it; never through the
-      // IDE plugin. The session host refuses it too.
-      if (
-        input.mode === "bypassPermissions" &&
-        (target.channel !== "host" || target.link.bypassAllowed !== true)
-      ) {
-        return refuse(
-          400,
-          ErrorCodes.badRequest,
-          "Only a session launched without permission checks can return to that mode.",
-        );
-      }
-      if (target.channel === "plugin") {
-        const outcome = await sender.viaPlugin(
-          input.sessionId,
-          target.pid,
-          { action: "set_permission_mode", mode: input.mode },
-          null,
-        );
-        if (!outcome.ok) return outcome;
-        // The route answers only `ok`: the requested mode is the applied one.
-        return { ok: true, delivery: "plugin", mode: input.mode };
-      }
-      const mode = PermissionMode.safeParse(input.mode);
-      if (!mode.success) return refuse(400, ErrorCodes.badRequest, "Unknown permission mode.");
-      const result = await target.link.command({ t: "set_permission_mode", mode: mode.data });
-      if (result.kind === "failed") return failed("The session host did not answer.");
-      if (!result.ack.ok) {
-        if (result.ack.code === "bad_frame") {
-          return refuse(400, ErrorCodes.badRequest, "The agent does not accept this mode.");
-        }
-        if (result.ack.code === "not_accepting") {
-          return refuse(409, ErrorCodes.channelBusy, "The session host is not accepting commands.");
-        }
-        return failed("The session host failed the command.");
-      }
-      // The agent did not confirm, or an older host names no mode: not known.
-      const applied = result.ack.detail?.permissionMode;
-      return {
-        ok: true,
-        delivery: "host",
-        mode: typeof applied === "string" ? applied : null,
-      };
-    },
-    message: (input) =>
-      sender.send({ ...input, attachments: input.attachments ?? undefined } as never),
-    async interrupt(input) {
-      const target = sender.channelFor("interrupt", input.sessionId);
-      if (!target.ok) return target;
-      const deviceId = input.deviceId ?? null;
-      if (target.channel === "plugin") {
-        const outcome = await sender.viaPlugin(
-          input.sessionId,
-          target.pid,
-          { action: "interrupt" },
-          null,
-        );
-        if (!outcome.ok) return outcome;
-        recordInterrupt(input.sessionId, "plugin", deviceId);
-        return { ok: true, delivery: "plugin" };
-      }
-      expectInterrupt(input.sessionId);
-      const result = await target.link.command({ t: "interrupt" });
-      if (result.kind === "failed") return failed("The session host did not answer.");
-      if (!result.ack.ok) {
-        if (result.ack.code === "not_accepting") {
-          return {
-            ok: false,
-            status: 409,
-            code: ErrorCodes.sessionNotWorking,
-            message: "The session is not working.",
-          };
-        }
-        return failed("The session host failed the command.");
-      }
-      recordInterrupt(input.sessionId, "host", deviceId);
-      return { ok: true, delivery: "host" };
-    },
-    async stop(input) {
-      const target = sender.channelFor("stop", input.sessionId);
-      if (!target.ok) return target;
-      if (target.channel !== "host") return failed("The session host failed the command.");
-      if (input.interrupt) expectInterrupt(input.sessionId);
-      const result = await target.link.command({ t: "stop", interrupt: input.interrupt });
-      if (result.kind === "failed") return failed("The session host did not answer.");
-      if (!result.ack.ok) return failed("The session host failed the command.");
-      return { ok: true };
     },
   };
 }

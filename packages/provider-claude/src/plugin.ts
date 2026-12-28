@@ -61,6 +61,8 @@ export const manifest: Manifest = {
   version: PACKAGE_VERSION,
   api: 2,
   agent: { name: "claude" },
+  // FB-94: the hub names a launched session first and keeps the effort over a continue.
+  hub: { proposedIds: true, reapplyEffort: true },
   capabilities: {
     sessions: true,
     subagents: { watchdog: { signs: ["event", "output", "cpu"] } },
@@ -146,6 +148,10 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
   const phases = createClaudePhases(deps, {
     log,
     host: () => host,
+    turn: (ev, data) => context?.emit(ev, data),
+    applied: (sessionId, applied) => context?.emit("session.upsert", { sessionId, applied }),
+    composed: (sessionId, hubMessageId, promptHash) =>
+      context?.emit("message.composed", { sessionId, hubMessageId, promptHash }),
     health: (data) => {
       context?.emit("health.changed", data);
       const failing = data.health.agentsPoll === "failing";
@@ -311,7 +317,14 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
         host =
           args.dataDir === undefined || args.uploadsDir === undefined
             ? null
-            : { dataDir: args.dataDir, uploadsDir: args.uploadsDir, dev: args.dev === true };
+            : {
+                dataDir: args.dataDir,
+                uploadsDir: args.uploadsDir,
+                ...(args.uploadsTtlHours === undefined
+                  ? {}
+                  : { uploadsTtlHours: args.uploadsTtlHours }),
+                dev: args.dev === true,
+              };
         storage.load(args.storage);
         usage?.setLocale(args.locale);
         restored = usage?.restore(args.storage.usage) ?? null;
