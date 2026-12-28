@@ -192,10 +192,10 @@ describe.skipIf(process.platform === "win32")(
     const resolvedOn = (at: Hub, id: string, state: string) =>
       until(`${id} ${state}`, async () => (await byId(at, id)).summary.state === state);
 
-    async function pair(from: Hub, to: Hub, label: string): Promise<string> {
+    async function pair(from: Hub, to: Hub, label?: string): Promise<string> {
       const asked = await from.client.command("machines.pair", {
         origin: to.core.baseUrl,
-        label,
+        ...(label === undefined ? {} : { label }),
       });
       expect(asked.status, JSON.stringify(asked.body)).toBe(200);
       const { pairing } = MachinesPairAccepted.parse(asked.body).result;
@@ -652,6 +652,27 @@ describe.skipIf(process.platform === "win32")(
       expect(after.projects.map((project) => project.rootPath)).toEqual([shared]);
       expect(after.projects[0]?.provider).toBeUndefined();
       expect(after.sessions).toEqual([]);
+    });
+
+    it("bears the name its user set there and follows it, until it is renamed here (FB-126)", async () => {
+      const label = async () => (await machines()).items[0]?.label;
+      const nameB = async (deviceName: string) => {
+        const answer = await b.client.command("hub.configure", { deviceName });
+        expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+      };
+      await nameB("Study");
+      const id = await pair(a, b);
+      expect(await label()).toBe("Study");
+      await nameB("Attic");
+      await until("the new name", async () => (await label()) === "Attic");
+      const renamed = await a.client.command("machines.rename", { id, label: "Mine" });
+      expect(renamed.status, JSON.stringify(renamed.body)).toBe(200);
+      await nameB("Cellar");
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      expect(await label()).toBe("Mine");
+      const meta = await (await fetch(`${b.core.baseUrl}/api/meta`)).text();
+      expect(meta).not.toContain("Cellar");
+      expect(JSON.stringify(b.core.logs())).not.toContain("Cellar");
     });
   },
 );

@@ -303,6 +303,12 @@ function reads(world: World): void {
 /** Both cores still answer, the link is up and no core logged a crash. */
 function healthy(world: World): void {
   it("leaves both hubs healthy and linked", async () => {
+    // FB-126: an older hub does not know the command, nor the event a newer one sends it.
+    for (const hub of [world.a, world.b]) {
+      const named = await hub.client.command("hub.configure", { deviceName: "Study" });
+      expect([200, 404]).toContain(named.status);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500));
     for (const hub of [world.a, world.b]) {
       expect((await fetch(`${hub.core.baseUrl}/api/meta`)).ok).toBe(true);
       expect(hub.core.child.exitCode).toBeNull();
@@ -312,7 +318,7 @@ function healthy(world: World): void {
       expect(bad).toEqual([]);
     }
     const list = MachineList.parse((await world.a.client.http("GET", "/api/v1/machines")).body);
-    expect(list.items[0]?.link).toBe("online");
+    expect(list.items[0]).toMatchObject({ link: "online", label: "PC" });
   });
 }
 
@@ -443,7 +449,7 @@ describe.skipIf(!available("0.4.0"))("a 0.4.0 hub looking at the present one", O
 });
 
 // FB-94 B1: the present core drives every plugin through ops the older ones do not know.
-for (const version of ["0.5.0", "0.6.1", "0.8.0", "0.9.0", "0.11.0", "0.12.0"]) {
+for (const version of ["0.5.0", "0.6.1", "0.8.0", "0.9.0", "0.11.0", "0.12.0", "0.15.0"]) {
   for (const old of ["b", "a"] as const) {
     const name = `a ${version} hub ${old === "b" ? "as the other computer" : "looking at the present one"}`;
     describe.skipIf(!available(version))(name, OPTIONS, () => {
@@ -469,7 +475,7 @@ for (const version of ["0.5.0", "0.6.1", "0.8.0", "0.9.0", "0.11.0", "0.12.0"]) 
   }
 }
 
-const HOSTS_OF = ["0.5.0", "0.6.1", "0.8.0", "0.11.0", "0.12.0"];
+const HOSTS_OF = ["0.5.0", "0.6.1", "0.8.0", "0.11.0", "0.12.0", "0.15.0"];
 
 /**
  * FB-94 B1: an update and a rollback on one home, with Claude (the fake CLI) in hosts that

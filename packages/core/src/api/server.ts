@@ -17,6 +17,7 @@ import type { ArtifactService } from "../domain/artifacts.ts";
 import type { AttentionService } from "../domain/attention/requests.ts";
 import type { ConversationService } from "../domain/conversation.ts";
 import type { ConversationHub } from "../domain/conversation-hub.ts";
+import type { DeviceName } from "../domain/device-name.ts";
 import type { FolderRunner } from "../domain/folders-child.ts";
 import type { ProjectHistory } from "../domain/history.ts";
 import type { OwnInterface } from "../domain/interface-child.ts";
@@ -49,6 +50,7 @@ import { registerFoldersRoute } from "./folders-route.ts";
 import { type GatewayPort, type GatewayTimings, registerGateway } from "./gateway/routes.ts";
 import { registerHistoryRoute } from "./history-route.ts";
 import { installHostGuard } from "./host-guard.ts";
+import { registerHubRoutes } from "./hub-routes.ts";
 import {
   type MachineProjectsPort,
   type MachinesPort,
@@ -137,6 +139,8 @@ export interface ApiContext {
   folderRunner?: FolderRunner;
   /** `Snapshot.core`: version, start time and last reconcile (= start until story 1.7). */
   snapshotCore: () => Snapshot["core"];
+  /** FB-126: this computer's name (`hub.configure`). */
+  deviceName?: DeviceName;
   /** Current `Health` (the roster's `agentsPoll`; other sources arrive in later stories). */
   health: () => Health;
   /** The roster reducer: snapshot sessions, removal, forgetting a removed project's sessions. */
@@ -359,6 +363,7 @@ export async function buildApi(ctx: ApiContext): Promise<FastifyInstance> {
   registerPairRequestRoutes(app, ctx);
   registerPushRoutes(app, ctx);
   registerSnapshotRoute(app, ctx);
+  registerHubRoutes(app, ctx);
   registerProjectCommands(app, ctx);
   registerSessionCommands(app, ctx);
   registerSteerCommands(app, ctx, ctx.steer);

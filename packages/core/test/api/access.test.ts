@@ -66,6 +66,7 @@ const PORTS = {
     requestRights: async () => {},
   },
   gateway: { ownCoreId: null, links: () => [], onUnlinked: () => () => {} },
+  deviceName: { current: () => ({}), set: () => {} },
   updates: {
     status: () => ({}),
     check: async () => ({}),

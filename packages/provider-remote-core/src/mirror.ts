@@ -10,6 +10,7 @@ import {
   EventTypes,
   Health,
   HealthUpdatedData,
+  HubUpdatedData,
   Project,
   ProjectRegisteredData,
   ProjectRemovedData,
@@ -171,6 +172,12 @@ export class Mirror {
       data,
     });
     switch (type) {
+      case EventTypes.hubUpdated: {
+        const data = this.data(HubUpdatedData, raw);
+        if (data === null) return null;
+        state.core = { ...state.core, ...data };
+        return change(data);
+      }
       case EventTypes.sessionAdded:
       case EventTypes.sessionUpdated: {
         const data = this.data(

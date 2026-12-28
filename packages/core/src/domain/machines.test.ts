@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   CORE_LINK_FEATURE,
+  type MachineLinkStatus,
   type MachineList,
   pairRequestCode,
   pairRequestCommit,
@@ -58,6 +59,8 @@ class OtherHub {
   expiresAt = "2099-01-01T00:00:00.000Z";
   deviceId: unknown = DEVICE;
   /** Paths that get no answer. */
+  /** FB-126: null: an older hub. */
+  deviceName: string | null = null;
   readonly dead = new Set<string>();
   readonly calls: string[] = [];
   readonly revoked: string[] = [];
@@ -107,7 +110,8 @@ class OtherHub {
     if (path === "/api/v1/auth/challenge") return json({ nonce: NONCE });
     if (path === "/api/v1/auth/token") return json({ token: "t" });
     if (path === "/api/v1/snapshot") {
-      return json({ core: this.coreId === null ? {} : { coreId: this.coreId } });
+      const named = this.deviceName === null ? {} : { deviceName: this.deviceName };
+      return json({ core: this.coreId === null ? {} : { coreId: this.coreId, ...named } });
     }
     if (path === "/api/v1/commands/devices.revoke") {
       this.revoked.push(body.deviceId);
@@ -133,8 +137,9 @@ class FakeRuntime implements MachineRuntime {
   takenIds() {
     return this.taken;
   }
+  facts: MachineLinkStatus | null = null;
   status() {
-    return null;
+    return this.facts;
   }
 }
 
@@ -171,7 +176,7 @@ function machines(extra: Partial<MachinesOptions> = {}): Machines {
     epoch: OWN_EPOCH,
     ownCoreId: () => OWN_CORE,
     ownOrigin: () => "https://mac.example.ts.net:47843",
-    deviceName: "Mac",
+    deviceName: () => "Mac",
     tailscale: () => null,
     fetch: other.fetch,
     pollMs: 5,
@@ -540,6 +545,82 @@ describe("Machines: link and records", () => {
       expect.objectContaining({ code: "machine_not_found" }),
     );
     await expect(service.remove("nope")).rejects.toMatchObject({ code: "machine_not_found" });
+  });
+});
+
+describe("Machines: the computer's own name (FB-126)", () => {
+  const facts = (deviceName: string, os: "linux" | null = "linux"): MachineLinkStatus => ({
+    link: "online",
+    since: "2026-12-28T10:00:00.000Z",
+    lastSeenAt: null,
+    version: "0.15.0",
+    os,
+    deviceName,
+  });
+  const record = () => JSON.parse(readFileSync(join(dir, "pc.json"), "utf8"));
+  async function add(service: Machines, label?: string) {
+    other.status = "accepted";
+    await service.pair({ origin: PC, ...(label ? { label } : {}) });
+    await until("added", () => service.list().items.length === 1);
+  }
+
+  it("takes it as the first name, follows a change, and a name given by hand wins", async () => {
+    other.deviceName = "Study";
+    const service = machines();
+    await add(service);
+    expect(service.list().items[0]).toMatchObject({ label: "Study" });
+    runtime.facts = facts("Attic");
+    service.changed();
+    expect(service.list().items[0]).toMatchObject({ label: "Attic", os: "linux" });
+    service.rename("study", "Mine");
+    runtime.facts = facts("Cellar");
+    service.changed();
+    expect(service.list().items[0]?.label).toBe("Mine");
+  });
+
+  it("keeps the name from the address for an older hub, and the system while away", async () => {
+    const service = machines();
+    await add(service);
+    expect(service.list().items[0]?.label).toBe("pc");
+    runtime.facts = facts("pc");
+    service.changed();
+    runtime.facts = null;
+    expect(service.list().items[0]?.os).toBe("linux");
+    expect(record()).toMatchObject({ follows: "name", os: "linux" });
+  });
+
+  it("one named by the hub it was added through takes only a name the user set there", async () => {
+    const first = machines();
+    await add(first);
+    writeFileSync(join(dir, "pc.json"), JSON.stringify({ ...record(), follows: "custom" }));
+    const service = machines();
+    service.load();
+    runtime.facts = facts("same-host-name");
+    service.changed();
+    expect(service.list().items[0]?.label).toBe("pc");
+    runtime.facts = { ...facts("Study"), deviceNameCustom: true };
+    service.changed();
+    expect(service.list().items[0]?.label).toBe("Study");
+  });
+
+  it("never renames a computer linked before the mark", async () => {
+    const first = machines();
+    await add(first);
+    const { follows: _, ...old } = record();
+    writeFileSync(join(dir, "pc.json"), JSON.stringify(old));
+    runtime.facts = facts("Attic");
+    const service = machines();
+    service.load();
+    expect(service.list().items[0]?.label).toBe("pc");
+  });
+
+  it("does not follow a name given while adding", async () => {
+    other.deviceName = "Study";
+    const service = machines();
+    await add(service, "Mine");
+    runtime.facts = facts("Attic");
+    service.changed();
+    expect(service.list().items[0]?.label).toBe("Mine");
   });
 });
 

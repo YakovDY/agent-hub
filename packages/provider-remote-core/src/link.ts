@@ -725,6 +725,7 @@ export class RemoteLink {
     // Always the one the mirror's times were shifted by.
     this.offsetMs = offsetMs;
     this.changed({ kind: "snapshot" });
+    this.named();
   }
 
   private openSocket(gen: number): void {
@@ -825,6 +826,15 @@ export class RemoteLink {
     state.seq = event.seq;
     const change = this.mirror.apply(event.type, event.data);
     if (change) this.changed(change);
+    if (change && event.type === EventTypes.hubUpdated) this.named();
+  }
+
+  /** FB-126: the other computer's name as its snapshot and events give it. */
+  private named(): void {
+    const core = this.mirror.state?.core;
+    if (!core?.deviceName) return;
+    const deviceNameCustom = core.deviceNameCustom === true;
+    this.set(this.current.link, { deviceName: core.deviceName, deviceNameCustom });
   }
 
   /** A new snapshot over the open socket; the events meanwhile are applied after it. */
@@ -920,6 +930,8 @@ export class RemoteLink {
       next.link === this.current.link &&
       next.version === this.current.version &&
       next.os === this.current.os &&
+      next.deviceName === this.current.deviceName &&
+      next.deviceNameCustom === this.current.deviceNameCustom &&
       next.roadCores?.join() === this.current.roadCores?.join() &&
       (next.roadCores === undefined) === (this.current.roadCores === undefined) &&
       next.features?.join() === this.current.features?.join() &&

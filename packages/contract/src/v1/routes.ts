@@ -37,6 +37,7 @@ import {
   type EventType,
   EventTypes,
   HealthUpdatedData,
+  HubUpdatedData,
   ProjectRegisteredData,
   ProjectRemovedData,
   ProjectUpdatedData,
@@ -1273,6 +1274,16 @@ export const COMMANDS = {
     example: { autoInstall: true },
     errors: { 422: ["unsupported"] },
   },
+  [N.hubConfigure]: {
+    summary:
+      "Sets this computer's name, shown here and at linked hubs; empty means the system's host name. Ask the user first.",
+    topic: "updates",
+    access: "person",
+    body: C.HubConfigure,
+    accepted: C.HubConfigureAccepted,
+    example: { deviceName: "Workstation" },
+    errors: {},
+  },
   [N.updatesRollback]: {
     summary: "Goes back to the previous version of the hub. Ask the user first.",
     topic: "updates",
@@ -1420,6 +1431,12 @@ export const EVENTS = {
     topic: "machines",
     access: "person",
     data: MachineList,
+  },
+  [EventTypes.hubUpdated]: {
+    summary: "This computer's name changed.",
+    topic: "live",
+    access: "core",
+    data: HubUpdatedData,
   },
   [EventTypes.updatesChanged]: {
     summary: "The state of the hub's own update changed.",

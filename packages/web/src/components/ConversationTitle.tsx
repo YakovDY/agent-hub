@@ -11,6 +11,7 @@ export function ConversationTitle({
   projectName,
   projectColor,
   machineLabel,
+  machineIcon,
   status,
   usage,
   children,
@@ -20,6 +21,8 @@ export function ConversationTitle({
   projectColor?: string;
   /** FB-83: the computer the project is on, after its name. */
   machineLabel?: string | undefined;
+  /** FB-125: the computer's system, before its name. */
+  machineIcon?: ReactNode;
   /** FB-70: the short live-status chip, at the end of the crumb line. */
   status?: ReactNode;
   /** FB-91: the usage indicator (battery), left of the status; it draws nothing without data. */
@@ -40,7 +43,12 @@ export function ConversationTitle({
             >
               <span className="conversation-crumb-mark" aria-hidden="true" />
               <span className="conversation-crumb-name">{projectName}</span>
-              {machineLabel && <span className="machine-label">· {machineLabel}</span>}
+              {machineLabel && (
+                <span className="machine-label">
+                  · {machineIcon}
+                  {machineLabel}
+                </span>
+              )}
             </div>
           )}
           {(status || usage) && (

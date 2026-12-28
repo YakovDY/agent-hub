@@ -76,6 +76,7 @@ import { DayDivider } from "../components/DayDivider.tsx";
 import { sendFileText } from "../components/file-failure.ts";
 import { headerSource } from "../components/header-source.ts";
 import { ItemTime } from "../components/ItemTime.tsx";
+import { MachineOsIcon } from "../components/MachineLabel.tsx";
 import { MachineStateLine } from "../components/MachineStateLine.tsx";
 import { Markdown } from "../components/Markdown.tsx";
 import { EFFORT_SCALE, glyphBarHeight } from "../components/model-effort-picker-model.ts";
@@ -1657,6 +1658,7 @@ export function ConversationPanel({
           projectName={projectName}
           projectColor={project?.color}
           machineLabel={machine?.label}
+          machineIcon={machine && <MachineOsIcon machine={machine} />}
           usage={
             agentId === null ? <UsageIndicator provider={provider} store={usageStore} /> : undefined
           }

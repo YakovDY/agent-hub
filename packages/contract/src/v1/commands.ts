@@ -93,6 +93,7 @@ export const CommandNames = {
   updatesInstall: "updates.install",
   updatesRollback: "updates.rollback",
   updatesConfigure: "updates.configure",
+  hubConfigure: "hub.configure",
   attentionAnswer: "attention.answer",
   subagentsAskStatus: "subagents.askStatus",
   subagentsMarkFalseAlarm: "subagents.markFalseAlarm",
@@ -703,3 +704,20 @@ export const UpdatesConfigure = CommandBase.extend({
 export type UpdatesConfigure = z.infer<typeof UpdatesConfigure>;
 export const UpdatesConfigureAccepted = CommandAccepted(z.object({ updates: UpdateStatus }));
 export type UpdatesConfigureAccepted = z.infer<typeof UpdatesConfigureAccepted>;
+
+/**
+ * `hub.configure` (FB-126): this computer's name, 1 to 64 characters after trimming, without
+ * control characters; empty: the system's host name. Kept in `config.json` (`deviceName`).
+ */
+export const HubConfigure = CommandBase.extend({
+  deviceName: z
+    .string()
+    .trim()
+    .max(64)
+    .regex(/^\P{Cc}*$/u),
+});
+export type HubConfigure = z.infer<typeof HubConfigure>;
+export const HubConfigureAccepted = CommandAccepted(
+  z.object({ deviceName: z.string(), deviceNameCustom: z.boolean() }),
+);
+export type HubConfigureAccepted = z.infer<typeof HubConfigureAccepted>;

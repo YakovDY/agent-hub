@@ -82,7 +82,7 @@ export interface MachinesOptions {
   ownCoreId: () => string | null;
   ownOrigin: () => string | null;
   /** The name the other hub shows when it asks its user to confirm. */
-  deviceName: string;
+  deviceName: () => string;
   tailscale: () => TailscaleExec | null;
   fetch?: typeof fetch;
   now?: () => number;
@@ -96,6 +96,12 @@ export interface MachinesOptions {
 interface Keys {
   publicKey: PublicKeyJwk;
   privateKeyJwk: MachineRecord["privateKeyJwk"];
+}
+
+/** FB-126: the name the user gave here, and one to use when the computer tells none. */
+interface Names {
+  given?: string | undefined;
+  known?: string | undefined;
 }
 
 /** Whom a pairing is with: an address, or a computer reached through a linked one. */
@@ -113,6 +119,7 @@ interface Pending {
   target: Target;
   view: MachinePairing;
   keys: Keys;
+  names: Names;
   requestId: string;
   clientNonce: string;
   /** From then on nothing is accepted any more. */
@@ -266,7 +273,7 @@ export class Machines {
       since: status?.since ?? record.addedAt,
       lastSeenAt: status?.lastSeenAt ?? null,
       version: status?.version ?? null,
-      os: status?.os ?? null,
+      os: status?.os ?? record.os ?? null,
       ...(status?.features ? { features: status.features } : {}),
     };
   }
@@ -340,8 +347,31 @@ export class Machines {
 
   /** Publishes `machines.changed` when the list differs from the last one sent. */
   changed(): void {
+    this.keepFacts();
     this.watchLinks();
     this.publishList();
+  }
+
+  /** What a link tells of its computer and the record keeps: the name it follows, the system. */
+  private keepFacts(): void {
+    for (const record of [...this.records.values()]) {
+      if (this.removing.has(record.id)) continue;
+      const status = this.options.runtime.status(record.id);
+      const followed =
+        record.follows === "name" || (record.follows === "custom" && status?.deviceNameCustom);
+      const label = (followed && status?.deviceName) || record.label;
+      const os = status?.os ?? record.os;
+      if (label === record.label && os === record.os) continue;
+      const next: MachineRecord = { ...record, label, ...(os ? { os } : {}) };
+      try {
+        this.store.write(next);
+      } catch {
+        this.options.log.warn("machine_file_unwritable", { machine: record.id });
+        continue;
+      }
+      this.records.set(next.id, next);
+      if (label !== record.label) this.options.runtime.rename(next.id, label);
+    }
   }
 
   // --- roads (FB-116) ---------------------------------------------------------------------
@@ -520,11 +550,12 @@ export class Machines {
       const deviceId = await this.client.pairWithCode(
         link.origin,
         link.code,
-        this.options.deviceName,
+        this.options.deviceName(),
         keys.publicKey,
       );
       try {
-        const machine = await this.finish(target, reach, input.label, keys, deviceId);
+        const names = { given: input.label };
+        const machine = await this.finish(target, reach, names, keys, deviceId);
         this.changed();
         return { machine, pairing: null };
       } catch (error) {
@@ -533,11 +564,11 @@ export class Machines {
       }
     }
     let target: Target;
-    let label = input.label;
+    let known: string | undefined;
     if (input.via !== undefined && input.coreId !== undefined) {
       const found = await this.throughMachine(input.via, input.coreId);
       target = { coreId: input.coreId, through: found.through };
-      label ??= found.label;
+      known = found.label;
     } else {
       const origin = machineOrigin(input.origin ?? "");
       if (!origin) {
@@ -556,7 +587,9 @@ export class Machines {
       if (open.length + this.opening.size >= MAX_PENDING) {
         throw new MachineError(ErrorCodes.pairRequestsFull, 429, "Too many pairings are open.");
       }
-      opening = this.open(target, label).finally(() => this.opening.delete(key));
+      opening = this.open(target, { given: input.label, known }).finally(() =>
+        this.opening.delete(key),
+      );
       this.opening.set(key, opening);
     }
     return { machine: null, pairing: await opening };
@@ -585,7 +618,7 @@ export class Machines {
     return found;
   }
 
-  private async open(target: Target, label: string | undefined): Promise<MachinePairing> {
+  private async open(target: Target, names: Names): Promise<MachinePairing> {
     const reach = await this.reach(target);
     if (!reach) {
       throw new MachineError(ErrorCodes.machineUnreachable, 502, "The other hub does not answer.");
@@ -602,7 +635,7 @@ export class Machines {
       : ["projects"];
     const request = await reach.client.requestPairing(
       reach.base,
-      this.options.deviceName,
+      this.options.deviceName(),
       keys.publicKey,
       clientNonce,
       rights,
@@ -614,7 +647,8 @@ export class Machines {
       view: {
         pairingId: `mp_${ulid()}`,
         origin: "origin" in target ? target.origin : "",
-        label: label ?? ("origin" in target ? hostLabel(target.origin) : "hub"),
+        label:
+          names.given ?? names.known ?? ("origin" in target ? hostLabel(target.origin) : "hub"),
         code: "",
         state: "pending",
         reason: null,
@@ -622,6 +656,7 @@ export class Machines {
         ...(through?.via ? { via: through.via, coreId: through.coreId } : {}),
       },
       keys,
+      names,
       requestId: request.requestId,
       clientNonce,
       deadline: startedAt + REQUEST_MS,
@@ -711,7 +746,7 @@ export class Machines {
         await this.finish(
           target,
           reach,
-          pairing.view.label,
+          pairing.names,
           pairing.keys,
           answer.deviceId,
           () => pairing.cancelled,
@@ -748,13 +783,13 @@ export class Machines {
   private async finish(
     target: Target,
     { base, client }: Reach,
-    label: string | undefined,
+    names: Names,
     keys: Keys,
     deviceId: string,
     cancelled: () => boolean = () => false,
   ): Promise<Machine> {
     const token = await client.signInWith(base, deviceId, keys.privateKeyJwk);
-    const coreId = await client.coreId(base, token);
+    const { coreId, deviceName, custom } = await client.identity(base, token);
     if (coreId === null) {
       throw new MachineError(ErrorCodes.machineOutdated, 409, "Update the other hub.");
     }
@@ -783,7 +818,12 @@ export class Machines {
       await client.revoke(base, token, deviceId).catch(() => false);
       return this.addressed(same, origin);
     }
-    const name = label ?? (origin === undefined ? "hub" : hostLabel(origin));
+    const name =
+      names.given ??
+      (custom ? deviceName : null) ??
+      names.known ??
+      deviceName ??
+      (origin === undefined ? "hub" : hostLabel(origin));
     const common = {
       id: this.freeId(name, origin),
       label: name,
@@ -791,6 +831,9 @@ export class Machines {
       privateKeyJwk: keys.privateKeyJwk,
       coreId,
       addedAt: toTime(this.now()),
+      ...(names.given === undefined
+        ? { follows: names.known === undefined ? ("name" as const) : ("custom" as const) }
+        : {}),
     };
     const record: MachineRecord =
       origin === undefined ? { version: 2, ...common } : { version: 1, ...common, origin };
@@ -867,7 +910,8 @@ export class Machines {
   }
 
   rename(id: string, label: string): Machine {
-    const record = { ...this.record(id), label };
+    // A name given by hand always wins over the computer's own (FB-126).
+    const record = { ...this.record(id), label, follows: undefined };
     this.store.write(record);
     this.records.set(id, record);
     this.options.runtime.rename(id, label);

@@ -65,6 +65,17 @@ describe("RemoteLink", () => {
     expect(changes).toEqual([{ kind: "snapshot" }]);
   });
 
+  it("takes the computer's name from the snapshot and follows a change (FB-126)", async () => {
+    const at = "2026-12-28T10:00:00.000Z";
+    const core = { version: "0.3.0", startedAt: at, reconciledAt: at, coreId: hub.coreId };
+    hub.extra = { core: { ...core, deviceName: "Study" } };
+    await online();
+    expect(link?.status.deviceName).toBe("Study");
+    hub.event("hub.updated", { deviceName: "Attic", deviceNameCustom: true });
+    expect(link?.status.deviceName).toBe("Attic");
+    expect(states.at(-1)?.deviceName).toBe("Attic");
+  });
+
   it("applies events, and a hole in seq is not a loss", async () => {
     await online();
     hub.event("session.added", { session: session("a") }, 15);

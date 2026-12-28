@@ -7,6 +7,7 @@ import {
   EventTypes,
   type Health,
   HealthUpdatedData,
+  HubUpdatedData,
   MachineList,
   type Project,
   ProjectRegisteredData,
@@ -56,6 +57,9 @@ export interface RosterState {
   coreVersion: string | null;
   /** FB-96: the OS the core runs on; null before a snapshot or from an older core. */
   coreOs: CoreOs | null;
+  /** FB-126: this computer's name; null from an older core. */
+  deviceName: string | null;
+  deviceNameCustom: boolean;
   /** Open attention requests, oldest first (snapshot `attention`, then `attention.*`). */
   attention: readonly AttentionSummary[];
   /** Tracked subagents of the roster sessions (snapshot `subagents`, then `subagent.updated`). */
@@ -119,6 +123,8 @@ const INITIAL: RosterState = {
   coreStartedAt: null,
   coreVersion: null,
   coreOs: null,
+  deviceName: null,
+  deviceNameCustom: false,
   attention: [],
   subagents: [],
   providers: null,
@@ -292,6 +298,8 @@ export class RosterStore {
       coreStartedAt: snapshot.core.startedAt,
       coreVersion: snapshot.core.version,
       coreOs: snapshot.core.os ?? null,
+      deviceName: snapshot.core.deviceName ?? null,
+      deviceNameCustom: snapshot.core.deviceNameCustom ?? false,
       attention: byOpenedAt([...snapshot.attention]),
       subagents: snapshot.subagents,
       providers: snapshot.providers ?? null,
@@ -400,6 +408,10 @@ export class RosterStore {
         const ids = new Set(data.items.map((m) => m.id));
         const kept = list.filter((p) => p.machine === undefined || ids.has(p.id));
         return kept.length === list.length ? {} : { providers: kept };
+      }
+      case EventTypes.hubUpdated: {
+        const data = this.read(HubUpdatedData, event);
+        return data ? { ...data } : {};
       }
       case EventTypes.healthUpdated: {
         const data = this.read(HealthUpdatedData, event);

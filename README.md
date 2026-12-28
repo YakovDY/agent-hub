@@ -341,3 +341,5 @@ Version 0.6. It is young software in daily use by one person, on macOS, Windows 
 Written by **Claude** (Anthropic's AI model), which is the author of the code and the documentation. The idea, the direction and the decisions belong to **Yakiv Zarechanskyi**, the owner of the project.
 
 Built with [Fastify](https://fastify.dev), [React](https://react.dev), [PixiJS](https://pixijs.com), [Zod](https://zod.dev), [Vite](https://vite.dev) and the [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview). This is an independent project, not a product of Anthropic.
+
+The system marks are glyphs from [Bootstrap Icons](https://icons.getbootstrap.com) (MIT, see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)). The Apple, Windows and Linux logos belong to their owners.

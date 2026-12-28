@@ -83,3 +83,5 @@ The pictures are protected by a test with stored checksums (`src/meadow/art/gold
 - **No names of agents** outside `src/providers/`. Ask what the agent can do, not which one it is.
 - The page must work with the keyboard, on a phone and with reduced motion.
 - **The page stays with the core that served it (FB-116).** Another computer is opened by a link or a navigation to its own hub, only after `hubPageOrigin` accepted the address; `next` after pairing goes through `safeNextPath`.
+
+System marks (FB-125, `components/OsIcon.tsx`): inline one-colour paths from Bootstrap Icons (MIT); nothing is loaded from outside. The header's icon links keep their names (`aria-label`, `title`); a long computer name is cut in the header's button only.
