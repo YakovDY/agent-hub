@@ -2931,6 +2931,7 @@ string.
 | `usage` | boolean |  |  |
 | `context` | object |  |  |
 | `context.categories` | boolean |  |  |
+| `suggestions` | boolean |  |  |
 | `activity` | object |  |  |
 | `activity.toolErrors` | boolean |  |  |
 | `activity.background` | boolean |  |  |
@@ -3055,6 +3056,7 @@ One agent conversation, running or recent.
 | `effortSource` | `"default"`, `"chosen"` |  |  |
 | `permissionMode` | string or `null` |  |  |
 | `context` | [SessionContext](#sessioncontext) or `null` |  | How full the context window is. |
+| `suggestion` | [SessionSuggestion](#sessionsuggestion) or `null` |  |  |
 | `createdAt` | [Time](#time) or `null` |  | When the conversation was first started; a resume does not change it (`startedAt` is the current run). Null or absent: not known. |
 
 ### SessionCommand
@@ -3127,6 +3129,13 @@ One agent conversation, running or recent.
 ### SessionState
 
 `"working"`, `"waiting"`, `"idle"`, `"asleep"`, `"ended"`.
+
+### SessionSuggestion
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `text` | string | yes |  |
+| `at` | [Time](#time) | yes |  |
 
 ### SlimeShape
 

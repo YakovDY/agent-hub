@@ -54,6 +54,8 @@ export const ProviderCapabilities = z.object({
   usage: z.boolean().optional(),
   /** Context-window fill ring (AD-118). */
   context: z.object({ categories: z.boolean().optional() }).optional(),
+  /** FB-115: the agent proposes the user's next message (`Session.suggestion`). */
+  suggestions: z.boolean().optional(),
   activity: z
     .object({ toolErrors: z.boolean().optional(), background: z.boolean().optional() })
     .optional(),
@@ -199,6 +201,19 @@ export const SessionContext = z.object({
   at: Time,
 });
 export type SessionContext = z.infer<typeof SessionContext>;
+
+/** FB-115: the longest proposed message a plugin may report. */
+export const SESSION_SUGGESTION_MAX = 1000;
+
+/**
+ * FB-115: the message the agent expects next from the user, for the composer to offer. It is
+ * text of the conversation: memory only in the core, never stored or logged.
+ */
+export const SessionSuggestion = z.object({
+  text: z.string().trim().min(1).max(SESSION_SUGGESTION_MAX),
+  at: Time,
+});
+export type SessionSuggestion = z.infer<typeof SessionSuggestion>;
 
 export const ContextCategory = z.object({
   id: z.string().min(1).max(64),

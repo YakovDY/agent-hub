@@ -1,0 +1,20 @@
+[  1851] on result 1 success total cost 0.0035545000000000004 added 0.00355
+[ 16871] on no suggestion within 15000 ms
+[ 19322] on result 2 success total cost 0.0045169400000000005 added 0.00096
+[ 20654] on SUGGESTION "yes, add the unit test" 1333 ms after the result keys type,suggestion,uuid,session_id,written_at
+[ 20665] on a new message right after the result (no wait)
+[ 22857] on result 3 success total cost 0.00536806 added 0.00085
+[ 22877] on no suggestion within 0 ms
+[ 23764] on result 4 success total cost 0.00569507 added 0.00033
+[ 24415] on SUGGESTION "run the test" 651 ms after the result keys type,suggestion,uuid,session_id,written_at
+[ 24430] on flag setting off: accepted
+[ 25190] on result 5 success total cost 0.00619753 added 0.00050
+[ 26120] on SUGGESTION "Add the npm test script" 930 ms after the result keys type,suggestion,uuid,session_id,written_at
+[ 26125] on flag setting on: accepted
+[ 26882] on result 6 success total cost 0.006740929999999999 added 0.00054
+[ 27857] on SUGGESTION "yes, add the engines field" 975 ms after the result keys type,suggestion,uuid,session_id,written_at
+[ 27857] on types after the first result ["system/init","system/thinking_tokens","assistant","result","prompt_suggestion"]
+[ 29976] absent result 1 success total cost 0.00126174 added 0.00126
+[ 35996] absent no suggestion within 6000 ms
+[ 38662] absent result 2 success total cost 0.0022251799999999998 added 0.00096
+[ 44683] absent no suggestion within 6000 ms

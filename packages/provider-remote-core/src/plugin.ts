@@ -108,6 +108,7 @@ export function createRemotePlugin(instance: string, deps: PluginDeps = {}): Pro
       permissionMode: { switchRunning: true },
       usage: true,
       context: { categories: true },
+      suggestions: true,
       activity: { toolErrors: true, background: true },
     },
     texts: {
