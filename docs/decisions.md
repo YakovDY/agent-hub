@@ -2268,3 +2268,9 @@ All additions to API v1 and the provider protocol are optional; a hub or plugin 
 - **A session host names its version in its process title** (`agent-hub-host <id> <version>`), since its executable no longer does; an update keeps the folders running hosts use. A host that cannot be told keeps every folder.
 - **The settings fingerprint changed,** so the first update to this release, and a rollback across it, asks once to accept the settings, on every OS.
 - **Old rows are removed by hand** ("−" in System Settings): `tccutil` takes only bundle ids or a whole service, which would drop the permissions of other programs too.
+
+## 2026-12-28: sessions working on this repo agree on merges and e2e
+
+- **The user's decision:** active sessions of this project settle between themselves who merges and who runs the long e2e, which runs once after all changes. Two sessions ran real-Claude e2e at the same time that day and slowed each other. The rule for agents is in `AGENTS.md`, "Model routing".
+- **It changes UQ-6 (2026-12-01):** messages need `crossSessionInbound: "accept"` in `~/.claude/settings.json`, which the user sets. A project can only be stricter than the user's setting, so it cannot be opened for this repo alone; a client project is closed again with `"crossSessionInbound": "refuse"` in its untracked `.claude/settings.local.json`.
+- **The hub still never merges sessions:** messages carry coordination facts only.
