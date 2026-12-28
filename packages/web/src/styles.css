@@ -5865,6 +5865,15 @@ a.row-action:hover {
   align-items: center;
 }
 
+.computers-menu .dropbutton-menu {
+  max-width: calc(100vw - 16px);
+}
+
+.computers-menu .dropbutton-item {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 /* The open hub's name is cut in the button only; the menu has it in full. */
 .computers-name {
   max-width: 14ch;
