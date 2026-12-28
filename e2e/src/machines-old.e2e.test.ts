@@ -443,7 +443,7 @@ describe.skipIf(!available("0.4.0"))("a 0.4.0 hub looking at the present one", O
 });
 
 // FB-94 B1: the present core drives every plugin through ops the older ones do not know.
-for (const version of ["0.5.0", "0.6.1", "0.8.0"]) {
+for (const version of ["0.5.0", "0.6.1", "0.8.0", "0.9.0", "0.11.0"]) {
   for (const old of ["b", "a"] as const) {
     const name = `a ${version} hub ${old === "b" ? "as the other computer" : "looking at the present one"}`;
     describe.skipIf(!available(version))(name, OPTIONS, () => {
@@ -469,12 +469,14 @@ for (const version of ["0.5.0", "0.6.1", "0.8.0"]) {
   }
 }
 
+const HOSTS_OF = ["0.5.0", "0.6.1", "0.8.0", "0.11.0"];
+
 /**
  * FB-94 B1: an update and a rollback on one home, with Claude (the fake CLI) in hosts that
  * outlive the core: the host of the older release is driven by the present core, and the rows
  * either version wrote are read by the other.
  */
-describe.each(["0.5.0", "0.6.1", "0.8.0"])("a Claude session started by %s", (version) => {
+describe.each(HOSTS_OF)("a Claude session started by %s", (version) => {
   describe.skipIf(!available(version))("over an update", OPTIONS, () => {
     const cleanups: Array<() => void | Promise<void>> = [];
     afterAll(async () => {
@@ -612,10 +614,10 @@ describe.each(["0.5.0", "0.6.1", "0.8.0"])("a Claude session started by %s", (ve
         await run("sessions.setModel", { sessionId, model: "fake-other-model", effort: "low" }),
       ).toMatchObject({ model: { value: "fake-other-model" }, effort: "low" });
 
-      // FB-110: the host of 0.8.0 says which mode it applied; the hosts of 0.5.0 and 0.6.1 are
-      // older than 0.6.0: they take the switch and the mode is not known.
+      // FB-110: a host of 0.8.0 or newer says which mode it applied; the hosts of 0.5.0 and
+      // 0.6.1 take the switch and the mode is not known.
       expect(await run("sessions.setPermissionMode", { sessionId, mode: "plan" })).toMatchObject({
-        permissionMode: version === "0.8.0" ? "plan" : null,
+        permissionMode: ["0.5.0", "0.6.1"].includes(version) ? null : "plan",
       });
 
       // Sent between the update and the rollback: the restored database never saw these.
