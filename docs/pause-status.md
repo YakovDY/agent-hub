@@ -1,11 +1,20 @@
 # Pause status — handover of 2026-12-14 evening (temporary)
 
+**2026-12-28, afternoon: 0.13.0 = FB-94 B1** (messages, launch, continue, model and effort of Claude go through the same plugin protocol as any other agent's; nothing visible should change). No migration.
+Checked on the merged tree: build, typecheck, lint; `npm test` 6391 (one failure, a temp folder not empty at cleanup, green alone); gate 54/54; vitest e2e 45 files / 321, with 0.5.0 to 0.12.0 linked on either side and a Claude session of 0.12.0 kept over an update and a rollback. Not tried: PhpStorm by hand, a real phone, the PC. Not published on GitHub.
+
+To check in two days of ordinary use (then B2, permission requests, on the user's word):
+1. A message from the hub shows once and as "Ви"; one typed in PhpStorm or a terminal is not marked as sent from the hub.
+2. A file at launch and one with a later message: the agent reads both without asking.
+3. Model and effort switched in a running chat, then the session stopped and continued: both stay.
+If something is wrong: `agent-hub rollback` returns 0.12.0.
+
 **2026-12-28: 0.12.0 = FB-116** (a computer through another one, the page can move to another hub), **FB-118** (one fixed node for the macOS service) **and FB-119** (messages between sessions, per project).
 Checked on the merged tree: `npm test` 6313, gate 54/54, vitest e2e 36 files / 208 (three real cores in a row, releases 0.3.1 to 0.8.0 linked), the Mac updated and its core runs from `runtime/agent-hub`. Not tried: the road through a real `tailscale serve`, the PC, a real phone.
 To check: section 7 of `_bmad-output/initiative-agent-hub-mvp/plan-fb-116-cores-as-gateways.md` (needs 0.12.0 on both hubs of the PC). FB-118: after the update macOS may ask for folders once more; then remove the old "node" rows in System Settings, Privacy, Files and Folders.
 Published on GitHub on 2026-12-28 on the user's word, with the notes of 0.10.0 and 0.11.0, which have no release of their own; the downloads equal the signed files. If a workflow file changed on `master` after the release commit, `gh` refuses to make the tag: `git push origin <commit>:refs/tags/v<version>` first, then `release:publish`. Links stay one-way (the user, 2026-12-28).
 
-Next: FB-94 B1 as a release of its own, after a day or two on 0.12.0: branch `fb-94-b1` holds 0.11.0 and passed the full gate (54/54, vitest e2e 58 files / 329); take `master` in (`launcher.ts` conflicts with FB-119: both host specs need `peerMessages`), run the gate again. FB-117 and FB-120 wait for the user's choice.
+FB-117, FB-120 to FB-124 wait for the user.
 
 **2026-12-28: 0.11.0 = FB-114** (a custom colour in both project forms) **and Claude Code 2.1.358 with Agent SDK 0.3.358.**
 Checked: `npm test` 6163 (six failures: one real, the tested version of Claude Code not raised, fixed; five under load, green alone), gate 54/54, vitest e2e 34 files / 199, both forms in headless Chrome in three themes at 1200, 390 and 320 px. Not published on GitHub, on the user's word (nor is 0.10.0, which the user accepted).

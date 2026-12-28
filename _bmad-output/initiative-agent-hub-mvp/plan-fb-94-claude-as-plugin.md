@@ -1,6 +1,6 @@
 # FB-94: Claude as an ordinary plugin (build plan, 2026-12-22)
 
-Status: plan, nothing built. Written on `fb-94-plan` from ae5ae3dc (0.4.0). Continues `tickets/epic-provider-plugins/arch-epic-provider-plugins/arch-epic-provider-plugins.md` (AD-99 to AD-118) and `design-fb-49-p4b-sessions-upsert.md` beside it.
+Status: part A built in 0.6.0 and 0.6.1, B1 in 0.13.0 (2026-12-28); B2, B3, C1 and C2 are left. Written on `fb-94-plan` from ae5ae3dc (0.4.0). Continues `tickets/epic-provider-plugins/arch-epic-provider-plugins/arch-epic-provider-plugins.md` (AD-99 to AD-118) and `design-fb-49-p4b-sessions-upsert.md` beside it.
 
 **Goal.** The project goes public and others will connect other LLMs. They should find a core without Claude in it and a Claude plugin that shows how a full plugin is made. Nothing visible changes for the user. History, permission requests and the subagent watchdog carry the risk.
 
