@@ -73,7 +73,7 @@ export interface HostLinksOptions {
   onContext?: (sessionId: string, frame: ContextFrame) => void;
   /**
    * FB-115: the host's proposed next message, or null when it no longer holds (a new `ready`, a
-   * turn started, the host is exiting). Not an activity frame; the text is never logged.
+   * message was taken, a turn started, the host is exiting). Not an activity frame; the text is never logged.
    */
   onSuggestion?: (sessionId: string, frame: PromptSuggestionFrame | null) => void;
   /**
@@ -184,6 +184,11 @@ export class HostLink {
           if (frame.t === "set_permission_mode" && result.kind === "ack" && result.ack.ok) {
             const mode = result.ack.detail?.permissionMode;
             this.owner.permissionMode(this.sessionId, typeof mode === "string" ? mode : null, true);
+          }
+          // FB-115: a message overtakes the proposal; here, so that one read before this ack
+          // does not stay.
+          if (frame.t === "message" && result.kind === "ack" && result.ack.ok) {
+            this.owner.suggestion(this.sessionId, null);
           }
           if (result.kind === "ack") {
             this.owner.log.info("host_command", {

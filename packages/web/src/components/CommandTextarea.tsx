@@ -345,6 +345,8 @@ export function CommandTextarea({
       event.preventDefault();
       take();
     } else if (action === "dismiss" && onDismissSuggestion) {
+      // Not also the meadow's Esc, which cancels pending sends.
+      event.stopPropagation();
       event.preventDefault();
       onDismissSuggestion();
     }

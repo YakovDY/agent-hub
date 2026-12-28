@@ -93,4 +93,60 @@ describe("host link prompt suggestion (FB-115)", () => {
     expect(lines.join("")).not.toContain("three");
     link.close();
   });
+
+  it("clears it on an accepted message, also one sent before the ack", async () => {
+    dir = mkdtempSync("/tmp/ah-ls-");
+    const path = join(dir, "h.sock");
+    server = createServer((socket) => {
+      socket.on("error", () => {});
+      socket.on("data", (chunk) => {
+        for (const line of String(chunk).split("\n").filter(Boolean)) {
+          const frame = JSON.parse(line) as { t: string; id?: string };
+          const send = (...frames: unknown[]) =>
+            socket.write(`${frames.map((f) => JSON.stringify(f)).join("\n")}\n`);
+          if (frame.t === "hello") {
+            send({
+              t: "ready",
+              v: 1,
+              hostVersion: "fake",
+              sessionId: SESSION,
+              pid: process.pid,
+              claudePid: null,
+              projectRoot: "/p",
+              cwd: "/p",
+              origin: "launch",
+              startedAt: T,
+              state: "idle",
+              waitingFor: null,
+              permissionMode: null,
+              model: null,
+              pending: [],
+              lastTurn: null,
+            });
+          } else if (frame.t === "message") {
+            send(
+              { t: "prompt_suggestion", text: "stale", at: T },
+              { t: "ack", id: frame.id, ok: true, code: null, detail: null },
+            );
+          }
+        }
+      });
+    });
+    await new Promise<void>((resolve) => server?.listen(path, () => resolve()));
+    const received: Array<string | null> = [];
+    const links = new HostLinks({
+      token: "tok",
+      coreEpoch: "ep",
+      commandTimeoutMs: 5000,
+      log: createLogger({ dir: null }),
+      onSignal: () => {},
+      onSuggestion: (_sessionId, frame) => received.push(frame?.text ?? null),
+      timings: { pingMs: 60_000 },
+    });
+    const link = await links.connect(SESSION, path, process.pid);
+    const result = await link.command({ t: "message", text: "hi", msgId: "msg_1" });
+    expect(result.kind).toBe("ack");
+    expect(received).toEqual([null, "stale", null]);
+    link.close();
+  });
 });
