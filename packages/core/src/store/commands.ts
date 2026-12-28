@@ -40,6 +40,21 @@ export function findCommand(db: Db, commandId: string, now: number): StoredComma
   };
 }
 
+/**
+ * FB-115: a command answer as it is stored. The `result.session` of an answer (launch, continue,
+ * setModel, setPermissionMode) is the wire session, whose `suggestion` is text of the
+ * conversation and stays out of the database; the live answer keeps it.
+ */
+function storable(response: unknown): unknown {
+  const body = response as { result?: { session?: unknown } } | null;
+  const session = body?.result?.session;
+  if (session === null || typeof session !== "object" || !("suggestion" in session)) {
+    return response;
+  }
+  const { suggestion: _, ...rest } = session;
+  return { ...body, result: { ...body?.result, session: rest } };
+}
+
 /** Records a result; replaces a row older than 24 h that retention has not removed yet. */
 export function insertCommand(db: Db, command: StoredCommand): void {
   db.prepare(
@@ -49,7 +64,7 @@ export function insertCommand(db: Db, command: StoredCommand): void {
     command.name,
     command.bodyHash,
     command.httpStatus,
-    JSON.stringify(command.response),
+    JSON.stringify(storable(command.response)),
     command.deviceId,
     command.createdAt,
   );

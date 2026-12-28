@@ -78,4 +78,14 @@ context: {
 
 Set `approximate: true` when you estimate the number. The chat then shows it with "≈".
 
+## The next message your agent expects
+
+If your agent can guess what the user will write next, declare `suggestions: true` and add this to `session.upsert` once the turn has ended:
+
+```ts
+suggestion: { text: "yes, add the unit test", at: new Date().toISOString() },
+```
+
+The chat shows it in the empty field, and Tab puts it there. The hub never sends it by itself. Send `suggestion: null` when the next turn starts.
+
 Next: [Launch, options, continue, history](09-launch-and-history.md)

@@ -15011,6 +15011,16 @@
             ],
             "description": "How full the context window is."
           },
+          "suggestion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SessionSuggestion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "createdAt": {
             "anyOf": [
               {
@@ -17597,6 +17607,9 @@
               }
             }
           },
+          "suggestions": {
+            "type": "boolean"
+          },
           "activity": {
             "type": "object",
             "properties": {
@@ -17976,6 +17989,23 @@
           "limitTokens",
           "pct",
           "approximate",
+          "at"
+        ]
+      },
+      "SessionSuggestion": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "at": {
+            "$ref": "#/components/schemas/Time"
+          }
+        },
+        "required": [
+          "text",
           "at"
         ]
       },

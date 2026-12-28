@@ -26,6 +26,7 @@ import {
   ProviderCapabilities,
   ProviderNotice,
   SessionContext,
+  SessionSuggestion,
   TextCatalogue,
   TextCode,
   UsageSnapshot,
@@ -819,7 +820,7 @@ const SessionDisplay = z.object({
 
 /**
  * `session.upsert`: absent field = unchanged, `null` = cleared (title, waitingFor, pid, activity,
- * model, effort, context, toolErrorAt, endReason). The first upsert of a session needs `cwd` and
+ * model, effort, context, suggestion, toolErrorAt, endReason). The first upsert of a session needs `cwd` and
  * `state` (the core checks that). `ended` and `asleep` normally travel as `session.ended`.
  */
 const SessionUpsert = z.object({
@@ -846,6 +847,8 @@ const SessionUpsert = z.object({
   backgroundTasks: z.array(BackgroundTask).optional(),
   toolErrorAt: Time.nullable().optional(),
   context: SessionContext.nullable().optional(),
+  /** FB-115: the proposed next message; memory only. Clear it (null) when a turn starts. */
+  suggestion: SessionSuggestion.nullable().optional(),
   endReason: EndReason.nullable().optional(),
   warning: z.string().nullable().optional(),
   startedAt: Time.nullable().optional(),

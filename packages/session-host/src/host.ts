@@ -17,6 +17,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { isAbsolute } from "node:path";
+import { SessionSuggestion } from "@agent-hub/contract";
 import { createProcessLifecycle, type ProcessLifecycle } from "@agent-hub/platform/lifecycle";
 import {
   type CanUseTool,
@@ -48,6 +49,7 @@ import type {
   LastTurn,
   PermissionAnswerFrame,
   PermissionRequestFrame,
+  PromptSuggestionFrame,
   ReadyFrame,
 } from "./protocol/v1.ts";
 import {
@@ -67,8 +69,9 @@ import { sdkEnv } from "./spec.ts";
  * 0.4.0: FB-49 P8 rate_limit frame (shipped without the context frame).
  * 0.5.0: FB-49 P11 `context` frame (window fill from `getContextUsage({detail: "summary"})`).
  * 0.7.0: FB-80 `background_tasks` frame.
+ * 0.8.0: FB-115 `prompt_suggestion` frame (spec `promptSuggestions`).
  */
-export const HOST_VERSION = "0.7.0";
+export const HOST_VERSION = "0.8.0";
 /** Closed request ids remembered for `already_closed` acks. */
 const CLOSED_IDS_MAX = 256;
 /** After SIGTERM, the CLI gets this long before the host gives up waiting. */
@@ -221,6 +224,8 @@ export class SessionHost {
   private readonly background = new BackgroundTasks();
   /** P11: the last context frame (replayed to a new connection). */
   private lastContext: ContextFrame | null = null;
+  /** FB-115: the proposed next message (memory only; dropped by a message or a turn). */
+  private lastSuggestion: PromptSuggestionFrame | null = null;
   /** P11: a turn started or ended in this process (the window settles with it). */
   private turnSeen = false;
   /** FB-95: the SDK's `error` code of the running turn's main-agent assistant messages. */
@@ -280,6 +285,7 @@ export class SessionHost {
     if (spec.coreDev && spec.devMcpServers !== undefined) {
       sdkOptions.mcpServers = spec.devMcpServers as Options["mcpServers"];
     }
+    if (spec.promptSuggestions === true) sdkOptions.promptSuggestions = true;
     const run = this.options.queryFn ?? query;
     const q = run({ prompt: this.input, options: sdkOptions });
     this.q = q;
@@ -351,6 +357,25 @@ export class SessionHost {
   /** P11: the last context frame (replayed to a new connection), or null. */
   contextFrame(): ContextFrame | null {
     return this.lastContext;
+  }
+
+  /** FB-115: the proposed next message (replayed to a new connection), or null. */
+  suggestionFrame(): PromptSuggestionFrame | null {
+    return this.lastSuggestion;
+  }
+
+  /**
+   * FB-115: keeps and sends the SDK's proposal while nothing has overtaken it (it arrives about a
+   * second after the result). A too long one is dropped, not cut; only its length is logged.
+   */
+  private takeSuggestion(raw: unknown): void {
+    if (this.state !== "idle" || this.pushedAt !== null || this.stopping || this.finished) return;
+    const parsed = SessionSuggestion.shape.text.safeParse(raw);
+    if (!parsed.success) return;
+    const text = parsed.data;
+    this.lastSuggestion = { t: "prompt_suggestion", text, at: iso(this.now()) };
+    this.options.send(this.lastSuggestion);
+    this.log.info("prompt_suggestion", { length: text.length });
   }
 
   /**
@@ -542,6 +567,7 @@ export class SessionHost {
       parent_tool_use_id: null,
       uuid,
     } as SDKUserMessage);
+    this.lastSuggestion = null;
     if (this.state === "idle") this.pushedAt = this.now();
     this.log.info("message_pushed", { id });
     // A message restarts the idle period (the turn it starts clears it).
@@ -941,6 +967,10 @@ export class SessionHost {
   }
 
   private onMessage(message: SDKMessage): void {
+    if ((message as { type: string }).type === "prompt_suggestion") {
+      this.takeSuggestion((message as { suggestion?: unknown }).suggestion);
+      return;
+    }
     if ((message as { type: string }).type === "rate_limit_event") {
       const windows = parseRateLimitInfo(
         (message as { rate_limit_info?: unknown }).rate_limit_info,
@@ -989,6 +1019,7 @@ export class SessionHost {
     }
     if (this.state === "idle" && startsTurn(message)) {
       this.turnSeen = true;
+      this.lastSuggestion = null;
       // Mid-turn reads begin 10 s into the turn, so a short turn costs one read (its result).
       this.contextCalledAt = this.now();
       const at = this.now();

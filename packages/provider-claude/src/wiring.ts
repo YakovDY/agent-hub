@@ -35,6 +35,7 @@ import type { Logger } from "@agent-hub/platform/log";
 import {
   type ContextFrame,
   HOST_PROTOCOL_VERSION,
+  type PromptSuggestionFrame,
   type RateLimitFrame,
 } from "@agent-hub/session-host/protocol";
 import type { ClaudeAccount } from "./account.ts";
@@ -214,6 +215,8 @@ export interface ClaudePluginEvents {
   contextReported(sessionId: string, frame: ContextFrame): void;
   /** FB-49 P11: the session's host is gone. */
   contextHostEnded(sessionId: string): void;
+  /** FB-115: a hosted session's proposed next message; null: it holds no more. */
+  suggestionReported(sessionId: string, frame: PromptSuggestionFrame | null): void;
   /** FB-49 P11: the transcript tail's reading (null: none usable); estimate for host-less sessions. */
   contextRead(sessionId: string, reading: ContextReading | null): void;
   /** The `no-hooks` rule's state (`hook-gap.ts`); absent in tests that need none. */
@@ -604,6 +607,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
         onCommands: (sessionId, frame) => commandsRef?.hostReported(sessionId, frame),
         onRateLimit: (_sessionId, frame) => events.rateLimit(frame),
         onContext: (sessionId, frame) => events.contextReported(sessionId, frame),
+        onSuggestion: (sessionId, frame) => events.suggestionReported(sessionId, frame),
         onSettings: (sessionId, applied) =>
           sessionSettings.hostReported(sessionId, {
             model: applied.model,
@@ -613,6 +617,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
         onEnded: (sessionId, reason) => {
           commandsRef?.forget(sessionId);
           events.contextHostEnded(sessionId);
+          events.suggestionReported(sessionId, null);
           sessionSettings.hostEnded(sessionId);
           endHostRecord(sessionId, reason);
         },

@@ -1122,6 +1122,8 @@ export const messages = {
   "composer.messagePlaceholder": "Повідомлення агенту…",
   "composer.continue": "Продовжити",
   "composer.send": "Надіслати",
+  "composer.suggestionTake": "Вставити підказку",
+  "composer.suggestionTakeTip": "Вставити підказку (Tab)",
   "composer.interrupt": "Перервати",
   "composer.stop": "Зупинити",
   "composer.notWorking": "Сесія не виконує завдання.",

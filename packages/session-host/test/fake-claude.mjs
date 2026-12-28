@@ -27,6 +27,10 @@
  * answer), `error` (control error), `bad` (maxTokens 0). `[[long-turn]]` pushes assistant
  * messages 2.2 s apart for 11 s.
  *
+ * FB-115: when `initialize` asked for `promptSuggestions`, `[[suggest]]` sends a
+ * `prompt_suggestion` 100 ms after the turn (`[[suggest:N]]` after N ms), `[[suggest-long]]` one
+ * of 1001 characters.
+ *
  * FB-95: `[[err-then-ok]]` puts the error on an earlier message only.
  * FB-95: `[[auth-fail]]` ends the turn `is_error` with `error: authentication_failed` on the message.
  *
@@ -359,12 +363,27 @@ async function runTurn(text) {
   }
 }
 
+/** FB-115: set by `initialize`. */
+let suggestions = false;
+
+function suggest(text) {
+  if (!suggestions) return;
+  const marker = /\[\[suggest(-long)?(?::(\d+))?\]\]/.exec(text);
+  if (!marker) return;
+  const suggestion = marker[1] ? "x".repeat(1001) : "  SECRET-NEXT add a test  ";
+  setTimeout(
+    () => write({ type: "prompt_suggestion", suggestion, ...base() }),
+    Number(marker[2] ?? 100),
+  );
+}
+
 async function drain() {
   if (draining) return;
   draining = true;
   while (turns.length > 0) {
     const text = turns.shift();
     await runTurn(text);
+    suggest(text);
     // `[[self-turn]]`: the CLI starts one more turn on its own (e.g. a task notification).
     if (text.includes("[[self-turn]]")) {
       await sleep(300);
@@ -406,6 +425,7 @@ function onLine(line) {
   if (message.type === "control_request") {
     const request = message.request ?? {};
     if (request.subtype === "initialize") {
+      suggestions = request.promptSuggestions === true;
       if (typeof request.title === "string") {
         write({
           type: "system",

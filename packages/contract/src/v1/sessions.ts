@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { Time } from "./common.ts";
 import { EffortLevel } from "./project-models.ts";
-import { SessionContext } from "./providers.ts";
+import { SessionContext, SessionSuggestion } from "./providers.ts";
 import { SteerCapabilities } from "./steer.ts";
 import { SubagentCounts } from "./watchdog.ts";
 
@@ -202,6 +202,12 @@ export const Session = z.object({
    * `GET /api/v1/sessions/{id}/context`.
    */
   context: SessionContext.nullable().optional(),
+  /**
+   * FB-115: what the agent proposes as the user's next message, while the session is live and
+   * idle after a turn; null or absent: nothing to offer. Memory only. Offer it in an empty
+   * composer (Tab takes it) and never send it unasked.
+   */
+  suggestion: SessionSuggestion.nullable().optional(),
   /**
    * FB-113: when the conversation was first started, unchanged by a resume (`startedAt` is the
    * current run's). Null or absent: not known.
