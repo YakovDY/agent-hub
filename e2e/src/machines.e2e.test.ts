@@ -26,6 +26,7 @@ import {
   MachinesPairAccepted,
   PairRequestList,
   type Project,
+  ProjectHistory,
   type Session,
   type Snapshot,
 } from "@agent-hub/contract";
@@ -292,6 +293,32 @@ describe.skipIf(process.platform === "win32")(
       expect(history.body).toMatchObject({ items: [] });
       // Claude on this computer was never asked to run anything there.
       expect((await snap(a)).sessions.filter((s) => s.provider !== pc)).toEqual([]);
+    });
+
+    it("keeps a removed, running session of the other computer in the history (FB-123)", async () => {
+      await agent.session("s1", { status: "idle" });
+      await until("idle", async () => (await session(a, remote()))?.state === "idle");
+      const projectId = (await session(a, remote()))?.projectId;
+      const past = async () =>
+        ProjectHistory.parse(
+          (await a.client.http("GET", `/api/v1/projects/${projectId}/history`)).body,
+        ).items;
+      const removed = await a.client.command("sessions.remove", { sessionId: remote() });
+      expect(removed.status, JSON.stringify(removed.body)).toBe(200);
+      expect(await session(a, remote())).toBeUndefined();
+      await until("in the history", async () =>
+        (await past()).some((item) => item.sessionId === remote()),
+      );
+      expect(await past()).toMatchObject([
+        { sessionId: remote(), removed: true, live: true, title: "over there", provider: pc },
+      ]);
+      // Its chat opens from there, and it comes back to the list.
+      const chat = await a.client.http("GET", `/api/v1/sessions/${remote()}/conversation`);
+      expect(chat.status, JSON.stringify(chat.body)).toBe(200);
+      const restored = await a.client.command("sessions.restore", { sessionId: remote() });
+      expect(restored.status, JSON.stringify(restored.body)).toBe(200);
+      await until("back", () => session(a, remote()));
+      expect(await past()).toEqual([]);
     });
 
     it("reads a conversation of the other computer, and follows it live", async () => {

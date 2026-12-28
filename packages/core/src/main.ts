@@ -1159,6 +1159,7 @@ async function boot(): Promise<Running> {
     },
     knownCwds: (projectId, provider) => projectSessionCwds(db, projectId, provider),
     session: (sessionId) => roster.entry(sessionId)?.record,
+    removedLive: (projectId) => roster.removedLive(projectId),
     historyMs,
     plugins: gatewayHistory({ gateway, runtime }),
     log,
