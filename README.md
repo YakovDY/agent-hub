@@ -66,7 +66,7 @@ Each project has a colour and a shape. Each session is a creature in that colour
 | | |
 |---|---|
 | System | macOS on Apple silicon; Windows x64; Linux x64 or arm64 with glibc and systemd; WSL x64 |
-| Agent | [Claude Code](https://code.claude.com/docs/en/overview) 2.1.333 or newer, signed in. Tested up to 2.1.355 |
+| Agent | [Claude Code](https://code.claude.com/docs/en/overview) 2.1.333 or newer, signed in. Tested up to 2.1.358 |
 | Browser | Chrome 123, Safari 17.5, Firefox 120, or newer |
 
 You do not need Node.js: the hub brings its own. Not supported: Macs with an Intel processor, Windows on ARM, Alpine and other systems with musl.

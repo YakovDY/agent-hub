@@ -5,16 +5,7 @@ import {
   SLIME_SHAPES,
   type SlimeShape,
 } from "@agent-hub/contract";
-import {
-  type ComponentType,
-  type CSSProperties,
-  type FormEvent,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-} from "react";
-import { HexColorPicker } from "react-colorful";
+import { type ComponentType, type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
 import { listMachineFolders, registerMachineProject } from "../api/machines.ts";
 import {
@@ -26,6 +17,7 @@ import {
 } from "../api/projects.ts";
 import { useRoster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
+import { ColourField, swatchStyle } from "../components/ColourField.tsx";
 import { ComputerPicker, computerBlockedText } from "../components/ComputerPicker.tsx";
 import { FolderBrowser } from "../components/FolderBrowser.tsx";
 import { type IdleChange, IdleSettings } from "../components/IdleSettings.tsx";
@@ -79,56 +71,6 @@ export function projectFailureText(error: unknown): string {
   }
   if (error instanceof NetworkError) return t("errors.networkDown");
   return t("errors.generic");
-}
-
-/** Accepts any case; the core stores upper-case `#RRGGBB`. */
-export function isHexColor(value: string): boolean {
-  return /^#[0-9a-f]{6}$/i.test(value);
-}
-
-function swatchStyle(color: string): CSSProperties {
-  return { "--swatch": color } as CSSProperties;
-}
-
-/** Palette choice; `auto` (null) lets the core pick (register only). */
-function PalettePicker({
-  value,
-  onChange,
-  allowAuto,
-  label,
-}: {
-  value: string | null;
-  onChange: (color: string | null) => void;
-  allowAuto: boolean;
-  label: string;
-}) {
-  return (
-    <fieldset className="palette">
-      <legend className="visually-hidden">{label}</legend>
-      {allowAuto && (
-        <button
-          type="button"
-          aria-pressed={value === null}
-          className="swatch auto"
-          onClick={() => onChange(null)}
-        >
-          {t("projects.auto")}
-        </button>
-      )}
-      {PALETTE.map((color) => (
-        <button
-          key={color}
-          type="button"
-          aria-pressed={value === color}
-          aria-label={color}
-          title={color}
-          className="swatch"
-          style={swatchStyle(color)}
-          onClick={() => onChange(color)}
-        />
-      ))}
-    </fieldset>
-  );
 }
 
 const SHAPE_NAME = {
@@ -213,6 +155,7 @@ export function RegisterForm({ shapes }: { shapes: boolean }) {
   const [path, setPath] = useState("");
   const [name, setName] = useState("");
   const [color, setColor] = useState<string | null>(null);
+  const [customColour, setCustomColour] = useState(false);
   // Null until chosen: another computer's project then follows this hub's own rule.
   const [shape, setShape] = useState<SlimeShape | null>(null);
   const [busy, setBusy] = useState(false);
@@ -300,6 +243,7 @@ export function RegisterForm({ shapes }: { shapes: boolean }) {
       setPath("");
       setName("");
       setColor(null);
+      setCustomColour(false);
       setShape(null);
     } catch (failure) {
       if (failure instanceof ApiError && failure.code === "right_missing") {
@@ -435,7 +379,19 @@ export function RegisterForm({ shapes }: { shapes: boolean }) {
           placeholder={t("projects.namePlaceholder")}
         />
       </label>
-      <PalettePicker value={color} onChange={setColor} allowAuto label={t("projects.colour")} />
+      <ColourField
+        allowAuto
+        value={color}
+        colour={color ?? (PALETTE[11] as string)}
+        open={customColour}
+        onToggle={() => setCustomColour(!customColour)}
+        onPick={(picked) => {
+          setCustomColour(false);
+          setColor(picked);
+        }}
+        onChange={setColor}
+        label={t("projects.colour")}
+      />
       {shapes && (
         <ShapePicker
           value={shape ?? "dome"}
@@ -493,7 +449,7 @@ export function ProjectItem({
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // The hex field follows the project's colour as the core reports it (here or elsewhere).
+  // The custom colour follows the project's colour as the core reports it (here or elsewhere).
   useEffect(() => setHex(project.color), [project.color]);
 
   function toggleEditing() {
@@ -515,8 +471,8 @@ export function ProjectItem({
   // FB-83: another computer's project: its folders are that computer's, and it cannot be removed.
   const machine = projectMachine(providers, project);
 
-  // FB-71: while the advanced panel is open, a valid hex previews live on the row and the shapes.
-  const previewColor = advanced && isHexColor(hex) ? hex.toUpperCase() : project.color;
+  // FB-71: while the custom choice is open, its colour previews live on the row and the shapes.
+  const previewColor = advanced ? hex : project.color;
 
   async function update(
     change: { name?: string; color?: string; shape?: SlimeShape } & IdleChange,
@@ -610,12 +566,21 @@ export function ProjectItem({
             />
             <button type="submit">{t("projects.rename")}</button>
           </form>
-          <PalettePicker
+          <ColourField
             value={project.color}
-            onChange={(color) => {
+            colour={hex}
+            open={advanced}
+            onToggle={toggleAdvanced}
+            onPick={(color) => {
               if (color === null) return;
               setAdvanced(false);
               void update({ color });
+            }}
+            onChange={setHex}
+            onCommit={(color) => {
+              void update({ color }).then((ok) => {
+                if (ok) setAdvanced(false);
+              });
             }}
             allowAuto={false}
             label={t("projects.colourOf", { name: project.name })}
@@ -627,43 +592,6 @@ export function ProjectItem({
               color={previewColor}
               label={t("projects.shapeOf", { name: project.name })}
             />
-          )}
-          <button
-            type="button"
-            className="advanced-colour-toggle"
-            aria-expanded={advanced}
-            onClick={toggleAdvanced}
-          >
-            {t("projects.advancedColour")}
-          </button>
-          {advanced && (
-            <div className="advanced-colour">
-              <HexColorPicker
-                color={isHexColor(hex) ? hex : project.color}
-                onChange={(next) => setHex(next.toUpperCase())}
-              />
-              <form
-                className="inline"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!isHexColor(hex)) return;
-                  void update({ color: hex.toUpperCase() }).then((ok) => {
-                    if (ok) setAdvanced(false);
-                  });
-                }}
-              >
-                <input
-                  aria-label={t("projects.hexColour")}
-                  name="hex"
-                  value={hex}
-                  onChange={(e) => setHex(e.target.value)}
-                  spellCheck={false}
-                />
-                <button type="submit" disabled={!isHexColor(hex)}>
-                  {t("projects.setColour")}
-                </button>
-              </form>
-            </div>
           )}
         </div>
       )}

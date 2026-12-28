@@ -31,7 +31,7 @@
     "@fastify/send": "4.2.1",
     "@fastify/static": "11.0.0",
     "@fastify/websocket": "11.3.8",
-    "fastify": "5.12.8",
+    "fastify": "5.12.10",
     "ulid": "3.0.2",
     "web-push": "3.6.7",
     "ws": "8.23.1",

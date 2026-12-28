@@ -2247,3 +2247,16 @@ All additions to API v1 and the provider protocol are optional; a hub or plugin 
 - **On by default,** as in Claude Code itself; `providerOptions.claude.promptSuggestions: false` turns it off for new runs (the SDK cannot switch a running one). Claude Code's own `promptSuggestionEnabled: false` is respected, and it stays silent after the first turn, in plan mode, after an API error and near the usage limit. It costs one short extra answer per turn on the session's cached context.
 - **Content rule:** a suggestion is conversation text. It lives in memory only (host, plugin, core), is never stored or logged, and is on the wire only while the session is live and idle. A suggestion that arrives after the next message was sent is dropped.
 - **Never sent unasked:** Tab, → or the small button puts it in the field; the user sends it.
+
+## 2026-12-28: Claude Code 2.1.358, Agent SDK 0.3.358 and dependencies
+
+- **Checked.** `agent:drift` shapes matched the 2.1.357 baseline; fixtures and the new baseline recorded, history parity recorded again, `testedUpTo` raised for both. Minimums stay (2.1.333, SDK 0.3.333): the hub uses no new API.
+- **SDK 0.3.334 to 0.3.358.** No change needs hub code. The inline-`settings` deprecation does not apply (the hub passes no `settings` or `sandbox` to `query()`). Claude Code now sends more `acceptEdits` and read-only Bash commands to `canUseTool`, and sends fewer prompt suggestions after 8 turns with no action by the user; both are left as they are. A later 0.3.x release will replace the SDK's peer `@modelcontextprotocol/sdk` with `@modelcontextprotocol/server` 2.
+- **Dependencies raised within their major versions:** `@modelcontextprotocol/sdk`, `@types/node`, `@types/react`, `@vitejs/plugin-react`, `fastify`, `pixi.js`, `vite`, `typescript`.
+- **Held back:** `@biomejs/biome` 2.6.12 (its formatter writes short unions on one line, so `lint` fails until about 22 source files are reformatted: take it on its own, not next to open branches); `highlight.js` 11.13.0 (`lowlight` 3.3.0 wants `~11.11.0`, and one copy is kept); `web-push` 4.0.0 (ESM with named exports only, so the core's default import and `types/web-push.d.ts` would have to change).
+
+## 2026-12-28: FB-114, the custom colour in both project forms
+
+- One component (`components/ColourField.tsx`): the last swatch of the row, multicoloured, opens the picker with HEX and R, G, B. It replaces the "Інший колір…" button of FB-71.
+- In the edit of a project the choice still saves only with "Задати колір" (or Enter). At registration there is nothing to save yet, so a valid value becomes the form's colour at once and Enter in these fields does not submit the form.
+- The rainbow is the token `--rainbow` in `tokens.css`, the same in every theme.

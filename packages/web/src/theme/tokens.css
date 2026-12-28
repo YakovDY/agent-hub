@@ -195,6 +195,11 @@
   --focus-w: 2px;
 }
 
+/* ---------- The custom colour swatch (FB-114): every hue, the same in every theme ---------- */
+:root {
+  --rainbow: conic-gradient(red, yellow, lime, cyan, blue, magenta, red);
+}
+
 /* ---------- Chart series (FB-74): the same in every theme, validated with the dataviz palette
    checks (3 slots; light-mode orange and aqua are below 3:1 on the surface, so every chart
    carries visible value labels and a table view) ---------- */
