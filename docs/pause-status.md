@@ -1,5 +1,13 @@
 # Pause status — handover of 2026-12-14 evening (temporary)
 
+**2026-12-28: 0.11.0 = FB-114** (a custom colour in both project forms) **and Claude Code 2.1.358 with Agent SDK 0.3.358.**
+Checked: `npm test` 6163 (six failures: one real, the tested version of Claude Code not raised, fixed; five under load, green alone), gate 54/54, vitest e2e 34 files / 199, both forms in headless Chrome in three themes at 1200, 390 and 320 px. Not published on GitHub, on the user's word (nor is 0.10.0, which the user accepted).
+
+To check, about 2 minutes: Settings, Projects: edit a project and register a new one; the multicoloured swatch at the end of the row opens the picker, HEX and R, G, B; all three show the same colour.
+
+In work: FB-116 on the branch `fb-116` (`_bmad-output/initiative-agent-hub-mvp/plan-fb-116-cores-as-gateways.md`): G1 done, G2 being written. After it FB-94 B1 as a release of its own: branch `fb-94-b1` holds 0.10.0; needs 0.11.0 merged in, the full gate, and 0.10.0 added to `machines-old.e2e`. FB-117 waits for the user's choice.
+Question to the user, open: may the other computers hold a key to this Mac (a switch per computer, off by default)?
+
 **2026-12-28: 0.10.0 = FB-115** (the agent's proposed next message in the empty composer: Tab, → or the small button takes it, Esc turns it down).
 Checked: `npm test` 6159 (two failures: a file mode of the worktree, and a core start under load; both green after), gate 54/54, vitest e2e 34 files / 199, the page in headless Chrome with a real agent, desktop and phone size. Not tried: a real phone, a session of another computer. Not published on GitHub.
 
@@ -7,8 +15,6 @@ To check, about 3 minutes:
 1. Launch a session from the hub, or continue one, and send two messages: about a second after the second answer the empty field shows a grey proposal; Tab puts it in, nothing is sent.
 2. The same on the phone with the button in the field's corner.
 3. A session that was already running before the update gets no proposals until it is stopped and continued.
-
-FB-94 B1 (`fb-94-b1`) has to take 0.10.0 in before its release.
 
 **2026-12-23, night: 0.9.0 = FB-113** (the API says who wrote a message, the start of a conversation before a compaction is back, `createdAt`, `transcript_missing`) **and the FB-80 follow-up** (a finished background task leaves a session the hub hosts at once).
 Checked: `npm test` 6121 (one run failed in `auth-e2e.test.ts`, whose file scan met a temporary file that vanished; green alone and in the full rerun), gate 54/54, vitest e2e 42 files / 257. The lost start was checked on a real transcript. Not tried: a real `Monitor` task in the SDK stream, the PC.
