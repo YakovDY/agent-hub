@@ -1,6 +1,7 @@
 # Pause status — handover of 2026-12-14 evening (temporary)
 
 **2026-12-28: 0.12.0 = FB-116** (a computer through another one, the page can move to another hub), **FB-118** (one fixed node for the macOS service) **and FB-119** (messages between sessions, per project).
+Checked on the merged tree: `npm test` 6313, gate 54/54, vitest e2e 36 files / 208 (three real cores in a row, releases 0.3.1 to 0.8.0 linked), the Mac updated and its core runs from `runtime/agent-hub`. Not tried: the road through a real `tailscale serve`, the PC, a real phone.
 To check: section 7 of `_bmad-output/initiative-agent-hub-mvp/plan-fb-116-cores-as-gateways.md` (needs 0.12.0 on both hubs of the PC). FB-118: after the update macOS may ask for folders once more; then remove the old "node" rows in System Settings, Privacy, Files and Folders.
 Not published on GitHub, on the user's word (0.10.0 and 0.11.0 neither). Links stay one-way (the user, 2026-12-28).
 
