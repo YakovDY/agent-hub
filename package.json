@@ -1,6 +1,6 @@
 {
   "name": "agent-hub",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
@@ -51,9 +51,9 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
-    "@types/node": "26.6.11",
+    "@types/node": "26.6.12",
     "cross-env": "10.1.0",
-    "typescript": "7.0.2",
+    "typescript": "7.1.2",
     "vitest": "5.1.2"
   }
 }

@@ -960,7 +960,7 @@ To build:
 
 Found in the code: `packages/web/src/pages/ProjectsSettings.tsx` — `PalettePicker` serves both forms, but `HexColorPicker` (`react-colorful`), the HEX field and the `advanced-colour-toggle` button are only in the project's row.
 
-**Status: not built; waiting for the user's word.**
+**Status: built 2026-12-28; awaiting the user's look.**
 
 ## FB-115 — The agent's proposed next message in the composer (2026-12-28)
 
@@ -968,4 +968,24 @@ From the user: Claude and its plugins now propose the reply in the message field
 
 Found: it is Claude Code's own feature, offered by the Agent SDK (`promptSuggestions`; probe `spikes/fb115-probe`). Built as the provider capability `suggestions` and `Session.suggestion` (memory only). Only sessions the hub hosts have it; Swttch hands its suggestions to nobody.
 
-**Status: built 2026-12-28, in 0.10.0; awaiting the user's look.** See `docs/decisions.md` (2026-12-28, FB-115).
+**Status: built 2026-12-28, in 0.10.0; accepted by the user the same day.** See `docs/decisions.md` (2026-12-28, FB-115).
+
+## FB-116 — Cores as gateways, and an interface that can move between cores (2026-12-28)
+
+From the user: make it possible for the interface to switch between cores. Today the page from the Mac shows Mac, Windows and WSL, the one from Windows shows Windows and WSL, the one from WSL only WSL. A link should work as a gateway: a core does not care what is connected how, so the Mac linked to Windows alone sees WSL, which is linked to Windows. The hardest part is that the interface is one address of one core.
+
+**Status: in work since 2026-12-28.** Plan and decisions AD-126 to AD-130: `_bmad-output/initiative-agent-hub-mvp/plan-fb-116-cores-as-gateways.md`; probe `spikes/fb116-probe/`.
+
+## FB-117: what Claude Code 2.1.358 newly offers (2026-12-28, from the version check)
+
+Not asked for by the user; ideas to choose from. In order of worth:
+
+1. `askWhenAutoModeCannotCheck`: a request on the card instead of a refusal when auto mode's own safety check cannot be reached.
+2. `origin: {kind: "human"}` on messages typed in the hub, so auto mode reads them as the person's consent. Only for what a person typed, never for a message an agent or a plugin composed.
+3. `usage_limit` on a retry: the chat says that it waits for the limit to reset, and until when.
+4. `context_window_size` and `model` in hook inputs: the context ring for sessions the hub does not host.
+5. The `Interrupt` hook: who stopped a turn and why. `duration_ms` of background shell commands. `readUsageStats()` (alpha).
+
+Dependencies held back, each a small task of its own: `@biomejs/biome` 2.6.12 (reformats about 22 files; after FB-94 B1 and FB-116 are merged), `web-push` 4 (ESM, named exports).
+
+**Status: waits for the user's choice.**

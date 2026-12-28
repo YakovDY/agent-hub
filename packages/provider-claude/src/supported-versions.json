@@ -1,7 +1,7 @@
 {
   "claude": {
     "minimum": "2.1.333",
-    "testedUpTo": "2.1.357",
+    "testedUpTo": "2.1.358",
     "knownBad": []
   },
   "swttch": {
@@ -11,7 +11,7 @@
   },
   "sdk": {
     "minimum": "0.3.333",
-    "testedUpTo": "0.3.333",
+    "testedUpTo": "0.3.358",
     "knownBad": []
   }
 }
