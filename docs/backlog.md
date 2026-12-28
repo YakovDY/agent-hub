@@ -994,13 +994,13 @@ Dependencies held back, each a small task of its own: `@biomejs/biome` 2.6.12 (r
 
 Feedback: System Settings → Files and Folders lists "node" eight times; remove the extra ones and prevent new ones. Cause and solution: `docs/decisions.md` (2026-12-28, FB-118).
 
-**Status: built 2026-12-28 on the branch `fb-118`, for 0.12.0; the old rows are removed by the user after the update.**
+**Status: in 0.12.0, on the Mac since 2026-12-28. Checked there: the core and the sessions it starts run on `runtime/agent-hub`, and macOS holds that path responsible. Open: the user removes the old rows; the next update shows whether the permission stays.**
 
 ## FB-119: messages between sessions, allowed per project (2026-12-28)
 
 Feedback: sessions of this project should agree on their work and on one shared e2e run; in all other projects messages between sessions stay refused. Solution: `docs/decisions.md` (2026-12-28, sessions working on this repo).
 
-**Status: built 2026-12-28 on the branch `fb-118`, for 0.12.0; the live check (a hosted session of a listed project gets a message, one of another project refuses it) follows the install.**
+**Status: in 0.12.0; checked live 2026-12-28 with the user setting at `refuse`: a hosted session of a listed project got a message from outside, a session started outside the hub and the project refused one. Not tried: a hosted session of another project.**
 
 ## FB-120: a sent message is not in the chat until the agent reads it (2026-12-28)
 
