@@ -222,7 +222,7 @@ function machines(): Machines {
     epoch: "ep_01ARZ3NDEKTSV4RRFFQ69G5FA0",
     ownCoreId: () => OWN,
     ownOrigin: () => null,
-    deviceName: "mac",
+    deviceName: () => "mac",
     tailscale: () => null,
     fetch: net.fetch,
     pollMs: 5,

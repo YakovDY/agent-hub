@@ -126,6 +126,7 @@ export const COMMAND_ACCESS: Readonly<Record<CommandName, Access>> = {
   [CommandNames.updatesInstall]: "person",
   [CommandNames.updatesRollback]: "person",
   [CommandNames.updatesConfigure]: "person",
+  [CommandNames.hubConfigure]: "person",
 };
 
 /** In the contract, access decided, no route yet. A name goes when its command is registered. */
@@ -134,6 +135,7 @@ export const UNSERVED_COMMANDS: ReadonlySet<CommandName> = new Set([]);
 /** Which event types a `core` device's socket carries. */
 export const EVENT_ACCESS: Readonly<Record<EventType, Access>> = {
   [EventTypes.sessionAdded]: "core",
+  [EventTypes.hubUpdated]: "core",
   [EventTypes.sessionUpdated]: "core",
   [EventTypes.sessionRemoved]: "core",
   [EventTypes.projectRegistered]: "core",

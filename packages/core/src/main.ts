@@ -10,7 +10,7 @@
  * 78 store too new.
  */
 import { mkdirSync } from "node:fs";
-import { homedir, hostname } from "node:os";
+import { homedir } from "node:os";
 import {
   type AdminCensus,
   CORE_BYTES_FEATURE,
@@ -55,6 +55,7 @@ import { AttentionRequests, MACHINE_OFFLINE } from "./domain/attention/requests.
 import { stampOf, systemClock } from "./domain/clock.ts";
 import { ConversationService, SessionNotFound } from "./domain/conversation.ts";
 import { ConversationHub } from "./domain/conversation-hub.ts";
+import { DeviceName } from "./domain/device-name.ts";
 import { stopFolderRunner } from "./domain/folders-child.ts";
 import {
   applyProjectsReport,
@@ -779,7 +780,9 @@ async function boot(): Promise<Running> {
   farArtifactCount = (sessionId) => runtime.artifactCountOf(sessionId);
   // FB-83: the machines; each is one instance of the link plugin, started with the workers.
   const coreId = coreIdOf(db);
+  const deviceName = new DeviceName(paths.config, config.deviceName);
   const snapshotCore = (): Snapshot["core"] => ({
+    ...deviceName.current(),
     version: info.coreVersion,
     os: coreOs(),
     coreId,
@@ -828,7 +831,7 @@ async function boot(): Promise<Running> {
     epoch,
     ownCoreId: () => coreId,
     ownOrigin: () => remoteOrigin,
-    deviceName: hostname().slice(0, 64) || "agent-hub",
+    deviceName: () => deviceName.current().deviceName,
     tailscale: () => {
       if (settings.throwaway) return null;
       const bin = findTailscaleBin(process.env.PATH);
@@ -1386,6 +1389,7 @@ async function boot(): Promise<Running> {
       use: hubUse,
       remote: remoteAccess,
       machines,
+      deviceName,
       gateway: {
         ownCoreId: coreId,
         links: () => machines.links(),

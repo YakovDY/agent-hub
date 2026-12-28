@@ -5453,6 +5453,73 @@
         "none"
       ]
     },
+    "HubConfigure": {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string",
+          "pattern": "^cmd_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "deviceName": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^\\P{Cc}*$"
+        }
+      },
+      "required": [
+        "commandId",
+        "deviceName"
+      ]
+    },
+    "HubConfigureAccepted": {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "const": "accepted"
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "deviceName": {
+              "type": "string"
+            },
+            "deviceNameCustom": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "deviceName",
+            "deviceNameCustom"
+          ]
+        }
+      },
+      "required": [
+        "commandId",
+        "status",
+        "result"
+      ]
+    },
+    "HubUpdatedData": {
+      "type": "object",
+      "properties": {
+        "deviceName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "deviceNameCustom": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "deviceName",
+        "deviceNameCustom"
+      ]
+    },
     "LaunchCandidate": {
       "type": "object",
       "properties": {
@@ -5855,6 +5922,11 @@
     "MachineLinkStatus": {
       "type": "object",
       "properties": {
+        "deviceName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
         "link": {
           "type": "string",
           "enum": [
@@ -9348,6 +9420,11 @@
         "machine": {
           "type": "object",
           "properties": {
+            "deviceName": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
             "link": {
               "type": "string",
               "enum": [
@@ -9459,6 +9536,11 @@
     "ProviderMachine": {
       "type": "object",
       "properties": {
+        "deviceName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
         "link": {
           "type": "string",
           "enum": [
@@ -9828,6 +9910,11 @@
             "machine": {
               "type": "object",
               "properties": {
+                "deviceName": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
                 "link": {
                   "type": "string",
                   "enum": [
@@ -15689,6 +15776,14 @@
               "format": "date-time",
               "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
             },
+            "deviceName": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "deviceNameCustom": {
+              "type": "boolean"
+            },
             "os": {
               "type": "string",
               "enum": [
@@ -17145,6 +17240,11 @@
               "machine": {
                 "type": "object",
                 "properties": {
+                  "deviceName": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
                   "link": {
                     "type": "string",
                     "enum": [

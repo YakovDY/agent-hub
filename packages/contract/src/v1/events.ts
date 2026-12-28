@@ -49,6 +49,8 @@ export const EventTypes = {
   // FB-49 (AD-113): data `{provider, usage}` (ProviderUsageData); sequenced, no content.
   providerUsage: "provider.usage",
   updatesChanged: "updates.changed",
+  // FB-126: data `HubUpdatedData`; the computer's name changed.
+  hubUpdated: "hub.updated",
 } as const;
 export type EventType = (typeof EventTypes)[keyof typeof EventTypes];
 
@@ -174,3 +176,10 @@ export const CloseCodes = {
   slowConsumer: 4429,
 } as const;
 export type CloseCode = (typeof CloseCodes)[keyof typeof CloseCodes];
+
+/** `hub.updated` (FB-126). */
+export const HubUpdatedData = z.object({
+  deviceName: z.string().min(1).max(64),
+  deviceNameCustom: z.boolean(),
+});
+export type HubUpdatedData = z.infer<typeof HubUpdatedData>;

@@ -55,7 +55,11 @@ export function remoteSessionId(ownId: string): string {
   return match ? `${match[1]}:${match[2]}` : ownId;
 }
 
-export const Machine = MachineLinkStatus.omit({ roadCores: true, remoteOrigin: true }).extend({
+export const Machine = MachineLinkStatus.omit({
+  roadCores: true,
+  remoteOrigin: true,
+  deviceName: true,
+}).extend({
   id: MachineId,
   label: z.string().min(1).max(64),
   /** The other hub's address; empty for a computer reached only through another one (FB-116). */

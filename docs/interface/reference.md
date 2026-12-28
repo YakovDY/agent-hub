@@ -18,7 +18,7 @@ of the repository.
 ## Contents
 
 - [Pairing and sign-in](#pairing-and-sign-in): [`GET /api/meta`](#get-apimeta), [`POST /api/v1/pair`](#post-apiv1pair), [`POST /api/v1/auth/challenge`](#post-apiv1authchallenge), [`POST /api/v1/auth/token`](#post-apiv1authtoken), [`POST /api/v1/pair/requests`](#post-apiv1pairrequests), [`POST /api/v1/pair/requests/:requestId/reveal`](#post-apiv1pairrequestsrequestidreveal), [`POST /api/v1/pair/requests/:requestId/status`](#post-apiv1pairrequestsrequestidstatus)
-- [Snapshot and live data](#snapshot-and-live-data): [`GET /api/v1/events`](#get-apiv1events), [`GET /api/v1/snapshot`](#get-apiv1snapshot), [`session.added`](#event-sessionadded), [`session.updated`](#event-sessionupdated), [`session.removed`](#event-sessionremoved), [`health.updated`](#event-healthupdated)
+- [Snapshot and live data](#snapshot-and-live-data): [`GET /api/v1/events`](#get-apiv1events), [`GET /api/v1/snapshot`](#get-apiv1snapshot), [`session.added`](#event-sessionadded), [`session.updated`](#event-sessionupdated), [`session.removed`](#event-sessionremoved), [`health.updated`](#event-healthupdated), [`hub.updated`](#event-hubupdated)
 - [Conversations](#conversations): [`GET /api/v1/sessions/:sessionId/conversation`](#get-apiv1sessionssessionidconversation), [`GET /api/v1/sessions/:sessionId/conversation/outline`](#get-apiv1sessionssessionidconversationoutline), [`GET /api/v1/sessions/:sessionId/subagents/:agentId/conversation`](#get-apiv1sessionssessionidsubagentsagentidconversation), [`GET /api/v1/sessions/:sessionId/commands`](#get-apiv1sessionssessionidcommands), [`GET /api/v1/sessions/:sessionId/context`](#get-apiv1sessionssessionidcontext), [`session.commands.changed`](#event-sessioncommandschanged)
 - [Starting and steering agents](#starting-and-steering-agents): [`POST /api/v1/command-outcomes`](#post-apiv1command-outcomes), [`sessions.launch`](#command-sessionslaunch), [`sessions.continue`](#command-sessionscontinue), [`sessions.sendMessage`](#command-sessionssendmessage), [`sessions.interrupt`](#command-sessionsinterrupt), [`sessions.stop`](#command-sessionsstop), [`sessions.setModel`](#command-sessionssetmodel), [`sessions.setPermissionMode`](#command-sessionssetpermissionmode), [`sessions.markSeen`](#command-sessionsmarkseen), [`sessions.rename`](#command-sessionsrename), [`sessions.remove`](#command-sessionsremove), [`sessions.removeAsleep`](#command-sessionsremoveasleep), [`sessions.restore`](#command-sessionsrestore)
 - [Permission requests and questions](#permission-requests-and-questions): [`GET /api/v1/attention`](#get-apiv1attention), [`GET /api/v1/attention/:attentionId`](#get-apiv1attentionattentionid), [`attention.answer`](#command-attentionanswer), [`attention.opened`](#event-attentionopened), [`attention.updated`](#event-attentionupdated), [`attention.resolved`](#event-attentionresolved)
@@ -29,7 +29,7 @@ of the repository.
 - [Devices](#devices): [`GET /api/v1/devices`](#get-apiv1devices), [`GET /api/v1/pair/requests`](#get-apiv1pairrequests), [`devices.createPairingCode`](#command-devicescreatepairingcode), [`devices.revoke`](#command-devicesrevoke), [`devices.answerPairRequest`](#command-devicesanswerpairrequest), [`devices.requestRights`](#command-devicesrequestrights), [`devices.setRights`](#command-devicessetrights), [`device.paired`](#event-devicepaired), [`device.updated`](#event-deviceupdated), [`device.revoked`](#event-devicerevoked), [`pairRequests.changed`](#event-pairrequestschanged)
 - [Other computers](#other-computers): [`GET /api/v1/machines`](#get-apiv1machines), [`GET /api/v1/links`](#get-apiv1links), [`GET /api/v1/machines/discover`](#get-apiv1machinesdiscover), [`GET /api/v1/machines/:id/folders`](#get-apiv1machinesidfolders), [`machines.pair`](#command-machinespair), [`machines.cancelPairing`](#command-machinescancelpairing), [`machines.rename`](#command-machinesrename), [`machines.reconnect`](#command-machinesreconnect), [`machines.remove`](#command-machinesremove), [`machines.registerProject`](#command-machinesregisterproject), [`machines.requestRights`](#command-machinesrequestrights), [`machines.open`](#command-machinesopen), [`machines.changed`](#event-machineschanged), [`/api/v1/via/:coreId/*`](#the-road-any-apiv1viacoreid)
 - [Remote address and phone notifications](#remote-address-and-phone-notifications): [`GET /api/v1/push/key`](#get-apiv1pushkey), [`GET /api/v1/remote`](#get-apiv1remote), [`remote.enable`](#command-remoteenable), [`remote.disable`](#command-remotedisable), [`push.subscribe`](#command-pushsubscribe), [`push.unsubscribe`](#command-pushunsubscribe), [`push.test`](#command-pushtest)
-- [Updates and metrics](#updates-and-metrics): [`GET /api/v1/metrics/weekly`](#get-apiv1metricsweekly), [`GET /api/v1/metrics/trend`](#get-apiv1metricstrend), [`GET /api/v1/updates`](#get-apiv1updates), [`updates.check`](#command-updatescheck), [`updates.install`](#command-updatesinstall), [`updates.configure`](#command-updatesconfigure), [`updates.rollback`](#command-updatesrollback), [`updates.changed`](#event-updateschanged)
+- [Updates and metrics](#updates-and-metrics): [`GET /api/v1/metrics/weekly`](#get-apiv1metricsweekly), [`GET /api/v1/metrics/trend`](#get-apiv1metricstrend), [`GET /api/v1/updates`](#get-apiv1updates), [`updates.check`](#command-updatescheck), [`updates.install`](#command-updatesinstall), [`updates.configure`](#command-updatesconfigure), [`hub.configure`](#command-hubconfigure), [`updates.rollback`](#command-updatesrollback), [`updates.changed`](#event-updateschanged)
 - [Event socket](#event-socket)
 - [Errors](#errors)
 - [Data types](#data-types)
@@ -223,6 +223,17 @@ The health of one of the hub's sources changed. Sent to every socket, another hu
 | Field | Type | Required | Meaning |
 |---|---|---|---|
 | `health` | [Health](#health) | yes |  |
+
+### Event `hub.updated`
+
+This computer's name changed. Sent to every socket, another hub's too.
+
+`data`:
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `deviceName` | string | yes |  |
+| `deviceNameCustom` | boolean | yes |  |
 
 ## Conversations
 
@@ -2052,6 +2063,33 @@ Result:
 
 Errors: 422 `unsupported`.
 
+### Command `hub.configure`
+
+Sets this computer's name, shown here and at linked hubs; empty means the system's host name. Ask the user first.
+
+`POST /api/v1/commands/hub.configure`. Who may call: the user's devices.
+
+```json
+{
+  "commandId": "cmd_01J9Z3K5V7X8Y9Z0A1B2C3D4E5",
+  "deviceName": "Workstation"
+}
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `commandId` | [CommandId](#commandid) | yes |  |
+| `deviceName` | string | yes |  |
+
+Result:
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `deviceName` | string | yes |  |
+| `deviceNameCustom` | boolean | yes |  |
+
+Errors: only the common ones.
+
 ### Command `updates.rollback`
 
 Goes back to the previous version of the hub. Ask the user first.
@@ -3048,6 +3086,7 @@ string.
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
+| `deviceName` | string |  |  |
 | `link` | [MachineLink](#machinelink) | yes |  |
 | `since` | [Time](#time) | yes |  |
 | `lastSeenAt` | [Time](#time) or `null` | yes |  |
@@ -3259,6 +3298,8 @@ The whole state at one moment.
 | `core.version` | string | yes |  |
 | `core.startedAt` | [Time](#time) | yes |  |
 | `core.reconciledAt` | [Time](#time) | yes | When the hub last re-read its sources. |
+| `core.deviceName` | string |  |  |
+| `core.deviceNameCustom` | boolean |  |  |
 | `core.os` | [CoreOs](#coreos) |  |  |
 | `core.coreId` | string |  | Stable for the life of the hub's database. |
 | `health` | [Health](#health) | yes |  |

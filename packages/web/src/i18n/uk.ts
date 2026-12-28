@@ -594,6 +594,11 @@ export const messages = {
     `Відкликати «${p.name}»?${p.self ? " Цей браузер доведеться спарити знову." : ""}`,
   "settings.devices": "Пристрої",
   "settings.core": "Ядро",
+  "settings.deviceName": "Ім’я пристрою",
+  "settings.deviceName.save": "Зберегти",
+  "settings.deviceName.hint":
+    "Так цей комп’ютер називається тут і на пов’язаних комп’ютерах. Порожнє поле — ім’я системи.",
+  "settings.deviceName.failed": "Не вдалося зберегти ім’я.",
   "settings.appearance": "Вигляд",
   "settings.appearanceNote": "на цьому пристрої",
   "theme.label": "Тема",

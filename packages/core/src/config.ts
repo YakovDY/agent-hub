@@ -59,6 +59,8 @@ export const ConfigFile = z.object({
   // FB-106: the folder of one's own interface. Any value parses: a wrong one means none, never a
   // `ConfigError`, which would stop the core.
   interfaceDir: z.unknown().optional(),
+  // FB-126: the computer's name; a wrong value means none (`cleanDeviceName`).
+  deviceName: z.unknown().optional(),
   allowedHosts: z.array(z.string().min(1)).default([]),
   // FB-49: `2` = the explicit form (providers as written); absent = legacy (Claude lifted in).
   configVersion: z.union([z.literal(1), z.literal(2)]).optional(),

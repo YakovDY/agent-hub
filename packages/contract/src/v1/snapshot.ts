@@ -20,6 +20,10 @@ export const Snapshot = z.object({
     version: z.string(),
     startedAt: Time,
     reconciledAt: Time,
+    /** FB-126: the computer's name (the user's, else the system's host name); older cores: absent. */
+    deviceName: z.string().min(1).max(64).optional(),
+    /** FB-126: true when the user set `deviceName`. */
+    deviceNameCustom: z.boolean().optional(),
     /** FB-96: absent from an older core. */
     os: CoreOs.optional(),
     /** FB-83: `core_` + ULID, the same for the life of the database; absent from an older core. */

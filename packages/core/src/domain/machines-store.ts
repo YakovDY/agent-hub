@@ -5,7 +5,7 @@
  */
 import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { DeviceId, MachineId, MachineLabel, Time } from "@agent-hub/contract";
+import { CoreOs, DeviceId, MachineId, MachineLabel, Time } from "@agent-hub/contract";
 import { fileGuard } from "@agent-hub/platform/fs";
 import { z } from "zod";
 import type { Logger } from "../log.ts";
@@ -18,6 +18,10 @@ const Common = z.object({
   privateKeyJwk: z.looseObject({ kty: z.literal("EC"), d: z.string() }),
   coreId: z.string().min(1),
   addedAt: Time,
+  /** FB-126: the label follows the computer's own name; a name given by hand drops the mark. */
+  follows: z.boolean().optional().catch(undefined),
+  /** FB-125: the computer's system, kept while it is away. */
+  os: CoreOs.optional().catch(undefined),
 });
 
 /** As `machineOrigin` gives it: an edited file must not send our proof of the key elsewhere. */

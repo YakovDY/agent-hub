@@ -14,6 +14,7 @@ import {
   GATEWAY_TOKEN_HEADER,
   hubPageOrigin,
   LinkedComputers,
+  MachineLabel,
   PairRequestCreated,
   PairRequestRevealed,
   type PublicKeyJwk,
@@ -350,13 +351,23 @@ export class HubClient {
     return LinkedComputers.safeParse(answer.body).data?.items ?? null;
   }
 
-  /** `Snapshot.core.coreId`; null when the other hub does not give one. */
-  async coreId(origin: string, token: string): Promise<string | null> {
+  /**
+   * `Snapshot.core.coreId` (null when the other hub does not give one) and, from a hub of
+   * FB-126 on, the computer's own name.
+   */
+  async identity(
+    origin: string,
+    token: string,
+  ): Promise<{ coreId: string | null; deviceName: string | null }> {
     const answer = await this.call(origin, "/api/v1/snapshot", { token });
-    const coreId = (answer.body?.core as { coreId?: unknown } | undefined)?.coreId;
-    return answer.status === 200 && typeof coreId === "string" && CORE_ID.test(coreId)
-      ? coreId
-      : null;
+    const core = answer.body?.core as { coreId?: unknown; deviceName?: unknown } | undefined;
+    const coreId = core?.coreId;
+    const name = MachineLabel.safeParse(core?.deviceName);
+    return {
+      coreId:
+        answer.status === 200 && typeof coreId === "string" && CORE_ID.test(coreId) ? coreId : null,
+      deviceName: name.success && !/\p{Cc}/u.test(name.data) ? name.data : null,
+    };
   }
 
   /** Revokes our own device there (the one removal the role `core` may make). */

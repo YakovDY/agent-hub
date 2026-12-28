@@ -18,6 +18,7 @@ import { events } from "../app-state.ts";
 import { session } from "../auth/session.ts";
 import { AlertsSwitch } from "../components/AlertsSwitch.tsx";
 import { AppearanceSettings } from "../components/AppearanceSettings.tsx";
+import { DeviceNameCard } from "../components/DeviceNameCard.tsx";
 import { DropButton, type DropItem } from "../components/DropButton.tsx";
 import { MachinesCard } from "../components/MachinesCard.tsx";
 import { SettingsCard } from "../components/SettingsCard.tsx";
@@ -344,6 +345,7 @@ export function SettingsPage() {
       <AppearanceSettings sidebarStore={meadowSettings} />
       <ProjectsSettings />
       <MeadowSettings />
+      <DeviceNameCard />
       <MachinesCard />
       <SettingsCard title={t("settings.devices")}>
         {error && <p className="error">{error}</p>}

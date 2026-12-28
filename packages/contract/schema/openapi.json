@@ -14362,6 +14362,192 @@
         }
       }
     },
+    "/api/v1/commands/hub.configure": {
+      "post": {
+        "operationId": "hub.configure",
+        "tags": [
+          "Updates and metrics"
+        ],
+        "summary": "Sets this computer's name, shown here and at linked hubs; empty means the system's host name.",
+        "description": "Sets this computer's name, shown here and at linked hubs; empty means the system's host name. Ask the user first.",
+        "security": [
+          {
+            "deviceToken": []
+          }
+        ],
+        "x-access": "person",
+        "x-command": "hub.configure",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "commandId": "cmd_01J9Z3K5V7X8Y9Z0A1B2C3D4E5",
+                "deviceName": "Workstation"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/HubConfigure"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Accepted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HubConfigureAccepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error: bad_request.",
+            "x-error-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandRejected"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error: device_unknown, token_expired, unauthenticated.",
+            "x-error-codes": [
+              "device_unknown",
+              "token_expired",
+              "unauthenticated"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandRejected"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error: role_forbidden.",
+            "x-error-codes": [
+              "role_forbidden"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandRejected"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error: command_closed, command_id_reused.",
+            "x-error-codes": [
+              "command_closed",
+              "command_id_reused"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandRejected"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "421": {
+            "description": "Error: host_not_allowed.",
+            "x-error-codes": [
+              "host_not_allowed"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandRejected"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error: internal.",
+            "x-error-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandRejected"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Error: unknown_outcome.",
+            "x-error-codes": [
+              "unknown_outcome"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandRejected"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/commands/updates.rollback": {
       "post": {
         "operationId": "updates.rollback",
@@ -18533,6 +18719,23 @@
           "autoInstall"
         ]
       },
+      "HubConfigure": {
+        "type": "object",
+        "properties": {
+          "commandId": {
+            "$ref": "#/components/schemas/CommandId"
+          },
+          "deviceName": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^\\P{Cc}*$"
+          }
+        },
+        "required": [
+          "commandId",
+          "deviceName"
+        ]
+      },
       "UpdateOffer": {
         "type": "object",
         "properties": {
@@ -18871,6 +19074,11 @@
       "ProviderMachine": {
         "type": "object",
         "properties": {
+          "deviceName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
           "link": {
             "$ref": "#/components/schemas/MachineLink"
           },
@@ -19847,6 +20055,14 @@
               "reconciledAt": {
                 "$ref": "#/components/schemas/Time",
                 "description": "When the hub last re-read its sources."
+              },
+              "deviceName": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "deviceNameCustom": {
+                "type": "boolean"
               },
               "os": {
                 "$ref": "#/components/schemas/CoreOs"
@@ -21433,6 +21649,38 @@
           "result"
         ]
       },
+      "HubConfigureAccepted": {
+        "type": "object",
+        "properties": {
+          "commandId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "const": "accepted"
+          },
+          "result": {
+            "type": "object",
+            "properties": {
+              "deviceName": {
+                "type": "string"
+              },
+              "deviceNameCustom": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "deviceName",
+              "deviceNameCustom"
+            ]
+          }
+        },
+        "required": [
+          "commandId",
+          "status",
+          "result"
+        ]
+      },
       "UpdatesConfigureAccepted": {
         "type": "object",
         "properties": {
@@ -22102,6 +22350,23 @@
           "device"
         ]
       },
+      "HubUpdatedData": {
+        "type": "object",
+        "properties": {
+          "deviceName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "deviceNameCustom": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "deviceName",
+          "deviceNameCustom"
+        ]
+      },
       "DeviceRevokedData": {
         "type": "object",
         "properties": {
@@ -22499,6 +22764,11 @@
       "MachineLinkStatus": {
         "type": "object",
         "properties": {
+          "deviceName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
           "link": {
             "$ref": "#/components/schemas/MachineLink"
           },
@@ -22780,6 +23050,14 @@
       "access": "person",
       "data": {
         "$ref": "#/components/schemas/MachineList"
+      }
+    },
+    "hub.updated": {
+      "summary": "This computer's name changed.",
+      "topic": "Snapshot and live data",
+      "access": "core",
+      "data": {
+        "$ref": "#/components/schemas/HubUpdatedData"
       }
     },
     "updates.changed": {

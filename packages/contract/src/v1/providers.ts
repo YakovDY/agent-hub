@@ -105,6 +105,8 @@ export type MachineLink = z.infer<typeof MachineLink>;
 
 /** FB-83: what a link plugin reports (`link.changed`), in this hub's clock. */
 export const MachineLinkStatus = z.object({
+  /** FB-126: the computer's own name as its hub tells it; absent from an older hub. */
+  deviceName: z.string().min(1).max(64).optional(),
   link: MachineLink,
   /** When the link got into this state; for `connecting` and `offline`, when it was lost. */
   since: Time,
