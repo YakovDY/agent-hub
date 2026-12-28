@@ -1031,7 +1031,7 @@ From the user: while tidying up agents they reach for the right mouse button, an
 - Recommendation for "Додати": one item that opens the form with a project picker, no list of projects in the menu.
 - To settle in the design: whether "Зупинити" interrupts the turn or ends the session (two different commands), and what a PhpStorm session offers.
 
-**Status: from the user; not started.**
+**Status: in 0.15.0 (2026-12-28). "Перервати" (the turn) and "Зупинити" (the session) are two items, as in the chat; every item follows the rules of the session row and the chat, so a PhpStorm session gets only what its chat offers. "Додати" opens `/launch`, the launch form with a project picker.**
 
 ## FB-122: the way to sleep, played in full and more often (2026-12-28)
 
@@ -1048,7 +1048,7 @@ From the user: they never manage to catch the moment when an agent falls asleep 
 - A gesture also offers to ask for the status. If that is sent, the agent really wakes and its real state wins; the way to sleep plays when the question is cancelled or refused.
 - Presentation only: web meadow (`model/scene.ts`, `model/motion.ts`, `engine.ts`), the yawn takes exist, no new art is expected. The sidebar keeps the exact state.
 
-**Status: from the user; not started.**
+**Status: in 0.15.0 (2026-12-28). When the field has no free place a carried sleeper stays where it was put.**
 
 ## FB-123: a removed session of another computer is missing from the history while it runs (2026-12-28)
 
@@ -1069,7 +1069,7 @@ From the user, with a screenshot (chat in the sidebar, a session of another comp
 - A session of another computer loads longer, so it is seen there most.
 - The same plain line is used in other places (home page, settings, the computer's artifacts, the watchdog log); whether to change them too is to be decided with this one.
 
-**Status: from the user; not started.**
+**Status: in 0.15.0 (2026-12-28), as proposed. The plain line in other places stays.**
 
 ## FB-125: icons in the header of the home page, and a computer shown by its system and name (2026-12-28)
 
@@ -1088,7 +1088,7 @@ From the user: on a phone in the desktop view the header's "Увага", "Ком
 - `ComputersMenu` shows nothing until a computer is linked; that stays.
 - Check at about 980 px (a phone's desktop view), at 1200 px and with a long name, which is cut with an ellipsis in the button only, with the full name in the menu.
 
-**Status: from the user; not started.**
+**Status: in work on the branch `fb-126` (2026-12-28), after FB-126.**
 
 ## FB-126: "Ім'я пристрою" in the settings (2026-12-28)
 
@@ -1100,4 +1100,4 @@ From the user: a field in the settings for this computer's name. When its hub is
 - **Privacy:** the name is told only to signed-in devices and linked or pairing hubs, not in the open `GET /api/meta`. A hub too old to tell its name is named from its address, as now.
 - Touches: core (setting, pairing, link), contract (one optional field), web settings on the desktop and the phone.
 
-**Status: from the user; not started.**
+**Status: in work on the branch `fb-126` (2026-12-28); needs the full e2e before a release.**
