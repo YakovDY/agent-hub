@@ -268,6 +268,10 @@ describe.skipIf(!ENABLED)(
           ? true
           : null;
       });
+      const own = (await conversation(sessionId))?.find((item) =>
+        item.itemId.startsWith(`${result.agentMessageId}:`),
+      );
+      expect(own).toMatchObject({ kind: "user_text", text: "Reply with only the word PONG." });
     });
 
     it("interrupts a long tool call: idle within 5 s, an interrupted notice, then answers (criterion 5)", async () => {
@@ -366,6 +370,10 @@ describe.skipIf(!ENABLED)(
         text: "Also reply with only the word EXTRA.",
       });
       expect(second.status).toBe(200);
+      // FB-120: the answer names the message before the agent has read it.
+      const own = `${SessionsSendMessageAccepted.parse(second.body).result.agentMessageId}:`;
+      const isOwn = (item: { itemId: string }) => item.itemId.startsWith(own);
+      expect((await conversation(sessionId))?.some(isOwn)).toBe(false);
       await until("both answers", 3 * TURN_MS, async () => {
         const items = await conversation(sessionId);
         const texts = (items ?? [])
@@ -373,6 +381,10 @@ describe.skipIf(!ENABLED)(
           .map((i) => i.text ?? "");
         const done = texts.some((t) => /EXTRA/i.test(t));
         return done && (await snapshotSession(sessionId))?.state === "idle" ? true : null;
+      });
+      expect((await conversation(sessionId))?.find(isOwn)).toMatchObject({
+        kind: "user_text",
+        text: "Also reply with only the word EXTRA.",
       });
       // Settle: after the last idle, nothing turns the session working again on its own.
       const settled = lastSeq();
