@@ -54,8 +54,10 @@ describe("meadow imports (AD-82, AD-83, AD-95)", () => {
     }
   });
 
-  it("imports no API module beyond the three user-triggered commands, and uses all three", () => {
+  it("imports no API module beyond the three gesture commands and the menu's three", () => {
     const allowed = new Set(["sendMessage", "continueSession", "askSubagentStatus"]);
+    // FB-121: the context menu, and it alone, also offers what the row and the chat offer.
+    const menuOnly = new Set(["removeSession", "interruptSession", "stopSession"]);
     for (const f of meadow) {
       for (const i of importsOf(f.text)) {
         if (!/(^|\/)api\//.test(i)) continue;
@@ -64,7 +66,10 @@ describe("meadow imports (AD-82, AD-83, AD-95)", () => {
       const named = /import\s*\{([^}]*)\}\s*from\s*["'][^"']*api\/(?:sessions|subagents)\.ts["']/g;
       for (const m of f.text.matchAll(named)) {
         for (const name of (m[1] as string).split(",")) {
-          expect(allowed.has(name.trim().replace(/^type\s+/, "")), `${f.rel}: ${name}`).toBe(true);
+          const command = name.trim().replace(/^type\s+/, "");
+          if (command === "") continue;
+          const own = f.rel === "MeadowMenu.tsx" && menuOnly.has(command);
+          expect(allowed.has(command) || own, `${f.rel}: ${name}`).toBe(true);
         }
       }
     }
