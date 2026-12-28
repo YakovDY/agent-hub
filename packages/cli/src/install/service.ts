@@ -24,6 +24,7 @@ import {
 } from "./context.ts";
 import type { InstallManifest } from "./manifest.ts";
 import { fetchMeta } from "./preflight.ts";
+import { runtimeLayout } from "./runtime-node.ts";
 
 function depsOf(ctx: InstallContext, paths: InstallPaths, manifest: InstallManifest | null) {
   const recorded = manifest?.service ?? null;
@@ -76,7 +77,8 @@ export function serviceSpec(
   kind: ServiceKind,
 ): ServiceSpec {
   return {
-    nodePath: ctx.nodePath,
+    // FB-118: only the service definition names the copy; hooks and the link keep `nodePath`.
+    nodePath: runtimeLayout(ctx, kind)?.runtimeNode ?? ctx.nodePath,
     coreMain: ctx.coreMain,
     stateDir: paths.stateDir,
     pathBin,

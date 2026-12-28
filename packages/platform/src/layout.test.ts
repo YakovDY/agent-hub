@@ -66,6 +66,7 @@ describe("detectLayout", () => {
       current: join(dir, "current"),
       stablePackagesDir: join(dir, "current", "node_modules", "@agent-hub"),
       stableNode: join(dir, "current", "node", "bin", "node"),
+      runtimeNode: join(dir, "runtime", "agent-hub"),
     });
     expect(recordedPaths(layout, "/run/node")).toEqual({
       repoRoot: join(dir, "current"),

@@ -2,7 +2,6 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
-
 ## 2026-12-23 — FB-110: the permission mode is switched from the chat
 
 - **One command** `sessions.setPermissionMode` through the gateway to a new provider op `session.setPermissionMode`, with its own capability `permissionMode.switchRunning`, `steer.permissionMode`/`permissionModeReason` and `Session.permissionMode` (an open string, null = unknown, never guessed). Sources: the session host for hub sessions (spec, ack, the stream's own `init`/`status`), the main agent's hooks for the others; a subagent's hook never sets it. Host 0.6.0 tells its mode; an older host takes the switch and the asked mode is shown.
@@ -2272,3 +2271,18 @@ Plan: `_bmad-output/initiative-agent-hub-mvp/plan-fb-116-cores-as-gateways.md`.
 - **AD-130, the interface moves by address.** The page stays with the core that served it and opens the hub of another computer by its own address, with a one-time code asked over the link; when the own core does not answer, the page offers the remembered ones. One page calling several cores (CORS) was rejected.
 - **What `gateway` means in practice:** the linked hub can make itself a person's device with full access. The dialog, `SECURITY.md` and the docs say so.
 - **Version:** the whole chain needs 0.12.0.
+
+## 2026-12-28: FB-118, one privacy permission for all versions of the hub on macOS
+
+- **Why there were many "node" rows.** macOS ties a privacy permission (Files and Folders) of a plain program to its resolved path. The core is the responsible process for every session host, `claude` and shell below it, and it ran `versions/<version>/node/bin/node`: each update was a new program with a new row and new questions.
+- **The LaunchAgent of a bundle runs a real copy of the bundled node at `<install root>/runtime/agent-hub`,** the same path in every version. Not a link: macOS resolves it. The file is replaced only when its content differs. Node's signature requirement names no version, so a newer Node there should keep the permission. Hooks, the MCP entry and the `agent-hub` command keep `current/node/bin/node`; Windows, Linux, WSL and checkouts are unchanged.
+- **A session host names its version in its process title** (`agent-hub-host <id> <version>`), since its executable no longer does; an update keeps the folders running hosts use. A host that cannot be told keeps every folder.
+- **The settings fingerprint changed,** so the first update to this release, and a rollback across it, asks once to accept the settings, on every OS.
+- **Old rows are removed by hand** ("−" in System Settings): `tccutil` takes only bundle ids or a whole service, which would drop the permissions of other programs too.
+
+## 2026-12-28: sessions working on this repo agree on merges and e2e
+
+- **The user's decision:** active sessions of this project settle between themselves who merges and who runs the long e2e, which runs once after all changes. Two sessions ran real-Claude e2e at the same time that day and slowed each other. The rule for agents is in `AGENTS.md`, "Model routing".
+- **UQ-6 (2026-12-01) stays for every other project:** `crossSessionInbound: "refuse"` in `~/.claude/settings.json`. A project's own settings can only be stricter, so this repo is opened at launch: `--settings '{"crossSessionInbound":"accept"}'` beats the user's setting. Checked on 2.1.358 with the user's setting at `refuse`: a session started with the option got the message, one started without it refused.
+- **FB-119, in the hub:** `providerOptions.claude.peerMessageProjects` (absolute folders, none by default); sessions the hub launches or continues in them, worktrees included, accept messages. A running session keeps what it was started with. A terminal session needs the option by hand; PhpStorm sessions stay closed.
+- **The hub still never merges sessions:** messages carry coordination facts only.

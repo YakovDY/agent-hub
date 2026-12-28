@@ -23,12 +23,13 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileGuard } from "@agent-hub/platform/fs";
 import { ipc } from "@agent-hub/platform/ipc";
+import { detectLayout } from "@agent-hub/platform/layout";
 import { SessionHost } from "./host.ts";
 import { createHostLog, type HostLog } from "./log.ts";
 import { HostExitCodes, hostSocketName } from "./protocol/v1.ts";
 import { HostServer } from "./server.ts";
 import { parseSpec, readStdin } from "./spec.ts";
-import { SwttchHolder } from "./swttch-holder.ts";
+import { hostTitle, SwttchHolder } from "./swttch-holder.ts";
 
 function errorCode(error: unknown): string {
   return String((error as NodeJS.ErrnoException | null)?.code ?? "unknown");
@@ -47,7 +48,8 @@ async function main(): Promise<void> {
     createHostLog(null, "unknown").error("spec_invalid", {});
     process.exit(HostExitCodes.failure);
   }
-  process.title = `agent-hub-host ${spec.sessionId.slice(0, 8)}`;
+  // FB-118: from a bundle the title also names the version, which the executable may not.
+  process.title = hostTitle(spec.sessionId, detectLayout(import.meta.url).version);
   const log: HostLog = createHostLog(spec.logDir, spec.sessionId);
 
   // Signals: the host owns its CLI, so it never dies by a signal's default action (which

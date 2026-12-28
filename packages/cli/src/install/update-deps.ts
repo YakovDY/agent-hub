@@ -21,8 +21,10 @@ import { AdminProviders } from "@agent-hub/contract";
 import {
   type BundleLayout,
   bundleNodeRelative,
+  isVersionName,
   listVersions,
   readCurrent,
+  realPathOf,
   switchCurrent,
   VERSIONS_NAME,
 } from "@agent-hub/platform/layout";
@@ -46,6 +48,7 @@ import {
 import { type InstallContext, installPaths, readInstallConfig } from "./context.ts";
 import { readManifest } from "./manifest.ts";
 import { fetchMeta } from "./preflight.ts";
+import { refreshRuntimeNode } from "./runtime-node.ts";
 import { sdkFetchOptions } from "./sdk.ts";
 import { buildService } from "./service.ts";
 
@@ -211,6 +214,18 @@ export async function buildRunDeps(ctx: InstallContext): Promise<RunDeps> {
   const run = (command: string, args: string[], timeoutMs: number) =>
     runWithEnv(configCtx, command, args, timeoutMs);
 
+  // FB-118: a run without `install` must not leave the service on the other version's node. A
+  // failure never stops a run: the older copy stays and the watch decides.
+  const followRuntimeNode = (): void => {
+    const version = readCurrent(root)?.version;
+    if (version === undefined) return;
+    try {
+      refreshRuntimeNode(layout, version);
+    } catch (error) {
+      log(`runtime node not copied: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+
   const deps: RunDeps = {
     stateDir: paths.stateDir,
     times: parts.times ?? DEFAULT_RUN_TIMES,
@@ -263,6 +278,7 @@ export async function buildRunDeps(ctx: InstallContext): Promise<RunDeps> {
     },
     coreGone,
     async startCore() {
+      followRuntimeNode();
       return (await service.start()).ok;
     },
     copyStore: (dest) => copyStore(db, dest),
@@ -270,7 +286,10 @@ export async function buildRunDeps(ctx: InstallContext): Promise<RunDeps> {
     restoreStore: (copy, known) => restoreStore(copy, db, known),
     walLeft: () => existsSync(`${db}-wal.replaced`),
     removeFile: (path) => removeStoreFiles(path),
-    switchTo: (version) => switchCurrent(root, version),
+    switchTo(version) {
+      switchCurrent(root, version);
+      followRuntimeNode();
+    },
     async dryRun(version) {
       if (parts.dryRun) return parts.dryRun(version);
       const command = versionCommand(layout, version);
@@ -366,10 +385,66 @@ export function versionIn(path: string, prefix: string): string | null {
   return path.slice(prefix.length + 1).split("/")[0] || null;
 }
 
+/** A running session host: the version its process title names, when it names one. */
+export interface HostProcess {
+  pid: number;
+  /** null: the title names none (a host of an older version); false: it cannot be trusted. */
+  version: string | null | false;
+}
+
+/** The session hosts in `ps -axo pid=,args=` output, by their title `agent-hub-host <id> [<version>]`. */
+export function hostProcesses(psOutput: string): HostProcess[] {
+  const hosts: HostProcess[] = [];
+  for (const line of psOutput.split("\n")) {
+    const match = /^\s*(\d+)\s+agent-hub-host(?:\s+(.*))?$/.exec(line);
+    if (!match) continue;
+    const words = (match[2] ?? "").trim().split(/\s+/);
+    const [, version, ...more] = words;
+    hosts.push({
+      pid: Number(match[1]),
+      version:
+        version === undefined
+          ? null
+          : more.length === 0 && isVersionName(version)
+            ? version
+            : false,
+    });
+  }
+  return hosts;
+}
+
+/**
+ * The version folders `hosts` use, or null when that cannot be told. The title decides; a host
+ * whose title names none is read from its executable. FB-118: the shared copy of node names no
+ * version, so such a host on it means "cannot be told".
+ */
+export async function versionsOfHosts(
+  hosts: readonly HostProcess[],
+  layout: Pick<BundleLayout, "installRoot" | "runtimeNode">,
+  exeOf: (pid: number) => Promise<string | null> = executableOf,
+): Promise<ReadonlySet<string> | null> {
+  const used = new Set<string>();
+  const prefix = join(layout.installRoot, VERSIONS_NAME);
+  const shared = realPathOf(layout.runtimeNode);
+  for (const host of hosts) {
+    if (host.version === false) return null;
+    if (host.version !== null) {
+      used.add(host.version);
+      continue;
+    }
+    const exe = await exeOf(host.pid);
+    if (exe === null || exe === shared) return null;
+    // A host started from a checkout or another place holds no version folder.
+    const version = versionIn(exe, prefix);
+    if (version !== null) used.add(version);
+  }
+  return used;
+}
+
 /**
  * The versions the running session hosts run from, or null when they cannot all be read. Hosts
- * are found by their process title (`agent-hub-host <id>`), not through their sockets: a host
- * takes one client, and the core holds it.
+ * are found by their process title, not through their sockets: a host takes one client, and the
+ * core holds it.
  */
 async function hostVersions(
   _ctx: InstallContext,
@@ -379,26 +454,7 @@ async function hostVersions(
   if (process.platform === "win32") return null;
   const listed = await runTool("/bin/ps", ["-axo", "pid=,args="], { timeoutMs: 5000 });
   if (!listed.ok) return null;
-  const used = new Set<string>();
-  const prefix = join(layout.installRoot, VERSIONS_NAME);
-  for (const pid of hostPids(listed.stdout)) {
-    const exe = await executableOf(pid);
-    if (exe === null) return null;
-    // A host started from a checkout or another place holds no version folder.
-    const version = versionIn(exe, prefix);
-    if (version !== null) used.add(version);
-  }
-  return used;
-}
-
-/** Pids of the session hosts in `ps -axo pid=,args=` output. */
-export function hostPids(psOutput: string): number[] {
-  const pids: number[] = [];
-  for (const line of psOutput.split("\n")) {
-    const match = /^\s*(\d+)\s+agent-hub-host(?:\s|$)/.exec(line);
-    if (match) pids.push(Number(match[1]));
-  }
-  return pids;
+  return versionsOfHosts(hostProcesses(listed.stdout), layout);
 }
 
 export type { RunOptions };

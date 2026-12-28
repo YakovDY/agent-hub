@@ -55,6 +55,7 @@ import { PROBE_TIMEOUT_MS, probeHostSocket, type SocketProbe } from "../host-lin
 import type { HostStore } from "../host-store.ts";
 import type { ClaudeSessions } from "../sessions.ts";
 import type { HostSignal } from "../signals.ts";
+import { peerMessagesSpec } from "./peer-messages.ts";
 import type { TakeOverOutcome } from "./take-over.ts";
 
 /** macOS `sun_path` holds 104 bytes including the terminating NUL. */
@@ -180,7 +181,7 @@ export function launchSpecOf(args: {
   title: string | null;
   config: Pick<
     LauncherOptions["config"],
-    "claudeBin" | "hostIdleStopMin" | "devMcpServers" | "promptSuggestions"
+    "claudeBin" | "hostIdleStopMin" | "devMcpServers" | "promptSuggestions" | "peerMessageProjects"
   >;
   paths: LauncherOptions["paths"];
   coreDev: boolean;
@@ -206,6 +207,7 @@ export function launchSpecOf(args: {
     ...(input.effort ? { effort: input.effort } : {}),
     ...(title ? { title } : {}),
     ...(config.promptSuggestions ? { promptSuggestions: true } : {}),
+    ...peerMessagesSpec(projectRoot, config.peerMessageProjects),
   };
 }
 
@@ -278,6 +280,8 @@ export interface LauncherOptions {
     devMcpServers?: Record<string, unknown> | undefined;
     /** FB-115: the host asks the SDK for prompt suggestions. */
     promptSuggestions?: boolean | undefined;
+    /** FB-119: folders whose hosted sessions accept messages from other local sessions. */
+    peerMessageProjects?: readonly string[] | undefined;
   };
   paths: { hosts: string; hostToken: string; logs: string };
   /** The core runs with `AGENT_HUB_DEV=1`. */
@@ -770,6 +774,7 @@ export class Launcher {
       ...(plan.title ? { title: plan.title } : {}),
       ...(plan.additionalDirectories ? { additionalDirectories: plan.additionalDirectories } : {}),
       ...(config.promptSuggestions ? { promptSuggestions: true } : {}),
+      ...peerMessagesSpec(plan.cwd, config.peerMessageProjects),
     };
     const entry = config.sessionHostEntry ?? defaultHostEntry();
     let child: ChildProcess;
