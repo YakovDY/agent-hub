@@ -2298,6 +2298,26 @@ a.row-action:hover {
   border-radius: var(--radius-l) var(--radius-l) var(--radius-s) var(--radius-l);
 }
 
+/* FB-120: sent, not read yet. */
+/* Under the list, at the same distance as between its items. */
+.conversation-pending {
+  padding-top: 0;
+}
+
+.item-pending-waiting {
+  border-style: dashed;
+}
+
+.pending-mark {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
 .item-assistant {
   padding: 0 var(--space-1);
 }

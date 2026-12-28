@@ -764,6 +764,7 @@ export function gatewayControl(options: {
           ok: true,
           delivery: value.delivery === "plugin" ? "plugin" : "host",
           messageId: value.messageId,
+          ...(value.agentMessageId === undefined ? {} : { agentMessageId: value.agentMessageId }),
         } as SendOutcome;
       });
     },

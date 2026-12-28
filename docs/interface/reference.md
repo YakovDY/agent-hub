@@ -431,6 +431,7 @@ Result:
 |---|---|---|---|
 | `delivery` | `"host"`, `"plugin"` | yes |  |
 | `messageId` | string or null | yes |  |
+| `agentMessageId` | string |  |  |
 
 Errors: 404 `session_not_found`, `upload_not_found`; 409 `channel_busy`, `session_not_live`, `upload_bound_elsewhere`, `upload_expired`, `upload_sent`; 413 `upload_too_large`; 422 `unsupported`; 502 `channel_failed`, `machine_unreachable`.
 
@@ -458,6 +459,7 @@ Result:
 |---|---|---|---|
 | `delivery` | `"host"`, `"plugin"` | yes |  |
 | `messageId` | string or null | yes |  |
+| `agentMessageId` | string |  |  |
 
 Errors: 404 `session_not_found`; 409 `channel_busy`, `session_not_live`, `session_not_working`; 422 `unsupported`; 502 `channel_failed`, `machine_unreachable`.
 
@@ -810,6 +812,7 @@ Result:
 |---|---|---|---|
 | `delivery` | `"host"`, `"plugin"` | yes |  |
 | `messageId` | string or null | yes |  |
+| `agentMessageId` | string |  |  |
 
 Errors: 404 `session_not_found`, `subagent_not_found`; 409 `channel_busy`, `session_not_live`; 422 `ask_not_possible`, `unsupported`; 502 `channel_failed`, `machine_unreachable`.
 

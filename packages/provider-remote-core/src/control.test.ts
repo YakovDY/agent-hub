@@ -188,6 +188,16 @@ describe("a command passed on", () => {
     expect(bodies()).toEqual([{ commandId: COMMAND, sessionId: UUID, text: "hello" }]);
   });
 
+  it("FB-120: passes on the agent's own id of the message, when that hub sends it", async () => {
+    await start();
+    commandAnswers(accepted({ delivery: "host", messageId: "msg_there", agentMessageId: UUID }));
+    expect((await op("session.message", message())).value).toEqual({
+      delivery: "host",
+      messageId: "msg_there",
+      agentMessageId: UUID,
+    });
+  });
+
   it("is repeated under the same id and body when the answer is lost", async () => {
     await start();
     commandAnswers("lost", delivered());

@@ -37,7 +37,12 @@ export interface SteerContext {
 /** The command answer for a send result (the pieces `sessions.sendMessage` has always given). */
 export function outcomeOf(commandId: string, result: SendOutcome): CommandOutcome {
   if (result.ok) {
-    return accepted(commandId, { delivery: result.delivery, messageId: result.messageId });
+    const { delivery, messageId, agentMessageId } = result;
+    return accepted(commandId, {
+      delivery,
+      messageId,
+      ...(agentMessageId === undefined ? {} : { agentMessageId }),
+    });
   }
   return rejected(commandId, result.status, result.code, result.message, result.details);
 }

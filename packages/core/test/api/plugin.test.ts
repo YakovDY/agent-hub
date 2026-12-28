@@ -240,6 +240,8 @@ describe("plugin-held sessions: steer and routing", () => {
     expect(call?.body.text).toBe(text);
     expect(Buffer.from(call?.body.text ?? "").equals(Buffer.from(text))).toBe(true);
     expect(call?.body.messageUuid).toMatch(/^[0-9a-f-]{36}$/);
+    // FB-120: the answer names the message as its conversation items will.
+    expect(result.agentMessageId).toBe(call?.body.messageUuid);
     expect(Object.keys(call?.body ?? {}).sort()).toEqual([
       "action",
       "messageUuid",

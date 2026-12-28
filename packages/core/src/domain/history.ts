@@ -16,6 +16,11 @@
  *    older than `historyDays` are cut; the rest is sorted by `lastActivityAt` desc, then
  *    `sessionId`, and paged by a keyset cursor (`base64url(JSON {t, id})`).
  *
+ * FB-123: the list of another computer's project is that hub's history, which knows nothing of a
+ * removal made here and so leaves a running session out. Sessions this hub holds as removed and
+ * live, and the list lacks, join it from the hub's own records, unless that read failed or is
+ * not done.
+ *
  * The other history providers (FB-49 P14) add their own sources. Their page loop also stops
  * early once a newest-first page reaches back past `historyDays`. Each (project, provider) pair
  * is one source: its last good list (kept while the provider stays connected, `forgetProvider`
@@ -134,6 +139,8 @@ export interface ProjectHistoryOptions {
   knownCwds: (projectId: string, provider: string) => string[];
   /** The hub's record of a session (the roster's memory), if it knows it. */
   session: (sessionId: string) => SessionRecord | undefined;
+  /** FB-123: the hub's records of the project that are removed and still live. */
+  removedLive?: (projectId: string) => SessionRecord[];
   /** `historyDays` as ms. */
   historyMs: number;
   log?: Logger;
@@ -239,7 +246,8 @@ export class ProjectHistory {
     if (!project) return "project_not_found";
     const after = request.cursor === null ? null : decodeCursor(request.cursor);
     const all = await this.allMerged(project);
-    const items = this.join(project, all.merged, request.now);
+    const own = this.removedThere(project, all);
+    const items = this.join(project, [...all.merged, ...own], request.now);
     const start =
       after === null
         ? 0
@@ -260,6 +268,38 @@ export class ProjectHistory {
       ...(all.incomplete.length > 0 ? { incomplete: all.incomplete } : {}),
       ...(all.loading.length > 0 ? { loading: all.loading } : {}),
     };
+  }
+
+  /** FB-123: a machine's removed and live sessions its list lacks (see the header). */
+  private removedThere(
+    project: HistoryProject,
+    all: { merged: Merged[]; incomplete: string[] },
+  ): Merged[] {
+    const owner = project.owner ?? null;
+    if (owner === null || all.incomplete.includes(owner)) return [];
+    // No history of that computer is read at all: nothing to complete.
+    if (!this.options.plugins.providers(owner).includes(owner)) return [];
+    const listed = new Set(all.merged.map(({ entry }) => entry.sessionId));
+    const ignored = project.ignoredFolders ?? [];
+    return (this.options.removedLive?.(project.projectId) ?? [])
+      .filter(
+        (record) =>
+          record.provider === owner &&
+          !listed.has(record.sessionId) &&
+          !isInIgnoredFolder(record.relativeCwd, ignored),
+      )
+      .map((record) => ({
+        entry: {
+          sessionId: record.sessionId,
+          cwd: record.cwd,
+          customTitle: null,
+          summary: null,
+          lastModified: record.lastActivityAt,
+          createdAt: record.createdAt ?? null,
+          gitBranch: null,
+        },
+        provider: owner,
+      }));
   }
 
   /**
