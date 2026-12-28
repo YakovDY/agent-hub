@@ -443,7 +443,7 @@ describe.skipIf(!available("0.4.0"))("a 0.4.0 hub looking at the present one", O
 });
 
 // FB-94 B1: the present core drives every plugin through ops the older ones do not know.
-for (const version of ["0.5.0", "0.6.1", "0.8.0", "0.9.0", "0.11.0"]) {
+for (const version of ["0.5.0", "0.6.1", "0.8.0", "0.9.0", "0.11.0", "0.12.0"]) {
   for (const old of ["b", "a"] as const) {
     const name = `a ${version} hub ${old === "b" ? "as the other computer" : "looking at the present one"}`;
     describe.skipIf(!available(version))(name, OPTIONS, () => {
@@ -469,7 +469,7 @@ for (const version of ["0.5.0", "0.6.1", "0.8.0", "0.9.0", "0.11.0"]) {
   }
 }
 
-const HOSTS_OF = ["0.5.0", "0.6.1", "0.8.0", "0.11.0"];
+const HOSTS_OF = ["0.5.0", "0.6.1", "0.8.0", "0.11.0", "0.12.0"];
 
 /**
  * FB-94 B1: an update and a rollback on one home, with Claude (the fake CLI) in hosts that
