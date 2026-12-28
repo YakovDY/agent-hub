@@ -7,7 +7,7 @@
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { posix, win32 } from "node:path";
-import { expandHome, resolveProgram } from "@agent-hub/platform/paths";
+import { expandHome, isAbsoluteAnyOs, resolveProgram } from "@agent-hub/platform/paths";
 import { z } from "zod";
 
 const port = z.number().int().min(0).max(65535);
@@ -63,6 +63,21 @@ export const ClaudeOptionsFile = z.object({
    * off the plugin drops its proposals.
    */
   promptSuggestions: z.boolean().default(true),
+  /**
+   * FB-119: hosted sessions started in one of these folders, or inside one, accept messages
+   * from other local Claude sessions, whatever the user's `crossSessionInbound` says. A host
+   * that already runs keeps what it was started with.
+   */
+  peerMessageProjects: z
+    .array(
+      z
+        .string()
+        .refine(
+          (path) => path === "~" || path.startsWith("~/") || isAbsoluteAnyOs(path),
+          "must be an absolute path",
+        ),
+    )
+    .default([]),
 });
 
 /** Effective options: `hookPort` includes `AGENT_HUB_PORT_OFFSET`, paths are absolute. */
@@ -132,6 +147,7 @@ export function parseClaudeOptions(
       claudeBin: file.claudeBin ? expandHome(file.claudeBin) : defaultClaudeBin(),
       ...(file.sessionHostEntry ? { sessionHostEntry: expandHome(file.sessionHostEntry) } : {}),
       swttch: { ...file.swttch, registryDir: expandHome(file.swttch.registryDir) },
+      peerMessageProjects: file.peerMessageProjects.map((path) => expandHome(path)),
     },
     unknownKeys: Object.keys(swttch)
       .filter((key) => !(key in SwttchOptions.shape))

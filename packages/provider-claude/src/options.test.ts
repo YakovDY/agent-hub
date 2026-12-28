@@ -129,6 +129,17 @@ const TABLE: Row[] = [
   ms("hookGraceMs", 1000),
   ms("endTombstoneMs", 10000),
   { key: "promptSuggestions", fallback: true, one: [false, false], two: [true, true], bad: "on" },
+  {
+    key: "peerMessageProjects",
+    fallback: [],
+    one: [["/w/a"], ["/w/a"]],
+    two: [
+      ["~/w", "/w/b"],
+      [join(homedir(), "w"), "/w/b"],
+    ],
+    bad: ["rel/path"],
+    badAt: "0",
+  },
 ];
 
 const v2 = (rest: Record<string, unknown>) => ({
@@ -139,8 +150,8 @@ const v2 = (rest: Record<string, unknown>) => ({
 const own = (key: string, value: unknown) => ({ providerOptions: { claude: { [key]: value } } });
 
 describe("Claude's options through every form of config.json", () => {
-  it("covers the 22 keys", () => {
-    expect(new Set(TABLE.map((row) => row.key)).size).toBe(22);
+  it("covers the 23 keys", () => {
+    expect(new Set(TABLE.map((row) => row.key)).size).toBe(23);
   });
 
   describe.each(TABLE)("$key", ({ key, fallback, one, two, bad, badAt }) => {

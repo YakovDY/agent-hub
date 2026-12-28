@@ -70,8 +70,9 @@ import { sdkEnv } from "./spec.ts";
  * 0.5.0: FB-49 P11 `context` frame (window fill from `getContextUsage({detail: "summary"})`).
  * 0.7.0: FB-80 `background_tasks` frame.
  * 0.8.0: FB-115 `prompt_suggestion` frame (spec `promptSuggestions`).
+ * 0.9.0: FB-119 spec `peerMessages`.
  */
-export const HOST_VERSION = "0.8.0";
+export const HOST_VERSION = "0.9.0";
 /** Closed request ids remembered for `already_closed` acks. */
 const CLOSED_IDS_MAX = 256;
 /** After SIGTERM, the CLI gets this long before the host gives up waiting. */
@@ -286,6 +287,12 @@ export class SessionHost {
       sdkOptions.mcpServers = spec.devMcpServers as Options["mcpServers"];
     }
     if (spec.promptSuggestions === true) sdkOptions.promptSuggestions = true;
+    // FB-119: the flag settings layer (CLI `--settings`) wins over the user's settings. Without
+    // an explicit `settingsDelivery` the SDK warns that inline settings lack one.
+    if (spec.peerMessages === true) {
+      sdkOptions.settings = { crossSessionInbound: "accept" };
+      sdkOptions.settingsDelivery = "argv";
+    }
     const run = this.options.queryFn ?? query;
     const q = run({ prompt: this.input, options: sdkOptions });
     this.q = q;
