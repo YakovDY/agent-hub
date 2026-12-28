@@ -48,7 +48,7 @@ describe("agent-hub pair", { timeout: 60_000 }, () => {
       await core.exit;
     }
     core = null;
-    rmSync(root, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it("without a TTY exits 2 and prints no code (and asks the core for none)", async () => {
