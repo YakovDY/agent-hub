@@ -1,12 +1,15 @@
 # Pause status — handover of 2026-12-14 evening (temporary)
 
+**2026-12-28: 0.12.0 = FB-116** (a computer through another one, the page can move to another hub), **FB-118** (one fixed node for the macOS service) **and FB-119** (messages between sessions, per project).
+To check: section 7 of `_bmad-output/initiative-agent-hub-mvp/plan-fb-116-cores-as-gateways.md` (needs 0.12.0 on both hubs of the PC). FB-118: after the update macOS may ask for folders once more; then remove the old "node" rows in System Settings, Privacy, Files and Folders.
+Not published on GitHub, on the user's word (0.10.0 and 0.11.0 neither). Links stay one-way (the user, 2026-12-28).
+
+Next: FB-94 B1 as a release of its own, after a day or two on 0.12.0: branch `fb-94-b1` holds 0.11.0 and passed the full gate (54/54, vitest e2e 58 files / 329); take `master` in (`launcher.ts` conflicts with FB-119: both host specs need `peerMessages`), run the gate again. FB-117 and FB-120 wait for the user's choice.
+
 **2026-12-28: 0.11.0 = FB-114** (a custom colour in both project forms) **and Claude Code 2.1.358 with Agent SDK 0.3.358.**
 Checked: `npm test` 6163 (six failures: one real, the tested version of Claude Code not raised, fixed; five under load, green alone), gate 54/54, vitest e2e 34 files / 199, both forms in headless Chrome in three themes at 1200, 390 and 320 px. Not published on GitHub, on the user's word (nor is 0.10.0, which the user accepted).
 
 To check, about 2 minutes: Settings, Projects: edit a project and register a new one; the multicoloured swatch at the end of the row opens the picker, HEX and R, G, B; all three show the same colour.
-
-In work: FB-116 on the branch `fb-116` (`_bmad-output/initiative-agent-hub-mvp/plan-fb-116-cores-as-gateways.md`): G1 done, G2 being written. After it FB-94 B1 as a release of its own: branch `fb-94-b1` holds 0.10.0; needs 0.11.0 merged in, the full gate, and 0.10.0 added to `machines-old.e2e`. FB-117 waits for the user's choice.
-Question to the user, open: may the other computers hold a key to this Mac (a switch per computer, off by default)?
 
 **2026-12-28: 0.10.0 = FB-115** (the agent's proposed next message in the empty composer: Tab, → or the small button takes it, Esc turns it down).
 Checked: `npm test` 6159 (two failures: a file mode of the worktree, and a core start under load; both green after), gate 54/54, vitest e2e 34 files / 199, the page in headless Chrome with a real agent, desktop and phone size. Not tried: a real phone, a session of another computer. Not published on GitHub.
