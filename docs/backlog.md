@@ -1088,7 +1088,7 @@ From the user: on a phone in the desktop view the header's "Увага", "Ком
 - `ComputersMenu` shows nothing until a computer is linked; that stays.
 - Check at about 980 px (a phone's desktop view), at 1200 px and with a long name, which is cut with an ellipsis in the button only, with the full name in the menu.
 
-**Status: built and reviewed on the branch `fb-126` (2026-12-28); waits for the full e2e. The logos are from Bootstrap Icons (MIT).**
+**Status: in 0.16.0 (2026-12-28). The logos are from Bootstrap Icons (MIT).**
 
 ## FB-126: "Ім'я пристрою" in the settings (2026-12-28)
 
@@ -1100,4 +1100,4 @@ From the user: a field in the settings for this computer's name. When its hub is
 - **Privacy:** the name is told only to signed-in devices and linked or pairing hubs, not in the open `GET /api/meta`. A hub too old to tell its name is named from its address, as now.
 - Touches: core (setting, pairing, link), contract (one optional field), web settings on the desktop and the phone.
 
-**Status: built and reviewed on the branch `fb-126` (2026-12-28); waits for the full e2e. A computer added through another one keeps the name it has there until its user sets one, since Windows and WSL of one PC have the same host name.**
+**Status: in 0.16.0 (2026-12-28). A computer added through another one keeps the name it has there until its user sets one, since Windows and WSL of one PC have the same host name.**

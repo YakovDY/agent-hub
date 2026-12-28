@@ -1,6 +1,14 @@
 # Pause status — handover of 2026-12-14 evening (temporary)
 
-**Next (2026-12-28, 17:50, stopped at the user's limit): the branch `fb-126`** holds FB-126 (the computer's name) and FB-125 (header icons, a computer by its system and name) on top of 0.15.0, reviewed. Green: build, typecheck, `contract:check`, the unit tests of contract, core and the link plugin; web 1647 before 0.15.0 was taken in; the e2e files of linked hubs (`machines*`; `machines-gateway`, `machines` and `machines-open` again after the last change). Left: `npm test`, the full e2e, a check in `machines.e2e.test.ts` that `hub.configure` on one hub renames it on the other and one in `machines-old.e2e.test.ts` that an old hub bears `hub.updated`; then 0.16.0. Shots: `~/Library/Logs/agent-hub-overnight/fb-125/`. Its worktree is under `.claude/worktrees/`.
+**2026-12-28, 18:30: 0.16.0 = FB-126** (the computer's name in the settings, followed by linked hubs) **and FB-125** (icons in the header, a computer shown by its system and name).
+Checked on the merged tree: build, typecheck, lint; `npm test` 6464; gate 54/54; vitest e2e 330 of 332 (both tests of `suggestion`: Claude Code sent no proposal within 20 s; green twice alone), with the name between two hubs and next to hubs of 0.3.1 to 0.15.0. Not tried: the PC, a real phone.
+
+To check, about 3 minutes:
+1. Settings: "Ім'я пристрою"; the header's button shows it, when a computer is linked.
+2. The header on the phone in the desktop view: everything in one line.
+3. After the PC's update: a name set there. Computers linked before 0.16.0 keep the name they have here; only one linked anew follows.
+
+**Accepted by the user on 2026-12-28 (evening): 0.13.0, 0.14.0 and 0.15.0** (FB-94 B1, FB-120 to FB-124). 0.15.0 is on GitHub: release smoke on Linux, Windows and Windows under a Cyrillic folder, macOS on this Mac, a real Windows update 0.14.0 to 0.15.0, the downloads equal the signed files.
 
 **2026-12-28, 17:45: 0.15.0 = FB-121** (a context menu on the meadow), **FB-122** (the way to sleep after a sleeper was opened or handled) **and FB-124** (placeholders while a chat opens). Web client only.
 Checked on the merged tree: build, typecheck, lint; `npm test` 6437 (one failure, a temp folder not empty at cleanup, now fixed); by the map of `e2e:changed` the web client needs no e2e. In headless Chrome: the menu on a slime and on empty ground, `/launch` after a reload, a carried sleeper walking back to its group. Not tried: "Продовжити" from the menu, Ctrl+click on a real Mac, the subagent's menu, touch. Not published on GitHub.
