@@ -1,5 +1,7 @@
 # Pause status — handover of 2026-12-14 evening (temporary)
 
+**Next (2026-12-28, 17:50, stopped at the user's limit): the branch `fb-126`** holds FB-126 (the computer's name) and FB-125 (header icons, a computer by its system and name) on top of 0.15.0, reviewed. Green: build, typecheck, `contract:check`, the unit tests of contract, core and the link plugin; web 1647 before 0.15.0 was taken in; the e2e files of linked hubs (`machines*`; `machines-gateway`, `machines` and `machines-open` again after the last change). Left: `npm test`, the full e2e, a check in `machines.e2e.test.ts` that `hub.configure` on one hub renames it on the other and one in `machines-old.e2e.test.ts` that an old hub bears `hub.updated`; then 0.16.0. Shots: `~/Library/Logs/agent-hub-overnight/fb-125/`. Its worktree is under `.claude/worktrees/`.
+
 **2026-12-28, 17:45: 0.15.0 = FB-121** (a context menu on the meadow), **FB-122** (the way to sleep after a sleeper was opened or handled) **and FB-124** (placeholders while a chat opens). Web client only.
 Checked on the merged tree: build, typecheck, lint; `npm test` 6437 (one failure, a temp folder not empty at cleanup, now fixed); by the map of `e2e:changed` the web client needs no e2e. In headless Chrome: the menu on a slime and on empty ground, `/launch` after a reload, a carried sleeper walking back to its group. Not tried: "Продовжити" from the menu, Ctrl+click on a real Mac, the subagent's menu, touch. Not published on GitHub.
 
