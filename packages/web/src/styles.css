@@ -1462,6 +1462,12 @@ a.row-action:hover {
   font-weight: 600;
 }
 
+/* FB-114: the last swatch opens the custom colour; selected, it keeps its rainbow. */
+.swatch.custom,
+.swatch.custom[aria-pressed="true"] {
+  background: var(--rainbow) border-box;
+}
+
 .shapes {
   border: 0;
   margin: 0;
@@ -3604,6 +3610,29 @@ a.row-action:hover {
   flex-direction: column;
   gap: 8px;
   align-items: flex-start;
+  min-width: 0;
+}
+
+/* FB-114: R, G and B as wide as the picker. */
+.advanced-colour .rgb {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+  width: 200px;
+  max-width: 100%;
+}
+
+.advanced-colour .rgb label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.advanced-colour .rgb input {
+  width: 100%;
+  min-width: 0;
+  padding-inline: var(--space-1);
+  text-align: center;
 }
 
 /* ---------- FB-62 S3: attachments under a hub message (desktop and /m/) ---------- */

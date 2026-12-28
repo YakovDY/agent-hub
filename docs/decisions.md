@@ -2254,3 +2254,9 @@ All additions to API v1 and the provider protocol are optional; a hub or plugin 
 - **SDK 0.3.334 to 0.3.358.** No change needs hub code. The inline-`settings` deprecation does not apply (the hub passes no `settings` or `sandbox` to `query()`). Claude Code now sends more `acceptEdits` and read-only Bash commands to `canUseTool`, and sends fewer prompt suggestions after 8 turns with no action by the user; both are left as they are. A later 0.3.x release will replace the SDK's peer `@modelcontextprotocol/sdk` with `@modelcontextprotocol/server` 2.
 - **Dependencies raised within their major versions:** `@modelcontextprotocol/sdk`, `@types/node`, `@types/react`, `@vitejs/plugin-react`, `fastify`, `pixi.js`, `vite`, `typescript`.
 - **Held back:** `@biomejs/biome` 2.6.12 (its formatter writes short unions on one line, so `lint` fails until about 22 source files are reformatted: take it on its own, not next to open branches); `highlight.js` 11.13.0 (`lowlight` 3.3.0 wants `~11.11.0`, and one copy is kept); `web-push` 4.0.0 (ESM with named exports only, so the core's default import and `types/web-push.d.ts` would have to change).
+
+## 2026-12-28: FB-114, the custom colour in both project forms
+
+- One component (`components/ColourField.tsx`): the last swatch of the row, multicoloured, opens the picker with HEX and R, G, B. It replaces the "Інший колір…" button of FB-71.
+- In the edit of a project the choice still saves only with "Задати колір" (or Enter). At registration there is nothing to save yet, so a valid value becomes the form's colour at once and Enter in these fields does not submit the form.
+- The rainbow is the token `--rainbow` in `tokens.css`, the same in every theme.
