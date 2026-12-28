@@ -1059,3 +1059,14 @@ From the user: sessions removed from the list in a project of a linked computer 
 - Size: small, with a test in `history-plugins.test.ts` and one with two real cores.
 
 **Status: cause found; waits for the user's word to build.**
+
+## FB-124: the "Завантаження…" line while a chat opens looks bad (2026-12-28)
+
+From the user, with a screenshot (chat in the sidebar, a session of another computer): while the conversation loads, a small grey "Завантаження…" stands in the top left corner, right against the panel's edge, and the rest of the panel is empty. It needs a better look.
+
+- **Where:** `packages/web/src/pages/ConversationPage.tsx`, the `loading` phase inside `ConversationScroll`: a plain `<p className="muted">` that does not get the side padding of the messages. The line for an empty conversation next to it (`conversation.empty`) is built the same way, so check it too. The phone has its own rule for `.conversation-scroll` (`phone.css`): look at both.
+- **Proposal:** grey placeholders in the shape of messages, at the bottom where the newest ones appear, as the history and the launch form have already (`history-skeleton`, `launch-skeleton`), with the word kept for screen readers. Show them only after a short delay (about 200 ms), so that a chat that opens at once does not flash; no movement with reduced motion.
+- A session of another computer loads longer, so it is seen there most.
+- The same plain line is used in other places (home page, settings, the computer's artifacts, the watchdog log); whether to change them too is to be decided with this one.
+
+**Status: from the user; not started.**
