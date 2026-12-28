@@ -400,8 +400,9 @@ describe("the way of the bytes", () => {
       last = taken;
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
-    // What the sockets on the way hold, whatever the size of the file.
-    expect(taken).toBeLessThan(8 * 1024 * 1024);
+    // What the sockets on the way hold, whatever the size of the file. Linux grows its buffers by
+    // itself, up to about 10 MB (4 to send, 6 to receive) on each of the two connections.
+    expect(taken).toBeLessThan(24 * 1024 * 1024);
     clock.advance(SILENCE_MS);
     expect(responses[0]?.destroyed).toBe(false);
     clock.advance(READER_MS);
