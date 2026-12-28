@@ -936,6 +936,7 @@ export function LaunchPage({
   home = "/",
   sessionHref = sessionPath,
   phone = false,
+  picker,
 }: {
   projectId: string;
   /** Where "back" goes. */
@@ -944,6 +945,8 @@ export function LaunchPage({
   sessionHref?: (sessionId: string) => string;
   /** The phone shell: picker as a sheet, no terminal-only commands. */
   phone?: boolean;
+  /** FB-121: the project's picker, when the page was opened without a project. */
+  picker?: ReactNode;
 }) {
   const { projects, phase } = useRoster();
   const providers = useProviders();
@@ -1099,6 +1102,7 @@ export function LaunchPage({
         </a>
         <h2>{t("launch.heading")}</h2>
       </div>
+      {picker}
       {project ? (
         (() => {
           const view = launchView(machine, choices, offered.current.choices, {

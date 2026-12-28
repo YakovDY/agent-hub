@@ -1745,6 +1745,23 @@ a.row-action:hover {
   }
 }
 
+/* FB-121: the meadow's context menu reuses the row menu's look, at the point of the press. */
+.meadow-menu:focus {
+  outline: none;
+}
+
+.meadow-bubble.meadow-menu-failure {
+  position: fixed;
+  z-index: 30;
+  transform: none;
+}
+
+.launch-project {
+  display: grid;
+  gap: var(--space-1);
+  margin-bottom: var(--space-3);
+}
+
 .meadow-note {
   position: absolute;
   inset: 0 auto auto 0;
