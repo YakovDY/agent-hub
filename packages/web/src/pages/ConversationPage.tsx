@@ -80,6 +80,7 @@ import { Markdown } from "../components/Markdown.tsx";
 import { EFFORT_SCALE, glyphBarHeight } from "../components/model-effort-picker-model.ts";
 import { tooOldForFiles, useNoFiles } from "../components/no-files.ts";
 import { OutcomeNotice } from "../components/OutcomeNotice.tsx";
+import { PendingList, usePendingMessages } from "../components/PendingMessages.tsx";
 import { PermissionChangeView } from "../components/PermissionChangeView.tsx";
 import { PermissionModeChip } from "../components/PermissionModeChip.tsx";
 import { continueMode, modeName } from "../components/permission-mode-model.ts";
@@ -136,6 +137,7 @@ import {
 } from "../state/conversation-groups.ts";
 import { loadDraft, removeDraft } from "../state/drafts.ts";
 import { modePicks, useModePick } from "../state/mode-picks.ts";
+import { noteSent, pendingMessages, turnOver } from "../state/pending-messages.ts";
 import { useMarkSeen } from "../state/seen.ts";
 import { useDraftSaver } from "../state/use-draft-saver.ts";
 import { outcomes, useOutcome } from "../state/use-outcome.ts";
@@ -1001,15 +1003,24 @@ export function SteerControls({
     // What was proposed before this message is stale, even while the roster still carries it.
     hideSuggestion();
     let delivered = true;
+    // FB-120: a message is kept under the chat until the agent has read it.
+    const sent = attached.map((item) => item.name);
+    const act = async (files?: string[], commandId?: string) => {
+      const answer = await (commandId === undefined ? action(files) : action(files, commandId));
+      if (mode === "message" && sessionId !== undefined) {
+        noteSent(pendingMessages, sessionId, answer, text, sent);
+      }
+      return answer;
+    };
     const send = async () => {
       // Send waits for the uploads still running (FB-62) and then sends their ids.
       const files = attached.length > 0 ? await attach.controller.ready() : undefined;
       if (machine === undefined || sessionId === undefined) {
-        await action(files);
+        await act(files);
         return;
       }
       const kept = attach.controller.draftUploads();
-      delivered = (await outcomes.send(sessionId, text, (id) => action(files, id), kept)).delivered;
+      delivered = (await outcomes.send(sessionId, text, (id) => act(files, id), kept)).delivered;
     };
     void run(
       send,
@@ -1352,7 +1363,7 @@ export function ConversationView({
   rosterSession,
 }: {
   /** FB-85: the roster's session; its `live` decides which questions are still open. */
-  rosterSession?: Pick<Session, "live"> | undefined;
+  rosterSession?: Pick<Session, "live" | "state"> | undefined;
   /** FB-49: the session's provider: the outline, search and texts follow its capabilities. */
   provider?: WebProvider;
   store: ConversationStore;
@@ -1372,6 +1383,15 @@ export function ConversationView({
 }) {
   const scroll = useRef<ConversationScrollHandle>(null);
   const shown = useMemo(() => visibleItems(state.items), [state.items]);
+  const pending = usePendingMessages({
+    sessionId: agentId === null ? sessionId : null,
+    items: state.items,
+    hasOlder: state.olderCursor !== null,
+    ready: state.phase === "ready",
+    quiet: turnOver(rosterSession),
+    read: () => session.authed((token) => fetchConversation(token, sessionId, { before: null })),
+    reload: () => void store.reload(),
+  });
   const jumps = useRef(0);
   const [mark, setMark] = useState<SearchMark>(NO_MARK);
   const jump = useCallback(
@@ -1486,7 +1506,7 @@ export function ConversationView({
         <SearchMarkContext.Provider value={mark}>
           <ConversationScroll ref={scroll} items={shown}>
             {state.phase === "loading" && <p className="muted">{t("common.loading")}</p>}
-            {state.phase === "ready" && state.items.length === 0 && (
+            {state.phase === "ready" && state.items.length === 0 && pending.length === 0 && (
               <p className="muted">{t("conversation.empty")}</p>
             )}
             <ConversationItems
@@ -1497,6 +1517,7 @@ export function ConversationView({
               onLoadEarlier={() => void store.loadEarlier()}
               live={questionsLive(agentId, rosterSession, state.live)}
             />
+            <PendingList messages={pending} />
           </ConversationScroll>
         </SearchMarkContext.Provider>
       </SettingNamesContext.Provider>

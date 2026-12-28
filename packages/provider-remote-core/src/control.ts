@@ -216,6 +216,12 @@ export function createControl(
       return {
         delivery: result.delivery === "plugin" ? "plugin" : "host",
         messageId: typeof result.messageId === "string" ? result.messageId : null,
+        // FB-120: the id its items carry there, and so here; an older hub sends none.
+        ...(typeof result.agentMessageId === "string" &&
+        result.agentMessageId.length > 0 &&
+        result.agentMessageId.length <= 200
+          ? { agentMessageId: result.agentMessageId }
+          : {}),
       };
     },
 

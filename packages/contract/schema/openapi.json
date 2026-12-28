@@ -16470,6 +16470,9 @@
               "string",
               "null"
             ]
+          },
+          "agentMessageId": {
+            "type": "string"
           }
         },
         "required": [

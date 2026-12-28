@@ -456,6 +456,11 @@ export const SendResult = z.object({
   delivery: z.enum(["host", "plugin"]),
   /** `msg_<ULID>` for a message; null for an interrupt. */
   messageId: z.string().nullable(),
+  /**
+   * FB-120: the agent's own id of the delivered message; its conversation items have
+   * `itemId` `<agentMessageId>:<block index>`. Absent: the channel or an older hub gives none.
+   */
+  agentMessageId: z.string().optional(),
 });
 export type SendResult = z.infer<typeof SendResult>;
 

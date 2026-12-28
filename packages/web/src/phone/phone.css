@@ -610,6 +610,15 @@
   border: 0;
 }
 
+/* FB-120: the dashed edge says "not read yet" here too. */
+.phone .item-pending-waiting {
+  border: var(--bw) dashed color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+.phone .conversation-pending {
+  padding-top: 0;
+}
+
 .phone .item-assistant,
 .phone .item-notice {
   padding-left: 0;

@@ -8,6 +8,7 @@ import {
   SessionsInterrupt,
   SessionsLaunch,
   SessionsSendMessage,
+  SessionsSendMessageAccepted,
   SessionsStop,
   SessionWarning,
   SteerCapabilities,
@@ -120,5 +121,17 @@ describe("continue command schema", () => {
     ).toBe(false);
     expect("SessionsContinue" in v1Schemas).toBe(true);
     expect("SessionsContinueAccepted" in v1Schemas).toBe(true);
+  });
+});
+
+describe("FB-120: the answer of sessions.sendMessage", () => {
+  const answer = (result: object) => ({ commandId: ID, status: "accepted", result });
+  const result = { delivery: "host", messageId: "msg_1" };
+
+  it("keeps the agent's own id of the message, and needs none", () => {
+    expect(
+      SessionsSendMessageAccepted.parse(answer({ ...result, agentMessageId: "u-1" })).result,
+    ).toEqual({ ...result, agentMessageId: "u-1" });
+    expect(SessionsSendMessageAccepted.parse(answer(result)).result).toEqual(result);
   });
 });

@@ -10774,6 +10774,9 @@
             "string",
             "null"
           ]
+        },
+        "agentMessageId": {
+          "type": "string"
         }
       },
       "required": [
@@ -13440,6 +13443,9 @@
                 "string",
                 "null"
               ]
+            },
+            "agentMessageId": {
+              "type": "string"
             }
           },
           "required": [
@@ -14354,6 +14360,9 @@
                 "string",
                 "null"
               ]
+            },
+            "agentMessageId": {
+              "type": "string"
             }
           },
           "required": [
@@ -18182,6 +18191,9 @@
                 "string",
                 "null"
               ]
+            },
+            "agentMessageId": {
+              "type": "string"
             }
           },
           "required": [
