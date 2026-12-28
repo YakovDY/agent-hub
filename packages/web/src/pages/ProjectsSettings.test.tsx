@@ -1,8 +1,13 @@
 import { SLIME_SHAPES } from "@agent-hub/contract";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { t } from "../i18n/uk.ts";
-import { isHexColor, ProjectItem, ShapePicker } from "./ProjectsSettings.tsx";
+import { ProjectItem, RegisterForm, ShapePicker } from "./ProjectsSettings.tsx";
+
+vi.mock("../app-state.ts", () => ({
+  useRoster: () => ({ coreOs: "macos", epoch: "ep", providers: null }),
+  useSession: () => ({ status: "ready" }),
+}));
 
 describe("project row (FB-41)", () => {
   const path = "/Users/someone/Projects/a-very-long-client-project-name/packages/web";
@@ -73,13 +78,6 @@ describe("shape picker (E05, AD-93)", () => {
 });
 
 describe("advanced project colour (FB-71)", () => {
-  it("accepts #rrggbb in either case and nothing else", () => {
-    for (const ok of ["#0090FF", "#0090ff", "#aBcDeF"]) expect(isHexColor(ok), ok).toBe(true);
-    for (const bad of ["0090FF", "#0090F", "#0090FFF", "#GGGGGG", "", "#0090FF "]) {
-      expect(isHexColor(bad), bad).toBe(false);
-    }
-  });
-
   it("keeps the picker closed until the editor and the toggle are opened", () => {
     const html = renderToStaticMarkup(
       <ProjectItem
@@ -100,5 +98,17 @@ describe("advanced project colour (FB-71)", () => {
     );
     expect(html).not.toContain("react-colorful");
     expect(html).not.toContain(t("projects.advancedColour"));
+  });
+});
+
+describe("custom colour at registration (FB-114)", () => {
+  const html = renderToStaticMarkup(<RegisterForm shapes />);
+
+  it("has the multicoloured swatch in the row, closed and with auto selected", () => {
+    const swatch = /<button[^>]*class="swatch custom"[^>]*>/.exec(html)?.[0] ?? "";
+    expect(swatch).toContain(`aria-label="${t("projects.advancedColour")}"`);
+    expect(swatch).toContain('aria-expanded="false"');
+    expect(swatch).toContain('aria-pressed="false"');
+    expect(html).not.toContain("react-colorful");
   });
 });

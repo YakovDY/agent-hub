@@ -2247,3 +2247,9 @@ All additions to API v1 and the provider protocol are optional; a hub or plugin 
 - **On by default,** as in Claude Code itself; `providerOptions.claude.promptSuggestions: false` turns it off for new runs (the SDK cannot switch a running one). Claude Code's own `promptSuggestionEnabled: false` is respected, and it stays silent after the first turn, in plan mode, after an API error and near the usage limit. It costs one short extra answer per turn on the session's cached context.
 - **Content rule:** a suggestion is conversation text. It lives in memory only (host, plugin, core), is never stored or logged, and is on the wire only while the session is live and idle. A suggestion that arrives after the next message was sent is dropped.
 - **Never sent unasked:** Tab, → or the small button puts it in the field; the user sends it.
+
+## 2026-12-28: FB-114, the custom colour in both project forms
+
+- One component (`components/ColourField.tsx`): the last swatch of the row, multicoloured, opens the picker with HEX and R, G, B. It replaces the "Інший колір…" button of FB-71.
+- In the edit of a project the choice still saves only with "Задати колір" (or Enter). At registration there is nothing to save yet, so a valid value becomes the form's colour at once and Enter in these fields does not submit the form.
+- The rainbow is the token `--rainbow` in `tokens.css`, the same in every theme.

@@ -486,6 +486,10 @@
   align-items: stretch;
 }
 
+.phone .advanced-colour .rgb {
+  width: 100%;
+}
+
 .phone .advanced-colour .react-colorful {
   width: 100%;
   height: 220px;

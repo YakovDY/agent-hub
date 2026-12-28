@@ -960,7 +960,7 @@ To build:
 
 Found in the code: `packages/web/src/pages/ProjectsSettings.tsx` — `PalettePicker` serves both forms, but `HexColorPicker` (`react-colorful`), the HEX field and the `advanced-colour-toggle` button are only in the project's row.
 
-**Status: not built; waiting for the user's word.**
+**Status: built 2026-12-28; awaiting the user's look.**
 
 ## FB-115 — The agent's proposed next message in the composer (2026-12-28)
 
