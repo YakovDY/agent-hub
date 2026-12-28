@@ -4,6 +4,7 @@ import { claudeHistory } from "../../test/support/history-sources.ts";
 import { FakeTranscriptReader } from "../../test/support/transcript.ts";
 import { ApiError } from "../api/errors.ts";
 import { createLogger } from "../log.ts";
+import type { SessionRecord } from "../store/sessions.ts";
 import {
   HISTORY_MAX_ITEMS,
   HISTORY_MAX_PAGES,
@@ -423,3 +424,113 @@ describe("history of other providers (FB-49 P14)", () => {
 });
 
 const HOUR_PAST_CACHE = 3_600_000;
+
+describe("FB-123: a removed, live session of another computer", () => {
+  const PC = "m_pc";
+  const THERE = "/home/u/proj";
+  const listed = (id: string, ageMs: number) => row(id, ageMs, { cwd: THERE });
+
+  function record(id: string, ageMs: number, extra: Partial<SessionRecord> = {}): SessionRecord {
+    return {
+      sessionId: `${PC}:${id}`,
+      provider: PC,
+      projectId: "prj_A",
+      cwd: `${THERE}/sub`,
+      relativeCwd: "sub",
+      title: `R ${id}`,
+      hubTitle: null,
+      origin: "ide",
+      state: "idle",
+      live: true,
+      removedAt: NOW - 100,
+      lastActivityAt: NOW - ageMs,
+      ...extra,
+    } as SessionRecord;
+  }
+
+  function machine(records: SessionRecord[], rows: Row[] | "offline") {
+    const connected = [PC];
+    const history = new ProjectHistory({
+      project: () => ({ projectId: "prj_A", rootPath: THERE, owner: PC }),
+      knownCwds: () => [],
+      session: (id) => records.find((one) => one.sessionId === id),
+      removedLive: () => records.filter((one) => one.live && one.removedAt !== null),
+      historyMs: 90 * DAY,
+      clock: () => NOW,
+      defaultProvider: "claude",
+      pluginWaitMs: 20,
+      plugins: {
+        first: () => "claude",
+        providers: (owner) => (owner === PC ? connected : ["claude", ...connected]),
+        list: async () => {
+          if (rows === "offline") throw new ApiError(502, "channel_failed", "offline");
+          return { items: rows, nextCursor: null };
+        },
+        coreId: (provider, own) => `${provider}:${own}`,
+        ownId: (provider, id) =>
+          id.startsWith(`${provider}:`) ? id.slice(provider.length + 1) : null,
+      },
+    });
+    const read = async (limit = 50, cursor: string | null = null) => {
+      const result = await history.read("prj_A", { limit, cursor, now: NOW });
+      if (result === "project_not_found") throw new Error("no");
+      return result;
+    };
+    return { read, connected };
+  }
+
+  it("is added from the hub's record, sorted and paged with the list", async () => {
+    const { read } = machine(
+      [record("run", 2000, { createdAt: NOW - 9000 })],
+      [listed("a", 1000), listed("b", 3000)],
+    );
+    const first = await read(2);
+    expect(first.items.map((item) => item.sessionId)).toEqual([`${PC}:a`, `${PC}:run`]);
+    expect(first.items[1]).toMatchObject({
+      title: "R run",
+      relativeCwd: "sub",
+      state: "asleep",
+      removed: true,
+      live: true,
+      origin: "ide",
+      provider: PC,
+      lastActivityAt: new Date(NOW - 2000).toISOString(),
+      createdAt: new Date(NOW - 9000).toISOString(),
+    });
+    const second = await read(2, first.nextCursor);
+    expect(second.items.map((item) => item.sessionId)).toEqual([`${PC}:b`]);
+    expect(second.nextCursor).toBeNull();
+  });
+
+  it("is listed once when the other hub lists it too", async () => {
+    const { read } = machine([record("run", 2000)], [listed("a", 1000), listed("run", 3000)]);
+    const { items } = await read();
+    expect(items.map((item) => [item.sessionId, item.live])).toEqual([
+      [`${PC}:a`, undefined],
+      [`${PC}:run`, true],
+    ]);
+  });
+
+  it("follows the history's cut and project rules", async () => {
+    const { read } = machine(
+      [
+        record("old", 100 * DAY),
+        record("other", 1000, { projectId: "prj_B" }),
+        record("outside", 1000, { cwd: "/home/u/elsewhere" }),
+        record("shown", 1000, { removedAt: null }),
+        record("over", 1000, { live: false }),
+      ],
+      [],
+    );
+    expect((await read()).items).toEqual([]);
+  });
+
+  it("adds nothing when the read fails or no history of that computer is read", async () => {
+    const failed = await machine([record("run", 1000)], "offline").read();
+    expect(failed.items).toEqual([]);
+    expect(failed.incomplete).toEqual([PC]);
+    const gone = machine([record("run", 1000)], []);
+    gone.connected.length = 0;
+    expect((await gone.read()).items).toEqual([]);
+  });
+});

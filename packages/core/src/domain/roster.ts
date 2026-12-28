@@ -446,6 +446,13 @@ export class Roster {
       .map((record) => this.wire(record));
   }
 
+  /** FB-123: the project's sessions that are removed from the list and still live. */
+  removedLive(projectId: string): SessionRecord[] {
+    return [...this.entries.values()]
+      .map((entry) => entry.record)
+      .filter((one) => one.projectId === projectId && one.live && one.removedAt !== null);
+  }
+
   /** Live sessions (the load sampler's `live_sessions`). */
   liveCount(): number {
     let count = 0;
