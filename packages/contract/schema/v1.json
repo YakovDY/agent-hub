@@ -4141,6 +4141,10 @@
         "source"
       ]
     },
+    "CoreId": {
+      "type": "string",
+      "pattern": "^core_[0-9A-HJKMNP-TV-Z]{26}$"
+    },
     "CoreOs": {
       "type": "string",
       "enum": [
@@ -4338,7 +4342,8 @@
     "DeviceRight": {
       "type": "string",
       "enum": [
-        "projects"
+        "projects",
+        "gateway"
       ]
     },
     "DeviceRole": {
@@ -4457,7 +4462,8 @@
           "items": {
             "type": "string",
             "enum": [
-              "projects"
+              "projects",
+              "gateway"
             ]
           }
         }
@@ -4674,7 +4680,8 @@
           "items": {
             "type": "string",
             "enum": [
-              "projects"
+              "projects",
+              "gateway"
             ]
           }
         }
@@ -4758,7 +4765,8 @@
           "items": {
             "type": "string",
             "enum": [
-              "projects"
+              "projects",
+              "gateway"
             ]
           }
         }
@@ -5543,6 +5551,77 @@
         "available",
         "markersMatch",
         "options"
+      ]
+    },
+    "LinkedComputer": {
+      "type": "object",
+      "properties": {
+        "coreId": {
+          "type": "string",
+          "pattern": "^core_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "link": {
+          "type": "string",
+          "enum": [
+            "online",
+            "connecting",
+            "offline",
+            "outdated",
+            "main_outdated",
+            "unpaired"
+          ]
+        }
+      },
+      "required": [
+        "coreId",
+        "label",
+        "link"
+      ]
+    },
+    "LinkedComputers": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "coreId": {
+                "type": "string",
+                "pattern": "^core_[0-9A-HJKMNP-TV-Z]{26}$"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "link": {
+                "type": "string",
+                "enum": [
+                  "online",
+                  "connecting",
+                  "offline",
+                  "outdated",
+                  "main_outdated",
+                  "unpaired"
+                ]
+              }
+            },
+            "required": [
+              "coreId",
+              "label",
+              "link"
+            ]
+          }
+        }
+      },
+      "required": [
+        "items"
       ]
     },
     "Machine": {
@@ -6779,7 +6858,8 @@
           "items": {
             "type": "string",
             "enum": [
-              "projects"
+              "projects",
+              "gateway"
             ]
           }
         }
@@ -7052,7 +7132,8 @@
           "items": {
             "type": "string",
             "enum": [
-              "projects"
+              "projects",
+              "gateway"
             ]
           }
         }
@@ -7128,7 +7209,8 @@
                 "items": {
                   "type": "string",
                   "enum": [
-                    "projects"
+                    "projects",
+                    "gateway"
                   ]
                 }
               }
@@ -7162,7 +7244,8 @@
                 "items": {
                   "type": "string",
                   "enum": [
-                    "projects"
+                    "projects",
+                    "gateway"
                   ]
                 }
               },
@@ -7473,7 +7556,8 @@
           "items": {
             "type": "string",
             "enum": [
-              "projects"
+              "projects",
+              "gateway"
             ]
           }
         }
@@ -7504,7 +7588,8 @@
           "items": {
             "type": "string",
             "enum": [
-              "projects"
+              "projects",
+              "gateway"
             ]
           }
         },

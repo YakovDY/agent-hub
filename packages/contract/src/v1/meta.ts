@@ -19,6 +19,12 @@ export const CORE_PROJECTS_FEATURE = "core-projects-1";
  */
 export const CORE_BYTES_FEATURE = "core-bytes-1";
 
+/**
+ * FB-116: the core knows the `gateway` right, answers `GET /api/v1/links` and carries requests
+ * under `/api/v1/via/`. A core without it refuses the right's very name.
+ */
+export const CORE_GATEWAY_FEATURE = "core-gateway-1";
+
 /** Boot epoch: `ep_` + ULID, new on every core start (AD-11). */
 export const Epoch = z.string().regex(/^ep_[0-9A-HJKMNP-TV-Z]{26}$/);
 

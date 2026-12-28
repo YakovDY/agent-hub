@@ -3770,6 +3770,103 @@
         }
       }
     },
+    "/api/v1/links": {
+      "get": {
+        "operationId": "GET /api/v1/links",
+        "tags": [
+          "Other computers"
+        ],
+        "summary": "The computers this hub is linked to, without their addresses.",
+        "description": "The computers this hub is linked to, without their addresses. Another hub uses it to learn what it can reach through this one.",
+        "security": [
+          {
+            "deviceToken": []
+          }
+        ],
+        "x-access": "core:gateway",
+        "x-feature": "core-gateway-1",
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkedComputers"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error: bad_request.",
+            "x-error-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error: device_unknown, token_expired, unauthenticated.",
+            "x-error-codes": [
+              "device_unknown",
+              "token_expired",
+              "unauthenticated"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error: right_missing, role_forbidden.",
+            "x-error-codes": [
+              "right_missing",
+              "role_forbidden"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "421": {
+            "description": "Error: host_not_allowed.",
+            "x-error-codes": [
+              "host_not_allowed"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error: internal.",
+            "x-error-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/machines/discover": {
       "get": {
         "operationId": "GET /api/v1/machines/discover",
@@ -18886,7 +18983,8 @@
       "DeviceRight": {
         "type": "string",
         "enum": [
-          "projects"
+          "projects",
+          "gateway"
         ]
       },
       "PendingRightsRequest": {
@@ -19019,6 +19117,31 @@
           "commandId",
           "id",
           "rights"
+        ]
+      },
+      "CoreId": {
+        "type": "string",
+        "pattern": "^core_[0-9A-HJKMNP-TV-Z]{26}$"
+      },
+      "LinkedComputer": {
+        "type": "object",
+        "properties": {
+          "coreId": {
+            "$ref": "#/components/schemas/CoreId"
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "link": {
+            "$ref": "#/components/schemas/MachineLink"
+          }
+        },
+        "required": [
+          "coreId",
+          "label",
+          "link"
         ]
       },
       "AuthFrame": {
@@ -21531,6 +21654,20 @@
           "result"
         ]
       },
+      "LinkedComputers": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LinkedComputer"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
       "CommandAccepted": {
         "type": "object",
         "properties": {
@@ -22394,6 +22531,13 @@
     "episode_not_flagged",
     "file_not_found",
     "folder_trust_required",
+    "gateway_busy",
+    "gateway_computer_unknown",
+    "gateway_redirect",
+    "gateway_road_refused",
+    "gateway_timeout",
+    "gateway_too_large",
+    "gateway_unreachable",
     "history_unavailable",
     "host_limit_reached",
     "host_not_allowed",

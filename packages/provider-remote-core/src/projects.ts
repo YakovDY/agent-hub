@@ -3,7 +3,13 @@
  * project there, and asking its user for the right to do both. A path of that computer goes into
  * the request and nowhere else: never into an error or a log.
  */
-import { CORE_PROJECTS_FEATURE, ErrorCodes, FolderListing, Project } from "@agent-hub/contract";
+import {
+  CORE_GATEWAY_FEATURE,
+  CORE_PROJECTS_FEATURE,
+  ErrorCodes,
+  FolderListing,
+  Project,
+} from "@agent-hub/contract";
 import { type OpArgs, type OpValue, ProviderError } from "@agent-hub/contract/provider/v2";
 import { newCommandId } from "./call.ts";
 import type { ForwardHandle } from "./forward.ts";
@@ -117,6 +123,10 @@ export function createProjects(
 
     async requestRights(args) {
       usable();
+      // FB-116: a hub without the feature refuses the whole request for the right's name.
+      if (args.rights.includes("gateway") && !link.features.includes(CORE_GATEWAY_FEATURE)) {
+        throw refused(409, ErrorCodes.machineOutdated);
+      }
       const response = await once("/api/v1/commands/devices.requestRights", {
         method: "POST",
         body: { commandId: newCommandId(), rights: args.rights },

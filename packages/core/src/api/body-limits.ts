@@ -24,6 +24,7 @@ export const UPLOAD_PATH = "/api/v1/uploads";
 /** The body limit of a request path: 512 KiB for the text commands, else 64 KiB. */
 export function bodyLimitOf(url: string): number {
   const path = url.split("?", 1)[0] ?? "";
-  if (path === UPLOAD_PATH) return Number.POSITIVE_INFINITY;
+  // The road has one limit of its own, for whatever route of the far computer (`gateway/`).
+  if (path === UPLOAD_PATH || path.startsWith("/api/v1/via/")) return Number.POSITIVE_INFINITY;
   return LARGE_BODY_PATHS.has(path) ? LARGE_BODY_LIMIT_BYTES : BODY_LIMIT_BYTES;
 }

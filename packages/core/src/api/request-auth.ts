@@ -1,6 +1,6 @@
 import { type DeviceRole, ErrorCodes } from "@agent-hub/contract";
 import type { FastifyRequest } from "fastify";
-import { coreAccess } from "./access.ts";
+import { coreAccess, RIGHT_OF, ROAD_ROUTE } from "./access.ts";
 import type { TokenBucket } from "./auth/rate-limit.ts";
 import type { AuthState } from "./auth/state.ts";
 import { type Foreign, NOTHING_FOREIGN } from "./depth.ts";
@@ -68,16 +68,25 @@ export function requireToken(gate: TokenGate) {
     if (!match?.[1]) {
       throw new ApiError(401, ErrorCodes.unauthenticated, "A device token is required.");
     }
-    const check = gate.auth.tokens.check(match[1]);
-    if (!check.ok) {
-      throw new ApiError(
-        401,
-        check.error,
-        check.error === ErrorCodes.tokenExpired ? "Token expired." : "Unknown token.",
-      );
-    }
-    authorize(gate, request, check.deviceId);
+    admitToken(gate, request, match[1]);
   };
+}
+
+/**
+ * The device behind a token, checked for this request (also the gate token of the road, FB-116).
+ * Returns when the token ends.
+ */
+export function admitToken(gate: TokenGate, request: FastifyRequest, token: string): number {
+  const check = gate.auth.tokens.check(token);
+  if (!check.ok) {
+    throw new ApiError(
+      401,
+      check.error,
+      check.error === ErrorCodes.tokenExpired ? "Token expired." : "Unknown token.",
+    );
+  }
+  authorize(gate, request, check.deviceId);
+  return check.expiresAt;
 }
 
 /**
@@ -104,9 +113,12 @@ function authorize(gate: TokenGate, request: FastifyRequest, deviceId: string): 
   const needed = coreAccess(request.method, request.routeOptions.url ?? "");
   if (needed === "person") throw forbidden();
   // FB-104: read from the store each time, so taking it back works at once.
-  if (needed === "core:projects" && !auth.hasRight(deviceId, "projects")) {
+  const right = RIGHT_OF[needed];
+  if (right !== undefined && !auth.hasRight(deviceId, right)) {
     throw rightMissing(auth.rightsRequests.waiting(deviceId));
   }
+  // The road's ids are the far computer's: what is foreign here says nothing about them.
+  if (request.routeOptions.url === ROAD_ROUTE) return;
   const refused = foreignNamed(gate.foreign ?? NOTHING_FOREIGN, {
     ...(request.query as Record<string, unknown>),
     ...(request.params as Record<string, unknown>),

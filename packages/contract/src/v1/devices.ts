@@ -20,9 +20,10 @@ export type DeviceRole = z.infer<typeof DeviceRole>;
 
 /**
  * FB-104: a right beyond the role, granted by this computer's user. `projects`: list this
- * computer's folders and register projects.
+ * computer's folders and register projects. `gateway` (FB-116): ask which computers this one is
+ * linked to and reach them through it. Send it only to a core with `CORE_GATEWAY_FEATURE`.
  */
-export const DeviceRight = z.enum(["projects"]);
+export const DeviceRight = z.enum(["projects", "gateway"]);
 export type DeviceRight = z.infer<typeof DeviceRight>;
 
 /** The rights a request names. */

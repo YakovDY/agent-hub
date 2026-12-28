@@ -20,6 +20,7 @@ function leaveAddress(ctx: ApiContext, before: string | null, now: string | null
   const host = remoteHostOf(before);
   if (ctx.allowedHosts.some((allowed) => allowed.toLowerCase() === host)) return;
   ctx.auth.sockets.closeHost(host, 1001, "address turned off");
+  ctx.auth.relays.closeHost(host, 1001, "address turned off");
 }
 
 export function registerRemoteRoutes(app: FastifyInstance, ctx: ApiContext): void {

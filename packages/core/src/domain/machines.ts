@@ -155,6 +155,7 @@ export class Machines {
   private readonly removing = new Map<string, Promise<{ revoked: boolean }>>();
   private readonly cleanups = new Set<NodeJS.Timeout>();
   private discovering: Promise<MachineDiscovery> | null = null;
+  private readonly unlinked = new Set<(coreId: string) => void>();
   private published = "";
   private stopped = false;
 
@@ -234,6 +235,23 @@ export class Machines {
         .filter((pairing) => !pairing.cancelled)
         .map((pairing) => pairing.view),
     };
+  }
+
+  /** FB-116: what the road may lead to, with the address only the core uses. */
+  links(): Array<{ coreId: string; label: string; origin: string; link: Machine["link"] }> {
+    return [...this.records.values()]
+      .filter((record) => !this.removing.has(record.id))
+      .map((record) => {
+        const { coreId, origin } = record;
+        const { label, link } = this.machine(record);
+        return { coreId, label, origin, link };
+      });
+  }
+
+  /** Called as soon as a computer is being removed. */
+  onUnlinked(listener: (coreId: string) => void): () => void {
+    this.unlinked.add(listener);
+    return () => this.unlinked.delete(listener);
   }
 
   /** Publishes `machines.changed` when the list differs from the last one sent. */
@@ -592,6 +610,7 @@ export class Machines {
 
   private async removeRecord(record: MachineRecord): Promise<{ revoked: boolean }> {
     const { id } = record;
+    for (const listener of this.unlinked) listener(record.coreId);
     const revoked = await this.revoke(record.origin, record.deviceId, record.privateKeyJwk);
     await this.options.runtime.remove(id);
     this.options.forgetState(id);

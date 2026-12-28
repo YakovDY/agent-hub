@@ -108,6 +108,15 @@ describe("a machine's folders and projects", () => {
     expect(hub.requests.filter((one) => one.path.startsWith("/api/v1/commands/"))).toEqual([]);
   });
 
+  it("does not name the right `gateway` to a hub without the feature", async () => {
+    await start();
+    expect(await failure(projects.requestRights({ rights: ["gateway"] }))).toMatchObject({
+      status: 409,
+      code: "machine_outdated",
+    });
+    expect(posts("/api/v1/commands/devices.requestRights")).toEqual([]);
+  });
+
   it("sends nothing while the computer is not online", async () => {
     await start();
     link.stop();

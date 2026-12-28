@@ -148,6 +148,8 @@ export class AuthState {
     pairStatusBySource: SourceBuckets;
   };
   readonly sockets = new SocketRegistry();
+  /** FB-116: what is being carried through the road; closed like sockets, never counted as one. */
+  readonly relays = new SocketRegistry();
   private readonly pairingCommands = new Map<string, PairingCommand>();
   private readonly db: Db;
   private readonly bus: EventBus;
@@ -257,6 +259,7 @@ export class AuthState {
     this.rightsRequests.end(deviceId);
     this.nonces.dropDevice(deviceId);
     const closed = this.sockets.closeDevice(deviceId, CloseCodes.revoked, "device revoked");
+    this.relays.closeDevice(deviceId, CloseCodes.revoked, "device revoked");
     this.log.info("device_revoked", { deviceId, socketsClosed: closed });
     this.bus.publish(EventTypes.deviceRevoked, { deviceId });
   }

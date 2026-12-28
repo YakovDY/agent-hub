@@ -15,6 +15,7 @@ import {
   EVENTS,
   EventEnvelope,
   type EventType,
+  GATEWAY_ROAD,
   ROUTES,
   type RouteKey,
   type RouteSpec,
@@ -96,6 +97,8 @@ function answerProblems(answer: ApiAnswer): string[] {
   // An unrouted request has no description; HEAD is its GET without the body.
   // `/api/test-…` routes are added by a test itself.
   if (!route?.startsWith("/api/") || route.startsWith("/api/test-") || method === "HEAD") return [];
+  // The road's answers are the far computer's (FB-116); its own refusals are in `GATEWAY_ROAD`.
+  if (route === GATEWAY_ROAD.path) return [];
   const name = /^\/api\/v1\/commands\/(.+)$/.exec(route)?.[1];
   const command = name === undefined ? undefined : COMMANDS[name as CommandName];
   const key = `${method} ${route}`;

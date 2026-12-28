@@ -33,6 +33,7 @@ npx vitest run --project @agent-hub/core
 - **It listens on loopback only** (`127.0.0.1`, and the API also on `[::1]`).
 - **No content in the database or the log.** Prompts, answers and file names stay out. The one exception is the text of a request while it is open.
 - **Rights are denied by default.** A new route or command needs a line in `src/api/access.ts`; a test fails without it.
+- **The road (`src/api/gateway/`) only carries.** It reaches linked computers only, by core id, under `/api/`; `authorization` is never read; nothing carried is stored or logged.
 - **No agent is named here.** `src/boundary.test.ts` holds the list of old exceptions. It may only get shorter.
 - **A project may be on another computer.** `src/owner-boundary.test.ts` watches every place that touches a project's folder.
 - **A migration that was released is never changed.** Add a new one with the next number.

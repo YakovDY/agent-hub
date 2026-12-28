@@ -8,6 +8,7 @@ import * as promises from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  CORE_GATEWAY_FEATURE,
   CORE_LINK_FEATURE,
   CORE_PROJECTS_FEATURE,
   CommandNames,
@@ -207,6 +208,30 @@ describe("projects of another computer (FB-104)", () => {
       path: "/srv/a",
     });
     expect(unknown.status).toBe(404);
+  });
+
+  it("asks for the right `gateway` only where the hub knows its name", async () => {
+    const ask = (rights: string[]) =>
+      person.command(CommandNames.machinesRequestRights, {
+        commandId: newCommandId(),
+        id: "pc",
+        rights,
+      });
+    // An older hub parses the rights with a closed list and would refuse the whole request.
+    for (const rights of [["gateway"], ["projects", "gateway"]]) {
+      expect(await ask(rights)).toMatchObject({
+        status: 409,
+        body: { error: { code: "machine_outdated" } },
+      });
+    }
+    expect(sent).toEqual([]);
+    expect((await ask(["projects"])).status).toBe(200);
+    machine = { ...machine, features: [...FEATURES, CORE_GATEWAY_FEATURE] };
+    expect((await ask(["gateway"])).status).toBe(200);
+    expect(sent.map((one) => one.args)).toEqual([
+      { rights: ["projects"] },
+      { rights: ["gateway"] },
+    ]);
   });
 
   it("passes on its refusals, and calls a lost answer unknown", async () => {

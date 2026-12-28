@@ -217,6 +217,26 @@ describe("the projects right (FB-104)", () => {
     expect(await folders(other)).toMatchObject(missing);
   });
 
+  it("lets a hub ask for `gateway` right after it was allowed what it had asked", async () => {
+    const other = await core();
+    await ask(other);
+    // Everything asked was granted: nothing was refused, whatever other rights exist.
+    expect((await set(person, other.deviceId ?? "", ["projects"])).status).toBe(200);
+    const next = await other.command(CommandNames.devicesRequestRights, {
+      commandId: newCommandId(),
+      rights: ["projects", "gateway"],
+    });
+    expect(next.status).toBe(200);
+    expect((await waiting()).rightsRequests?.[0]?.rights).toEqual(["projects", "gateway"]);
+    // Refused this time: it may not ask again at once.
+    await set(person, other.deviceId ?? "", ["projects"]);
+    const again = await other.command(CommandNames.devicesRequestRights, {
+      commandId: newCommandId(),
+      rights: ["gateway"],
+    });
+    expect(again.status).toBe(429);
+  });
+
   it("is for another hub only, and a revoked one is no longer asked about", async () => {
     expect((await ask(person)).status).toBe(403);
     expect((await set(person, person.deviceId ?? "", ["projects"])).status).toBe(403);

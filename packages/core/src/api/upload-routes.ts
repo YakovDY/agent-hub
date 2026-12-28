@@ -39,7 +39,7 @@ function unknownUpload(): unknown {
 }
 
 /** The whole refusal at once; it ends, and the connection with it, when the body is dealt with. */
-async function* refusalOf(request: IncomingMessage, text: string): AsyncGenerator<Buffer> {
+export async function* refusalOf(request: IncomingMessage, text: string): AsyncGenerator<Buffer> {
   yield Buffer.from(text);
   await discardBody(request);
 }

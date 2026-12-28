@@ -46,6 +46,7 @@ import { registerDeviceRoutes } from "./devices-routes.ts";
 import { ApiError, installErrorHandling, isApiPath } from "./errors.ts";
 import { registerEventsSocket, WS_MAX_PAYLOAD_BYTES, type WsTimings } from "./events-socket.ts";
 import { registerFoldersRoute } from "./folders-route.ts";
+import { type GatewayPort, type GatewayTimings, registerGateway } from "./gateway/routes.ts";
 import { registerHistoryRoute } from "./history-route.ts";
 import { installHostGuard } from "./host-guard.ts";
 import {
@@ -190,6 +191,10 @@ export interface ApiContext {
   use?: HubUse;
   /** FB-83: the machines (other hubs): `/machines*` and `machines.*`; absent: no route. */
   machines?: MachinesPort;
+  /** FB-116: the computers reachable through this one; absent: no road and no `/links`. */
+  gateway?: GatewayPort;
+  /** Tests inject short timeouts and small limits. */
+  gatewayLimits?: Partial<GatewayTimings>;
   /** FB-104: folders and projects of another computer; absent: no route. */
   machineProjects?: MachineProjectsPort;
 }
@@ -378,6 +383,7 @@ export async function buildApi(ctx: ApiContext): Promise<FastifyInstance> {
   registerArtifactRoutes(app, ctx);
   registerUploadRoutes(app, ctx);
   registerEventsSocket(app, ctx);
+  registerGateway(app, ctx);
 
   const webDist = ctx.webDist ?? DEFAULT_WEB_DIST;
   const webBuilt = existsSync(join(webDist, "index.html"));

@@ -15,6 +15,7 @@ import {
   type AdminCensus,
   CORE_BYTES_FEATURE,
   CORE_CONTROL_FEATURE,
+  CORE_GATEWAY_FEATURE,
   CORE_LINK_FEATURE,
   CORE_PROJECTS_FEATURE,
   EventTypes,
@@ -1208,7 +1209,13 @@ async function boot(): Promise<Running> {
     coreVersion: info.coreVersion,
     epoch,
     remoteOrigin,
-    features: [CORE_LINK_FEATURE, CORE_CONTROL_FEATURE, CORE_PROJECTS_FEATURE, CORE_BYTES_FEATURE],
+    features: [
+      CORE_LINK_FEATURE,
+      CORE_CONTROL_FEATURE,
+      CORE_PROJECTS_FEATURE,
+      CORE_BYTES_FEATURE,
+      CORE_GATEWAY_FEATURE,
+    ],
     os: coreOs(),
   };
   const remoteAccess = new RemoteAccessService({
@@ -1363,6 +1370,11 @@ async function boot(): Promise<Running> {
       use: hubUse,
       remote: remoteAccess,
       machines,
+      gateway: {
+        ownCoreId: coreId,
+        links: () => machines.links(),
+        onUnlinked: (listener) => machines.onUnlinked(listener),
+      },
       machineProjects: new MachineProjects({
         machines,
         call: (provider, op, args) => gateway.call({ provider }, op, args),
@@ -1587,6 +1599,7 @@ async function shutdown(running: Running, signal: string): Promise<never> {
   let exitCode: ExitCode = ExitCode.ok;
   try {
     running.auth.sockets.closeAll(1001, "core stopping");
+    running.auth.relays.closeAll(1001, "core stopping");
     running.loopback6.close();
     await Promise.all([running.admin.close(), running.api.close(), running.agent.closeIngress()]);
     running.admin.removeFile();

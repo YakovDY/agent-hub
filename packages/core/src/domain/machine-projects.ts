@@ -4,6 +4,7 @@
  * here touches the disk, and nothing logs it.
  */
 import {
+  CORE_GATEWAY_FEATURE,
   CORE_PROJECTS_FEATURE,
   type DeviceRight,
   ErrorCodes,
@@ -104,7 +105,11 @@ export class MachineProjects {
   }
 
   async requestRights(id: string, rights: DeviceRight[]): Promise<void> {
-    this.ready(id);
+    const machine = this.ready(id);
+    // An older hub refuses the whole request for a right's name it does not know.
+    if (rights.includes("gateway") && !machine.features?.includes(CORE_GATEWAY_FEATURE)) {
+      throw new MachineError(ErrorCodes.machineOutdated, 409, "Update the other hub.");
+    }
     await this.deps.call(id, "rights.request", { rights });
   }
 }

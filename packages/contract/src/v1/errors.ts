@@ -133,6 +133,21 @@ export const ErrorCodes = {
   commandClosed: "command_closed",
   /** The device lacks a right its user has to grant (403). */
   rightMissing: "right_missing",
+  // FB-116: the gateway's own refusals; anything else under `/api/v1/via/` is the target's.
+  /** No computer with this core id is linked here (404). */
+  gatewayComputerUnknown: "gateway_computer_unknown",
+  /** The path leaves `/api/`, or the road has this core, a core twice or too many steps (400). */
+  gatewayRoadRefused: "gateway_road_refused",
+  /** The computer behind the gateway does not answer (502). */
+  gatewayUnreachable: "gateway_unreachable",
+  /** It did not connect or answer in time (504). */
+  gatewayTimeout: "gateway_timeout",
+  /** It answered with a redirect, which is never followed (502). */
+  gatewayRedirect: "gateway_redirect",
+  /** This caller has too many requests or sockets open through the gateway (429). */
+  gatewayBusy: "gateway_busy",
+  /** The body is larger than the gateway carries (413). */
+  gatewayTooLarge: "gateway_too_large",
 } as const;
 export type ErrorCode = (typeof ErrorCodes)[keyof typeof ErrorCodes];
 
