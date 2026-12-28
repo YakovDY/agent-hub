@@ -9,6 +9,7 @@ import { AsleepGroup } from "../components/AsleepGroup.tsx";
 import { ComputersMenu } from "../components/ComputersMenu.tsx";
 import { DropButton, type DropItem } from "../components/DropButton.tsx";
 import { MachineLabel, MachineState } from "../components/MachineLabel.tsx";
+import { Glyph } from "../components/OsIcon.tsx";
 import { renameFromUi } from "../components/RenameForm.tsx";
 import { orderSessions, SessionRow, useNow } from "../components/SessionRow.tsx";
 import { SettingsDot } from "../components/SettingsDot.tsx";
@@ -305,11 +306,23 @@ export function HomePage({
         <AttentionLink count={waiting.active.length} />
         <nav className="home-links">
           <ComputersMenu />
-          <a href="/metrics" onClick={linkTo("/metrics")}>
-            {t("home.metrics")}
+          <a
+            href="/metrics"
+            className="home-icon"
+            aria-label={t("home.metrics")}
+            title={t("home.metrics")}
+            onClick={linkTo("/metrics")}
+          >
+            <Glyph name="metrics" className="home-glyph" />
           </a>
-          <a href="/settings" onClick={linkTo("/settings")}>
-            {t("home.settings")}
+          <a
+            href="/settings"
+            className="home-icon"
+            aria-label={t("home.settings")}
+            title={t("home.settings")}
+            onClick={linkTo("/settings")}
+          >
+            <Glyph name="settings" className="home-glyph" />
             <SettingsDot />
           </a>
         </nav>

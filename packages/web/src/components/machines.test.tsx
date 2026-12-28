@@ -103,7 +103,9 @@ describe("sidebar", () => {
 
   it("labels the computer's group, keeps the name whole and offers no launch there", () => {
     const html = sidebar([project(1), project(2, "pc")], [FULL_INFO, PC()]);
-    expect(html).toContain('<span class="machine-label"> · Мій ПК</span>');
+    expect(html).toMatch(
+      /<span class="machine-label"> · <span class="os-mark"[\s\S]*?Мій ПК<\/span>/,
+    );
     expect(html).toContain("A very long project name that must stay whole");
     expect(html).toContain("group-name has-machine");
     expect(html).not.toContain('href="/projects/prj_2/launch"');

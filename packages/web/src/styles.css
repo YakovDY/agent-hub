@@ -1292,8 +1292,32 @@ a.row-action:hover {
 .home-links {
   display: flex;
   gap: var(--space-3);
+  align-items: center;
   margin-left: auto;
   font-size: var(--text-sm);
+}
+
+/* FB-125: the header's icon links, and the update dot at the icon's corner. */
+.home-icon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--control-h-sm);
+  min-height: var(--control-h-sm);
+  color: var(--text);
+}
+
+.home-glyph {
+  width: 18px;
+  height: 18px;
+}
+
+.home-icon .update-dot {
+  position: absolute;
+  top: 2px;
+  right: 0;
+  margin: 0;
 }
 
 .attention-link a {
@@ -5826,6 +5850,28 @@ a.row-action:hover {
 }
 
 /* ---------- FB-83: other computers ---------- */
+
+/* FB-125: the system's logo, a little smaller than the letters. */
+.os-icon {
+  flex: none;
+  width: 0.85em;
+  height: 0.85em;
+  margin-right: 0.3em;
+  vertical-align: -0.05em;
+}
+
+.computers-menu .dropbutton-caret {
+  display: inline-flex;
+  align-items: center;
+}
+
+/* The open hub's name is cut in the button only; the menu has it in full. */
+.computers-name {
+  max-width: 14ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 /* The computer's name after a project's: quiet, and never at the cost of the project's name. */
 .machine-label {

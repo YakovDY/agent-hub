@@ -2,6 +2,7 @@ import {
   Fragment,
   type KeyboardEvent,
   type MouseEvent,
+  type ReactNode,
   useEffect,
   useId,
   useLayoutEffect,
@@ -18,6 +19,8 @@ export interface DropAction {
   ariaLabel?: string;
   title?: string;
   disabled?: boolean;
+  /** A mark before the label. */
+  icon?: ReactNode;
 }
 
 export interface DropItem extends DropAction {
@@ -36,7 +39,7 @@ export interface DropButtonProps {
   /** Which way the menu opens; `up` where the button sits in a clipping, scrolling area. */
   placement?: "down" | "up";
   /** Menu-only mode with words in place of "⋯". */
-  menuText?: string;
+  menuText?: ReactNode;
 }
 
 /** Where the open menu sits: fixed in the viewport so no clipping ancestor can cut it (FB-53). */
@@ -156,6 +159,7 @@ function Action({
         ref={refCallback}
         onClick={onClick}
       >
+        {action.icon}
         {action.label}
       </a>
     );
@@ -172,6 +176,7 @@ function Action({
       ref={refCallback}
       onClick={onClick}
     >
+      {action.icon}
       {action.label}
     </button>
   );

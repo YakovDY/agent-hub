@@ -10,6 +10,7 @@ import { BackgroundTasks } from "../components/BackgroundTasks.tsx";
 import { OpenSessionThere } from "../components/ComputersMenu.tsx";
 import { ConversationTitle } from "../components/ConversationTitle.tsx";
 import { headerSource } from "../components/header-source.ts";
+import { MachineOsIcon } from "../components/MachineLabel.tsx";
 import { MachineStateLine } from "../components/MachineStateLine.tsx";
 import { RenameableHeading } from "../components/RenameForm.tsx";
 import { useNow } from "../components/SessionRow.tsx";
@@ -149,6 +150,7 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
           projectName={projectName}
           projectColor={project?.color}
           machineLabel={machine?.label}
+          machineIcon={machine && <MachineOsIcon machine={machine} />}
           usage={<UsageIndicator provider={provider} store={usageStore} />}
         >
           {rosterSession ? (
