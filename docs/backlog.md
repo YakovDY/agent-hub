@@ -1070,3 +1070,34 @@ From the user, with a screenshot (chat in the sidebar, a session of another comp
 - The same plain line is used in other places (home page, settings, the computer's artifacts, the watchdog log); whether to change them too is to be decided with this one.
 
 **Status: from the user; not started.**
+
+## FB-125: icons in the header of the home page, and a computer shown by its system and name (2026-12-28)
+
+From the user: on a phone in the desktop view the header's "Увага", "Комп'ютери", "Метрики" and "Налаштування" do not fit in one line. The desktop header should look finished, not raw.
+
+- **"Метрики" and "Налаштування" become icons** on the desktop (`pages/HomePage.tsx`, `home-links`). Each keeps its name for screen readers and as a tooltip; the dot of a waiting update (`SettingsDot`) stays on the settings icon.
+- **The "Комп'ютери" menu says little.** Its button shows the system's icon and the name of the computer whose hub is open: an apple for a Mac, a penguin for Linux, a window for Windows. The same button is in the phone's header (`ComputersMenu phone`). The rows of the menu get the icons too.
+- **The icon stands next to the computer's name of a session** as well, in the sidebar and in the chat. As now, only for sessions of other computers. The icons are small, only to tell the systems apart at a glance, perhaps smaller than the name's letters.
+
+**Looked at in the code, not designed yet:**
+
+- The name is drawn by one component in most places (`components/MachineLabel.tsx`); check the chat's header, which has to get the same icon.
+- `GET /api/meta` of every hub already tells its system (`os`: `macos`, `windows`, `linux`, `wsl`). What is missing is the system of a linked computer on its way to the page: an optional `os` beside `label` in `ProviderMachine` and in `Machine`, filled from the other hub's meta when the link opens and kept, so the icon stays while the computer is away. A hub that does not say its system gets a plain computer icon.
+- WSL: recommendation, the penguin; the name tells it from a Linux computer.
+- The name of the computer whose hub is open comes from FB-126, so build that first or together.
+- `ComputersMenu` shows nothing until a computer is linked; that stays.
+- Check at about 980 px (a phone's desktop view), at 1200 px and with a long name, which is cut with an ellipsis in the button only, with the full name in the menu.
+
+**Status: from the user; not started.**
+
+## FB-126: "Ім'я пристрою" in the settings (2026-12-28)
+
+From the user: a field in the settings for this computer's name. When its hub is connected to another one, that name is used by itself as the computer's name, instead of the user name of the device that shows now.
+
+- **Today:** the hub that adds a computer names it by the first part of the host in its address (`hostLabel` in `core/src/domain/machines.ts`), and the name can be changed there by hand. The other side shows the system's host name (`deviceName` in `core/src/main.ts`). Neither can be set on the computer itself.
+- **Wanted:** the field "Ім'я пристрою" in the settings of each hub, 1 to 64 characters; empty means the system's host name. It is used as the first name of the computer when another hub adds it, in the request the other side confirms, and in the header's menu (FB-125).
+- **Recommendation for later changes:** a changed name reaches the linked hubs too, unless the user renamed the computer there by hand; a name given by hand always wins. Computers linked before this keep the names they have.
+- **Privacy:** the name is told only to signed-in devices and linked or pairing hubs, not in the open `GET /api/meta`. A hub too old to tell its name is named from its address, as now.
+- Touches: core (setting, pairing, link), contract (one optional field), web settings on the desktop and the phone.
+
+**Status: from the user; not started.**
