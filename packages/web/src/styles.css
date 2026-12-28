@@ -1721,6 +1721,23 @@ a.row-action:hover {
   }
 }
 
+/* FB-121: the meadow's context menu reuses the row menu's look, at the point of the press. */
+.meadow-menu:focus {
+  outline: none;
+}
+
+.meadow-bubble.meadow-menu-failure {
+  position: fixed;
+  z-index: 30;
+  transform: none;
+}
+
+.launch-project {
+  display: grid;
+  gap: var(--space-1);
+  margin-bottom: var(--space-3);
+}
+
 .meadow-note {
   position: absolute;
   inset: 0 auto auto 0;
@@ -2209,6 +2226,67 @@ a.row-action:hover {
      made the whole list as wide; the column is the panel's width, wide content scrolls inside. */
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
+}
+
+/* In line with the messages, not in the panel's corner. */
+.conversation-empty {
+  margin: 0;
+  padding: var(--space-3);
+}
+
+/* FB-124: placeholders while the chat opens, at the bottom of the scroll area, out of its flow so
+   the scroll position after loading stays as it was. */
+.conversation-skeleton {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  animation: conversation-skeleton-wait 1ms 200ms backwards;
+}
+
+@keyframes conversation-skeleton-wait {
+  from {
+    visibility: hidden;
+  }
+}
+
+.skeleton-message {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.conversation-skeleton .bar {
+  display: block;
+  height: 12px;
+  /* On the chat's dark ground the sunken surface would hardly show. */
+  background: color-mix(in srgb, var(--text-muted) 20%, transparent);
+  border-radius: var(--radius-s);
+}
+
+.conversation-skeleton .bar-head {
+  width: 25%;
+}
+
+.conversation-skeleton .bar-long {
+  width: 90%;
+}
+
+.conversation-skeleton .bar-medium {
+  width: 65%;
+}
+
+.conversation-skeleton .bar-short {
+  width: 40%;
+}
+
+/* The shape of your own message: a bubble pushed away from the left. */
+.skeleton-user {
+  margin-left: var(--space-6);
+  padding: var(--space-3);
+  border: var(--bw-control) solid var(--border-subtle);
+  border-radius: var(--radius-l) var(--radius-l) var(--radius-s) var(--radius-l);
 }
 
 /* In line with the messages below it, not in the panel's corner. */

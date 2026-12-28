@@ -410,7 +410,8 @@ describe("scene: dormitory membership (FB-58 D2, D4, D6)", () => {
     pos.set("s:c", { x: 300, y: 250 });
     // The founder wakes: the pile empties, and c (still asleep, outside) founds it where it is.
     scene.apply(roster([sess("a"), sess("b"), sess("c", "asleep")]), 20_000);
-    expect(slimeOf(scene, "c").dorm).toMatchObject({ phase: "rest", slot: 0 });
+    // It founds where it stands and only yawns there (FB-122).
+    expect(slimeOf(scene, "c").dorm).toMatchObject({ phase: "gather", slot: 0 });
     expect(scene.dorm.anchor).toEqual({
       fx: (300 - FIELD.x) / FIELD.w,
       fy: (250 - FIELD.y) / FIELD.h,
@@ -435,7 +436,8 @@ describe("scene: dormitory membership (FB-58 D2, D4, D6)", () => {
       fx: (330 - FIELD.x) / FIELD.w,
       fy: (100 - FIELD.y) / FIELD.h,
     });
-    expect(slimeOf(scene, "a").dorm).toMatchObject({ phase: "rest", slot: 0 });
+    expect(slimeOf(scene, "a").dorm).toMatchObject({ phase: "gather", slot: 0 });
+    expect(slimeOf(scene, "a").dorm?.yawn).toBeDefined();
   });
 
   it("a resync that keeps a member keeps the anchor; one that keeps none re-founds", () => {
@@ -497,6 +499,131 @@ describe("scene: dormitory membership (FB-58 D2, D4, D6)", () => {
     scene.tick(11_000 + 5000, 2000, 1);
     expect(scene.slimes.has("s:b")).toBe(false);
     expect(scene.dorm.has("s:b")).toBe(false);
+  });
+});
+
+describe("scene: the way to sleep again (FB-122)", () => {
+  const OPEN_B = { sessionId: "b", agentId: null };
+  const both = () => roster([sess("a", "asleep"), sess("b", "asleep")]);
+
+  /** a and b asleep in the pile, b standing in its slot. */
+  const pile = () => {
+    const rg = rig();
+    rg.scene.apply(both(), 0);
+    rg.pos.set("s:b", rg.scene.dorm.pointOf("s:b") as Pt);
+    rg.pos.set("s:a", rg.scene.dorm.pointOf("s:a") as Pt);
+    rg.scene.tick(1000, 2000, 1);
+    return rg;
+  };
+  const tick = (scene: Scene, now: number) => scene.tick(now, 2000, 1);
+  const click = (scene: Scene, at: number) => {
+    scene.select(OPEN_B, at);
+    scene.select(null, at + 1000);
+  };
+  const dormOf = (scene: Scene, id = "b") => slimeOf(scene, id).dorm;
+
+  it("an activated sleeper is awake its time, then yawns in its slot", () => {
+    const { scene } = pile();
+    click(scene, 2000);
+    tick(scene, 12_000);
+    expect(slimeOf(scene, "b").anim).toBe("idle");
+    expect(dormOf(scene)).toMatchObject({ phase: "rest", slot: 1 });
+    tick(scene, 34_000);
+    expect(slimeOf(scene, "b").anim).toBe("sleep");
+    expect(dormOf(scene)).toMatchObject({ phase: "gather", slot: 1, since: 34_000 });
+    expect(dormOf(scene)?.yawn).toBeDefined();
+    expect(dormOf(scene)?.delay).toBeGreaterThan(1);
+  });
+
+  it("the founder and a single sleeper yawn too", () => {
+    const { scene, pos } = rig();
+    scene.apply(roster([sess("a", "asleep")]), 0);
+    pos.set("s:a", scene.dorm.pointOf("s:a") as Pt);
+    scene.select({ sessionId: "a", agentId: null }, 1000);
+    scene.select(null, 2000);
+    tick(scene, 34_000);
+    expect(dormOf(scene, "a")).toMatchObject({ phase: "gather", slot: 0 });
+    expect(dormOf(scene, "a")?.yawn).toBeDefined();
+  });
+
+  it("plays once per activation: no loop of yawns", () => {
+    const { scene } = pile();
+    click(scene, 2000);
+    tick(scene, 34_000);
+    (dormOf(scene) as NonNullable<Slime["dorm"]>).phase = "rest";
+    const yawns = slimeOf(scene, "b").yawns;
+    for (let t = 35_000; t < 200_000; t += 1000) {
+      tick(scene, t);
+      scene.apply(both(), t);
+    }
+    expect(slimeOf(scene, "b").yawns).toBe(yawns);
+    expect(dormOf(scene)?.phase).toBe("rest");
+  });
+
+  it("a carried sleeper walks back once it is let go, into one slot of its own", () => {
+    const { scene, pos, held } = pile();
+    held.add("s:b");
+    scene.lifted("s:b", 2000);
+    pos.set("s:b", { x: 380, y: 300 });
+    tick(scene, 2100);
+    // Still in the hand, landing or dizzy: its own animations come first.
+    expect(dormOf(scene)?.phase).toBe("out");
+    held.clear();
+    tick(scene, 3000);
+    expect(dormOf(scene)).toMatchObject({ phase: "gather", slot: 1 });
+    expect(dormOf(scene)?.yawn).toBeDefined();
+    expect(scene.dorm.size).toBe(2);
+  });
+
+  it("one set down by its own slot takes it again", () => {
+    const { scene } = pile();
+    scene.lifted("s:b", 2000);
+    tick(scene, 2100);
+    expect(dormOf(scene)).toMatchObject({ phase: "gather", slot: 1 });
+    expect(scene.dorm.blockedCount).toBe(0);
+  });
+
+  it("activated again on the way, it stops awake and the time starts over", () => {
+    const { scene, pos } = pile();
+    scene.lifted("s:b", 2000);
+    pos.set("s:b", { x: 380, y: 300 });
+    tick(scene, 3000);
+    scene.select(OPEN_B, 3500);
+    expect(slimeOf(scene, "b").anim).toBe("idle");
+    expect(dormOf(scene)?.phase).toBe("out");
+    expect(scene.dorm.has("s:b")).toBe(false);
+    scene.select(null, 4000);
+    tick(scene, 12_000);
+    expect(dormOf(scene)?.phase).toBe("out");
+    tick(scene, 40_000);
+    expect(dormOf(scene)).toMatchObject({ phase: "gather", slot: 1 });
+  });
+
+  it("a real state ends the yawn in the slot, and the slime steps out", () => {
+    const { scene } = pile();
+    click(scene, 2000);
+    tick(scene, 34_000);
+    scene.apply(roster([sess("a", "asleep"), sess("b", "working")]), 34_500);
+    expect(dormOf(scene)?.phase).not.toBe("gather");
+    tick(scene, 37_000);
+    expect(slimeOf(scene, "b").anim).not.toBe("sleep");
+    expect(dormOf(scene)?.phase).toBe("leave");
+    expect(slimeOf(scene, "b").bedtime).toBe(false);
+  });
+
+  it("waits for the status question: cancelled it plays, answered the real state wins", () => {
+    for (const woke of [false, true]) {
+      const { scene, pos, held } = pile();
+      held.add("s:b"); // the bubble holds it
+      scene.lifted("s:b", 2000);
+      pos.set("s:b", { x: 380, y: 300 });
+      tick(scene, 5000);
+      expect(dormOf(scene)?.phase).toBe("out");
+      if (woke) scene.apply(roster([sess("a", "asleep"), sess("b", "working")]), 6000);
+      held.clear();
+      tick(scene, 9000);
+      expect(dormOf(scene)?.phase).toBe(woke ? undefined : "gather");
+    }
   });
 });
 

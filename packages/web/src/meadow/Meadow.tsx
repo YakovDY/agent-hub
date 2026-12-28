@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { roster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
 import { carriedSettings } from "../components/permission-mode-model.ts";
 import { hoverLink } from "../hover-link/store.ts";
 import { t } from "../i18n/uk.ts";
+import { platformName } from "../keyboard.ts";
 import { meadowSettings as settings } from "../meadow-settings/store.ts";
 import { effectiveProviders, providerOf, type WebProvider } from "../providers/capabilities.ts";
 import { resizeFreeze } from "../resize-freeze/store.ts";
@@ -19,7 +20,9 @@ import { Bubbles, type PlacedBubble } from "./Bubbles.tsx";
 import { createCommands } from "./commands.ts";
 import { MeadowEngine } from "./engine.ts";
 import { useHiddenFreed } from "./hidden-free.ts";
-import { type PromptCommands, PromptQueue } from "./model/prompt.ts";
+import { MeadowMenu, type OpenMenu } from "./MeadowMenu.tsx";
+import { isMenuPress, opensMenu } from "./menu-press.ts";
+import { type PromptCommands, PromptQueue, type PromptTarget, targetKey } from "./model/prompt.ts";
 import { Settle } from "./model/settle.ts";
 import type { MeadowRenderer } from "./render/renderer.ts";
 
@@ -74,6 +77,12 @@ export default function Meadow() {
   const [label, setLabel] = useState(t("meadow.label"));
   const [bubbles, setBubbles] = useState<PlacedBubble[]>([]);
   const cancelRef = useRef<(key: string) => void>(() => {});
+  // FB-121: the context menu; the ref lets the engine's frame see whether its slime is still there.
+  const [menu, setMenu] = useState<OpenMenu | null>(null);
+  const menuRef = useRef(menu);
+  menuRef.current = menu;
+  const askRef = useRef<(target: PromptTarget) => void>(() => {});
+  const closeMenu = useCallback(() => setMenu(null), []);
   const path = usePath();
   // FB-46: hidden past the grace period, the engine and its GPU textures are destroyed; visible
   // again, a fresh engine and canvas rebuild the scene from the roster (the first-load path).
@@ -120,20 +129,27 @@ export default function Meadow() {
       setBubbles(placed);
     };
     const offQueue = queue.subscribe(syncBubbles);
+    // A gesture and the menu's "ask for status" go the same way (AD-92).
+    const nudge = (target: PromptTarget) => {
+      const result = queue.nudge(target, roster.getState(), performance.now());
+      if (result.kind === "open") {
+        navigate(
+          result.attentionId === null
+            ? sessionPath(target.sessionId)
+            : attentionPath(result.attentionId),
+        );
+      }
+    };
+    askRef.current = nudge;
     const engine = new MeadowEngine({
       roster,
       settings,
-      onTick: (now) => queue.tick(now, roster.getState()),
-      onNudge: (target) => {
-        const result = queue.nudge(target, roster.getState(), performance.now());
-        if (result.kind === "open") {
-          navigate(
-            result.attentionId === null
-              ? sessionPath(target.sessionId)
-              : attentionPath(result.attentionId),
-          );
-        }
+      onTick: (now) => {
+        queue.tick(now, roster.getState());
+        const open = menuRef.current?.target;
+        if (open && engine.screenPoint(targetKey(open)) === null) setMenu(null);
       },
+      onNudge: (target) => nudge(target),
       onSummary: (counts) => setLabel(t("meadow.summary", counts)),
       onClick: (target) =>
         navigate(
@@ -161,7 +177,21 @@ export default function Meadow() {
     const classes = () => {
       canvasEl.classList.toggle(LIFT_CLASS, engine.lifting);
     };
+    const mac = platformName().startsWith("mac");
+    let pointerType = "mouse";
+    const onContextMenu = (e: MouseEvent) => {
+      // The browser's own menu is prevented over the canvas only.
+      e.preventDefault();
+      if (!opensMenu(pointerType) || engine.lifting) return;
+      const rect = canvasEl.getBoundingClientRect();
+      const target = engine.pick(e.clientX - rect.left, e.clientY - rect.top);
+      onLeave();
+      setMenu({ x: e.clientX, y: e.clientY, target, from: document.activeElement });
+    };
     const onDown = (e: PointerEvent) => {
+      pointerType = e.pointerType;
+      // FB-121: a press for the menu starts no click, drag or lift.
+      if (isMenuPress(e, mac)) return;
       // One hand: only the primary pointer's left button lifts (a second finger is ignored).
       if (e.button !== 0 || !e.isPrimary) return;
       const p = point(e);
@@ -212,6 +242,7 @@ export default function Meadow() {
       queue.cancelAll();
       classes();
     };
+    canvasEl.addEventListener("contextmenu", onContextMenu);
     canvasEl.addEventListener("pointerdown", onDown);
     canvasEl.addEventListener("pointermove", onMove);
     canvasEl.addEventListener("pointerup", onUp);
@@ -264,7 +295,9 @@ export default function Meadow() {
       queue.cancelAll();
       observer.disconnect();
       reduced.removeEventListener("change", onReduced);
+      canvasEl.removeEventListener("contextmenu", onContextMenu);
       canvasEl.removeEventListener("pointerdown", onDown);
+      setMenu(null);
       canvasEl.removeEventListener("pointermove", onMove);
       canvasEl.removeEventListener("pointerup", onUp);
       canvasEl.removeEventListener("pointercancel", onCancel);
@@ -299,6 +332,7 @@ export default function Meadow() {
             onCancel={(key) => cancelRef.current(key)}
             providerFor={providerForSession}
           />
+          <MeadowMenu menu={menu} onClose={closeMenu} onAsk={(target) => askRef.current(target)} />
         </>
       )}
     </div>

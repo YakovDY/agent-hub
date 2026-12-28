@@ -597,6 +597,16 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
+/* FB-124: the side padding of the messages here is the panel's own. */
+.phone .conversation-empty,
+.phone .conversation-skeleton {
+  padding-inline: 0;
+}
+
+.phone .skeleton-user {
+  margin-left: var(--space-4);
+}
+
 .phone .load-earlier {
   margin-inline: 0;
 }

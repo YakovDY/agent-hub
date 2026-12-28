@@ -1873,6 +1873,60 @@ describe("asleep slimes gather (FB-58)", () => {
     }
   });
 
+  /** Frames of 16 ms from `from`, collecting the rows `id` is drawn with. */
+  function play(h: ReturnType<typeof setup>, id: string, from: number, ms: number) {
+    const rows: string[] = [];
+    for (let t = from + 16; t <= from + ms; t += 16) {
+      h.frame(t);
+      h.runIdle();
+      const anim = drawOf(h, id)?.anim ?? "";
+      if (rows.at(-1) !== anim) rows.push(anim);
+    }
+    return rows;
+  }
+
+  it("a carried sleeper lands, yawns, walks back and sleeps (FB-122)", async () => {
+    for (const reduced of [false, true]) {
+      const h = await sleepers();
+      h.engine.setReducedMotion(reduced);
+      play(h, "s:s2", 5000, 30_000);
+      const home = drawOf(h, "s:s2") as SlimeDraw;
+      const k = createSettingsStore().get();
+      expect(k.moveSpeed).toBeGreaterThan(0);
+      const at = h.engine.screenPoint("s:s2") as { x: number; y: number };
+      const ground = h.engine.groundPoint("s:s2") as { x: number; y: number };
+      const y = (at.y + ground.y) / 2;
+      h.renderer.hitId = "s:s2";
+      h.engine.pointerDown(at.x, y, h.now());
+      h.engine.pointerMove(at.x + 10, y, h.now() + 20);
+      h.engine.pointerMove(at.x + 240, y + 150, h.now() + 40);
+      play(h, "s:s2", 35_000, 1000);
+      h.engine.pointerUp(at.x + 240, y + 150, h.now());
+      const rows = play(h, "s:s2", 36_000, 30_000);
+      const land = rows.indexOf("land");
+      const yawn = rows.indexOf("yawn");
+      expect(land).toBeGreaterThanOrEqual(0);
+      expect(yawn).toBeGreaterThan(land);
+      expect(rows.some((r) => r.startsWith("walk-"))).toBe(!reduced);
+      expect(rows.at(-1)).toBe("sleep");
+      const end = drawOf(h, "s:s2") as SlimeDraw;
+      expect(end.x).toBeCloseTo(home.x);
+      expect(end.y).toBeCloseTo(home.y);
+    }
+  });
+
+  it("an opened and closed sleeper yawns in place after its awake time (FB-122)", async () => {
+    const h = await sleepers();
+    play(h, "s:s2", 5000, 30_000);
+    h.engine.select({ sessionId: "s2", agentId: null });
+    play(h, "s:s2", 35_000, 1000);
+    h.engine.select(null);
+    const rows = play(h, "s:s2", 36_000, 40_000);
+    expect(rows.filter((r) => r === "yawn")).toHaveLength(1);
+    expect(rows.some((r) => r.startsWith("walk-"))).toBe(false);
+    expect(rows.at(-1)).toBe("sleep");
+  });
+
   it("a frozen meadow does not step the trip; thawing re-snaps the pile once", async () => {
     const h = await sleepers();
     let t = 5000;

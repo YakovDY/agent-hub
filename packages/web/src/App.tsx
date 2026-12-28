@@ -21,6 +21,7 @@ import { AttentionPage } from "./pages/AttentionPage.tsx";
 import { HistoryPage, parseHistoryPath } from "./pages/HistoryPage.tsx";
 import { HomePage } from "./pages/HomePage.tsx";
 import { LaunchPage } from "./pages/LaunchPage.tsx";
+import { LaunchPickerPage } from "./pages/LaunchPickerPage.tsx";
 import { MetricsPage } from "./pages/MetricsPage.tsx";
 import { nextFromHash, PairPage } from "./pages/PairPage.tsx";
 import { SettingsPage } from "./pages/SettingsPage.tsx";
@@ -197,7 +198,12 @@ export function App() {
         );
         break;
       case "launch":
-        content = <LaunchPage key={launchProjectId} projectId={launchProjectId as string} />;
+        content =
+          launchProjectId === null ? (
+            <LaunchPickerPage />
+          ) : (
+            <LaunchPage key={launchProjectId} projectId={launchProjectId} />
+          );
         break;
       case "history":
         content = <HistoryPage key={historyProjectId} projectId={historyProjectId as string} />;
