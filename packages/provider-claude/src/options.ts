@@ -57,6 +57,12 @@ export const ClaudeOptionsFile = z.object({
   // E03 story 4: released PhpStorm prompts may be answered through the plugin route's
   // `answer_tool` (AD-56). On since story 3.6's manual acceptance passed (D1 b, 2026-12-06).
   pluginAnswerFallback: z.boolean().default(true),
+  /**
+   * FB-115: session hosts ask Claude Code to propose the user's next message
+   * (`Session.suggestion`). A host that already runs keeps what it was started with; with this
+   * off the plugin drops its proposals.
+   */
+  promptSuggestions: z.boolean().default(true),
 });
 
 /** Effective options: `hookPort` includes `AGENT_HUB_PORT_OFFSET`, paths are absolute. */

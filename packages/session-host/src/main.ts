@@ -97,9 +97,12 @@ async function main(): Promise<void> {
       ready: () => (host as SessionHost).readyFrame(),
       afterReady: () => {
         const running = host as SessionHost;
-        return [running.commandsFrame(), running.contextFrame(), running.backgroundFrame()].filter(
-          (frame): frame is NonNullable<typeof frame> => frame !== null,
-        );
+        return [
+          running.commandsFrame(),
+          running.contextFrame(),
+          running.backgroundFrame(),
+          running.suggestionFrame(),
+        ].filter((frame): frame is NonNullable<typeof frame> => frame !== null);
       },
       onCommand: (frame) => (host as SessionHost).handle(frame),
     });

@@ -2239,3 +2239,11 @@ All additions to API v1 and the provider protocol are optional; a hub or plugin 
 - **`Session.createdAt`** is the SDK's `createdAt` (the transcript's first timestamp) from the title read the plugin already makes; the first value is kept (migration `0032`). A session that has not been read, or has no transcript, has none.
 - **`transcript_missing` (404)** only for a session that is not live and certainly has no file; a readable file without a conversation is an empty page; everything else stays 503 `transcript_unavailable`. `sessions.continue` keeps its own `transcript_unavailable` (404). A socket subscription is refused with it after the first read, not before: locating a session reads no transcript.
 
+## 2026-12-28: FB-115, the agent's proposed next message in the composer
+
+- **It is Claude Code's own feature**, not a hub prompt: the Agent SDK option `promptSuggestions` (CLI `--prompt-suggestions`) makes Claude Code send one `prompt_suggestion` after a turn. The hub makes no model call of its own (`spikes/fb115-probe/README.md`).
+- **It belongs to the plugin; for the core it is optional:** the capability `suggestions` and the optional `suggestion` of `session.upsert` and `Session`. A plugin without them changes nothing, and the web asks the capability, never the provider's name. A linked hub passes it on.
+- **Only sessions the hub hosts have it.** The suggestion exists only in the stream of the process that holds the session: Swttch shows it in PhpStorm but has no route for others to read it, and a terminal keeps its own. "Continue in the hub" brings it.
+- **On by default,** as in Claude Code itself; `providerOptions.claude.promptSuggestions: false` turns it off for new runs (the SDK cannot switch a running one). Claude Code's own `promptSuggestionEnabled: false` is respected, and it stays silent after the first turn, in plan mode, after an API error and near the usage limit. It costs one short extra answer per turn on the session's cached context.
+- **Content rule:** a suggestion is conversation text. It lives in memory only (host, plugin, core), is never stored or logged, and is on the wire only while the session is live and idle. A suggestion that arrives after the next message was sent is dropped.
+- **Never sent unasked:** Tab, → or the small button puts it in the field; the user sends it.

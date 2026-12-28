@@ -128,6 +128,7 @@ const TABLE: Row[] = [
   ms("reconcilePollTimeoutMs", 2000),
   ms("hookGraceMs", 1000),
   ms("endTombstoneMs", 10000),
+  { key: "promptSuggestions", fallback: true, one: [false, false], two: [true, true], bad: "on" },
 ];
 
 const v2 = (rest: Record<string, unknown>) => ({
@@ -138,8 +139,8 @@ const v2 = (rest: Record<string, unknown>) => ({
 const own = (key: string, value: unknown) => ({ providerOptions: { claude: { [key]: value } } });
 
 describe("Claude's options through every form of config.json", () => {
-  it("covers the 21 keys", () => {
-    expect(new Set(TABLE.map((row) => row.key)).size).toBe(21);
+  it("covers the 22 keys", () => {
+    expect(new Set(TABLE.map((row) => row.key)).size).toBe(22);
   });
 
   describe.each(TABLE)("$key", ({ key, fallback, one, two, bad, badAt }) => {

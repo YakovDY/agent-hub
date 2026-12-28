@@ -9,6 +9,7 @@ import {
   type Session,
   type SessionContext,
   type SessionContextDetail,
+  type SessionSuggestion,
   visibleText,
 } from "@agent-hub/contract";
 import {
@@ -97,6 +98,7 @@ import {
   SearchMarkContext,
   splitMatches,
 } from "../components/search-mark.ts";
+import { composerSuggestion, hiddenSuggestions } from "../components/suggestion.ts";
 import { TakeOverControl, useTakeOverRequest } from "../components/TakeOverControl.tsx";
 import { UsageIndicator } from "../components/UsageIndicator.tsx";
 import { WatchdogLog } from "../components/WatchdogLog.tsx";
@@ -836,8 +838,11 @@ export function SteerControls({
   onSettingsApplied,
   phone = false,
   provider = LEGACY_PROVIDER,
+  suggestion,
 }: {
   session: Pick<Session, "steer">;
+  /** FB-115: the message the agent proposes next (the empty composer offers it). */
+  suggestion?: SessionSuggestion | null | undefined;
   /** FB-49: the session's provider: uploads, autocomplete and the chip need its capabilities. */
   provider?: WebProvider;
   /** FB-72: the roster session the model chip reads; without it the composer has no chip. */
@@ -939,6 +944,21 @@ export function SteerControls({
     onRejected: (failure) => setError(sendFailure(failure)),
   });
   const { held } = outcome;
+  // FB-115: a suggestion dismissed, taken or passed over is not offered again.
+  const [hiddenAt, setHiddenAt] = useState(() => hiddenSuggestions.get(pickKey) ?? null);
+  const suggests = can(provider, "suggestions");
+  const offered = composerSuggestion(suggestion, {
+    capable: suggests,
+    mode,
+    held,
+    busy,
+    hiddenAt,
+  });
+  function hideSuggestion() {
+    if (!suggestion) return;
+    hiddenSuggestions.set(pickKey, suggestion.at);
+    setHiddenAt(suggestion.at);
+  }
   // While a command is on its way its files are its own: none is added or taken back.
   const addFiles = (files: File[]) => {
     if (!held) attach.controller.add(imagesOnly ? onlyImages(files) : files);
@@ -977,6 +997,8 @@ export function SteerControls({
         ? null
         : composerAction(mode, text, { onSend, onContinue: continueWith }, attached.length > 0);
     if (action === null) return;
+    // What was proposed before this message is stale, even while the roster still carries it.
+    hideSuggestion();
     let delivered = true;
     const send = async () => {
       // Send waits for the uploads still running (FB-62) and then sends their ids.
@@ -1035,6 +1057,8 @@ export function SteerControls({
           readOnly={held}
           source={can(provider, "commands") ? commands : undefined}
           hideTerminalOnly={hideTerminalOnly}
+          suggestion={suggests ? offered : undefined}
+          onDismissSuggestion={hideSuggestion}
         />
       )}
       <div className="composer-actions">
@@ -1774,6 +1798,7 @@ export function ConversationPanel({
                   )
                 }
                 chipSession={rosterSession}
+                suggestion={rosterSession?.suggestion}
                 context={rosterSession?.context}
                 loadContext={() => session.authed((token) => getSessionContext(token, sessionId))}
                 provider={provider}

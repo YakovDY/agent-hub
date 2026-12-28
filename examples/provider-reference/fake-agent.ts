@@ -188,6 +188,7 @@ function startTurn(
       publish({ ev: "session", id: sess.id, status: "idle" });
       broadcast({ ev: "turn", edge: "end", id: sess.id });
       broadcast({ ev: "changed", id: sess.id });
+      broadcast({ ev: "suggest", id: sess.id, text: "Run the tests" });
     }, 1000);
   }
 }

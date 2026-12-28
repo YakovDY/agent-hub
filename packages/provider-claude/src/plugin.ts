@@ -46,6 +46,7 @@ import {
 } from "./options.ts";
 import { createReadOps } from "./read-ops.ts";
 import { MapStorage } from "./storage.ts";
+import { ClaudeSuggestions } from "./suggestions.ts";
 import { CLAUDE_TEXTS } from "./texts.ts";
 import { ClaudeUsage } from "./usage/service.ts";
 import { createSdkSignedOutCheck, createSdkUsage } from "./usage/source.ts";
@@ -80,6 +81,7 @@ export const manifest: Manifest = {
     activity: { toolErrors: true, background: true },
     usage: true,
     context: { categories: true },
+    suggestions: true,
   },
   texts: CLAUDE_TEXTS,
   // What Claude Code loads from a project root; matched by existence only (AD-111).
@@ -125,6 +127,11 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
     persistWindows: (value) => context?.emit("storage.put", { key: "contextWindows", value }),
     log,
   });
+  // FB-115: proposals of the hosts; on by default, `welcome.options` may turn them off.
+  const suggestions = new ClaudeSuggestions({
+    onChange: (sessionId, suggestion) => context?.emit("session.upsert", { sessionId, suggestion }),
+    enabled: () => options?.promptSuggestions !== false,
+  });
   let emitNotice: ((data: EventData<"notice">) => void) | null = null;
   // `no-hooks`: set while a session has turned busy with no hook (hook-gap.ts). A change before
   // `start` is emitted again there, as `poll_failing` is.
@@ -159,6 +166,7 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
     contextReported: (sessionId, frame) => contexts.hostReported(sessionId, frame),
     contextHostEnded: (sessionId) => contexts.hostEnded(sessionId),
     contextRead: (sessionId, reading) => contexts.transcriptRead(sessionId, reading),
+    suggestionReported: (sessionId, frame) => suggestions.report(sessionId, frame),
     sessionBatch: (batch) => context?.emit("session.batch", batch),
     storage,
     seed: () => {
@@ -243,6 +251,11 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
       start: (_args, ctx) => {
         context = ctx;
         emitNotice = (data) => ctx.emit("notice", data);
+        // FB-115: switched off in the options: the hub offers nothing.
+        if (options?.promptSuggestions === false) {
+          const { suggestions: _off, ...capabilities } = manifest.capabilities;
+          ctx.emit("capabilities.changed", { capabilities });
+        }
         // A poll that began failing during the start reconcile was seen before this op.
         if (pollFailing) emitNotice({ code: "poll_failing", tone: "error", active: true });
         hooksOff.start(emitNotice);
@@ -305,7 +318,10 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
         contexts.setLocale(args.locale);
         contexts.restore(args.storage.contextWindows);
       },
-      "session.forget": (args) => contexts.forget(args.sessionId),
+      "session.forget": (args) => {
+        contexts.forget(args.sessionId);
+        suggestions.forget(args.sessionId);
+      },
       "conversation.watch": (args, ctx) => {
         context = ctx;
         watcher.watch(args.sessionId, args.on);

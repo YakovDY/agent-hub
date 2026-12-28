@@ -212,6 +212,17 @@ describe("reference plugin", { timeout: 30_000 }, () => {
     await until("context", () =>
       events("session.upsert").some((d) => (d as { context?: unknown }).context !== undefined),
     );
+    // A proposed next message goes out, and the next turn takes it back.
+    const proposed = () =>
+      events("session.upsert").flatMap((d) => {
+        const value = (d as { suggestion?: { text: string } | null }).suggestion;
+        return value === undefined ? [] : [value?.text ?? null];
+      });
+    await script("script.emit", { event: { ev: "suggest", id: sessionId, text: "Go on" } });
+    await until("suggestion", () => proposed().length === 1);
+    await script("script.emit", { event: { ev: "turn", edge: "start", id: sessionId } });
+    await until("cleared", () => proposed().length === 2);
+    expect(proposed()).toEqual(["Go on", null]);
     const detail = await call("session.contextDetail", { sessionId });
     expect(detail.ok && detail.value?.categories.at(-1)?.kind).toBe("free");
     expect((await call("diagnose", {})).ok).toBe(true);

@@ -17,6 +17,7 @@ import {
   offeredCommands,
 } from "./command-complete.ts";
 import { CommandsLoader } from "./commands-loader.ts";
+import { offeredSuggestion, suggestionKey } from "./suggestion.ts";
 
 /** Where a composer gets its session's commands (FB-24). */
 export interface CommandsSource {
@@ -139,10 +140,31 @@ export function CommandMenu({
 }
 
 /**
- * Replaces `token` with the chosen command. It goes through the browser's own edit command
- * (`insertText` on the selected range) so native undo (Cmd/Ctrl+Z) brings the typed text back;
- * where that is not available the text is set from React state and `false` is returned.
+ * Puts `inserted` in place of `start`…`end` through the browser's own edit command (`insertText`
+ * on the selected range), so native undo (Cmd/Ctrl+Z) brings the typed text back. `false` where
+ * that is not available: the caller then sets the text from React state.
  */
+function insertNative(
+  area: HTMLTextAreaElement,
+  start: number,
+  end: number,
+  inserted: string,
+): boolean {
+  const expected = area.value.slice(0, start) + inserted + area.value.slice(end);
+  area.focus();
+  area.setSelectionRange(start, end);
+  try {
+    return (
+      typeof document.execCommand === "function" &&
+      document.execCommand("insertText", false, inserted) &&
+      area.value === expected
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Replaces `token` with the chosen command (see `insertNative`). */
 function insertCommand(
   area: HTMLTextAreaElement,
   token: Pick<CommandToken, "start" | "end">,
@@ -153,19 +175,22 @@ function insertCommand(
     token.start,
     result.text.length - (area.value.length - token.end),
   );
-  area.focus();
-  area.setSelectionRange(token.start, token.end);
-  let native = false;
-  try {
-    native =
-      typeof document.execCommand === "function" &&
-      document.execCommand("insertText", false, inserted) &&
-      area.value === result.text;
-  } catch {
-    native = false;
-  }
-  return { ...result, native };
+  return { ...result, native: insertNative(area, token.start, token.end, inserted) };
 }
+
+/** FB-115: the Tab key's arrow to a stop, drawn like the composer's other icons. */
+const TAKE_ICON = (
+  <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+    <path
+      d="M3.5 12h13M11.5 7l5 5-5 5M20.5 6v12"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
 
 /**
  * The composer's textarea. With a `source`, a command word at the caret (a `/` at the start of
@@ -174,6 +199,11 @@ function insertCommand(
  * Enter or Tab replace that word with `/name `, Esc closes it for that word, a click inserts.
  * Away from the start of the message, commands that run only at the start are not offered.
  * Without a `source` it is a plain textarea.
+ *
+ * FB-115: with a `suggestion` and an empty, writable field, the suggestion is the placeholder:
+ * Tab or → (or the button in the field's corner) insert it without sending, Esc dismisses it.
+ * A caller that passes the prop, even as null, keeps the wrapper, so the field is not remounted
+ * (and keeps focus and undo) when a suggestion comes or goes.
  */
 export function CommandTextarea({
   value,
@@ -185,7 +215,13 @@ export function CommandTextarea({
   rows = 3,
   id,
   readOnly = false,
+  suggestion,
+  onDismissSuggestion,
 }: {
+  /** FB-115: the message the agent proposes next. */
+  suggestion?: string | null | undefined;
+  /** The suggestion is not to be offered again: Esc, or it was taken. */
+  onDismissSuggestion?: (() => void) | undefined;
   /** FB-83 R5: the text of an unsettled command: shown, not changed. */
   readOnly?: boolean;
   /** The textarea's id, for an outer `<label htmlFor>`. */
@@ -217,6 +253,7 @@ export function CommandTextarea({
   const open = wanted && matches.length > 0;
   const index = Math.min(active, Math.max(matches.length - 1, 0));
   const optionId = (n: number) => `${listId}-${n}`;
+  const offered = offeredSuggestion(suggestion, value, readOnly);
 
   function syncSelection() {
     const node = area.current;
@@ -267,15 +304,50 @@ export function CommandTextarea({
     setSel({ start: done.caret, end: done.caret });
   }
 
-  function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+  function take() {
+    const node = area.current;
+    if (!node || offered === null) return;
+    if (!insertNative(node, 0, node.value.length, offered)) {
+      pendingCaret.current = offered.length;
+      onChange(offered);
+    }
+    setSel({ start: offered.length, end: offered.length });
+    onDismissSuggestion?.();
+  }
+
+  /** The open menu's keys; `true` when it used this one. */
+  function menuKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): boolean {
     // Not while an input method composes (its Enter confirms the text), nor Shift+Enter (newline).
-    if (!open || event.nativeEvent.isComposing || (event.key === "Enter" && event.shiftKey)) return;
+    if (!open || event.nativeEvent.isComposing || (event.key === "Enter" && event.shiftKey)) {
+      return false;
+    }
     const action = menuKey({ count: matches.length, index }, event.key, event.shiftKey);
-    if (action === null) return;
+    if (action === null) return false;
     event.preventDefault();
     if (action.kind === "move") setActive(action.index);
     else if (action.kind === "close") setDismissedKey(tokenKey);
     else pick(matches[action.index]);
+    return true;
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    // The command menu has priority over the suggestion.
+    if (menuKeyDown(event) || offered === null) return;
+    const action = suggestionKey({
+      key: event.key,
+      shiftKey: event.shiftKey,
+      altKey: event.altKey,
+      ctrlKey: event.ctrlKey,
+      metaKey: event.metaKey,
+      isComposing: event.nativeEvent.isComposing,
+    });
+    if (action === "take") {
+      event.preventDefault();
+      take();
+    } else if (action === "dismiss" && onDismissSuggestion) {
+      event.preventDefault();
+      onDismissSuggestion();
+    }
   }
 
   const common = {
@@ -286,11 +358,15 @@ export function CommandTextarea({
     ...(readOnly ? { readOnly: true } : {}),
     onChange: (event: { target: { value: string } }) => onChange(event.target.value),
   };
-  if (!source) return <textarea {...common} />;
+  if (!source && suggestion === undefined) return <textarea {...common} />;
   return (
-    <div className="command-wrap">
+    <div className={offered === null ? "command-wrap" : "command-wrap suggesting"}>
       <textarea
         {...common}
+        {...(offered === null
+          ? {}
+          : // The field keeps its name while the placeholder is the suggestion.
+            { placeholder: offered, ...(id === undefined ? { "aria-label": placeholder } : {}) })}
         ref={area}
         onKeyDown={onKeyDown}
         onKeyUp={syncSelection}
@@ -301,14 +377,31 @@ export function CommandTextarea({
           syncSelection();
         }}
         onBlur={() => setFocused(false)}
-        // The ARIA 1.2 combobox pattern on the composer's own text field.
-        role="combobox"
-        aria-autocomplete="list"
-        aria-expanded={open}
-        aria-haspopup="listbox"
-        aria-controls={open ? listId : undefined}
-        aria-activedescendant={open ? optionId(index) : undefined}
+        {...(source
+          ? {
+              // The ARIA 1.2 combobox pattern on the composer's own text field.
+              role: "combobox",
+              "aria-autocomplete": "list" as const,
+              "aria-expanded": open,
+              "aria-haspopup": "listbox" as const,
+              "aria-controls": open ? listId : undefined,
+              "aria-activedescendant": open ? optionId(index) : undefined,
+            }
+          : {})}
       />
+      {offered !== null && (
+        <button
+          type="button"
+          className="icon-btn has-tip suggestion-take"
+          aria-label={t("composer.suggestionTake")}
+          data-tip={t("composer.suggestionTakeTip")}
+          // Keeps the focus where it is until the click puts it in the textarea.
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={take}
+        >
+          {TAKE_ICON}
+        </button>
+      )}
       {open && (
         <CommandMenu
           id={listId}

@@ -27,6 +27,7 @@ import {
   LineSplitter,
   type PermissionClosedFrame,
   type PermissionRequestFrame,
+  type PromptSuggestionFrame,
   type RateLimitFrame,
   type ReadyFrame,
 } from "@agent-hub/session-host/protocol";
@@ -70,6 +71,11 @@ export interface HostLinksOptions {
   onRateLimit?: (sessionId: string, frame: RateLimitFrame) => void;
   /** FB-49 P11: the host reported the context fill (ids and numbers only; not an activity frame). */
   onContext?: (sessionId: string, frame: ContextFrame) => void;
+  /**
+   * FB-115: the host's proposed next message, or null when it no longer holds (a new `ready`, a
+   * turn started, the host is exiting). Not an activity frame; the text is never logged.
+   */
+  onSuggestion?: (sessionId: string, frame: PromptSuggestionFrame | null) => void;
   /**
    * FB-72: what the host's SDK applies (`ready` and `settings` frames, ids and levels only).
    * `effort` is undefined from a host older than 0.3.0 (no report).
@@ -271,21 +277,29 @@ export class HostLink {
       case "context":
         owner.context(this.sessionId, frame);
         break;
+      case "prompt_suggestion":
+        owner.suggestion(this.sessionId, frame);
+        break;
       case "error":
         owner.log.warn("host_error_frame", { sessionId: this.sessionId, code: frame.code });
         break;
       case "ready":
         this.adoptReady(frame);
+        owner.suggestion(this.sessionId, null);
         owner.settings(this.sessionId, { model: frame.model, effort: frame.effort });
         owner.signal({ kind: "host", sessionId: this.sessionId, frame, at });
         break;
-      case "state":
       case "turn":
+        if (frame.phase === "started") owner.suggestion(this.sessionId, null);
+        owner.signal({ kind: "host", sessionId: this.sessionId, frame, at });
+        break;
+      case "state":
       case "background_tasks":
         owner.signal({ kind: "host", sessionId: this.sessionId, frame, at });
         break;
       case "exiting":
         this.exitingSeen = true;
+        owner.suggestion(this.sessionId, null);
         owner.log.info("host_exiting", {
           sessionId: this.sessionId,
           reason: frame.reason,
@@ -302,6 +316,7 @@ export class HostLink {
       frame.t !== "commands" &&
       frame.t !== "rate_limit" &&
       frame.t !== "context" &&
+      frame.t !== "prompt_suggestion" &&
       frame.t !== "background_tasks" &&
       frame.t !== "settings"
     ) {
@@ -487,6 +502,19 @@ export class HostLinks {
     }
   }
 
+  /** @internal A `prompt_suggestion` frame, or its end (FB-115). */
+  suggestion(sessionId: string, frame: PromptSuggestionFrame | null): void {
+    if (this.closed) return;
+    try {
+      this.options.onSuggestion?.(sessionId, frame);
+    } catch (error) {
+      this.log.error("host_suggestion_failed", {
+        sessionId,
+        name: error instanceof Error ? error.name : "unknown",
+      });
+    }
+  }
+
   /** @internal A `ready` or `settings` report (FB-72); a host without a report sends none. */
   settings(
     sessionId: string,
@@ -596,6 +624,8 @@ export class HostLinks {
             state: frame.state,
             pending: frame.pending.length,
           });
+          // Before the host's replay: what an earlier link reported may not hold any more.
+          this.suggestion(sessionId, null);
           this.signal({ kind: "host", sessionId, frame, at: stampOf(this.clock) });
           this.options.onActivity?.(sessionId);
           established.startHeartbeat();

@@ -1,5 +1,6 @@
 /** FB-24: the listbox markup (ARIA roles, active option), the plain textarea and the event filter. */
 
+import { readFileSync } from "node:fs";
 import type { SessionCommand } from "@agent-hub/contract";
 import { EventTypes } from "@agent-hub/contract";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -62,6 +63,66 @@ describe("CommandTextarea", () => {
     expect(html).toContain('aria-expanded="false"');
     expect(html).toContain('aria-autocomplete="list"');
     expect(html).not.toContain('role="listbox"');
+  });
+});
+
+describe("CommandTextarea suggestion (FB-115)", () => {
+  const render = (extra: Partial<Parameters<typeof CommandTextarea>[0]> = {}) =>
+    renderToStaticMarkup(
+      <CommandTextarea
+        value=""
+        onChange={() => {}}
+        placeholder="p"
+        suggestion="run the tests"
+        {...extra}
+      />,
+    );
+
+  it("is the placeholder of an empty field, with a named button that does not submit", () => {
+    const html = render();
+    expect(html).toContain('placeholder="run the tests"');
+    expect(html).toContain('aria-label="p"');
+    expect(html).toContain('class="command-wrap suggesting"');
+    expect(html).toContain('<button type="button" class="icon-btn has-tip suggestion-take"');
+    expect(html).toContain('aria-label="Вставити підказку"');
+    expect(html).toContain('data-tip="Вставити підказку (Tab)"');
+    // Without a source it is no combobox, and nothing is written into the field.
+    expect(html).not.toContain('role="combobox"');
+    expect(html).toContain("></textarea>");
+  });
+
+  it("is offered beside the command menu's field too", () => {
+    const html = render({ source: { sessionId: "s", load: () => Promise.reject(new Error("x")) } });
+    expect(html).toContain('role="combobox"');
+    expect(html).toContain('placeholder="run the tests"');
+    expect(html).toContain("suggestion-take");
+  });
+
+  it("is not offered over text or in a read-only field", () => {
+    for (const extra of [{ value: "x" }, { readOnly: true }]) {
+      const html = render(extra);
+      expect(html).toContain('placeholder="p"');
+      expect(html).not.toContain("suggestion-take");
+      expect(html).not.toContain("suggesting");
+    }
+  });
+
+  it("keeps the wrapper for a null suggestion and stays bare without the prop", () => {
+    expect(render({ suggestion: null })).toContain('<div class="command-wrap"><textarea');
+    expect(render({ suggestion: undefined })).toMatch(/^<textarea/);
+  });
+});
+
+describe("suggestion button styles (FB-115)", () => {
+  const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+
+  it("is a 44px target on a coarse pointer, clear of the placeholder", () => {
+    expect(css).toMatch(
+      /@media \(pointer: coarse\) \{\s*\.command-wrap\.suggesting textarea \{\s*padding-right: calc\(44px[^}]*\}\s*\.command-wrap \.suggestion-take \{[^}]*min-width: 44px;[^}]*min-height: 44px;/,
+    );
+    expect(css).toMatch(
+      /\.command-wrap\.suggesting textarea \{\s*padding-right: calc\(var\(--control-h\)/,
+    );
   });
 });
 

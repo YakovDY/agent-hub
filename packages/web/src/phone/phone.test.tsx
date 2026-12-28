@@ -546,6 +546,15 @@ describe("phone.css", () => {
   });
 });
 
+describe("suggested next message (FB-115)", () => {
+  it("reaches the composer on the phone and on the desktop", () => {
+    for (const file of ["./PhoneConversation.tsx", "../pages/ConversationPage.tsx"]) {
+      const source = readFileSync(new URL(file, import.meta.url), "utf8");
+      expect(source).toContain("suggestion={rosterSession?.suggestion}");
+    }
+  });
+});
+
 describe("phone link notice (FB-25)", () => {
   it("is a sticky toast: an unreachable hub is an error, connecting is info", () => {
     expect(linkToast("Хаб недоступний", true)).toMatchObject({

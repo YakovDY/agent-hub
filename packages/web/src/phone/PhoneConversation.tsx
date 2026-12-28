@@ -259,6 +259,7 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
               )
             }
             chipSession={rosterSession}
+            suggestion={rosterSession?.suggestion}
             context={rosterSession?.context}
             loadContext={() => authSession.authed((token) => getSessionContext(token, sessionId))}
             provider={provider}

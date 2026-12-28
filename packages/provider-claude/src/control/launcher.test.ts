@@ -51,6 +51,22 @@ describe("launchSpecOf", () => {
     expect("swttchHolder" in HostSpec.parse(spec(false))).toBe(false);
   });
 
+  it("asks for prompt suggestions only with the option on (FB-115)", () => {
+    const base = {
+      sessionId: "11111111-1111-4111-8111-111111111111",
+      projectRoot: "/w/proj",
+      input: {},
+      title: null,
+      paths: { hosts: "/h/hosts", hostToken: "/h/host.token", logs: "/h/logs" },
+      coreDev: false,
+    };
+    const config = { claudeBin: "/bin/claude", hostIdleStopMin: 60 };
+    const on = launchSpecOf({ ...base, config: { ...config, promptSuggestions: true } });
+    expect(HostSpec.parse(on).promptSuggestions).toBe(true);
+    const off = launchSpecOf({ ...base, config: { ...config, promptSuggestions: false } });
+    expect("promptSuggestions" in HostSpec.parse(off)).toBe(false);
+  });
+
   it("starts at the project root", () => {
     expect(spec(false)).toMatchObject({ mode: "launch", projectRoot: "/w/proj", cwd: "/w/proj" });
   });
