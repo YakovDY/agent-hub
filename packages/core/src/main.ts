@@ -15,6 +15,7 @@ import {
   type AdminCensus,
   CORE_BYTES_FEATURE,
   CORE_CONTROL_FEATURE,
+  CORE_GATEWAY_FEATURE,
   CORE_LINK_FEATURE,
   CORE_PROJECTS_FEATURE,
   EventTypes,
@@ -732,6 +733,7 @@ async function boot(): Promise<Running> {
       }
     },
     onUsage: (provider, usage) => bus.publish(EventTypes.providerUsage, { provider, usage }),
+    onRoadRefused: (provider, via) => machinesRef?.roadRefused(provider, via),
     seed: (provider) =>
       roster.recordsOf(provider).flatMap((record) => {
         const own = runtime.ownSessionId(provider, record.sessionId);
@@ -798,7 +800,7 @@ async function boot(): Promise<Running> {
           instance: record.id,
           label: record.label,
           options: {
-            origin: record.origin,
+            origin: record.origin ?? null,
             deviceId: record.deviceId,
             privateKeyJwk: record.privateKeyJwk,
             coreId: record.coreId,
@@ -812,6 +814,7 @@ async function boot(): Promise<Running> {
         await runtime.reconnectInstance(id);
       },
       rename: (id, label) => runtime.setInstanceLabel(id, label),
+      roads: (id, origin, roads) => runtime.setInstanceRoads(id, origin, roads),
       takenIds: () => runtime.takenIds(),
       status: (id) => runtime.info().find((item) => item.id === id)?.machine ?? null,
     },
@@ -1216,7 +1219,13 @@ async function boot(): Promise<Running> {
     coreVersion: info.coreVersion,
     epoch,
     remoteOrigin,
-    features: [CORE_LINK_FEATURE, CORE_CONTROL_FEATURE, CORE_PROJECTS_FEATURE, CORE_BYTES_FEATURE],
+    features: [
+      CORE_LINK_FEATURE,
+      CORE_CONTROL_FEATURE,
+      CORE_PROJECTS_FEATURE,
+      CORE_BYTES_FEATURE,
+      CORE_GATEWAY_FEATURE,
+    ],
     os: coreOs(),
   };
   const remoteAccess = new RemoteAccessService({
@@ -1376,6 +1385,11 @@ async function boot(): Promise<Running> {
       use: hubUse,
       remote: remoteAccess,
       machines,
+      gateway: {
+        ownCoreId: coreId,
+        links: () => machines.links(),
+        onUnlinked: (listener) => machines.onUnlinked(listener),
+      },
       machineProjects: new MachineProjects({
         machines,
         call: (provider, op, args) => gateway.call({ provider }, op, args),
@@ -1416,6 +1430,7 @@ async function boot(): Promise<Running> {
     // FB-49 runtime: `GET /admin/v1/providers`.
     providers: () => ({ providers: runtime.adminInfo() }),
     machines: () => machines.list().items,
+    roadless: (id) => machines.roadless(id),
     onClockJump: (ms) => wake.injectJump(ms),
     ...(loseAnswers ? { loseAnswers } : {}),
     // Doctor's drift checks: what the unprefixed plugin has seen, and the names of the
@@ -1600,6 +1615,7 @@ async function shutdown(running: Running, signal: string): Promise<never> {
   let exitCode: ExitCode = ExitCode.ok;
   try {
     running.auth.sockets.closeAll(1001, "core stopping");
+    running.auth.relays.closeAll(1001, "core stopping");
     running.loopback6.close();
     await Promise.all([running.admin.close(), running.api.close(), running.agent.closeIngress()]);
     running.admin.removeFile();

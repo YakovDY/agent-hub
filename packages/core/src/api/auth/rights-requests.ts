@@ -57,6 +57,11 @@ export class RightsRequests {
     return entry !== undefined && this.now() < entry.expiresAt;
   }
 
+  /** What the device's open question names; null when none is open. */
+  asked(deviceId: string): readonly DeviceRight[] | null {
+    return this.waiting(deviceId) ? (this.entries.get(deviceId)?.rights ?? null) : null;
+  }
+
   /** The open requests, oldest first. */
   list(): RightsRequestEntry[] {
     const now = this.now();

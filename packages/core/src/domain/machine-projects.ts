@@ -4,6 +4,7 @@
  * here touches the disk, and nothing logs it.
  */
 import {
+  CORE_GATEWAY_FEATURE,
   CORE_PROJECTS_FEATURE,
   type DeviceRight,
   ErrorCodes,
@@ -11,6 +12,7 @@ import {
   type Machine,
   type MachinesRegisterProject,
   type Project,
+  safeNextPath,
 } from "@agent-hub/contract";
 import type { OpArgs, OpName, OpValue } from "@agent-hub/contract/provider/v2";
 import { ApiError } from "../api/errors.ts";
@@ -20,7 +22,7 @@ import { MachineError } from "./machines-client.ts";
 import { isColor } from "./projects.ts";
 
 export interface MachineProjectsDeps {
-  machines: Pick<Machines, "list">;
+  machines: Pick<Machines, "list"> & Partial<Pick<Machines, "expectRight">>;
   /** The provider gateway, for the machine's own plugin. */
   call: <O extends OpName>(provider: string, op: O, args: OpArgs<O>) => Promise<OpValue<O>>;
   /** The reported project with the user's choices; null when it did not arrive. */
@@ -103,8 +105,45 @@ export class MachineProjects {
     return project;
   }
 
+  /**
+   * FB-116 (AD-130): where the page of that computer opens at `path`. With a one-time code of
+   * that hub when it lets this one; else the plain page, which then pairs the usual way. The
+   * address is the one checked by `hubPageOrigin`, never a link that computer sent.
+   */
+  async open(id: string, path = "/"): Promise<string> {
+    const machine = this.deps.machines.list().items.find((item) => item.id === id);
+    if (!machine) {
+      throw new MachineError(ErrorCodes.machineNotFound, 404, "Unknown machine.");
+    }
+    const next = safeNextPath(path);
+    if (next === null) throw new MachineError(ErrorCodes.badRequest, 400, "Not a page path.");
+    const origin = machine.pageOrigin;
+    if (!origin) {
+      throw new MachineError(
+        ErrorCodes.machineUnreachable,
+        409,
+        "That computer has no address a page can be opened at.",
+      );
+    }
+    if (machine.link === "online" && machine.features?.includes(CORE_GATEWAY_FEATURE)) {
+      try {
+        const { code } = await this.deps.call(id, "pairing.create", {});
+        const page = next === "/m" || next.startsWith("/m/") ? "/m/pair" : "/pair";
+        return `${origin}${page}#code=${code}&next=${encodeURIComponent(next)}`;
+      } catch {
+        // Not allowed, an older hub or no answer: the page without a code.
+      }
+    }
+    return `${origin}${next}`;
+  }
+
   async requestRights(id: string, rights: DeviceRight[]): Promise<void> {
-    this.ready(id);
+    const machine = this.ready(id);
+    // An older hub refuses the whole request for a right's name it does not know.
+    if (rights.includes("gateway") && !machine.features?.includes(CORE_GATEWAY_FEATURE)) {
+      throw new MachineError(ErrorCodes.machineOutdated, 409, "Update the other hub.");
+    }
     await this.deps.call(id, "rights.request", { rights });
+    if (rights.includes("gateway")) this.deps.machines.expectRight?.();
   }
 }

@@ -1,5 +1,6 @@
 import { readEventData } from "@agent-hub/client/internal";
 import {
+  DeviceRight,
   type EventEnvelope,
   EventTypes,
   type Machine,
@@ -8,6 +9,7 @@ import {
   PairRequestList,
   type PendingPairRequest,
   type PendingRightsRequest,
+  type ReachableComputer,
   type ReadyFrame,
   type ResyncFrame,
 } from "@agent-hub/contract";
@@ -19,12 +21,18 @@ import {
   cancelMachinePairing,
   getMachines,
   getPairRequests,
+  type PairTarget,
   pairMachine,
   reconnectMachine,
   removeMachine,
   renameMachine,
   setDeviceRights,
 } from "../api/machines.ts";
+
+/** The rights this page can name; each once. */
+export function knownRights(rights: readonly string[] | undefined): DeviceRight[] {
+  return DeviceRight.options.filter((right) => rights?.includes(right));
+}
 
 /** What the stores need from the app (fakes in tests). */
 export interface MachinesDeps {
@@ -64,6 +72,8 @@ export interface MachinesState {
   support: "unknown" | "yes" | "no";
   items: readonly Machine[];
   pairings: readonly MachinePairing[];
+  /** FB-116: computers a linked one knows that are not added here; empty from an older hub. */
+  reachable: readonly ReachableComputer[];
   failed: boolean;
 }
 
@@ -75,7 +85,7 @@ export class MachinesStore extends Store<MachinesState> {
   private version = 0;
 
   constructor() {
-    super({ support: "unknown", items: [], pairings: [], failed: false });
+    super({ support: "unknown", items: [], pairings: [], reachable: [], failed: false });
   }
 
   start(deps: MachinesDeps): void {
@@ -88,7 +98,7 @@ export class MachinesStore extends Store<MachinesState> {
       const data = readEventData(MachineList, event.data);
       if (!data) return;
       this.version += 1;
-      this.set({ ...data, support: "yes", failed: false });
+      this.set({ ...data, reachable: data.reachable ?? [], support: "yes", failed: false });
     });
     this.off = () => {
       offControl();
@@ -105,7 +115,8 @@ export class MachinesStore extends Store<MachinesState> {
     const at = this.version;
     try {
       const list = await this.need().authed(getMachines);
-      if (at === this.version) this.set({ ...list, support: "yes", failed: false });
+      if (at !== this.version) return;
+      this.set({ ...list, reachable: list.reachable ?? [], support: "yes", failed: false });
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) this.set({ support: "no" });
       else if (at === this.version) this.set({ failed: true });
@@ -120,7 +131,7 @@ export class MachinesStore extends Store<MachinesState> {
   }
 
   /** `closed`: the dialog went away; a pairing that starts after that is cancelled at once. */
-  async pair(target: { origin: string } | { link: string }, closed?: AbortSignal) {
+  async pair(target: PairTarget, closed?: AbortSignal) {
     const result = await this.need().authed((token) => pairMachine(token, target));
     if (closed?.aborted && result.pairing !== null) {
       await this.cancelPairing(result.pairing.pairingId);
@@ -238,7 +249,7 @@ export class PairRequestsStore extends Store<PairRequestsState> {
   async answer(requestId: string, accept: boolean): Promise<void> {
     if (this.deps === null) return;
     // What the dialog of this request named: nothing else is granted.
-    const named = this.state.items.find((r) => r.requestId === requestId)?.rights;
+    const named = knownRights(this.state.items.find((r) => r.requestId === requestId)?.rights);
     try {
       await this.deps.authed((token) => answerPairRequest(token, requestId, accept, named));
     } catch (error) {
@@ -261,8 +272,10 @@ export class PairRequestsStore extends Store<PairRequestsState> {
         const device = (await listDevices(token)).find((d) => d.deviceId === request.deviceId);
         // Revoked meanwhile: there is nothing to answer.
         if (!device) return;
-        const has = request.rights.filter((right) => device.rights?.includes(right));
-        await setDeviceRights(token, request.deviceId, accept ? request.rights : has);
+        // The command replaces the list: what the device has is kept, allowed or not.
+        const has = knownRights(device.rights);
+        const next = accept ? knownRights([...has, ...request.rights]) : has;
+        await setDeviceRights(token, request.deviceId, next);
       });
     } catch (error) {
       if (!(error instanceof ApiError && error.code === "device_not_found")) throw error;

@@ -1,5 +1,13 @@
 /** `docs/interface/reference.md`, written from the OpenAPI document and the error tables. */
-import { COMMANDS, COMMON_ERRORS, declaredErrors, EVENTS, ROUTES, TOPICS } from "../src/index.ts";
+import {
+  COMMANDS,
+  COMMON_ERRORS,
+  declaredErrors,
+  EVENTS,
+  GATEWAY_ROAD,
+  ROUTES,
+  TOPICS,
+} from "../src/index.ts";
 import { isObject, type Json, openApiPath } from "./openapi.ts";
 
 const PREFIX = "#/components/schemas/";
@@ -9,6 +17,7 @@ const ACCESS = {
   person: "the user's devices",
   core: "the user's devices and another hub",
   "core:projects": "the user's devices, and another hub the user allowed to add projects",
+  "core:gateway": "the user's devices, and another hub the user allowed to pass through",
 } as const;
 
 /** GitHub's anchor of a heading. */
@@ -123,6 +132,47 @@ export function generateReference(document: Json): string {
     ),
   );
 
+  /** FB-116: the gateway's own part of the road; the routes behind it are the ones above. */
+  const road = (heading: string): string[] => {
+    const { limits } = GATEWAY_ROAD;
+    const mib = (bytes: number) => `${bytes / 1024 / 1024} MiB`;
+    return [
+      `### ${heading}`,
+      "",
+      GATEWAY_ROAD.summary,
+      "",
+      `Who may call: ${ACCESS[GATEWAY_ROAD.access]}. Needs the feature \`${GATEWAY_ROAD.feature}\`.`,
+      "",
+      "| Header | Meaning |",
+      "|---|---|",
+      ...Object.entries(GATEWAY_ROAD.headers).map(
+        ([name, about]) => `| \`${name}\` | ${cell(about)} |`,
+      ),
+      "",
+      errorLines(
+        new Map(
+          Object.entries(GATEWAY_ROAD.errors).map(([status, codes]) => [
+            Number(status),
+            new Set<string>(codes),
+          ]),
+        ),
+        new Set(),
+      ),
+      "",
+      "| Close code | Meaning |",
+      "|---|---|",
+      ...Object.entries(GATEWAY_ROAD.closeCodes).map(
+        ([code, about]) => `| ${code} | ${cell(about)} |`,
+      ),
+      "",
+      `- At most ${limits.maxSteps} hubs in one road, none of them twice.`,
+      `- Per device: ${limits.maxOpenRequests} requests and ${limits.maxOpenSockets} sockets open at once.`,
+      `- A body at most ${mib(limits.maxBodyBytes)}, a frame from behind at most ${mib(limits.maxFrameBytes)}; more than ${mib(limits.maxBufferedBytes)} waiting closes the socket.`,
+      `- ${limits.connectTimeoutMs / 1000} s to connect, then ${limits.answerTimeoutMs / 1000} s from the end of your body to the answer.`,
+      "",
+    ];
+  };
+
   const contents: string[] = [];
   const body: string[] = [];
 
@@ -218,6 +268,11 @@ export function generateReference(document: Json): string {
         ...describe(data),
       );
     }
+    if (topic === GATEWAY_ROAD.topic) {
+      const heading = `The road \`ANY ${GATEWAY_ROAD.path}\``;
+      entries.push(`[\`${GATEWAY_ROAD.path}\`](#${slug(heading)})`);
+      body.push(...road(heading));
+    }
     contents.push(`- [${title}](#${slug(title)}): ${entries.join(", ")}`);
   }
 
@@ -279,7 +334,7 @@ export function generateReference(document: Json): string {
     any: "Every route",
     device: "With a token",
     command: "Every command",
-    right: "What needs the `projects` right",
+    right: "What needs a right",
   };
   for (const [kind, table] of Object.entries(COMMON_ERRORS)) {
     for (const [status, codes] of Object.entries(table)) {

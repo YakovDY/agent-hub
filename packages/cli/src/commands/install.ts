@@ -11,7 +11,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SetupFlags, SetupPlan } from "@agent-hub/contract/provider/setup";
 import { explicitProviderConfig } from "@agent-hub/core/internal/config-defaults";
-import { currentProblem, readCurrent } from "@agent-hub/platform/layout";
+import { bundleNodeRelative, currentProblem, readCurrent } from "@agent-hub/platform/layout";
 import type { ServiceManager, ServiceSpec } from "@agent-hub/platform/service";
 import { secureStateAcl } from "../install/acl.ts";
 import { writeAtomic } from "../install/atomic.ts";
@@ -26,6 +26,7 @@ import { linkPlanLine, makeLink } from "../install/link.ts";
 import { GENERIC_MANIFEST_KEYS, readBundleSettings, readManifest } from "../install/manifest.ts";
 import { preflight, type SetupRun, servicePathBin } from "../install/preflight.ts";
 import { connectedSetups, setupContext } from "../install/providers.ts";
+import { placeRuntimeNode, runtimeLayout } from "../install/runtime-node.ts";
 import { buildService, noAnswerText, serviceSpec, waitForMeta } from "../install/service.ts";
 import { Exit, type Io } from "../io.ts";
 
@@ -77,6 +78,7 @@ function planText(
   service: ServiceManager,
   spec: ServiceSpec,
 ): string {
+  const runtime = runtimeLayout(ctx, service.kind);
   const lines = [
     "agent-hub install plan",
     "",
@@ -92,6 +94,9 @@ function planText(
     `  ${paths.config}: ${existsSync(paths.config) ? "keep" : "create"}`,
     ...plans.flatMap((plan) => plan.filesLate),
     `  ${paths.manifest} (0600)`,
+    ...(runtime === null
+      ? []
+      : [`  ${runtime.runtimeNode} (0755, the service's own copy of the bundled node)`]),
     "",
     ...service.planInstall(spec),
     `  then wait up to ${Math.round(ctx.metaTimeoutMs / 1000)} s for http://127.0.0.1:${config.apiPort}/api/meta`,
@@ -294,6 +299,14 @@ export async function installCommand(
     // 6. The service (launchd: plist then launchctl; the others: see the manager).
     step = service.kind === "launchd" ? "LaunchAgent" : "service";
     const spec = serviceSpec(ctx, paths, config, servicePathBin(runs, result.states), service.kind);
+    // FB-118: the copy the definition names is in place before the service is loaded.
+    const runtime = runtimeLayout(ctx, service.kind);
+    if (runtime !== null) {
+      const serviceStep = step;
+      step = "runtime node";
+      placeRuntimeNode(join(runtime.root, bundleNodeRelative()), runtime.runtimeNode);
+      step = serviceStep;
+    }
     const installed = await service.install(spec, (name) => {
       step = name;
     });

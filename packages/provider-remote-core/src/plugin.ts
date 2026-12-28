@@ -47,7 +47,7 @@ const CURSOR_WRITE_MS = 10_000;
 function isRecord(value: unknown): value is LinkRecord {
   const record = value as Partial<LinkRecord> | null;
   return (
-    typeof record?.origin === "string" &&
+    (record?.origin === null || typeof record?.origin === "string") &&
     typeof record.deviceId === "string" &&
     typeof record.coreId === "string" &&
     typeof record.privateKeyJwk === "object" &&
@@ -138,6 +138,7 @@ export function createRemotePlugin(instance: string, deps: PluginDeps = {}): Pro
       record,
       clientVersion: coreVersion,
       clockOffsetMs: offset,
+      renewRoad: (via) => ctx.emit("road.refused", { via }),
     });
     let storedOffset = offset;
     // A loss is told before its facts: the core must know the computer is away when its
@@ -201,6 +202,9 @@ export function createRemotePlugin(instance: string, deps: PluginDeps = {}): Pro
           typeof offset === "number" ? offset : 0,
         );
       },
+      "roads.set": (args) => {
+        link?.setRoads(args.origin, args.roads);
+      },
       "sessions.seed": (args) => {
         forwarding?.seed(args.sessions.map((session) => session.sessionId));
       },
@@ -248,6 +252,7 @@ export function createRemotePlugin(instance: string, deps: PluginDeps = {}): Pro
       "folders.list": (args) => part(projects).list(args),
       "project.register": (args) => part(projects).register(args),
       "rights.request": (args) => part(projects).requestRights(args),
+      "pairing.create": () => part(projects).pairingCode(),
       "subagent.ask": (args) => part(subagents).ask(args),
       "subagent.falseAlarm": (args) => part(subagents).falseAlarm(args),
       stop: () => {

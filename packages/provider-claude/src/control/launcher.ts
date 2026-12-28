@@ -42,6 +42,7 @@ import type { HostStore } from "../host-store.ts";
 import type { ClaudeSessions } from "../sessions.ts";
 import type { HostSignal } from "../signals.ts";
 import { composeMessageText, inlineImages, UPLOAD_TTL_HOURS } from "./attachment-text.ts";
+import { peerMessagesSpec } from "./peer-messages.ts";
 import {
   type ContinueInput,
   type Delivered,
@@ -174,7 +175,7 @@ export function launchSpecOf(args: {
   title: string | null;
   config: Pick<
     LauncherOptions["config"],
-    "claudeBin" | "hostIdleStopMin" | "devMcpServers" | "promptSuggestions"
+    "claudeBin" | "hostIdleStopMin" | "devMcpServers" | "promptSuggestions" | "peerMessageProjects"
   >;
   paths: LauncherOptions["paths"];
   coreDev: boolean;
@@ -200,6 +201,7 @@ export function launchSpecOf(args: {
     ...(input.effort ? { effort: input.effort } : {}),
     ...(title ? { title } : {}),
     ...(config.promptSuggestions ? { promptSuggestions: true } : {}),
+    ...peerMessagesSpec(projectRoot, config.peerMessageProjects),
   };
 }
 
@@ -256,6 +258,8 @@ export interface LauncherOptions {
     devMcpServers?: Record<string, unknown> | undefined;
     /** FB-115: the host asks the SDK for prompt suggestions. */
     promptSuggestions?: boolean | undefined;
+    /** FB-119: folders whose hosted sessions accept messages from other local sessions. */
+    peerMessageProjects?: readonly string[] | undefined;
   };
   paths: { hosts: string; hostToken: string; logs: string };
   /** The core runs with `AGENT_HUB_DEV=1`. */
@@ -666,6 +670,7 @@ export class Launcher {
       // FB-62: the session's own uploads folder, never the uploads root or the state dir.
       ...(plan.sessionUploads ? { additionalDirectories: [plan.sessionUploads] } : {}),
       ...(config.promptSuggestions ? { promptSuggestions: true } : {}),
+      ...peerMessagesSpec(plan.cwd, config.peerMessageProjects),
     };
     const entry = config.sessionHostEntry ?? defaultHostEntry();
     let child: ChildProcess;

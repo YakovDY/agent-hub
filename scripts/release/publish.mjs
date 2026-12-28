@@ -121,8 +121,9 @@ export async function publish({
       "create",
       tag,
       ...assets,
-      "--target",
-      manifest.commit,
+      // With the tag in place GitHub ignores the target, yet still asks the token for the
+      // `workflow` scope when the workflows on the default branch have changed since.
+      ...(tagged.length > 0 ? ["--verify-tag"] : ["--target", manifest.commit]),
       "--title",
       `agent-hub ${tag}`,
       "--notes",

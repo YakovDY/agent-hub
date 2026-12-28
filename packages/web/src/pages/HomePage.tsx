@@ -6,6 +6,7 @@ import { askSubagentStatus, markFalseAlarm } from "../api/subagents.ts";
 import { useRoster } from "../app-state.ts";
 import { session as authSession } from "../auth/session.ts";
 import { AsleepGroup } from "../components/AsleepGroup.tsx";
+import { ComputersMenu } from "../components/ComputersMenu.tsx";
 import { DropButton, type DropItem } from "../components/DropButton.tsx";
 import { MachineLabel, MachineState } from "../components/MachineLabel.tsx";
 import { renameFromUi } from "../components/RenameForm.tsx";
@@ -303,6 +304,7 @@ export function HomePage({
       <div className="home-top">
         <AttentionLink count={waiting.active.length} />
         <nav className="home-links">
+          <ComputersMenu />
           <a href="/metrics" onClick={linkTo("/metrics")}>
             {t("home.metrics")}
           </a>

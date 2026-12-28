@@ -4141,6 +4141,10 @@
         "source"
       ]
     },
+    "CoreId": {
+      "type": "string",
+      "pattern": "^core_[0-9A-HJKMNP-TV-Z]{26}$"
+    },
     "CoreOs": {
       "type": "string",
       "enum": [
@@ -4338,7 +4342,8 @@
     "DeviceRight": {
       "type": "string",
       "enum": [
-        "projects"
+        "projects",
+        "gateway"
       ]
     },
     "DeviceRole": {
@@ -4457,7 +4462,8 @@
           "items": {
             "type": "string",
             "enum": [
-              "projects"
+              "projects",
+              "gateway"
             ]
           }
         }
@@ -4674,7 +4680,8 @@
           "items": {
             "type": "string",
             "enum": [
-              "projects"
+              "projects",
+              "gateway"
             ]
           }
         }
@@ -4758,7 +4765,8 @@
           "items": {
             "type": "string",
             "enum": [
-              "projects"
+              "projects",
+              "gateway"
             ]
           }
         }
@@ -5545,6 +5553,77 @@
         "options"
       ]
     },
+    "LinkedComputer": {
+      "type": "object",
+      "properties": {
+        "coreId": {
+          "type": "string",
+          "pattern": "^core_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "link": {
+          "type": "string",
+          "enum": [
+            "online",
+            "connecting",
+            "offline",
+            "outdated",
+            "main_outdated",
+            "unpaired"
+          ]
+        }
+      },
+      "required": [
+        "coreId",
+        "label",
+        "link"
+      ]
+    },
+    "LinkedComputers": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "coreId": {
+                "type": "string",
+                "pattern": "^core_[0-9A-HJKMNP-TV-Z]{26}$"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "link": {
+                "type": "string",
+                "enum": [
+                  "online",
+                  "connecting",
+                  "offline",
+                  "outdated",
+                  "main_outdated",
+                  "unpaired"
+                ]
+              }
+            },
+            "required": [
+              "coreId",
+              "label",
+              "link"
+            ]
+          }
+        }
+      },
+      "required": [
+        "items"
+      ]
+    },
     "Machine": {
       "type": "object",
       "properties": {
@@ -5627,6 +5706,32 @@
           "type": "string",
           "format": "date-time",
           "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+        },
+        "via": {
+          "maxItems": 3,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,31}$"
+          }
+        },
+        "gateway": {
+          "type": "boolean"
+        },
+        "coreId": {
+          "type": "string",
+          "pattern": "^core_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "pageOrigin": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 512
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -5812,6 +5917,25 @@
             "type": "string",
             "maxLength": 64
           }
+        },
+        "roadCores": {
+          "maxItems": 3,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 64
+          }
+        },
+        "remoteOrigin": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 512
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -5909,6 +6033,32 @@
                 "type": "string",
                 "format": "date-time",
                 "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+              },
+              "via": {
+                "maxItems": 3,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{0,31}$"
+                }
+              },
+              "gateway": {
+                "type": "boolean"
+              },
+              "coreId": {
+                "type": "string",
+                "pattern": "^core_[0-9A-HJKMNP-TV-Z]{26}$"
+              },
+              "pageOrigin": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 512
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -5962,6 +6112,14 @@
                 "type": "string",
                 "format": "date-time",
                 "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+              },
+              "via": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$"
+              },
+              "coreId": {
+                "type": "string",
+                "pattern": "^core_[0-9A-HJKMNP-TV-Z]{26}$"
               }
             },
             "required": [
@@ -5972,6 +6130,44 @@
               "state",
               "reason",
               "expiresAt"
+            ]
+          }
+        },
+        "reachable": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "coreId": {
+                "type": "string",
+                "pattern": "^core_[0-9A-HJKMNP-TV-Z]{26}$"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "via": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$"
+              },
+              "link": {
+                "type": "string",
+                "enum": [
+                  "online",
+                  "connecting",
+                  "offline",
+                  "outdated",
+                  "main_outdated",
+                  "unpaired"
+                ]
+              }
+            },
+            "required": [
+              "coreId",
+              "label",
+              "via",
+              "link"
             ]
           }
         }
@@ -6017,6 +6213,14 @@
           "type": "string",
           "format": "date-time",
           "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+        },
+        "via": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
+        },
+        "coreId": {
+          "type": "string",
+          "pattern": "^core_[0-9A-HJKMNP-TV-Z]{26}$"
         }
       },
       "required": [
@@ -6080,6 +6284,55 @@
         "result"
       ]
     },
+    "MachinesOpen": {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string",
+          "pattern": "^cmd_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
+        },
+        "path": {
+          "type": "string",
+          "maxLength": 2048
+        }
+      },
+      "required": [
+        "commandId",
+        "id"
+      ]
+    },
+    "MachinesOpenAccepted": {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "const": "accepted"
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "url"
+          ]
+        }
+      },
+      "required": [
+        "commandId",
+        "status",
+        "result"
+      ]
+    },
     "MachinesPair": {
       "type": "object",
       "properties": {
@@ -6096,6 +6349,14 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 512
+        },
+        "via": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
+        },
+        "coreId": {
+          "type": "string",
+          "pattern": "^core_[0-9A-HJKMNP-TV-Z]{26}$"
         },
         "label": {
           "type": "string",
@@ -6204,6 +6465,32 @@
                       "type": "string",
                       "format": "date-time",
                       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+                    },
+                    "via": {
+                      "maxItems": 3,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]{0,31}$"
+                      }
+                    },
+                    "gateway": {
+                      "type": "boolean"
+                    },
+                    "coreId": {
+                      "type": "string",
+                      "pattern": "^core_[0-9A-HJKMNP-TV-Z]{26}$"
+                    },
+                    "pageOrigin": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 512
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -6261,6 +6548,14 @@
                       "type": "string",
                       "format": "date-time",
                       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+                    },
+                    "via": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{0,31}$"
+                    },
+                    "coreId": {
+                      "type": "string",
+                      "pattern": "^core_[0-9A-HJKMNP-TV-Z]{26}$"
                     }
                   },
                   "required": [
@@ -6403,6 +6698,32 @@
                   "type": "string",
                   "format": "date-time",
                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+                },
+                "via": {
+                  "maxItems": 3,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{0,31}$"
+                  }
+                },
+                "gateway": {
+                  "type": "boolean"
+                },
+                "coreId": {
+                  "type": "string",
+                  "pattern": "^core_[0-9A-HJKMNP-TV-Z]{26}$"
+                },
+                "pageOrigin": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 512
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [
@@ -6735,6 +7056,32 @@
                   "type": "string",
                   "format": "date-time",
                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+                },
+                "via": {
+                  "maxItems": 3,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{0,31}$"
+                  }
+                },
+                "gateway": {
+                  "type": "boolean"
+                },
+                "coreId": {
+                  "type": "string",
+                  "pattern": "^core_[0-9A-HJKMNP-TV-Z]{26}$"
+                },
+                "pageOrigin": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 512
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [
@@ -6779,7 +7126,8 @@
           "items": {
             "type": "string",
             "enum": [
-              "projects"
+              "projects",
+              "gateway"
             ]
           }
         }
@@ -7052,7 +7400,8 @@
           "items": {
             "type": "string",
             "enum": [
-              "projects"
+              "projects",
+              "gateway"
             ]
           }
         }
@@ -7128,7 +7477,8 @@
                 "items": {
                   "type": "string",
                   "enum": [
-                    "projects"
+                    "projects",
+                    "gateway"
                   ]
                 }
               }
@@ -7162,7 +7512,8 @@
                 "items": {
                   "type": "string",
                   "enum": [
-                    "projects"
+                    "projects",
+                    "gateway"
                   ]
                 }
               },
@@ -7473,7 +7824,8 @@
           "items": {
             "type": "string",
             "enum": [
-              "projects"
+              "projects",
+              "gateway"
             ]
           }
         }
@@ -7504,7 +7856,8 @@
           "items": {
             "type": "string",
             "enum": [
-              "projects"
+              "projects",
+              "gateway"
             ]
           }
         },
@@ -9058,6 +9411,25 @@
                 "maxLength": 64
               }
             },
+            "roadCores": {
+              "maxItems": 3,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 64
+              }
+            },
+            "remoteOrigin": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 512
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "label": {
               "type": "string",
               "minLength": 1,
@@ -9149,6 +9521,25 @@
             "type": "string",
             "maxLength": 64
           }
+        },
+        "roadCores": {
+          "maxItems": 3,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 64
+          }
+        },
+        "remoteOrigin": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 512
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "label": {
           "type": "string",
@@ -9499,6 +9890,25 @@
                     "type": "string",
                     "maxLength": 64
                   }
+                },
+                "roadCores": {
+                  "maxItems": 3,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 64
+                  }
+                },
+                "remoteOrigin": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 512
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "label": {
                   "type": "string",
@@ -10149,6 +10559,41 @@
         "commandId",
         "status",
         "result"
+      ]
+    },
+    "ReachableComputer": {
+      "type": "object",
+      "properties": {
+        "coreId": {
+          "type": "string",
+          "pattern": "^core_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "via": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
+        },
+        "link": {
+          "type": "string",
+          "enum": [
+            "online",
+            "connecting",
+            "offline",
+            "outdated",
+            "main_outdated",
+            "unpaired"
+          ]
+        }
+      },
+      "required": [
+        "coreId",
+        "label",
+        "via",
+        "link"
       ]
     },
     "RemoteAccess": {
@@ -16753,6 +17198,25 @@
                       "type": "string",
                       "maxLength": 64
                     }
+                  },
+                  "roadCores": {
+                    "maxItems": 3,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 64
+                    }
+                  },
+                  "remoteOrigin": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 512
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "label": {
                     "type": "string",

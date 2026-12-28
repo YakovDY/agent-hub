@@ -204,8 +204,11 @@ describe.skipIf(process.platform === "win32")("release:publish", () => {
     calls = fakeGh({ tagSha: "d".repeat(40) });
     expect(await publish({ out: release(), yes: true, keys })).toBe(1);
     expect(creates(calls)).toEqual([]);
+    // The tag is in place: naming the target again would need the `workflow` scope.
     calls = fakeGh({ tagSha: COMMIT });
     expect(await publish({ out: release(), yes: true, keys })).toBe(0);
+    expect(creates(calls)[0]).toContain("--verify-tag");
+    expect(creates(calls)[0]).not.toContain("--target");
     // GitHub answers by the beginning of the name: a prerelease's tag is another one.
     calls = fakeGh({ tagSha: "d".repeat(40), tag: "v1.0.0-rc.1" });
     expect(await publish({ out: release(), yes: true, keys })).toBe(0);

@@ -1,14 +1,29 @@
 /**
  * What a device of each role may reach (FB-83, AD-121). A `person` device may do everything; a
  * `core` device (another hub) only what is listed `core` here, and `core:projects` once this
- * computer's user granted it that right (FB-104). The tables deny by default: a
+ * computer's user granted it that right (FB-104); `core:gateway` likewise (FB-116). The tables deny by default: a
  * route, command or event that is not listed is a person's only. `access.test.ts` fails for a
  * registered route or a command nobody decided on.
  */
-import { type CommandName, CommandNames, type EventType, EventTypes } from "@agent-hub/contract";
+import {
+  type CommandName,
+  CommandNames,
+  type DeviceRight,
+  type EventType,
+  EventTypes,
+} from "@agent-hub/contract";
 
-/** `core:projects`: a `core` device that was also granted the right `projects` (FB-104). */
-export type Access = "core" | "core:projects" | "person";
+/** `core:<right>`: a `core` device that was also granted that right (FB-104, FB-116). */
+export type Access = "core" | "core:projects" | "core:gateway" | "person";
+
+/** The right behind an access that needs one. */
+export const RIGHT_OF: Partial<Record<Access, DeviceRight>> = {
+  "core:projects": "projects",
+  "core:gateway": "gateway",
+};
+
+/** FB-116: the road through this core; every method, its own token header, not a device route. */
+export const ROAD_ROUTE = "/api/v1/via/:coreId/*";
 
 /** The reads and writes of the token routes, by `METHOD pattern`; commands are listed below. */
 export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
@@ -38,6 +53,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Access>> = {
 
   // The user's administration.
   "GET /api/v1/folders": "core:projects",
+  "GET /api/v1/links": "core:gateway",
 
   "GET /api/v1/devices": "person",
   "GET /api/v1/metrics/weekly": "person",
@@ -84,7 +100,9 @@ export const COMMAND_ACCESS: Readonly<Record<CommandName, Access>> = {
   [CommandNames.devicesSetRights]: "person",
   [CommandNames.machinesRegisterProject]: "person",
   [CommandNames.machinesRequestRights]: "person",
-  [CommandNames.devicesCreatePairingCode]: "person",
+  [CommandNames.machinesOpen]: "person",
+  // FB-116: a linked hub gets a person's code only; the handler sees to it.
+  [CommandNames.devicesCreatePairingCode]: "core:gateway",
   [CommandNames.devicesAnswerPairRequest]: "person",
   [CommandNames.remoteEnable]: "person",
   [CommandNames.remoteDisable]: "person",
@@ -142,6 +160,7 @@ export const EVENT_ACCESS: Readonly<Record<EventType, Access>> = {
 
 /** What a `core` device needs for this route (`HEAD` is its `GET`); not listed: a person's. */
 export function coreAccess(method: string, route: string): Access {
+  if (route === ROAD_ROUTE) return "core:gateway";
   const command = /^\/api\/v1\/commands\/(.+)$/.exec(route)?.[1];
   if (command !== undefined) {
     return Object.hasOwn(COMMAND_ACCESS, command)
@@ -159,5 +178,6 @@ export function coreMayCall(
   rights: readonly string[] = [],
 ): boolean {
   const needed = coreAccess(method, route);
-  return needed === "core" || (needed === "core:projects" && rights.includes("projects"));
+  const right = RIGHT_OF[needed];
+  return needed === "core" || (right !== undefined && rights.includes(right));
 }

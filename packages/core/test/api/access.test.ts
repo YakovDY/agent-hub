@@ -11,6 +11,7 @@ import {
   Device,
   EVENTS,
   EventTypes,
+  GATEWAY_ROAD,
   type Meta,
   PairResponse,
   ROUTES,
@@ -20,9 +21,11 @@ import {
 import { afterEach, describe, expect, it } from "vitest";
 import {
   COMMAND_ACCESS,
+  coreAccess,
   coreMayCall,
   EVENT_ACCESS,
   PUBLIC_ROUTES,
+  ROAD_ROUTE,
   ROUTE_ACCESS,
   UNSERVED_COMMANDS,
 } from "../../src/api/access.ts";
@@ -62,6 +65,7 @@ const PORTS = {
     register: async () => ({}),
     requestRights: async () => {},
   },
+  gateway: { ownCoreId: null, links: () => [], onUnlinked: () => () => {} },
   updates: {
     status: () => ({}),
     check: async () => ({}),
@@ -115,6 +119,22 @@ describe("roles (AD-121)", () => {
     });
     const commands = new Set<string>();
     const undecided: string[] = [];
+    // FB-116: the road is no route of its own; it has one rule for every method.
+    const road = [...routes].filter((route) => route.endsWith(` ${ROAD_ROUTE}`));
+    expect(road.map((route) => route.split(" ")[0]).sort()).toEqual([
+      "DELETE",
+      "GET",
+      "PATCH",
+      "POST",
+      "PUT",
+    ]);
+    for (const route of road) {
+      const [method = ""] = route.split(" ");
+      expect([method, coreMayCall(method, ROAD_ROUTE)]).toEqual([method, false]);
+      expect([method, coreMayCall(method, ROAD_ROUTE, ["projects"])]).toEqual([method, false]);
+      expect([method, coreMayCall(method, ROAD_ROUTE, ["gateway"])]).toEqual([method, true]);
+      routes.delete(route);
+    }
     for (const route of routes) {
       const command = /^POST \/api\/v1\/commands\/(.+)$/.exec(route)?.[1];
       if (command !== undefined) {
@@ -243,7 +263,10 @@ describe("the description in the contract (routes.ts)", () => {
       ...Object.keys(ROUTES),
       ...Object.keys(COMMANDS).map((name) => `POST /api/v1/commands/${name}`),
     ];
-    expect([...routes].sort()).toEqual(described.sort());
+    const own = [...routes].filter((route) => !route.endsWith(` ${ROAD_ROUTE}`));
+    expect(own.sort()).toEqual(described.sort());
+    expect(GATEWAY_ROAD.path).toBe(ROAD_ROUTE);
+    expect(GATEWAY_ROAD.access).toBe(coreAccess("GET", ROAD_ROUTE));
     expect([...commands.keys()].sort()).toEqual(Object.keys(COMMANDS).sort());
     for (const [name, command] of Object.entries(COMMANDS)) {
       const registered = commands.get(name);

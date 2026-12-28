@@ -54,6 +54,17 @@ const CODE_MESSAGE: Record<string, string> = {
   [ErrorCodes.pairingLocked]: "Too many wrong tries; create a new pairing code.",
 };
 
+/** At most 64 characters (`DeviceName`), the hub's name kept at the end. */
+export function viaName(name: string, hub: string): string {
+  const suffix = ` · ${[...hub].slice(0, 30).join("")}`;
+  let head = "";
+  for (const char of name) {
+    if (head.length + char.length + suffix.length > 64) break;
+    head += char;
+  }
+  return `${head}${suffix}`;
+}
+
 /** `POST /api/v1/pair`, `/auth/challenge` and `/auth/token`: the only unauthenticated v1 routes. */
 export function registerAuthRoutes(app: FastifyInstance, ctx: ApiContext): void {
   const { auth, db, bus, log } = ctx;
@@ -85,11 +96,16 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: ApiContext): void 
           CODE_MESSAGE[check.error] ?? "",
         );
       }
+      // FB-116: a code a linked hub asked for pairs a person's device, nothing else.
+      if (check.viaHub && body.role === "core") {
+        throw new ApiError(401, ErrorCodes.pairingCodeInvalid, "Pairing code is not valid.");
+      }
       auth.codes.consume(check.code);
 
       const row: DeviceRow = {
         id: `dev_${ulid()}`,
-        name: body.name,
+        // It says which hub it came through; the client cannot leave that out.
+        name: check.viaHub ? viaName(body.name, check.viaHub.name) : body.name,
         publicKeyJwk: key.jwk,
         thumbprint: key.thumbprint,
         createdAt: auth.now(),
@@ -100,7 +116,10 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: ApiContext): void 
         role: body.role ?? "person",
       };
       insertDevice(db, row);
-      log.info("device_paired", { deviceId: row.id });
+      log.info("device_paired", {
+        deviceId: row.id,
+        ...(check.viaHub ? { via: check.viaHub.id } : {}),
+      });
       bus.publish(EventTypes.devicePaired, { device: toWireDevice(row, false) });
       return { device: toWireDevice(row, true) };
     },

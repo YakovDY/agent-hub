@@ -1,6 +1,7 @@
 import type {
   Device,
   DeviceKind,
+  DeviceRight,
   FormFactor,
   Meta,
   PairingCode,
@@ -33,6 +34,7 @@ import {
   setDesktopNotifications,
 } from "../notify/settings.ts";
 import { linkTo } from "../router.ts";
+import { knownRights } from "../state/machines.ts";
 import { MeadowSettings } from "./MeadowSettings.tsx";
 import { ProjectsSettings } from "./ProjectsSettings.tsx";
 
@@ -66,16 +68,22 @@ export function deviceKindLabel(device: Device): string {
   return t(Object.hasOwn(KIND_LABEL, kind) ? KIND_LABEL[kind] : "settings.kind.other");
 }
 
-const mayAddProjects = (device: Device): boolean => device.rights?.includes("projects") === true;
+const RIGHT_TEXT = {
+  projects: { has: "settings.rights.projects", take: "settings.rights.takeProjects" },
+  gateway: { has: "settings.rights.gateway", take: "settings.rights.takeGateway" },
+} as const satisfies Record<DeviceRight, { has: PlainKey; take: PlainKey }>;
 
-/** The row menu of a paired hub that was given a right (FB-104). */
+/** The row menu of a paired hub that was given a right (FB-104, FB-116): each taken back alone. */
 export function deviceMenu(
   device: Device,
   onRevoke: (device: Device) => void,
-  onTakeRights: (device: Device) => void,
+  onTakeRight: (device: Device, right: DeviceRight) => void,
 ): DropItem[] {
   return [
-    { label: t("settings.rights.takeProjects"), onClick: () => onTakeRights(device) },
+    ...knownRights(device.rights).map((right) => ({
+      label: t(RIGHT_TEXT[right].take),
+      onClick: () => onTakeRight(device, right),
+    })),
     { label: t("settings.revoke"), separatorBefore: true, onClick: () => onRevoke(device) },
   ];
 }
@@ -84,12 +92,12 @@ export function deviceMenu(
 export function DevicesList({
   devices,
   onRevoke,
-  onTakeRights,
+  onTakeRight,
 }: {
   devices: readonly Device[];
   onRevoke: (device: Device) => void;
-  /** FB-104: takes back what a paired hub was allowed beyond its role. */
-  onTakeRights: (device: Device) => void;
+  /** FB-104: takes back one thing a paired hub was allowed beyond its role. */
+  onTakeRight: (device: Device, right: DeviceRight) => void;
 }) {
   return (
     <ul className="devices">
@@ -107,13 +115,17 @@ export function DevicesList({
                 seen: formatWhen(device.lastSeenAt),
               })}
             </div>
-            {mayAddProjects(device) && <div className="small">{t("settings.rights.projects")}</div>}
+            {knownRights(device.rights).map((right) => (
+              <div key={right} className="small">
+                {t(RIGHT_TEXT[right].has)}
+              </div>
+            ))}
           </div>
-          {mayAddProjects(device) ? (
+          {knownRights(device.rights).length > 0 ? (
             <DropButton
               className="row-menu"
               menuLabel={t("settings.deviceActions", { name: device.name })}
-              items={deviceMenu(device, onRevoke, onTakeRights)}
+              items={deviceMenu(device, onRevoke, onTakeRight)}
             />
           ) : (
             <button type="button" onClick={() => onRevoke(device)}>
@@ -297,9 +309,10 @@ export function SettingsPage() {
     });
   }, [reload]);
 
-  async function takeRights(device: Device) {
+  async function takeRight(device: Device, right: DeviceRight) {
     try {
-      await session.authed((token) => setDeviceRights(token, device.deviceId, []));
+      const rest = knownRights(device.rights).filter((one) => one !== right);
+      await session.authed((token) => setDeviceRights(token, device.deviceId, rest));
       reload();
     } catch (failure) {
       setError(failureText(failure));
@@ -335,7 +348,7 @@ export function SettingsPage() {
       <SettingsCard title={t("settings.devices")}>
         {error && <p className="error">{error}</p>}
         {devices === null && !error && <p className="muted">{t("common.loading")}</p>}
-        {devices && <DevicesList devices={devices} onRevoke={revoke} onTakeRights={takeRights} />}
+        {devices && <DevicesList devices={devices} onRevoke={revoke} onTakeRight={takeRight} />}
         <DevicePairing remoteOrigin={meta?.remoteOrigin ?? null} />
       </SettingsCard>
       <SettingsCard title={t("settings.desktopNotifications")}>

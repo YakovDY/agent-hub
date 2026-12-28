@@ -27,7 +27,7 @@ of the repository.
 - [Files and artifacts](#files-and-artifacts): [`GET /api/v1/sessions/:sessionId/artifacts`](#get-apiv1sessionssessionidartifacts), [`GET /api/v1/artifacts/:artifactId/content`](#get-apiv1artifactsartifactidcontent), [`GET /api/v1/sessions/:sessionId/file`](#get-apiv1sessionssessionidfile), [`POST /api/v1/uploads`](#post-apiv1uploads), [`DELETE /api/v1/uploads/:uploadId`](#delete-apiv1uploadsuploadid), [`GET /api/v1/uploads/:uploadId/content`](#get-apiv1uploadsuploadidcontent), [`artifact.shared`](#event-artifactshared), [`artifact.updated`](#event-artifactupdated)
 - [Agent providers](#agent-providers): [`GET /api/v1/providers/:provider/usage`](#get-apiv1providersproviderusage), [`providers.refreshUsage`](#command-providersrefreshusage), [`provider.updated`](#event-providerupdated), [`provider.usage`](#event-providerusage)
 - [Devices](#devices): [`GET /api/v1/devices`](#get-apiv1devices), [`GET /api/v1/pair/requests`](#get-apiv1pairrequests), [`devices.createPairingCode`](#command-devicescreatepairingcode), [`devices.revoke`](#command-devicesrevoke), [`devices.answerPairRequest`](#command-devicesanswerpairrequest), [`devices.requestRights`](#command-devicesrequestrights), [`devices.setRights`](#command-devicessetrights), [`device.paired`](#event-devicepaired), [`device.updated`](#event-deviceupdated), [`device.revoked`](#event-devicerevoked), [`pairRequests.changed`](#event-pairrequestschanged)
-- [Other computers](#other-computers): [`GET /api/v1/machines`](#get-apiv1machines), [`GET /api/v1/machines/discover`](#get-apiv1machinesdiscover), [`GET /api/v1/machines/:id/folders`](#get-apiv1machinesidfolders), [`machines.pair`](#command-machinespair), [`machines.cancelPairing`](#command-machinescancelpairing), [`machines.rename`](#command-machinesrename), [`machines.reconnect`](#command-machinesreconnect), [`machines.remove`](#command-machinesremove), [`machines.registerProject`](#command-machinesregisterproject), [`machines.requestRights`](#command-machinesrequestrights), [`machines.changed`](#event-machineschanged)
+- [Other computers](#other-computers): [`GET /api/v1/machines`](#get-apiv1machines), [`GET /api/v1/links`](#get-apiv1links), [`GET /api/v1/machines/discover`](#get-apiv1machinesdiscover), [`GET /api/v1/machines/:id/folders`](#get-apiv1machinesidfolders), [`machines.pair`](#command-machinespair), [`machines.cancelPairing`](#command-machinescancelpairing), [`machines.rename`](#command-machinesrename), [`machines.reconnect`](#command-machinesreconnect), [`machines.remove`](#command-machinesremove), [`machines.registerProject`](#command-machinesregisterproject), [`machines.requestRights`](#command-machinesrequestrights), [`machines.open`](#command-machinesopen), [`machines.changed`](#event-machineschanged), [`/api/v1/via/:coreId/*`](#the-road-any-apiv1viacoreid)
 - [Remote address and phone notifications](#remote-address-and-phone-notifications): [`GET /api/v1/push/key`](#get-apiv1pushkey), [`GET /api/v1/remote`](#get-apiv1remote), [`remote.enable`](#command-remoteenable), [`remote.disable`](#command-remotedisable), [`push.subscribe`](#command-pushsubscribe), [`push.unsubscribe`](#command-pushunsubscribe), [`push.test`](#command-pushtest)
 - [Updates and metrics](#updates-and-metrics): [`GET /api/v1/metrics/weekly`](#get-apiv1metricsweekly), [`GET /api/v1/metrics/trend`](#get-apiv1metricstrend), [`GET /api/v1/updates`](#get-apiv1updates), [`updates.check`](#command-updatescheck), [`updates.install`](#command-updatesinstall), [`updates.configure`](#command-updatesconfigure), [`updates.rollback`](#command-updatesrollback), [`updates.changed`](#event-updateschanged)
 - [Event socket](#event-socket)
@@ -1300,9 +1300,9 @@ Errors: only the common ones.
 
 ### Command `devices.createPairingCode`
 
-Makes a one-time code and link for pairing another device of the user.
+Makes a one-time code and link for pairing another device of the user. A linked hub with the right `gateway` may ask too: it gets a code for a person's device, valid 2 minutes, a few at a time, and `target` is this hub's own choice.
 
-`POST /api/v1/commands/devices.createPairingCode`. Who may call: the user's devices.
+`POST /api/v1/commands/devices.createPairingCode`. Who may call: the user's devices, and another hub the user allowed to pass through.
 
 ```json
 {
@@ -1326,7 +1326,7 @@ Result:
 | `expiresAt` | [Time](#time) | yes |  |
 | `url` | string | yes | The pairing page of the standard interface with the code in it. |
 
-Errors: 400 `remote_origin_unset`.
+Errors: 400 `remote_origin_unset`; 403 `right_missing`; 429 `rate_limited`.
 
 ### Command `devices.revoke`
 
@@ -1490,6 +1490,16 @@ Answer (200): [MachineList](#machinelist).
 
 Errors: only the common ones.
 
+### `GET /api/v1/links`
+
+The computers this hub is linked to, without their addresses. Another hub uses it to learn what it can reach through this one.
+
+Token needed. Who may call: the user's devices, and another hub the user allowed to pass through. Needs the feature `core-gateway-1`.
+
+Answer (200): [LinkedComputers](#linkedcomputers).
+
+Errors: 403 `right_missing`.
+
 ### `GET /api/v1/machines/discover`
 
 Looks for hubs on the user's other computers in the private network.
@@ -1535,6 +1545,8 @@ Connects another computer's hub, by its address (the user confirms there) or by 
 | `commandId` | [CommandId](#commandid) | yes |  |
 | `origin` | string |  | The other hub's address. Give this or `link`. |
 | `link` | string |  | A pairing link made on the other hub. |
+| `via` | [MachineId](#machineid) |  |  |
+| `coreId` | [CoreId](#coreid) |  |  |
 | `label` | [MachineLabel](#machinelabel) |  |  |
 
 Result:
@@ -1709,6 +1721,34 @@ No fields.
 
 Errors: 404 `machine_not_found`; 409 `hub_outdated`, `machine_outdated`, `pairing_unavailable`; 422 `unsupported`; 429 `rate_limited`; 502 `channel_failed`, `machine_unreachable`.
 
+### Command `machines.open`
+
+Says where to open the page of another computer, with a one-time code that pairs this browser there when that hub allows it.
+
+`POST /api/v1/commands/machines.open`. Who may call: the user's devices.
+
+```json
+{
+  "commandId": "cmd_01J9Z3K5V7X8Y9Z0A1B2C3D4E5",
+  "id": "pc",
+  "path": "/"
+}
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `commandId` | [CommandId](#commandid) | yes |  |
+| `id` | [MachineId](#machineid) | yes |  |
+| `path` | string |  |  |
+
+Result:
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `url` | string | yes |  |
+
+Errors: 404 `machine_not_found`; 409 `machine_unreachable`.
+
 ### Event `machines.changed`
 
 The other computers or their pairings changed; the whole list. Sent to the user's devices only.
@@ -1719,6 +1759,32 @@ The other computers or their pairings changed; the whole list. Sent to the user'
 |---|---|---|---|
 | `items` | list of [Machine](#machine) | yes |  |
 | `pairings` | list of [MachinePairing](#machinepairing) | yes | Pairings started here that wait for the other computer's user. |
+| `reachable` | list of [ReachableComputer](#reachablecomputer) |  |  |
+
+### The road `ANY /api/v1/via/:coreId/*`
+
+Carries a request, or the event socket, to a computer this hub is linked to (`GET /api/v1/links`). The rest of the path starts with `/api/` and is that computer's own route. `Authorization` is for that computer and is passed on untouched; the header below says who asks this hub. Redirects are not followed.
+
+Who may call: the user's devices, and another hub the user allowed to pass through. Needs the feature `core-gateway-1`.
+
+| Header | Meaning |
+|---|---|
+| `x-agent-hub-gate` | Your token for this hub, without `Bearer`. For a road through several hubs (`…/via/B/api/v1/via/C/…`) one token per step, comma-separated, in order; each hub takes the first and drops it. |
+
+Errors: 400 `gateway_road_refused`; 401 `device_unknown`, `token_expired`, `unauthenticated`; 403 `right_missing`, `role_forbidden`; 404 `gateway_computer_unknown`; 413 `gateway_too_large`; 429 `gateway_busy`; 502 `gateway_redirect`, `gateway_unreachable`; 504 `gateway_timeout`.
+
+| Close code | Meaning |
+|---|---|
+| 1001 | The computer was unlinked from the gateway, the gateway is stopping or its address was turned off. |
+| 1009 | A frame of the computer behind was larger than the gateway carries. |
+| 4401 | Your token for the gateway ran out. |
+| 4403 | The gateway revoked your device or took the right `gateway` back. |
+| 4429 | One side reads too slowly. |
+
+- At most 3 hubs in one road, none of them twice.
+- Per device: 64 requests and 8 sockets open at once.
+- A body at most 200 MiB, a frame from behind at most 8 MiB; more than 4 MiB waiting closes the socket.
+- 10 s to connect, then 120 s from the end of your body to the answer.
 
 ## Remote address and phone notifications
 
@@ -2180,9 +2246,9 @@ Treat a code you do not know as a general failure.
 | With a token | 403 | `role_forbidden` |
 | Every command | 409 | `command_id_reused`, `command_closed` |
 | Every command | 502 | `unknown_outcome` |
-| What needs the `projects` right | 403 | `right_missing` |
+| What needs a right | 403 | `right_missing` |
 
-All codes: `already_resolved`, `artifact_missing`, `artifact_not_found`, `artifact_too_large`, `ask_not_possible`, `attention_not_found`, `bad_request`, `channel_busy`, `channel_failed`, `color_invalid`, `command_closed`, `command_id_reused`, `device_not_found`, `device_unknown`, `episode_not_flagged`, `file_not_found`, `folder_trust_required`, `history_unavailable`, `host_limit_reached`, `host_not_allowed`, `hub_outdated`, `ignored_folders_invalid`, `internal`, `invalid_answers`, `key_already_paired`, `key_invalid`, `launch_failed`, `length_required`, `local_only`, `machine_address_invalid`, `machine_is_self`, `machine_known`, `machine_link_invalid`, `machine_not_found`, `machine_outdated`, `machine_pairing_not_found`, `machine_pairing_refused`, `machine_unreachable`, `nonce_invalid`, `not_answerable`, `not_found`, `not_hub_held`, `pair_request_mismatch`, `pair_request_not_found`, `pair_request_revealed`, `pair_requests_full`, `pairing_code_expired`, `pairing_code_invalid`, `pairing_locked`, `pairing_unavailable`, `path_already_registered`, `path_forbidden`, `path_not_directory`, `path_not_found`, `path_not_readable`, `path_outside_project`, `path_overlaps`, `project_not_found`, `push_disabled`, `push_endpoint_invalid`, `push_not_subscribed`, `rate_limited`, `remote_origin_unset`, `remote_unavailable`, `right_missing`, `role_forbidden`, `session_active`, `session_live`, `session_not_found`, `session_not_live`, `session_not_working`, `signature_invalid`, `sleep_sweep_invalid`, `subagent_not_found`, `title_invalid`, `token_expired`, `transcript_missing`, `transcript_unavailable`, `transfer_interrupted`, `unauthenticated`, `unknown_outcome`, `unsupported`, `update_busy`, `update_changed`, `update_data_loss`, `update_settings_consent`, `upload_bound_elsewhere`, `upload_expired`, `upload_not_found`, `upload_quota`, `upload_sent`, `upload_too_large`, `upload_type`.
+All codes: `already_resolved`, `artifact_missing`, `artifact_not_found`, `artifact_too_large`, `ask_not_possible`, `attention_not_found`, `bad_request`, `channel_busy`, `channel_failed`, `color_invalid`, `command_closed`, `command_id_reused`, `device_not_found`, `device_unknown`, `episode_not_flagged`, `file_not_found`, `folder_trust_required`, `gateway_busy`, `gateway_computer_unknown`, `gateway_redirect`, `gateway_road_refused`, `gateway_timeout`, `gateway_too_large`, `gateway_unreachable`, `history_unavailable`, `host_limit_reached`, `host_not_allowed`, `hub_outdated`, `ignored_folders_invalid`, `internal`, `invalid_answers`, `key_already_paired`, `key_invalid`, `launch_failed`, `length_required`, `local_only`, `machine_address_invalid`, `machine_is_self`, `machine_known`, `machine_link_invalid`, `machine_not_found`, `machine_outdated`, `machine_pairing_not_found`, `machine_pairing_refused`, `machine_unreachable`, `nonce_invalid`, `not_answerable`, `not_found`, `not_hub_held`, `pair_request_mismatch`, `pair_request_not_found`, `pair_request_revealed`, `pair_requests_full`, `pairing_code_expired`, `pairing_code_invalid`, `pairing_locked`, `pairing_unavailable`, `path_already_registered`, `path_forbidden`, `path_not_directory`, `path_not_found`, `path_not_readable`, `path_outside_project`, `path_overlaps`, `project_not_found`, `push_disabled`, `push_endpoint_invalid`, `push_not_subscribed`, `rate_limited`, `remote_origin_unset`, `remote_unavailable`, `right_missing`, `role_forbidden`, `session_active`, `session_live`, `session_not_found`, `session_not_live`, `session_not_working`, `signature_invalid`, `sleep_sweep_invalid`, `subagent_not_found`, `title_invalid`, `token_expired`, `transcript_missing`, `transcript_unavailable`, `transfer_interrupted`, `unauthenticated`, `unknown_outcome`, `unsupported`, `update_busy`, `update_changed`, `update_data_loss`, `update_settings_consent`, `upload_bound_elsewhere`, `upload_expired`, `upload_not_found`, `upload_quota`, `upload_sent`, `upload_too_large`, `upload_type`.
 
 ## Data types
 
@@ -2538,6 +2604,10 @@ One piece of a conversation: a text, a tool call, a result, a notice.
 | `source` | `"hub"`, `"elsewhere"` | yes |  |
 | `deviceId` | string or null |  |  |
 
+### CoreId
+
+string.
+
 ### CoreOs
 
 `"macos"`, `"windows"`, `"linux"`, `"wsl"`.
@@ -2566,7 +2636,7 @@ string.
 
 ### DeviceRight
 
-`"projects"`.
+`"projects"`, `"gateway"`.
 
 ### DeviceRole
 
@@ -2672,6 +2742,20 @@ string.
 | `warningCode` | string or null |  | A launch may fail for this reason; warn, do not block. |
 | `trustRequired` | boolean |  | Ask the user to trust the folder and send `trustFolder`. |
 
+### LinkedComputer
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `coreId` | [CoreId](#coreid) | yes |  |
+| `label` | string | yes |  |
+| `link` | [MachineLink](#machinelink) | yes |  |
+
+### LinkedComputers
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `items` | list of [LinkedComputer](#linkedcomputer) | yes |  |
+
 ### Machine
 
 | Field | Type | Required | Meaning |
@@ -2686,6 +2770,10 @@ string.
 | `label` | string | yes |  |
 | `origin` | string | yes |  |
 | `addedAt` | [Time](#time) | yes |  |
+| `via` | list of [MachineId](#machineid) |  |  |
+| `gateway` | boolean |  |  |
+| `coreId` | [CoreId](#coreid) |  |  |
+| `pageOrigin` | string or `null` |  |  |
 
 ### MachineDiscovery
 
@@ -2715,6 +2803,7 @@ string.
 |---|---|---|---|
 | `items` | list of [Machine](#machine) | yes |  |
 | `pairings` | list of [MachinePairing](#machinepairing) | yes | Pairings started here that wait for the other computer's user. |
+| `reachable` | list of [ReachableComputer](#reachablecomputer) |  |  |
 
 ### MachinePairing
 
@@ -2727,6 +2816,8 @@ string.
 | `state` | [MachinePairingState](#machinepairingstate) | yes |  |
 | `reason` | string or null | yes |  |
 | `expiresAt` | [Time](#time) | yes |  |
+| `via` | [MachineId](#machineid) |  |  |
+| `coreId` | [CoreId](#coreid) |  |  |
 
 ### MachinePairingId
 
@@ -2960,6 +3051,8 @@ string.
 | `version` | string or `null` | yes |  |
 | `os` | [CoreOs](#coreos) or `null` | yes |  |
 | `features` | list of string |  |  |
+| `roadCores` | list of string |  |  |
+| `remoteOrigin` | string or `null` |  |  |
 | `label` | string | yes |  |
 
 ### ProviderNotice
@@ -2997,6 +3090,15 @@ string.
 | `keys` | object | yes |  |
 | `keys.p256dh` | string | yes |  |
 | `keys.auth` | string | yes |  |
+
+### ReachableComputer
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `coreId` | [CoreId](#coreid) | yes |  |
+| `label` | string | yes |  |
+| `via` | [MachineId](#machineid) | yes |  |
+| `link` | [MachineLink](#machinelink) | yes |  |
 
 ### RemoteAccess
 

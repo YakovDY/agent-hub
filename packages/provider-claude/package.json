@@ -46,7 +46,8 @@
       "reconcilePollTimeoutMs",
       "hookGraceMs",
       "endTombstoneMs",
-      "promptSuggestions"
+      "promptSuggestions",
+      "peerMessageProjects"
     ]
   },
   "dependencies": {

@@ -51,6 +51,7 @@ class OtherHub {
   commit: string | null = null;
   publicKey: unknown = null;
   clientNonce: string | null = null;
+  rights: unknown = null;
   /** What the reveal answers: a computer in the middle could swap it. */
   nonce: string | null = NONCE;
   role: unknown = null;
@@ -84,6 +85,7 @@ class OtherHub {
       this.commit = body.commit;
       this.publicKey = body.publicKey;
       this.role = body.role;
+      this.rights = body.rights;
       return json({
         requestId: REQUEST,
         nonceCommit: await pairRequestCommit(NONCE),
@@ -127,6 +129,7 @@ class FakeRuntime implements MachineRuntime {
   }
   async reconnect() {}
   rename() {}
+  roads() {}
   takenIds() {
     return this.taken;
   }
@@ -197,6 +200,8 @@ describe("Machines: matching code", () => {
       await pairRequestCode(other.publicKey as never, String(other.clientNonce), NONCE),
     );
     expect(service.list().pairings).toHaveLength(1);
+    // FB-116: never `gateway` with the pairing: a hub without the feature refuses the name.
+    expect(other.rights).toEqual(["projects"]);
     other.status = "accepted";
     await until("added", () => service.list().items.length === 1);
     // A label without Latin letters takes the id from the host name.
@@ -410,6 +415,45 @@ describe("Machines: link and records", () => {
     expect(files()).toEqual([]);
     expect(forgotten).toEqual(["pc"]);
     expect(runtime.added.size).toBe(0);
+  });
+
+  it("gives the road its computers, and tells it when one is being removed", async () => {
+    const service = machines();
+    await service.pair({ link: LINK });
+    expect(service.links()).toEqual([
+      { coreId: CORE, label: "pc", origin: PC, link: "connecting" },
+    ]);
+    const unlinked: Array<[string, number]> = [];
+    service.onUnlinked((coreId) => unlinked.push([coreId, service.links().length]));
+    const removing = service.remove("pc");
+    // Before the other hub was even told, and no longer a way anywhere.
+    expect(unlinked).toEqual([[CORE, 1]]);
+    expect(service.links()).toEqual([]);
+    await removing;
+  });
+
+  it("gives a computer's page address only as a pure one, and its core id (FB-116)", async () => {
+    const service = machines();
+    await service.pair({ link: LINK });
+    const said = (remoteOrigin: string | null | undefined) => {
+      runtime.status = () => ({
+        link: "online",
+        since: "2026-12-22T10:00:00.000Z",
+        lastSeenAt: null,
+        version: null,
+        os: null,
+        ...(remoteOrigin === undefined ? {} : { remoteOrigin }),
+      });
+      return service.list().items[0];
+    };
+    expect(said("https://pc.tail.ts.net")).toMatchObject({
+      coreId: CORE,
+      pageOrigin: "https://pc.tail.ts.net",
+    });
+    // Not known, none there, or not a page: the address this hub reaches it at.
+    for (const value of [undefined, null, "javascript:alert(1)", "http://evil.example"]) {
+      expect([value, said(value)?.pageOrigin]).toEqual([value, PC]);
+    }
   });
 
   it("does not take a later pairing under the same id for the one a command went to", async () => {

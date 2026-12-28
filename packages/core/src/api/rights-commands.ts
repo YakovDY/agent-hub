@@ -3,6 +3,7 @@
  * `devices.setRights` (a person's device: the only way a paired hub gets a right, or loses one).
  */
 import {
+  CloseCodes,
   CommandNames,
   DeviceRight,
   DevicesRequestRights,
@@ -89,6 +90,8 @@ export function registerRightsCommands(app: FastifyInstance, ctx: ApiContext): v
           "Only another hub has rights to change.",
         );
       }
+      // What the open question asked for; without one, anything left out counts as refused.
+      const asked = auth.rightsRequests.asked(device.id) ?? DeviceRight.options;
       setDeviceRights(db, device.id, body.rights);
       const row = { ...device, rights: [...new Set(body.rights)] };
       return {
@@ -96,8 +99,13 @@ export function registerRightsCommands(app: FastifyInstance, ctx: ApiContext): v
         afterCommit: () => {
           // Refused, refused again from a second page, or taken back: the hub may not ask at once.
           auth.rightsRequests.end(device.id, {
-            declined: DeviceRight.options.some((right) => !row.rights.includes(right)),
+            declined: asked.some((right) => !row.rights.includes(right)),
           });
+          if (!row.rights.includes("gateway")) {
+            // Nor is a code it asked for good any more (FB-116).
+            auth.codes.dropDevice(device.id);
+            auth.relays.closeDevice(device.id, CloseCodes.revoked, "right taken back");
+          }
           log.info("device_rights_set", { deviceId: device.id, count: row.rights.length });
           bus.publish(EventTypes.deviceUpdated, { device: toWireDevice(row, false) });
           changed();

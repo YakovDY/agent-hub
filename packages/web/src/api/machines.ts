@@ -7,6 +7,7 @@ import {
   MachineDiscovery,
   MachineList,
   MachinesCancelPairingAccepted,
+  MachinesOpenAccepted,
   MachinesPairAccepted,
   MachinesReconnectAccepted,
   MachinesRegisterProjectAccepted,
@@ -38,9 +39,12 @@ export function discoverMachines(token: string, signal?: AbortSignal): Promise<M
   });
 }
 
+/** Whom to pair with: an address, a pairing link, or a computer a linked one knows (FB-116). */
+export type PairTarget = { origin: string } | { link: string } | { via: string; coreId: string };
+
 export async function pairMachine(
   token: string,
-  target: { origin: string } | { link: string },
+  target: PairTarget,
 ): Promise<MachinesPairAccepted["result"]> {
   const { result } = await sendCommand(CommandNames.machinesPair, target, {
     token,
@@ -162,11 +166,25 @@ export async function registerMachineProject(
   return result.project;
 }
 
-/** Asks the user of that computer to allow folders and projects. */
-export async function requestMachineRights(token: string, id: string): Promise<void> {
+/** Asks the user of that computer to allow folders and projects, or the road through it. */
+export async function requestMachineRights(
+  token: string,
+  id: string,
+  right: DeviceRight = "projects",
+): Promise<void> {
   await sendCommand(
     CommandNames.machinesRequestRights,
-    { id, rights: ["projects"] },
+    { id, rights: [right] },
     { token, schema: MachinesRequestRightsAccepted, timeoutMs: THERE_TIMEOUT_MS },
   );
+}
+
+/** Where to open the page of that computer at `path` (FB-116); may carry a one-time code. */
+export async function openMachine(token: string, id: string, path: string): Promise<string> {
+  const { result } = await sendCommand(
+    CommandNames.machinesOpen,
+    { id, path },
+    { token, schema: MachinesOpenAccepted, timeoutMs: THERE_TIMEOUT_MS },
+  );
+  return result.url;
 }

@@ -55,6 +55,18 @@ import {
 export const ProviderId = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/);
 const OwnSessionId = z.string().regex(/^[A-Za-z0-9._-]{1,90}$/);
 
+/**
+ * FB-116: a road through other hubs: where to send requests, and one gateway token per step for
+ * the header `x-agent-hub-gate`. The tokens live for hours; never stored or logged.
+ */
+export const ViaRoad = z.object({
+  /** The core ids of the gateways, the first one first. */
+  via: z.array(z.string().max(64)).min(1).max(3),
+  base: z.string().max(2048),
+  gate: z.string().max(4096),
+});
+export type ViaRoad = z.infer<typeof ViaRoad>;
+
 /** Protocol versions this contract speaks (AD-103). */
 export const PROVIDER_API = Object.freeze({ min: 1, max: 2 });
 
@@ -111,6 +123,7 @@ export const OP_TIMEOUT_MS = Object.freeze({
   "folders.list": 15_000,
   "project.register": 15_000,
   "rights.request": 10_000,
+  "pairing.create": 8000,
   "bytes.open": 10_000,
   "artifacts.list": 10_000,
   "upload.remove": 10_000,
@@ -711,6 +724,16 @@ export const OpSchemas = {
   /** FB-104, `ownsProjects` packages: asks the other computer's user for rights. */
   "rights.request": { args: z.object({ rights: DeviceRights.min(1) }), value: NoArgs },
   /**
+   * FB-116, `machine` packages: a one-time code of the other computer that pairs a browser of
+   * the user there. The value is a secret: it goes into the command's answer and nowhere else.
+   */
+  "pairing.create": {
+    args: NoArgs,
+    value: z.object({
+      code: z.string().regex(/^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/),
+    }),
+  },
+  /**
    * FB-83 R6, `machine` packages: a one-time way to move a file between the two computers. The
    * plugin listens on `127.0.0.1:port`; the core sends one request there with the ticket in
    * `BYTES_TICKET_HEADER` and pipes the body through, so no file is held in memory or on disk.
@@ -834,6 +857,11 @@ export const NoteSchemas = {
   "sessions.resend": z.object({
     sessionIds: z.array(OwnSessionId).min(1).max(PROVIDER_V2_LIMITS.batchItems),
   }),
+  /**
+   * FB-116: the roads to the other computer as the core has them now; sent to a `machine` package
+   * only, when they change and after `road.refused`. `origin` is its own address, null without one.
+   */
+  "roads.set": z.object({ origin: z.string().nullable(), roads: z.array(ViaRoad).max(16) }),
 } as const;
 export type NoteName = keyof typeof NoteSchemas;
 export type NoteArgs<N extends NoteName> = z.infer<(typeof NoteSchemas)[N]>;
@@ -1141,6 +1169,11 @@ export const EventSchemas = {
   notice: ProviderNotice.extend({ active: z.boolean() }),
   /** FB-83: accepted from a `machine` package only. */
   "link.changed": MachineLinkStatus,
+  /**
+   * FB-116: accepted from a `machine` package only. A gateway of the road through `via` (core
+   * ids) refused: the core signs in there anew and sends `roads.set`.
+   */
+  "road.refused": z.object({ via: z.array(z.string().max(64)).min(1).max(3) }),
   /**
    * FB-83 R5: accepted from a `machine` package only. Replaces the texts of its `hello`: those
    * of the other computer's plugins (option and trust labels) are known only once linked.

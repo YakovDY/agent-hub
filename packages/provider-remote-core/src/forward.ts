@@ -14,6 +14,7 @@ import {
   CORE_CONTROL_FEATURE,
   type MachineLinkStatus,
   type Project,
+  remoteSessionId,
   type Session,
 } from "@agent-hub/contract";
 import {
@@ -73,6 +74,8 @@ export interface ForwardHandle {
 
 export type Forwarder = (link: RemoteLink, ctx: ProviderContext) => ForwardHandle;
 
+export { remoteSessionId };
+
 const OWN_ID = /^[A-Za-z0-9._-]{1,90}$/;
 
 /**
@@ -83,12 +86,6 @@ export function ownSessionId(remoteId: string): string | null {
   const colon = remoteId.indexOf(":");
   const id = colon < 0 ? remoteId : `p.${remoteId.slice(0, colon)}.${remoteId.slice(colon + 1)}`;
   return OWN_ID.test(id) ? id : null;
-}
-
-/** The other hub's id of one of ours. */
-export function remoteSessionId(ownId: string): string {
-  const match = /^p\.([a-z][a-z0-9-]{0,31})\.(.+)$/.exec(ownId);
-  return match ? `${match[1]}:${match[2]}` : ownId;
 }
 
 /** Whether commands may be passed on to that hub: it runs each of them at most once. */

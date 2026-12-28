@@ -27,6 +27,10 @@ import { createPaths, envValue } from "./paths.ts";
 /** The pointer's name inside the install root and the folder that holds the versions. */
 export const CURRENT_NAME = "current";
 export const VERSIONS_NAME = "versions";
+/** FB-118: the folder of the install root that holds the service's own copy of node (macOS). */
+export const RUNTIME_NAME = "runtime";
+/** The copy's file name: what System Settings shows in its privacy lists. */
+export const RUNTIME_NODE_NAME = "agent-hub";
 
 export interface CheckoutLayout {
   kind: "checkout";
@@ -52,11 +56,22 @@ export interface BundleLayout {
   stablePackagesDir: string;
   /** The bundled node through `current`. */
   stableNode: string;
+  /**
+   * FB-118: `<install root>/runtime/agent-hub`, a real copy of the bundled node that the macOS
+   * service runs. macOS ties a privacy permission of a plain program to its resolved path, so
+   * this path never changes between versions.
+   */
+  runtimeNode: string;
 }
 
 export type Layout = CheckoutLayout | BundleLayout;
 
 const VERSION_NAME = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
+/** Whether `name` can be the name of a version folder. */
+export function isVersionName(name: string): boolean {
+  return VERSION_NAME.test(name);
+}
+
 const flavor = (platform: string | undefined) => (osKind(platform) === "win32" ? win32 : posix);
 
 /** The `node` binary inside a bundle, relative to the version folder. */
@@ -118,6 +133,7 @@ export function detectLayout(from: string | URL, platform?: string): Layout {
         current,
         stablePackagesDir,
         stableNode: p.join(current, bundleNodeRelative(platform)),
+        runtimeNode: p.join(installRoot, RUNTIME_NAME, RUNTIME_NODE_NAME),
       };
     }
     const parent = p.dirname(dir);

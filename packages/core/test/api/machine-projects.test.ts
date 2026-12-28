@@ -8,6 +8,7 @@ import * as promises from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  CORE_GATEWAY_FEATURE,
   CORE_LINK_FEATURE,
   CORE_PROJECTS_FEATURE,
   CommandNames,
@@ -87,6 +88,7 @@ describe("projects of another computer (FB-104)", () => {
         call: (async (provider: string, op: string, args: Record<string, string>) => {
           sent.push({ op, args });
           if (fail) throw fail;
+          if (op === "pairing.create") return { code: "K7QM-2XRT" };
           if (op === "folders.list") {
             return {
               path: args.path ?? "",
@@ -209,6 +211,30 @@ describe("projects of another computer (FB-104)", () => {
     expect(unknown.status).toBe(404);
   });
 
+  it("asks for the right `gateway` only where the hub knows its name", async () => {
+    const ask = (rights: string[]) =>
+      person.command(CommandNames.machinesRequestRights, {
+        commandId: newCommandId(),
+        id: "pc",
+        rights,
+      });
+    // An older hub parses the rights with a closed list and would refuse the whole request.
+    for (const rights of [["gateway"], ["projects", "gateway"]]) {
+      expect(await ask(rights)).toMatchObject({
+        status: 409,
+        body: { error: { code: "machine_outdated" } },
+      });
+    }
+    expect(sent).toEqual([]);
+    expect((await ask(["projects"])).status).toBe(200);
+    machine = { ...machine, features: [...FEATURES, CORE_GATEWAY_FEATURE] };
+    expect((await ask(["gateway"])).status).toBe(200);
+    expect(sent.map((one) => one.args)).toEqual([
+      { rights: ["projects"] },
+      { rights: ["gateway"] },
+    ]);
+  });
+
   it("passes on its refusals, and calls a lost answer unknown", async () => {
     fail = new ApiError(403, "right_missing", "No.");
     expect(await folders("C:\\")).toMatchObject({
@@ -229,5 +255,61 @@ describe("projects of another computer (FB-104)", () => {
     });
     expect(asked.status).toBe(200);
     expect(sent.at(-1)).toEqual({ op: "rights.request", args: { rights: ["projects"] } });
+  });
+
+  const openThere = (path?: string, id = "pc") =>
+    person.command(CommandNames.machinesOpen, {
+      commandId: newCommandId(),
+      id,
+      ...(path === undefined ? {} : { path }),
+    });
+  const urlOf = (answer: { body: unknown }) =>
+    (answer.body as { result: { url: string } }).result.url;
+  const PAGE = "https://pc.example.ts.net:47843";
+
+  it("opens that computer's page with a one-time code, stored nowhere (FB-116)", async () => {
+    machine = { ...machine, pageOrigin: PAGE, features: [...FEATURES, CORE_GATEWAY_FEATURE] };
+    expect(urlOf(await openThere("/sessions/a%3Ab"))).toBe(
+      `${PAGE}/pair#code=K7QM-2XRT&next=%2Fsessions%2Fa%253Ab`,
+    );
+    expect(urlOf(await openThere("/m/"))).toBe(`${PAGE}/m/pair#code=K7QM-2XRT&next=%2Fm%2F`);
+    expect(urlOf(await openThere())).toBe(`${PAGE}/pair#code=K7QM-2XRT&next=%2F`);
+    const stored = api.db.prepare("SELECT response_json FROM commands").all();
+    expect(JSON.stringify(stored)).not.toContain("K7QM");
+    expect(api.logLines.join("\n")).not.toContain("K7QM");
+  });
+
+  it("opens the plain page of an older hub, a silent one or one that says no", async () => {
+    machine = { ...machine, pageOrigin: PAGE };
+    expect(urlOf(await openThere("/settings"))).toBe(`${PAGE}/settings`);
+    machine = { ...machine, features: [...FEATURES, CORE_GATEWAY_FEATURE] };
+    fail = new ApiError(403, "right_missing", "No.");
+    expect(urlOf(await openThere())).toBe(`${PAGE}/`);
+    fail = null;
+    machine = { ...machine, link: "offline" };
+    sent.length = 0;
+    expect(urlOf(await openThere())).toBe(`${PAGE}/`);
+    expect(sent).toEqual([]);
+  });
+
+  it("refuses a path that leads elsewhere, an unknown computer and one with no page", async () => {
+    machine = { ...machine, pageOrigin: PAGE };
+    for (const path of [
+      "//evil.example",
+      "/\\evil.example",
+      "https://evil.example/",
+      "/api/v1/snapshot",
+      "/x/../api/meta",
+      "/.//evil.example",
+      "/\t/evil.example",
+    ]) {
+      expect([path, (await openThere(path)).status]).toEqual([path, 400]);
+    }
+    expect((await openThere("/", "nas")).status).toBe(404);
+    machine = { ...machine, pageOrigin: null };
+    expect(await openThere()).toMatchObject({
+      status: 409,
+      body: { error: { code: "machine_unreachable" } },
+    });
   });
 });

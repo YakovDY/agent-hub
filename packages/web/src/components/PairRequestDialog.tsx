@@ -1,9 +1,9 @@
-import type { PendingPairRequest, PendingRightsRequest } from "@agent-hub/contract";
+import type { DeviceRight, PendingPairRequest, PendingRightsRequest } from "@agent-hub/contract";
 import { type KeyboardEvent, useEffect, useId, useState } from "react";
 import { useRoster, useSession } from "../app-state.ts";
-import { t } from "../i18n/uk.ts";
+import { type PlainKey, t } from "../i18n/uk.ts";
 import { loadPairRequests, stopPairRequests } from "../machines-wiring.ts";
-import { pairRequestsStore, usePairRequests } from "../state/machines.ts";
+import { knownRights, pairRequestsStore, usePairRequests } from "../state/machines.ts";
 import { Modal } from "./Modal.tsx";
 
 /**
@@ -60,11 +60,20 @@ export function PairRequestView({
       <p className="muted small">
         {t(request.rights?.includes("projects") ? "pairRequest.whatProjects" : "pairRequest.what")}
       </p>
+      {request.rights?.includes("gateway") === true && (
+        <p className="muted small">{t("pairRequest.whatGateway")}</p>
+      )}
       <AnswerButtons armed={armed} failed={failed} onAnswer={onAnswer} />
       {waiting > 0 && <p className="muted small">{t("pairRequest.more", { n: waiting })}</p>}
     </>
   );
 }
+
+/** One sentence for each right a paired hub may ask for. */
+const RIGHT_ASKED = {
+  projects: "rightsRequest.projects",
+  gateway: "rightsRequest.gateway",
+} as const satisfies Record<DeviceRight, PlainKey>;
 
 /** FB-104: a hub that is already paired asks for one more right. */
 export function RightsRequestView({
@@ -80,15 +89,21 @@ export function RightsRequestView({
   titleId: string;
   onAnswer: (accept: boolean) => void;
 }) {
+  const asked = knownRights(request.rights);
   return (
     <>
       <h2 id={titleId} className="hub-modal-title" tabIndex={-1}>
-        {t("rightsRequest.title")}
+        {t(asked.length > 1 ? "rightsRequest.titleMany" : "rightsRequest.title")}
       </h2>
       {/* The other hub's name is its own words: its direction is isolated (U+2068, U+2069). */}
       <p className="rights-who">
         {t("rightsRequest.what", { name: `\u2068${request.name}\u2069` })}
       </p>
+      {asked.map((right) => (
+        <p key={right} className="rights-what">
+          {t(RIGHT_ASKED[right])}
+        </p>
+      ))}
       <AnswerButtons armed={armed} failed={failed} onAnswer={onAnswer} />
     </>
   );

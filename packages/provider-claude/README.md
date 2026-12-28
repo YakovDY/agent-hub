@@ -13,6 +13,7 @@ The Claude Code plugin. It finds Claude Code sessions, reads conversations, and 
 | `src/control/`                           | launches, continues and messages sessions; adds the block that names a message's files                                              |
 | `src/host-link/`                         | talks to the [session processes](../session-host/README.md)                                                                         |
 | `src/options.ts`                         | the plugin's settings of `config.json` with their defaults                                                                          |
+| `src/control/peer-messages.ts`           | which hosted sessions accept messages of other local sessions (`peerMessageProjects`; [environment](../../docs/environment.md))     |
 | `src/swttch/`                            | the Swttch plugin for JetBrains editors                                                                                             |
 | `src/setup/`                             | installs and checks the hooks, for `agent-hub install` and `doctor`; finds and stops the running session processes, for `uninstall` |
 | `src/supported-versions.json`            | the oldest supported and the newest tested versions                                                                                 |

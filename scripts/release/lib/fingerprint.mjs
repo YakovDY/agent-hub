@@ -62,7 +62,8 @@ export async function settingsPlan(repo) {
     mcp: mcp.mcpAddArgs({ env: {}, nodePath: "@NODE@", mcpShareMain: "@MCP_SHARE@" }),
     permissions: [mcp.SHARE_ALLOW_RULE],
     service: {
-      launchd: launchd.buildPlist(spec),
+      // FB-118: the LaunchAgent runs its own copy of node, not the node of the other entries.
+      launchd: launchd.buildPlist({ ...spec, nodePath: "@RUNTIME_NODE@" }),
       systemd: systemd.buildUnit(spec),
       task: { action: action(false), xml: taskXml(action(false)) },
       wslTask: { action: action(true), xml: taskXml(action(true)) },

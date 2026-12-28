@@ -2,6 +2,7 @@ import { z } from "zod";
 import { CommandId, Time } from "./common.ts";
 import { Device, DeviceRights, PairingCode } from "./devices.ts";
 import { ErrorBody } from "./errors.ts";
+import { CoreId } from "./gateway.ts";
 import { Machine, MachineId, MachineLabel, MachinePairing, MachinePairingId } from "./machines.ts";
 import { PairRequestAnswerResult, PairRequestId } from "./pair-requests.ts";
 import { EffortLevel } from "./project-models.ts";
@@ -67,6 +68,7 @@ export const CommandNames = {
   machinesRemove: "machines.remove",
   machinesRegisterProject: "machines.registerProject",
   machinesRequestRights: "machines.requestRights",
+  machinesOpen: "machines.open",
   pushSubscribe: "push.subscribe",
   pushUnsubscribe: "push.unsubscribe",
   pushTest: "push.test",
@@ -181,10 +183,16 @@ export type RemoteDisableAccepted = z.infer<typeof RemoteDisableAccepted>;
 export const MachinesPair = CommandBase.extend({
   origin: z.string().min(1).max(512).optional(),
   link: z.string().min(1).max(512).optional(),
+  /** FB-116: with `coreId`, pair with that computer through this linked one. */
+  via: MachineId.optional(),
+  coreId: CoreId.optional(),
   label: MachineLabel.optional(),
-}).refine((body) => (body.origin === undefined) !== (body.link === undefined), {
-  message: "exactly one of origin or link",
-});
+}).refine(
+  (body) =>
+    (body.via === undefined) === (body.coreId === undefined) &&
+    [body.origin, body.link, body.via].filter((way) => way !== undefined).length === 1,
+  { message: "exactly one of origin, link, or via with coreId" },
+);
 export type MachinesPair = z.infer<typeof MachinesPair>;
 export const MachinesPairAccepted = CommandAccepted(
   z.object({ machine: Machine.nullable(), pairing: MachinePairing.nullable() }),
@@ -283,6 +291,20 @@ export const MachinesRequestRights = CommandBase.extend({
 export type MachinesRequestRights = z.infer<typeof MachinesRequestRights>;
 export const MachinesRequestRightsAccepted = CommandAccepted(z.object({}));
 export type MachinesRequestRightsAccepted = z.infer<typeof MachinesRequestRightsAccepted>;
+
+/**
+ * `machines.open` (FB-116, a person's device): where to open the page of machine `id` at `path`
+ * (default `/`). When that hub lets this one, `url` carries a one-time code that pairs the
+ * browser there; else it is the plain page. Never stored. Rejections: `machine_not_found` 404,
+ * `machine_unreachable` 409 (no address a page can be opened at).
+ */
+export const MachinesOpen = CommandBase.extend({
+  id: MachineId,
+  path: z.string().max(2048).optional(),
+});
+export type MachinesOpen = z.infer<typeof MachinesOpen>;
+export const MachinesOpenAccepted = CommandAccepted(z.object({ url: z.string() }));
+export type MachinesOpenAccepted = z.infer<typeof MachinesOpenAccepted>;
 
 /**
  * `projects.update`: rename, recolour (any upper-case `#RRGGBB`) and/or reshape (E05, AD-93);

@@ -47,6 +47,7 @@ import {
   type ProjectInfo,
   ResultMessage,
   type StoredOwnSession,
+  type ViaRoad,
 } from "@agent-hub/contract/provider/v2";
 import { z } from "zod";
 import { defaultProviders } from "../../config-defaults.ts";
@@ -222,6 +223,8 @@ export interface RuntimeOptions {
   onUsage?: (provider: string, usage: UsageSnapshot | null) => void;
   /** FB-83: `projects.report` of an `ownsProjects` package. */
   onProjects?: (provider: string, report: EventData<"projects.report">) => void;
+  /** FB-116: `road.refused` of a machine. */
+  onRoadRefused?: (provider: string, via: string[]) => void;
   /** Every event the runtime does not handle itself (turns, subagents, attention…). Absent: dropped. */
   onEvent?: (provider: string, ev: EventName, data: Record<string, unknown>) => void;
   /**
@@ -573,6 +576,20 @@ export class ProviderRuntime {
       );
     }
     return true;
+  }
+
+  /**
+   * FB-116: the roads of a machine. Kept in its options, so a restarted worker starts with them;
+   * one that runs hears of them now.
+   */
+  setInstanceRoads(id: string, origin: string | null, roads: ViaRoad[]): void {
+    const entry = this.findInstance(id);
+    if (!entry?.instance || !entry.machine) return;
+    const options = { ...(entry.instance.options as object), origin, roads };
+    entry.instance = { ...entry.instance, options };
+    if (entry.id !== null && !entry.awaitingHello && !entry.off) {
+      this.sendNote(entry, "roads.set", { origin, roads });
+    }
   }
 
   setInstanceLabel(id: string, label: string): void {
@@ -1562,6 +1579,13 @@ export class ProviderRuntime {
         this.publish(entry);
         return;
       }
+      case "road.refused":
+        if (!entry.machine) {
+          this.invalid(entry, ev);
+          return;
+        }
+        this.options.onRoadRefused?.(id, (data as EventData<"road.refused">).via);
+        return;
       case "texts.changed":
         if (!entry.machine) {
           this.invalid(entry, ev);

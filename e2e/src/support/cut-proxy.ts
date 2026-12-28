@@ -25,6 +25,8 @@ export interface CutProxy {
   cuts(): number;
   /** Slows every connection down to this many bytes per second each way; 0: full speed. */
   throttle(bytesPerSecond: number): void;
+  /** FB-116: every connection ends now and new ones are refused until `restore()`. */
+  drop(): void;
   restore(): void;
   close(): Promise<void>;
 }
@@ -123,6 +125,10 @@ export async function startCutProxy(targetPort: number): Promise<CutProxy> {
     cuts: () => done,
     throttle: (bytesPerSecond) => {
       speed = bytesPerSecond;
+    },
+    drop: () => {
+      away = true;
+      dropAll();
     },
     restore: () => {
       away = false;

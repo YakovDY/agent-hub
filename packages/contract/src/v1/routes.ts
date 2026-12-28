@@ -47,8 +47,9 @@ import {
   SessionUpdatedData,
 } from "./events.ts";
 import { FolderListing } from "./folders.ts";
+import { GATEWAY_MAX_STEPS, GATEWAY_TOKEN_HEADER, LinkedComputers } from "./gateway.ts";
 import { MachineDiscovery, MachineList } from "./machines.ts";
-import { CORE_CONTROL_FEATURE, Meta } from "./meta.ts";
+import { CORE_CONTROL_FEATURE, CORE_GATEWAY_FEATURE, Meta } from "./meta.ts";
 import { TrendMetrics, WeeklyMetrics } from "./metrics.ts";
 import {
   PairRequestCreate,
@@ -82,7 +83,7 @@ import {
   UnsubscribeFrame,
 } from "./steer.ts";
 import { UpdateStatus, UpdatesChangedData } from "./updates.ts";
-import { Upload } from "./uploads.ts";
+import { UPLOAD_LIMITS, Upload } from "./uploads.ts";
 import { SubagentEventData, WatchdogLoggedEventData, WatchdogLogPage } from "./watchdog.ts";
 
 /** The command names, `CommandNames` of `commands.ts`. */
@@ -109,9 +110,9 @@ export type Topic = keyof typeof TOPICS;
 /**
  * Who may call. `public`: anyone, without a token. `person`: a browser or app of the user.
  * `core`: also another hub that was paired with the role `core`. `core:projects`: such a hub
- * only after the user granted it the right `projects`.
+ * only after the user granted it the right `projects`; `core:gateway`: the same with `gateway`.
  */
-export type ApiAccess = "public" | "core" | "core:projects" | "person";
+export type ApiAccess = "public" | "core" | "core:projects" | "core:gateway" | "person";
 
 /** Error codes by the HTTP status they come with. */
 export type ApiErrors = Readonly<Partial<Record<number, readonly ErrorCode[]>>>;
@@ -184,7 +185,7 @@ export const COMMON_ERRORS = {
   },
   /** Every command. */
   command: { 409: ["command_id_reused", "command_closed"], 502: ["unknown_outcome"] },
-  /** A call another hub may make only with the right `projects`. */
+  /** A call another hub may make only with a right (`projects`, `gateway`). */
   right: { 403: ["right_missing"] },
 } as const satisfies Record<string, ApiErrors>;
 
@@ -592,6 +593,16 @@ export const ROUTES = {
     access: "person",
     result: MachineList,
     errors: {},
+  },
+  "GET /api/v1/links": {
+    summary:
+      "The computers this hub is linked to, without their addresses. Another hub uses it to learn what it can reach through this one.",
+    topic: "machines",
+    auth: "device",
+    access: "core:gateway",
+    result: LinkedComputers,
+    errors: {},
+    feature: CORE_GATEWAY_FEATURE,
   },
   "GET /api/v1/machines/discover": {
     summary: "Looks for hubs on the user's other computers in the private network.",
@@ -1033,13 +1044,14 @@ export const COMMANDS = {
     errors: { 404: ["not_found"], 422: ["unsupported"], 502: ["channel_failed"] },
   },
   [N.devicesCreatePairingCode]: {
-    summary: "Makes a one-time code and link for pairing another device of the user.",
+    summary:
+      "Makes a one-time code and link for pairing another device of the user. A linked hub with the right `gateway` may ask too: it gets a code for a person's device, valid 2 minutes, a few at a time, and `target` is this hub's own choice.",
     topic: "devices",
-    access: "person",
+    access: "core:gateway",
     body: C.DevicesCreatePairingCode,
     accepted: C.DevicesCreatePairingCodeAccepted,
     example: { target: "remote", formFactor: "phone" },
-    errors: { 400: ["remote_origin_unset"] },
+    errors: { 400: ["remote_origin_unset"], 429: ["rate_limited"] },
   },
   [N.devicesRevoke]: {
     summary: "Ends a device's pairing. Another hub may revoke only itself.",
@@ -1167,6 +1179,16 @@ export const COMMANDS = {
       429: ["rate_limited"],
       502: ["machine_unreachable", "channel_failed"],
     },
+  },
+  [N.machinesOpen]: {
+    summary:
+      "Says where to open the page of another computer, with a one-time code that pairs this browser there when that hub allows it.",
+    topic: "machines",
+    access: "person",
+    body: C.MachinesOpen,
+    accepted: C.MachinesOpenAccepted,
+    example: { id: EXAMPLE.machineId, path: "/" },
+    errors: { 404: ["machine_not_found"], 409: ["machine_unreachable"] },
   },
   [N.remoteEnable]: {
     summary:
@@ -1493,6 +1515,66 @@ export const SOCKET = {
   limits: Record<string, number>;
 };
 
+/**
+ * FB-116: the road through this hub, `ANY /api/v1/via/:coreId/*` (HTTP and the event socket).
+ * It is no route of its own: everything after `:coreId` is a route of the computer behind, with
+ * that computer's answers. Only the gateway's own part is described here.
+ */
+export const GATEWAY_ROAD = {
+  path: "/api/v1/via/:coreId/*",
+  summary:
+    "Carries a request, or the event socket, to a computer this hub is linked to (`GET /api/v1/links`). The rest of the path starts with `/api/` and is that computer's own route. `Authorization` is for that computer and is passed on untouched; the header below says who asks this hub. Redirects are not followed.",
+  topic: "machines",
+  access: "core:gateway",
+  feature: CORE_GATEWAY_FEATURE,
+  headers: {
+    [GATEWAY_TOKEN_HEADER]:
+      "Your token for this hub, without `Bearer`. For a road through several hubs (`…/via/B/api/v1/via/C/…`) one token per step, comma-separated, in order; each hub takes the first and drops it.",
+  },
+  /** Refusals of the gateway itself. Its 401 and 403 carry `details.at` = `gateway`. */
+  errors: {
+    400: ["gateway_road_refused"],
+    401: ["unauthenticated", "token_expired", "device_unknown"],
+    403: ["role_forbidden", "right_missing"],
+    404: ["gateway_computer_unknown"],
+    413: ["gateway_too_large"],
+    429: ["gateway_busy"],
+    502: ["gateway_unreachable", "gateway_redirect"],
+    504: ["gateway_timeout"],
+  },
+  /** Close codes the gateway adds; their reason starts with `gateway:`. Others are passed on. */
+  closeCodes: {
+    1001: "The computer was unlinked from the gateway, the gateway is stopping or its address was turned off.",
+    1009: "A frame of the computer behind was larger than the gateway carries.",
+    [CloseCodes.unauthenticated]: "Your token for the gateway ran out.",
+    [CloseCodes.revoked]: "The gateway revoked your device or took the right `gateway` back.",
+    [CloseCodes.slowConsumer]: "One side reads too slowly.",
+  },
+  limits: {
+    maxSteps: GATEWAY_MAX_STEPS,
+    /** Per calling device. */
+    maxOpenRequests: 64,
+    maxOpenSockets: 8,
+    /** The largest body any route takes (an upload of a video). */
+    maxBodyBytes: UPLOAD_LIMITS.videoBytes,
+    maxFrameBytes: 8 * 1024 * 1024,
+    maxBufferedBytes: 4 * 1024 * 1024,
+    connectTimeoutMs: 10_000,
+    /** From the end of the request body to the answer's headers. */
+    answerTimeoutMs: 120_000,
+  },
+} as const satisfies {
+  path: string;
+  summary: string;
+  topic: Topic;
+  access: ApiAccess;
+  feature: string;
+  headers: Record<string, string>;
+  errors: ApiErrors;
+  closeCodes: Record<number, string>;
+  limits: Record<string, number>;
+};
+
 function merge(into: Map<number, Set<ErrorCode>>, errors: ApiErrors): void {
   for (const [status, codes] of Object.entries(errors)) {
     const set = into.get(Number(status)) ?? new Set<ErrorCode>();
@@ -1510,7 +1592,8 @@ export function declaredErrors(
   merge(found, COMMON_ERRORS.any);
   if (kind === "command" || entry.auth === "device") merge(found, COMMON_ERRORS.device);
   if (kind === "command") merge(found, COMMON_ERRORS.command);
-  if (entry.access === "core:projects") merge(found, COMMON_ERRORS.right);
+  if (entry.access === "core:projects" || entry.access === "core:gateway")
+    merge(found, COMMON_ERRORS.right);
   merge(found, entry.errors);
   return new Map([...found].sort(([a], [b]) => a - b));
 }

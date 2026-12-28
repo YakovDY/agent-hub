@@ -2,12 +2,13 @@ import { lazy, type ReactNode, Suspense, useEffect } from "react";
 import { events, roster, useRoster, useSession } from "../app-state.ts";
 import { session } from "../auth/session.ts";
 import { restoredToast, useRestored } from "../components/Banner.tsx";
+import { ComputersMenu } from "../components/ComputersMenu.tsx";
 import { hooksOffToasts } from "../components/HealthBanner.tsx";
 import { SettingsDot } from "../components/SettingsDot.tsx";
 import { type Toast, ToastStack } from "../components/ToastStack.tsx";
 import { reloadToast, useStaleClient } from "../components/update-reload.tsx";
 import { type PlainKey, t } from "../i18n/uk.ts";
-import { PairPage } from "../pages/PairPage.tsx";
+import { nextFromHash, PairPage } from "../pages/PairPage.tsx";
 import { effectiveProviders } from "../providers/capabilities.ts";
 import { countedAttention } from "../providers/machines.ts";
 import { linkTo, navigate, usePath } from "../router.ts";
@@ -119,7 +120,9 @@ export function PhoneApp() {
     if (state.status === "unpaired" && route.kind !== "pair") {
       navigate("/m/pair", { replace: true });
     }
-    if (state.status === "ready" && route.kind === "pair") navigate("/m/", { replace: true });
+    if (state.status === "ready" && route.kind === "pair") {
+      navigate(nextFromHash() ?? "/m/", { replace: true });
+    }
   }, [state.status, route.kind]);
 
   useEffect(() => {
@@ -247,6 +250,7 @@ export function PhoneApp() {
       {ready && (
         <header className="phone-head">
           <h1 className="visually-hidden">{t("app.name")}</h1>
+          {(route.kind === "attention" || route.kind === "sessions") && <ComputersMenu phone />}
           <LayoutSwitch from="phone" />
         </header>
       )}

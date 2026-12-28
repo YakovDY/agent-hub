@@ -53,6 +53,7 @@ import { AttentionRequest } from "../components/AttentionRequest.tsx";
 import { AttachmentsFailed } from "../components/attachments-model.ts";
 import { BackgroundTasks } from "../components/BackgroundTasks.tsx";
 import { type CommandsSource, CommandTextarea } from "../components/CommandTextarea.tsx";
+import { OpenSessionThere } from "../components/ComputersMenu.tsx";
 import { ContextRing } from "../components/ContextRing.tsx";
 import { ConversationNav } from "../components/ConversationNav.tsx";
 import {
@@ -1713,6 +1714,7 @@ export function ConversationPanel({
                 agentId === null ? (
                   <>
                     {rosterSession && <RenameItem onRename={() => setRenaming(true)} />}
+                    <OpenSessionThere sessionId={sessionId} />
                     <BackgroundTasks tasks={rosterSession?.backgroundTasks} />
                     {(machine === null || can(provider, "artifacts")) && (
                       <details className="shared-files">

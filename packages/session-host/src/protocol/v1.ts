@@ -182,6 +182,11 @@ export const HostSpec = z.object({
    * `prompt_suggestion` frames. Cannot be switched off while the session runs.
    */
   promptSuggestions: z.boolean().optional(),
+  /**
+   * FB-119: the session accepts messages from other local Claude sessions (flag setting
+   * `crossSessionInbound: "accept"`). Cannot be switched off while the session runs.
+   */
+  peerMessages: z.boolean().optional(),
 });
 export type HostSpec = z.infer<typeof HostSpec>;
 

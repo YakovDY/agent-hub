@@ -114,6 +114,13 @@ export const MachineLinkStatus = z.object({
   os: CoreOs.nullable(),
   /** FB-104: what the other core says it can do (`Meta.features`); absent: not known. */
   features: z.array(z.string().max(64)).max(32).optional(),
+  /**
+   * FB-116: the road in use, as the core ids of the computers it goes through; empty: direct.
+   * Absent: not known.
+   */
+  roadCores: z.array(z.string().max(64)).max(3).optional(),
+  /** FB-116: the other hub's own `Meta.remoteOrigin`; null: it has none; absent: not known. */
+  remoteOrigin: z.string().max(512).nullable().optional(),
 });
 export type MachineLinkStatus = z.infer<typeof MachineLinkStatus>;
 

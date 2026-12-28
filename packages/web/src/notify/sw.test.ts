@@ -7,7 +7,10 @@ import swSource from "../../public/sw.js?raw";
 
 const ORIGIN = "http://localhost:47800";
 
-function worker(answer: (url: string) => Response | Promise<Response>) {
+function worker(
+  answer: (url: string) => Response | Promise<Response>,
+  match: () => Promise<Response | undefined> = async () => undefined,
+) {
   const handlers = new Map<string, (event: unknown) => void>();
   const stored: string[] = [];
   const precached: string[] = [];
@@ -22,9 +25,9 @@ function worker(answer: (url: string) => Response | Promise<Response>) {
   };
   const caches = {
     open: async () => cache,
-    keys: async () => ["agent-hub-shell-v2", "agent-hub-shell-v3"],
+    keys: async () => ["agent-hub-shell-v3", "agent-hub-shell-v4"],
     delete: async (key: string) => deleted.push(key),
-    match: async () => undefined,
+    match,
   };
   const scope = {
     location: { origin: ORIGIN },
@@ -104,6 +107,16 @@ describe("sw.js and /own (FB-106)", () => {
     await sw.lifecycle("activate");
     // `addAll` asks without `Accept: text/html`, so the core answers the standard shell.
     expect(sw.precached).toContain("/");
-    expect(sw.deleted).toEqual(["agent-hub-shell-v2"]);
+    expect(sw.deleted).toEqual(["agent-hub-shell-v3"]);
+  });
+});
+
+describe("sw.js and a hub that is down behind the tunnel (FB-116)", () => {
+  it("answers a navigation from the cache instead of the tunnel's 502", async () => {
+    const down = () => new Response("bad gateway", { status: 502 });
+    // Nothing cached: the tunnel's answer is all there is.
+    expect((await worker(down).request("/"))?.status).toBe(502);
+    const cached = worker(down, async () => new Response("shell", { status: 200 }));
+    expect((await cached.request("/"))?.status).toBe(200);
   });
 });

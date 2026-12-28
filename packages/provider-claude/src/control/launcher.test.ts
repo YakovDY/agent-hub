@@ -1,5 +1,7 @@
 /** The launch spec (E02 story 6): `devMcpServers` reaches a host only from a dev core. */
 
+import { EventEmitter } from "node:events";
+import { PassThrough } from "node:stream";
 import { createPaths } from "@agent-hub/platform/paths";
 import { HostSpec } from "@agent-hub/session-host/protocol";
 import { describe, expect, it } from "vitest";
@@ -67,8 +69,82 @@ describe("launchSpecOf", () => {
     expect("promptSuggestions" in HostSpec.parse(off)).toBe(false);
   });
 
+  it("lets a session accept peer messages only in the listed folders (FB-119)", () => {
+    const base = {
+      sessionId: "11111111-1111-4111-8111-111111111111",
+      projectRoot: "/w/proj",
+      input: {},
+      title: null,
+      paths: { hosts: "/h/hosts", hostToken: "/h/host.token", logs: "/h/logs" },
+      coreDev: false,
+    };
+    const config = { claudeBin: "/bin/claude", hostIdleStopMin: 60 };
+    const on = launchSpecOf({ ...base, config: { ...config, peerMessageProjects: ["/w"] } });
+    expect(HostSpec.parse(on).peerMessages).toBe(true);
+    const off = launchSpecOf({ ...base, config: { ...config, peerMessageProjects: ["/w/pro"] } });
+    expect("peerMessages" in HostSpec.parse(off)).toBe(false);
+  });
+
   it("starts at the project root", () => {
     expect(spec(false)).toMatchObject({ mode: "launch", projectRoot: "/w/proj", cwd: "/w/proj" });
+  });
+});
+
+describe("FB-119 peer messages in the spec a host gets", () => {
+  /** Runs the private `run` until the spec reaches the host's stdin; the host then exits. */
+  async function specOnStdin(mode: "launch" | "continue", cwd: string): Promise<HostSpec> {
+    const stdin = new PassThrough();
+    const child = Object.assign(new EventEmitter(), {
+      pid: 31337,
+      exitCode: null as number | null,
+      signalCode: null,
+      stdin,
+      unref() {},
+    });
+    const exit = () => {
+      child.exitCode = 1;
+      child.emit("exit", 1);
+    };
+    let written = "";
+    stdin.on("data", (chunk) => {
+      written += String(chunk);
+      setTimeout(exit, 0);
+    });
+    const launcher = new Launcher({
+      ipc: { pipes: false, probe: async () => "absent" },
+      lifecycle: {
+        startTimeOf: async () => null,
+        spawnDetached: () => child,
+        isAlive: () => false,
+        killTree: async () => true,
+      },
+      hosts: { get: () => null, put: () => {}, end: () => false, backfillStartTime: () => {} },
+      links: { get: () => undefined, options: { token: "t" } },
+      roster: { entry: () => undefined },
+      log: { info: () => {}, warn: () => {}, error: () => {} },
+      config: {
+        claudeBin: process.execPath,
+        maxHosts: 4,
+        launchTimeoutMs: 500,
+        allowBypassLaunch: false,
+        hostIdleStopMin: 60,
+        sessionHostEntry: "/x/host.js",
+        peerMessageProjects: ["/w/proj"],
+      },
+      paths: { hosts: "/h/hosts", hostToken: "/h/host.token", logs: "/h/logs" },
+      coreDev: false,
+      onSignal: () => {},
+    } as never);
+    const plan = { mode, projectRoot: "/w", cwd, firstMessage: "hi", title: null };
+    await expect(
+      (launcher as unknown as { run(id: string, plan: unknown): Promise<void> }).run("s1", plan),
+    ).rejects.toThrow();
+    return JSON.parse(written) as HostSpec;
+  }
+
+  it.each(["launch", "continue"] as const)("%s: by the session's cwd", async (mode) => {
+    expect((await specOnStdin(mode, "/w/proj/.claude/worktrees/x")).peerMessages).toBe(true);
+    expect("peerMessages" in (await specOnStdin(mode, "/w/project"))).toBe(false);
   });
 });
 

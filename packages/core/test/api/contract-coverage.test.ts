@@ -35,7 +35,13 @@ const PAIRING: MachinePairing = {
 };
 
 const machines: MachinesPort = {
-  list: () => ({ items: [MACHINE], pairings: [PAIRING] }),
+  list: () => ({
+    items: [{ ...MACHINE, via: [], gateway: true }],
+    pairings: [PAIRING],
+    reachable: [
+      { coreId: "core_01ARZ3NDEKTSV4RRFFQ69G5FAV", label: "far", via: MACHINE.id, link: "online" },
+    ],
+  }),
   discover: async () => ({
     hubs: [
       {
@@ -55,6 +61,7 @@ const machines: MachinesPort = {
   rename: (_id, label) => ({ ...MACHINE, label }),
   reconnect: async () => MACHINE,
   remove: async () => ({ revoked: true }),
+  refreshSoon: () => {},
 };
 
 describe("answers the description is checked against", () => {

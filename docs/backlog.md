@@ -974,7 +974,7 @@ Found: it is Claude Code's own feature, offered by the Agent SDK (`promptSuggest
 
 From the user: make it possible for the interface to switch between cores. Today the page from the Mac shows Mac, Windows and WSL, the one from Windows shows Windows and WSL, the one from WSL only WSL. A link should work as a gateway: a core does not care what is connected how, so the Mac linked to Windows alone sees WSL, which is linked to Windows. The hardest part is that the interface is one address of one core.
 
-**Status: in work since 2026-12-28.** Plan and decisions AD-126 to AD-130: `_bmad-output/initiative-agent-hub-mvp/plan-fb-116-cores-as-gateways.md`; probe `spikes/fb116-probe/`.
+**Status: built 2026-12-28, awaiting the user's look.** Plan and decisions AD-126 to AD-130: `_bmad-output/initiative-agent-hub-mvp/plan-fb-116-cores-as-gateways.md`; probe `spikes/fb116-probe/`.
 
 ## FB-117: what Claude Code 2.1.358 newly offers (2026-12-28, from the version check)
 
@@ -989,3 +989,73 @@ Not asked for by the user; ideas to choose from. In order of worth:
 Dependencies held back, each a small task of its own: `@biomejs/biome` 2.6.12 (reformats about 22 files; after FB-94 B1 and FB-116 are merged), `web-push` 4 (ESM, named exports).
 
 **Status: waits for the user's choice.**
+
+## FB-118: many "node" rows in the Mac's privacy settings (2026-12-28)
+
+Feedback: System Settings → Files and Folders lists "node" eight times; remove the extra ones and prevent new ones. Cause and solution: `docs/decisions.md` (2026-12-28, FB-118).
+
+**Status: in 0.12.0, on the Mac since 2026-12-28. Checked there: the core and the sessions it starts run on `runtime/agent-hub`, and macOS holds that path responsible. Open: the user removes the old rows; the next update shows whether the permission stays.**
+
+## FB-119: messages between sessions, allowed per project (2026-12-28)
+
+Feedback: sessions of this project should agree on their work and on one shared e2e run; in all other projects messages between sessions stay refused. Solution: `docs/decisions.md` (2026-12-28, sessions working on this repo).
+
+**Status: in 0.12.0; checked live 2026-12-28 with the user setting at `refuse`: a hosted session of a listed project got a message from outside, a session started outside the hub and the project refused one. Not tried: a hosted session of another project.**
+
+## FB-120: a sent message is not in the chat until the agent reads it (2026-12-28)
+
+From the user: a message sent while the agent works, for example a second one right after the first, does not show in the chat until the agent has read it. Show it at once with a "waiting" mark, if possible without a new layer in the API between hubs.
+
+**Studied 2026-12-28; possible, small.**
+
+- **Where the time goes:** not in the hub. One session of this Mac: a message to an idle agent was in the transcript 38 to 79 ms after it was sent; one sent during a turn after 8.4 s. Claude Code holds it in its own queue (`queue-operation` `enqueue`, later `remove` with `absorbed_mid_turn`) and takes it in between two steps, so the wait lasts as long as the running tool. `getSessionMessages` returns it only then (`isQueuedCommand`).
+- **What already exists:** the answer to `sessions.sendMessage` comes at once, when the host has taken the message. The host makes the message's uuid itself, the core keeps it (`hub_messages.sdk_uuid`), and the item that appears later has the same uuid in its `itemId` (`<uuid>:<block>`). Checked for both cases above.
+- **Proposal:** the page shows the text under the last item with a small clock and "чекає, поки агент прочитає", from the moment the command is accepted; the item with the same uuid replaces it. The one API change: an optional field in the answer of the command (`SendResult`) with that uuid. No new route, event or frame. A linked older hub does not send the field: there the chat stays as it is today.
+- **Edges:** kept in the page's memory only, so other devices do not see it, and after a reload it shows once it is read. If the turn ends and the item has not come after a fresh read, the mark says so instead of waiting for ever. Agents without such a uuid (the Swttch route, other plugins) stay as today unless they give one.
+- Size: about 200 lines with tests, web (desktop and phone) and one field. Touches the same web files as FB-116, so after it.
+
+**Status: studied; waits for the user's word to build.**
+
+## FB-121: a context menu on the meadow (2026-12-28)
+
+From the user: while tidying up agents they reach for the right mouse button, and the meadow has no menu. A prototype of its look is there already: the bubble that asks "Запитати статус?".
+
+- **On a slime or a subagent's slime:** "Прибрати"; "Зупинити", "Продовжити" or "Розбудити", whichever fits the state; "Запитати статус".
+- **On the empty meadow:** "Додати", which opens the form for a new session in the sidebar, where the project is chosen. The user also thought of choosing the project in the menu itself, but doubts it: there are many projects and the menu would grow long.
+
+**Looked at in the code, not designed yet:**
+
+- The meadow takes only the main button (`Meadow.tsx`, `onDown`); nothing in it handles `contextmenu`. On a Mac a click with Ctrl held must open the menu too.
+- The commands exist: `sessions.remove`, `sessions.interrupt`, `sessions.stop`, `sessions.continue`, `subagents.askStatus`. Asking a main agent for its status goes the way of the meadow's gestures (`model/prompt.ts`), with the same rules (3 s to cancel, once per agent per minute). No change of the API is expected.
+- Which items show follows the rules the session row and the chat use already (`rowMenuItems`: only idle, asleep and ended sessions can be removed). A subagent cannot be removed, stopped or continued by itself, so its menu has only "Запитати статус".
+- Recommendation for "Додати": one item that opens the form with a project picker, no list of projects in the menu.
+- To settle in the design: whether "Зупинити" interrupts the turn or ends the session (two different commands), and what a PhpStorm session offers.
+
+**Status: from the user; not started.**
+
+## FB-122: the way to sleep, played in full and more often (2026-12-28)
+
+From the user: they never manage to catch the moment when an agent falls asleep and walks to the group of sleepers, so that set of animations should play on more occasions.
+
+- **A sleeping agent that was activated** (clicked, or its chat opened): it shows awake for its idle time as now, then behaves as if its state had only just become asleep: the yawn, the walk to the group, sleep.
+- **A sleeping agent that was moved, shaken or slammed:** first the existing animations of a disturbed sleeper, then the same way to sleep.
+
+**What the code does today (FB-58):**
+
+- After a click the slime is awake 10 to 30 s (`AWAKE_MIN_MS`, `AWAKE_SPAN_MS` in `model/scene.ts`), standing in its place in the group, then goes straight back to the sleep animation.
+- The yawn plays only before a walk of at least 40 art px (`YAWN_MIN_PX`), so a slime that is already in its place never yawns. Here it has to yawn in place.
+- A sleeper that was carried away stays where it was put down (the user's answer of 2026-12-14). This request replaces that: it yawns and walks back to the group. The founder of a group, or a single sleeper, has nowhere to walk and only yawns.
+- A gesture also offers to ask for the status. If that is sent, the agent really wakes and its real state wins; the way to sleep plays when the question is cancelled or refused.
+- Presentation only: web meadow (`model/scene.ts`, `model/motion.ts`, `engine.ts`), the yawn takes exist, no new art is expected. The sidebar keeps the exact state.
+
+**Status: from the user; not started.**
+
+## FB-123: a removed session of another computer is missing from the history while it runs (2026-12-28)
+
+From the user: sessions removed from the list in a project of a linked computer are not in its history. **A bug, confirmed on the Mac's data:** of six sessions removed here, the three asleep ones were read into the history; two removed ones whose process still ran (`idle`, `live = 1`) were not, five seconds after the removal and later. The sixth had been running too and ended since.
+
+- **Cause:** FB-90 lists a removed session that still runs, but only out of the list its provider returns. For another computer that list is the other hub's own history (`provider-remote-core/src/reads.ts`, `history`), and a removal is kept only by the hub where it was pressed (`sessions.remove` is a hub-only flag). The other hub sees a running session that nobody removed, so it leaves it out, and `ProjectHistory.join` here has nothing to join with its own record. The session is then in neither the sidebar nor the history here, until its process stops.
+- **Fix:** for a project of another computer, `domain/history.ts` adds its own records that are removed and live and that the list lacks, with `live: true`; the page then offers "Повернути в список" as for a session of this computer. No change on the other computer and none of the API. Check `sessions.restore` and opening the chat for such a session.
+- Size: small, with a test in `history-plugins.test.ts` and one with two real cores.
+
+**Status: cause found; waits for the user's word to build.**

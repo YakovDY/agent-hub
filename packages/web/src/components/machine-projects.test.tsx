@@ -39,7 +39,7 @@ const machine = (id: string, extra: Partial<Machine> = {}): Machine => ({
 const withMachines = (items: Machine[]) =>
   vi
     .spyOn(machinesStore, "getState")
-    .mockReturnValue({ support: "yes", items, pairings: [], failed: false });
+    .mockReturnValue({ support: "yes", items, pairings: [], reachable: [], failed: false });
 
 describe("the computer picker", () => {
   it("is not shown while no other computer is paired", () => {
@@ -146,7 +146,7 @@ describe("the dialogs name the right", () => {
         onAnswer={() => {}}
       />,
     );
-    expect(html).toContain("просить ще один дозвіл");
+    expect(html).toContain("просить дозвіл");
     expect(html.match(/<button[^>]*disabled/g)).toHaveLength(2);
   });
 
@@ -189,7 +189,7 @@ describe("taking the right back", () => {
   };
   const render = (devices: Device[]) =>
     renderToStaticMarkup(
-      <DevicesList devices={devices} onRevoke={() => {}} onTakeRights={() => {}} />,
+      <DevicesList devices={devices} onRevoke={() => {}} onTakeRight={() => {}} />,
     );
 
   it("is in the row menu of a hub that has it, with no new button in the list", () => {

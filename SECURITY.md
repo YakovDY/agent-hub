@@ -34,9 +34,16 @@ This is a small project without a security team or a reward program. No answer t
 
 ## Rights of another hub
 
-When you link two of your computers, the other hub gets a smaller role. It may read sessions, conversations, history and usage, answer requests, launch, continue, write to and stop sessions. It may not read files, uploads or folders, add or remove projects, manage devices, or update the hub. The list is one file: [`packages/core/src/api/access.ts`](packages/core/src/api/access.ts). What is not named there is refused.
+When you link two of your computers, the other hub gets a smaller role. It may read sessions, conversations, history and usage, answer requests, launch, continue, write to and stop sessions, open files a session it may see mentions or shares, and send files along with a message. It may not browse folders, add or remove projects, manage devices, or update the hub. The list is one file: [`packages/core/src/api/access.ts`](packages/core/src/api/access.ts). What is not named there is refused.
 
-Today's screens offer only reading and answering for another computer. The rights above are what the core would accept from a linked hub.
+You can give a linked hub two more rights. It gets none of them unless you allow it, and you can take each one back.
+
+- `projects`: browse folder names and add projects.
+- `gateway`: **treat it as full access.** The linked hub may ask which computers yours is linked to, reach them through yours, and open your hub's page without a code. To do that it can make itself a person's device on your hub, which may do everything you can do. Devices made this way carry that hub's name in your list of devices. They stay until you revoke them, also after you take the right or the link back.
+
+**A computer in the middle sees what it carries.** When you reach a computer through another one, the encrypted connection ends at the one in the middle, so that hub can read what passes, sign-in tokens and pairing codes included. Use as a road only a computer of your own.
+
+**Links are one-way.** The hub you added cannot reach back: it holds no key of the hub that added it.
 
 ## What leaves your computer
 

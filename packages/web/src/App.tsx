@@ -22,7 +22,7 @@ import { HistoryPage, parseHistoryPath } from "./pages/HistoryPage.tsx";
 import { HomePage } from "./pages/HomePage.tsx";
 import { LaunchPage } from "./pages/LaunchPage.tsx";
 import { MetricsPage } from "./pages/MetricsPage.tsx";
-import { PairPage } from "./pages/PairPage.tsx";
+import { nextFromHash, PairPage } from "./pages/PairPage.tsx";
 import { SettingsPage } from "./pages/SettingsPage.tsx";
 import { deviceSignals, isPhoneDevice, phonePairRedirect } from "./phone/device.ts";
 import { LayoutSwitch, useNarrowScreen } from "./phone/LayoutSwitch.tsx";
@@ -102,7 +102,10 @@ export function App() {
       if (phonePair) window.location.replace(phonePair);
       else navigate("/pair", { replace: true });
     }
-    if (state.status === "ready" && path === "/pair") navigate("/", { replace: true });
+    // Already paired here: the page asked for (FB-116), and the link's code stays unused.
+    if (state.status === "ready" && path === "/pair") {
+      navigate(nextFromHash() ?? "/", { replace: true });
+    }
   }, [state.status, path]);
 
   // The roster loads the snapshot, then opens the socket; it runs only while signed in.

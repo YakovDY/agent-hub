@@ -42,6 +42,8 @@ import {
   DevicesSetRightsAccepted,
   MachinesCancelPairing,
   MachinesCancelPairingAccepted,
+  MachinesOpen,
+  MachinesOpenAccepted,
   MachinesPair,
   MachinesPairAccepted,
   MachinesReconnect,
@@ -143,6 +145,7 @@ import {
   SessionUpdatedData,
 } from "./events.ts";
 import { CoreOs, FolderEntry, FolderListing, FolderStatus } from "./folders.ts";
+import { CoreId, LinkedComputer, LinkedComputers } from "./gateway.ts";
 import {
   DiscoveredHub,
   Machine,
@@ -153,6 +156,7 @@ import {
   MachinePairing,
   MachinePairingId,
   MachinePairingState,
+  ReachableComputer,
 } from "./machines.ts";
 import { Meta } from "./meta.ts";
 import { FreshnessRow, TrendMetrics, WeeklyMetrics } from "./metrics.ts";
@@ -328,6 +332,8 @@ export {
   DevicesSetRightsAccepted,
   MachinesCancelPairing,
   MachinesCancelPairingAccepted,
+  MachinesOpen,
+  MachinesOpenAccepted,
   MachinesPair,
   MachinesPairAccepted,
   MachinesReconnect,
@@ -446,9 +452,17 @@ export {
   SessionUpdatedData,
 } from "./events.ts";
 export { CoreOs, FolderEntry, FolderListing, FolderStatus } from "./folders.ts";
+export {
+  CoreId,
+  GATEWAY_MAX_STEPS,
+  GATEWAY_TOKEN_HEADER,
+  LinkedComputer,
+  LinkedComputers,
+} from "./gateway.ts";
 export { isIgnoredByAny, matchesIgnoredFolder } from "./ignored-folders.ts";
 export {
   DiscoveredHub,
+  hubPageOrigin,
   Machine,
   MachineDiscovery,
   MachineId,
@@ -457,10 +471,14 @@ export {
   MachinePairing,
   MachinePairingId,
   MachinePairingState,
+  ReachableComputer,
+  remoteSessionId,
+  safeNextPath,
 } from "./machines.ts";
 export {
   CORE_BYTES_FEATURE,
   CORE_CONTROL_FEATURE,
+  CORE_GATEWAY_FEATURE,
   CORE_LINK_FEATURE,
   CORE_PROJECTS_FEATURE,
   Epoch,
@@ -889,6 +907,7 @@ export const v1Schemas = {
   MachinePairingId,
   MachinePairingState,
   MachinePairing,
+  ReachableComputer,
   MachineList,
   DiscoveredHub,
   MachineDiscovery,
@@ -914,6 +933,11 @@ export const v1Schemas = {
   MachinesRegisterProjectAccepted,
   MachinesRequestRights,
   MachinesRequestRightsAccepted,
+  MachinesOpen,
+  MachinesOpenAccepted,
+  CoreId,
+  LinkedComputer,
+  LinkedComputers,
 };
 export { type ResolvedQuestion, resolveQuestion } from "./question-answers.ts";
 export {
@@ -926,6 +950,7 @@ export {
   EVENTS,
   type EventSpec,
   type FrameSpec,
+  GATEWAY_ROAD,
   ROUTES,
   type RouteKey,
   type RouteSpec,

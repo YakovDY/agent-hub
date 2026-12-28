@@ -268,6 +268,9 @@ export interface TestApiOptions {
   meta?: () => Meta;
   /** FB-99: the service behind `GET /remote` and `remote.*`. */
   remote?: NonNullable<ApiContext["remote"]>;
+  /** FB-116: the computers behind the road, and its limits. */
+  gateway?: NonNullable<ApiContext["gateway"]>;
+  gatewayLimits?: NonNullable<ApiContext["gatewayLimits"]>;
   /** FB-83: the service behind `/machines*` and `machines.*`. */
   machines?: NonNullable<ApiContext["machines"]>;
   /** FB-104: folders and projects of another computer. */
@@ -758,6 +761,8 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     onAnswer: checkAnswer,
     ...(options.remote ? { remote: options.remote } : {}),
     ...(options.machines ? { machines: options.machines } : {}),
+    ...(options.gateway ? { gateway: options.gateway } : {}),
+    ...(options.gatewayLimits ? { gatewayLimits: options.gatewayLimits } : {}),
     ...(options.machineProjects ? { machineProjects: options.machineProjects } : {}),
     ...(options.launch ? { launch: options.launch } : {}),
     ...(options.usage ? { usage: options.usage } : {}),
@@ -835,6 +840,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
       rmSync(hostDir, { recursive: true, force: true });
       conversationHub.stop();
       auth.sockets.closeAll(1001, "test end");
+      auth.relays.closeAll(1001, "test end");
       await app.close();
       for (const next of restarted) await next.close();
       db.close();
