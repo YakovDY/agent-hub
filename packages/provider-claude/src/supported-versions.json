@@ -11,7 +11,7 @@
   },
   "sdk": {
     "minimum": "0.3.333",
-    "testedUpTo": "0.3.333",
+    "testedUpTo": "0.3.358",
     "knownBad": []
   }
 }
