@@ -968,4 +968,10 @@ From the user: Claude and its plugins now propose the reply in the message field
 
 Found: it is Claude Code's own feature, offered by the Agent SDK (`promptSuggestions`; probe `spikes/fb115-probe`). Built as the provider capability `suggestions` and `Session.suggestion` (memory only). Only sessions the hub hosts have it; Swttch hands its suggestions to nobody.
 
-**Status: built 2026-12-28, in 0.10.0; awaiting the user's look.** See `docs/decisions.md` (2026-12-28, FB-115).
+**Status: built 2026-12-28, in 0.10.0; accepted by the user the same day.** See `docs/decisions.md` (2026-12-28, FB-115).
+
+## FB-116 — Cores as gateways, and an interface that can move between cores (2026-12-28)
+
+From the user: make it possible for the interface to switch between cores. Today the page from the Mac shows Mac, Windows and WSL, the one from Windows shows Windows and WSL, the one from WSL only WSL. A link should work as a gateway: a core does not care what is connected how, so the Mac linked to Windows alone sees WSL, which is linked to Windows. The hardest part is that the interface is one address of one core.
+
+**Status: in work since 2026-12-28.** Plan and decisions AD-126 to AD-130: `_bmad-output/initiative-agent-hub-mvp/plan-fb-116-cores-as-gateways.md`; probe `spikes/fb116-probe/`.

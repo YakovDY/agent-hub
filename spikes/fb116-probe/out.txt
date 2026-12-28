@@ -1,0 +1,10 @@
+node v26.13.0
+no gate token 401
+gate only 401 answered by the target
+headers at the target authorization,accept,accept-language,sec-fetch-mode,user-agent,accept-encoding,host,connection
+upload 200 MB 358 ms, same bytes true rss growth at most 108 MB (client, relay and target in one process)
+socket hello {"path":"/api/v1/events","gate":null}
+socket closed 4403 revoked echo median 0.16 ms
+target saw close 4403
+socket without the gate token: closed 1006
+target gone 502
