@@ -1866,7 +1866,7 @@ export function ConversationPanel({
             )}
             {agentId === null && <PinnedRequests sessionId={sessionId} attention={attention} />}
             {agentId === null && (
-              <NoticeRail key={sessionId} scope={sessionId} conditions={conditions} />
+              <NoticeRail key={`notices:${sessionId}`} scope={sessionId} conditions={conditions} />
             )}
             {agentId === null && composer === null && machine !== null && (
               <AwayLine

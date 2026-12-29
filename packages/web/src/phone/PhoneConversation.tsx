@@ -218,7 +218,7 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
           attention={attention}
           renderRequest={(id) => <LiveRequest attentionId={id} live={live} variant="pinned" />}
         />
-        <NoticeRail key={sessionId} scope={sessionId} conditions={conditions} />
+        <NoticeRail key={`notices:${sessionId}`} scope={sessionId} conditions={conditions} />
         {composer === null && machine !== null && (
           <AwayLine
             machine={machine}

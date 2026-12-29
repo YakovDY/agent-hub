@@ -1,5 +1,7 @@
 # Pause status — handover of 2026-12-14 evening (temporary)
 
+**2026-12-29: 0.17.1**: the line above the composer was drawn again at every update of the chat and its old copies stayed and did not close (0.17.0; the rail and the composer were siblings with one React key). `npm run controls:check` now counts the lines after updates and closes one; it failed on 0.17.0. Web only.
+
 **2026-12-29: 0.17.0 = FB-128 to FB-131**, a quieter chat (read marks, the session's state as an icon, spelling, calm notices above the composer) and the false "another process" notice of WSL fixed at its cause.
 Checked: build, typecheck, lint; `npm test` 6488 (one failure under load, green twice alone); `npm run controls:check` 323 panels; with real Claude the gate's E01 and E03 (25 steps) and ten vitest e2e files / 29 tests (the first runs failed on timeouts at a load of 50, green when it fell); all new states looked at in four themes. Not tried: the user's WSL, a real phone. Not published on GitHub: waits for the user's word.
 To check: a message sent while the agent works (clock, then tick); a sleeping session (moon instead of the line below); a misspelt word; in WSL after its update the notice no longer comes and goes.

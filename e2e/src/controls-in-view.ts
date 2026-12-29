@@ -418,9 +418,26 @@ async function main(chrome: string): Promise<number> {
             failures.add(`${where}: no notice after a refused message`);
           }
           note("notice", await js<string[]>("__view.controls()"));
+          // The chat is drawn again and again while an agent works: still one line, and it closes.
+          for (let n = 0; n < 4; n += 1) {
+            await agent.emit({
+              ev: "session",
+              id: "s0",
+              cwd: roots[0],
+              title: `An invented agent with a rather long title, number 0`,
+              status: n % 2 === 0 ? "busy" : "idle",
+            });
+            await rest(120);
+          }
+          const lines = await js<number>(`document.querySelectorAll(".notice").length`);
+          if (lines !== 1) failures.add(`${where}: ${lines} notices instead of one`);
           await shoot(`${where} notice`);
           await js(`(() => { document.querySelector(".notice-close")?.click();
             window.fetch = window.__fetch; })()`);
+          await rest(400);
+          if (await js<boolean>(`Boolean(document.querySelector(".notice"))`)) {
+            failures.add(`${where}: the notice does not close`);
+          }
           await js(`(() => { const a = document.querySelector(".composer textarea");
             a?.focus(); a?.select(); document.execCommand("delete"); })()`);
         }

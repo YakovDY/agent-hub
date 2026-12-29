@@ -77,6 +77,10 @@ function NoticeBar({ run }: { run: () => number }) {
   );
 }
 
+/**
+ * Give it a `key` of its own: with the key of a sibling (the composer has the session's id) React
+ * loses the old rail at every render and leaves its dead copy on the page.
+ */
 export function NoticeRail({
   scope,
   conditions,
