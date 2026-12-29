@@ -43,3 +43,31 @@ export function injectedTag(text: string): string | null {
   if (PEER_INTRO.test(trimmed)) return "agent-message";
   return INJECTED_TEXT.exec(trimmed)?.[1] ?? null;
 }
+
+/** A slash command as the person typed it. */
+export interface TypedCommand {
+  /** With its slash: `/review`. */
+  name: string;
+  /** What was typed after it, "" when nothing was. */
+  args: string;
+}
+
+/**
+ * FB-132: the command behind the tags Claude Code records a typed slash command or skill with
+ * (`<command-message>`, `<command-name>`, `<command-args>`), so that it can be shown as the
+ * person's message. Null for any other text. A text cut in its middle gives what is there.
+ */
+export function typedCommand(text: string): TypedCommand | null {
+  const tag = injectedTag(text);
+  if (tag !== "command-name" && tag !== "command-message") return null;
+  const name = /<command-name>\s*([^<\s][^<]*?)\s*<\/command-name>/.exec(text)?.[1];
+  if (name === undefined) return null;
+  const open = text.indexOf("<command-args>");
+  let args = "";
+  if (open >= 0) {
+    // The last closing tag: the person may have typed one.
+    const close = text.lastIndexOf("</command-args>");
+    args = text.slice(open + "<command-args>".length, close > open ? close : undefined).trim();
+  }
+  return { name: name.startsWith("/") ? name : `/${name}`, args };
+}

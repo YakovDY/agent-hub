@@ -1120,3 +1120,11 @@ From the user, with a request to let the UX skill choose the best form. Design a
 **Cause of FB-131 found:** on Debian and Ubuntu (WSL) the hook reports the short-lived shell between it and Claude Code as the session's process. The notice is false there. See section 5 of the design.
 
 **Status: built 2026-12-29, in 0.17.0; the user approved the mock-up the same day; awaits their look.** See `docs/decisions.md` (2026-12-29, FB-128 to FB-131).
+
+## FB-132: the first message of a session is not in its chat (2026-12-29)
+
+From the user: a session started in the hub often does not show the request it was started with, so one cannot see what it is for.
+
+Cause: about half of the sessions are started with a slash command or a skill. Claude Code records such a request inside tags (`<command-name>`, `<command-args>`), and the chat took it for a technical record: folded into a group of actions, and left out of "Мої повідомлення" and the search. The same for a command typed later.
+
+**Status: built 2026-12-29, in 0.17.2; awaits the user's look.** A typed command is the user's message: its name, then the whole text (`typedCommand` in `packages/contract`).

@@ -135,6 +135,7 @@ import { linkTo, sessionFilePath, sessionPath, subagentPath } from "../router.ts
 import { type ConversationState, ConversationStore } from "../state/conversation.ts";
 import { withDays } from "../state/conversation-days.ts";
 import {
+  commandOf,
   groupItems,
   type ItemGroup,
   indexQuestions,
@@ -320,7 +321,7 @@ export function sentFromHub(item: ConversationItem): boolean {
   return (
     item.kind === "user_text" &&
     item.origin === "hub" &&
-    injectedTag(text) === null &&
+    (commandOf(item) !== null || injectedTag(text) === null) &&
     !text.trimStart().startsWith(COMPACTION_SUMMARY_PREFIX)
   );
 }
@@ -358,7 +359,9 @@ export function ConversationItemView({
     found.query === null ? null : { query: found.query, strong: found.current === item.itemId };
   switch (item.kind) {
     case "user_text": {
-      const tag = injectedTag(item.text ?? "");
+      const command = commandOf(item);
+      const text = command === null ? (item.text ?? "") : command.args;
+      const tag = command === null ? injectedTag(text) : null;
       if (tag !== null || (item.text ?? "").trimStart().startsWith(COMPACTION_SUMMARY_PREFIX)) {
         // A command echo or the compaction summary: an action, shown as inert text.
         return (
@@ -383,9 +386,8 @@ export function ConversationItemView({
               />
             )}
           </div>
-          {(item.text ?? "") !== "" && (
-            <Markdown text={item.text ?? ""} breaks highlight={highlight} />
-          )}
+          {command !== null && <p className="typed-command">{command.name}</p>}
+          {text !== "" && <Markdown text={text} breaks highlight={highlight} />}
           {item.attachments !== undefined && item.attachments.length > 0 && (
             <AttachmentChips attachments={item.attachments} sessionId={sessionId} />
           )}

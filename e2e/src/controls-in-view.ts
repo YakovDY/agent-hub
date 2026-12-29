@@ -480,6 +480,22 @@ async function main(chrome: string): Promise<number> {
         }
       }
     }
+    // FB-132: the request a session was started with is the first message of its chat.
+    await cdp.send("Page.navigate", { url: `${core.baseUrl}/projects/${project}/launch` });
+    await sees("the launch form", `document.querySelector(".launch-card textarea")`);
+    await js(`document.querySelector(".launch-card textarea").focus()`);
+    await cdp.send("Input.insertText", { text: "An invented first request" });
+    await sees(
+      "the launch",
+      `(() => { const b = document.querySelector(".launch-card button[type=submit]:enabled"); b?.click(); return b; })()`,
+    );
+    await sees("the new chat", `location.pathname.startsWith("/sessions/")`);
+    await rest(2000);
+    const start = await js<string>(
+      `document.querySelector(".conversation li[data-item-id]")?.innerText ?? "an empty chat"`,
+    );
+    if (!start.includes("An invented first request")) failures.add(`a new session shows ${start}`);
+    await shoot("a new session");
     cdp.close();
   } finally {
     const gone = new Promise((resolve) => child.once("exit", resolve));

@@ -2400,6 +2400,20 @@ a.row-action:hover {
   border-radius: var(--radius-l) var(--radius-l) var(--radius-s) var(--radius-l);
 }
 
+/* FB-132: the slash command or skill the message starts with. */
+.typed-command {
+  margin: 0 0 var(--space-1);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--accent-text);
+  overflow-wrap: anywhere;
+}
+
+.typed-command:last-child {
+  margin-bottom: 0;
+}
+
 /* FB-120: sent, not read yet. */
 /* Under the list, at the same distance as between its items. */
 .conversation-pending {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { injectedTag } from "./conversation-text.ts";
+import { injectedTag, typedCommand } from "./conversation-text.ts";
 
 describe("injectedTag", () => {
   it("names the tag an injected text opens with", () => {
@@ -27,5 +27,30 @@ describe("injectedTag", () => {
     expect(injectedTag(`${intro}\nwhat is <agent-message from="x">?`)).toBeNull();
     expect(injectedTag(`${intro}`)).toBeNull();
     expect(injectedTag('why does <agent-message from="x"> show up?')).toBeNull();
+  });
+});
+
+describe("typedCommand (FB-132)", () => {
+  const recorded = (args: string) =>
+    `<command-message>review</command-message>\n<command-name>/review</command-name>\n<command-args>${args}</command-args>`;
+
+  it("gives the command and all that was typed after it", () => {
+    expect(typedCommand(recorded("the form\n\nand <b>tests</b>"))).toEqual({
+      name: "/review",
+      args: "the form\n\nand <b>tests</b>",
+    });
+    expect(typedCommand(recorded("a </command-args> b"))?.args).toBe("a </command-args> b");
+    expect(typedCommand("<command-name>/clear</command-name>")).toEqual({
+      name: "/clear",
+      args: "",
+    });
+  });
+  it("gives what is there of a text cut in its middle", () => {
+    expect(typedCommand(recorded("long text").slice(0, -20))?.args).toBe("long");
+  });
+  it("is null for anything else", () => {
+    expect(typedCommand("please run <command-name>/clear</command-name>")).toBeNull();
+    expect(typedCommand("<local-command-stdout>x</local-command-stdout>")).toBeNull();
+    expect(typedCommand("<command-message>x</command-message>")).toBeNull();
   });
 });

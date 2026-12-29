@@ -190,7 +190,10 @@ describe("conversation panel", () => {
         text: '<agent-message from="a39abc">secret reply</agent-message>',
       }),
       item("h:1", { kind: "user_text", text: "<task-notification>done</task-notification>" }),
-      item("c:0", { kind: "user_text", text: "<command-name>/clear</command-name>" }),
+      item("c:0", {
+        kind: "user_text",
+        text: "<local-command-stdout>ok</local-command-stdout>",
+      }),
       item("c:1", {
         kind: "user_text",
         text: "This session is being continued from a previous conversation that ran out",
@@ -201,11 +204,27 @@ describe("conversation panel", () => {
     expect(html).not.toContain("task-notification");
     expect(html).not.toContain('data-item-id="h:');
     expect(html).toContain(t("conversation.actions", { n: 3 }));
-    expect(html).toContain(t("conversation.command", { tag: "command-name" }));
+    expect(html).toContain(t("conversation.command", { tag: "local-command-stdout" }));
     expect(html).toContain(t("conversation.compaction"));
     expect(html).toContain("[interrupted] stopped");
     const order = [...html.matchAll(/data-kind="(\w+)"/g)].map((m) => m[1]);
     expect(order.at(-1)).toBe("system_notice");
+  });
+
+  it("shows a session started with a command as the user's message, not as an action (FB-132)", () => {
+    const html = render([
+      item("u:0", {
+        kind: "user_text",
+        origin: "hub",
+        author: "person",
+        text: "<command-message>review</command-message>\n<command-name>/review</command-name>\n<command-args>Check the **login** form</command-args>",
+      }),
+      item("a:0", { kind: "assistant_text", text: "Looking." }),
+    ]);
+    expect(html).toContain('<p class="typed-command">/review</p>');
+    expect(html).toContain("<strong>login</strong>");
+    expect(html).not.toContain("command-args");
+    expect(html).not.toContain(t("conversation.actions", { n: 1 }));
   });
 
   it("shows the unsaved-reply gap as a muted Ukrainian notice (FB-52)", () => {

@@ -415,6 +415,8 @@ export {
   GUARD_MESSAGE_PREFIX,
   INJECTED_TAGS,
   injectedTag,
+  type TypedCommand,
+  typedCommand,
 } from "./conversation-text.ts";
 export {
   AuthChallengeRequest,

@@ -66,6 +66,21 @@ describe("conversation outline route", () => {
     });
   }
 
+  it("lists and finds a typed command as the person wrote it (FB-132)", async () => {
+    api.conversationSdk.set(LIVE, [
+      userMessage(
+        LIVE,
+        "<command-message>review</command-message>\n<command-name>/review</command-name>\n<command-args>Check the login form</command-args>",
+      ),
+      assistantMessage(LIVE, text("an answer")),
+    ]);
+    expect((await outline()).body.entries).toMatchObject([
+      { kind: "user_text", text: "/review Check the login form" },
+    ]);
+    expect((await outline("?q=login")).body.entries).toHaveLength(1);
+    expect((await outline("?q=command-args")).body.entries).toEqual([]);
+  });
+
   it("lists the user's messages in order, first line only, without injected text", async () => {
     api.conversationSdk.set(LIVE, [
       userMessage(LIVE, "first question\nsecond line"),
@@ -122,7 +137,7 @@ describe("conversation outline route", () => {
       userMessage(LIVE, "<bash-stdout>out</bash-stdout>"),
     ]);
     const parsed = ConversationOutline.parse((await outline()).body);
-    expect(parsed.entries.map((e) => e.text)).toEqual(["<my-widget> is broken"]);
+    expect(parsed.entries.map((e) => e.text)).toEqual(["<my-widget> is broken", "/clear"]);
     expect((await outline("?q=image")).body).toMatchObject({ entries: [] });
     expect((await outline("?q=continued")).body).toMatchObject({ entries: [] });
   });

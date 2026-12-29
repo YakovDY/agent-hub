@@ -99,14 +99,15 @@ function normalize(text: string, folders: ReadonlyArray<[string, string]>): stri
   };
   return (
     out
+      // FB-126: the computer's own name is this machine's, and newer than the recording. First:
+      // GitHub's Macs are named by a UUID, which would count as an id.
+      .replace(/"deviceName":"[^"]*","deviceNameCustom":(true|false),/g, "")
       .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, (m) =>
         named(m, "uuid"),
       )
       .replace(/\b([a-z]+)_[0-9A-HJKMNP-TV-Z]{26}\b/g, (m, prefix) => named(m, prefix))
       .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z/g, "<time>")
       .replace(/"(pid|hostPid|bytes|ms)":\d+/g, '"$1":0')
-      // FB-126: the computer's own name is this machine's, and newer than the recording.
-      .replace(/"deviceName":"[^"]*","deviceNameCustom":(true|false),/g, "")
       .replace(/"coreId":"[^"]+"/g, '"coreId":"<core>"')
       .replace(/"os":"[^"]+"/g, '"os":"<os>"')
       // Swttch is asked on macOS only, where the fixture was recorded; elsewhere it is off.

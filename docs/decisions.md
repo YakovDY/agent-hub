@@ -2321,3 +2321,8 @@ Design, approved by the user: `_bmad-output/initiative-agent-hub-mvp/ux-fb-128-1
 - **Why nothing can be written is never a notice.** Without a composer the reason stands in its place as text: no delay and no way to close it.
 - **Spelling is the browser's** (`spellCheck` on fields for prose); the settings say how to turn Ukrainian on in Chrome, and why not the enhanced check: it sends the text to Google.
 - **The PID a hook sends** (`packages/hook-shim`). Claude Code starts a hook as `sh -c "<command>"`; dash (Debian, Ubuntu, so WSL) stays between the two, and the hub took that shell for a second process of the session. On Linux the script now names the shell's parent. The core replaces the script at its start, so an update is enough and running sessions profit too. Checked with Claude Code 2.1.358 in a Linux container; not yet in the user's WSL.
+
+## 2026-12-29: FB-132, a typed command is the person's message
+
+- `typedCommand` (contract) reads the command and its text out of the tags Claude Code records it with. The chat shows it as the user's message with the read mark, "Мої повідомлення" and the search hold it as it was typed. A record written by an agent or the program (`author`) stays an action, and so does a command's output. This changes FB-17's rule that left `/clear` out of the list.
+- The list comes from the computer a session runs on, so for a linked computer it changes with that computer's update; the chat itself at once.

@@ -31,6 +31,7 @@ import {
   type ConversationOutlineEntry,
   type ConversationPage,
   injectedTag,
+  typedCommand,
 } from "@agent-hub/contract";
 import { CLAUDE_PROVIDER } from "@agent-hub/contract/provider";
 import { type HubRecords, ProviderError, type SessionPlace } from "@agent-hub/contract/provider/v2";
@@ -166,7 +167,15 @@ export function isOutlineItem(item: ConversationItem): boolean {
   if (item.origin === "agent" || item.statusAsk === true || item.peer === true) return false;
   const text = item.text.trimStart();
   if (text === "[image]" || text === "[document]") return false;
+  if (typedCommand(text) !== null) return item.author !== "system" && item.author !== "agent";
   return injectedTag(text) === null && !text.startsWith(COMPACTION_SUMMARY_PREFIX);
+}
+
+/** The text as the chat shows it: a typed command without the tags it is recorded with. */
+function shownText(item: ConversationItem): string {
+  const text = item.text ?? "";
+  const command = item.kind === "user_text" ? typedCommand(text) : null;
+  return command === null ? text : `${command.name} ${command.args}`.trim();
 }
 
 function clip(text: string): string {
@@ -224,7 +233,7 @@ export function outlineItems(
     const limit = CONVERSATION_OUTLINE_LIMITS.userEntries;
     return {
       sessionId,
-      entries: users.slice(-limit).map((item) => entry(item, firstLine(item.text ?? ""))),
+      entries: users.slice(-limit).map((item) => entry(item, firstLine(shownText(item)))),
       more: users.length > limit,
     };
   }
@@ -234,7 +243,7 @@ export function outlineItems(
   for (let i = items.length - 1; i >= 0; i -= 1) {
     const item = items[i];
     if (!item || !isOutlineItem(item)) continue;
-    const text = item.text ?? "";
+    const text = shownText(item);
     const hit = text.toLowerCase().indexOf(needle);
     if (hit < 0) continue;
     if (entries.length >= CONVERSATION_OUTLINE_LIMITS.matchEntries) {

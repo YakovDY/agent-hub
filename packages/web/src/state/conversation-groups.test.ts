@@ -76,7 +76,11 @@ describe("classifyItem", () => {
   });
 
   it("folds command echoes and the compaction summary into actions", () => {
-    expect(classifyItem(user("u", "<command-name>/clear</command-name>"))).toBe("action");
+    // FB-132: a typed command is the person's message; its output is not.
+    expect(classifyItem(user("u", "<command-name>/clear</command-name>"))).toBe("message");
+    expect(classifyItem(user("u", "<local-command-stdout>ok</local-command-stdout>"))).toBe(
+      "action",
+    );
     expect(classifyItem(user("u", "<local-command-stdout>x"))).toBe("action");
     expect(
       classifyItem(user("u", "This session is being continued from a previous conversation")),

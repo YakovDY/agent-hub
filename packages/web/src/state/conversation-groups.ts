@@ -8,6 +8,8 @@ import {
   type ConversationItem,
   type ConversationQuestion,
   injectedTag,
+  type TypedCommand,
+  typedCommand,
 } from "@agent-hub/contract";
 
 /** Injected texts that are noise to the reader: not shown at all. */
@@ -18,6 +20,12 @@ const HIDDEN_TAGS: ReadonlySet<string> = new Set([
   "user-prompt-submit-hook",
   "local-command-caveat",
 ]);
+
+/** FB-132: the slash command or skill a person typed as this message; null for anything else. */
+export function commandOf(item: ConversationItem): TypedCommand | null {
+  if (item.kind !== "user_text" || item.author === "system" || item.author === "agent") return null;
+  return typedCommand(item.text ?? "");
+}
 
 export type ItemClass = "message" | "action" | "hidden";
 
@@ -110,6 +118,7 @@ export function classifyItem(item: ConversationItem, questions?: QuestionIndex):
     case "user_text": {
       if (item.statusAsk === true || item.peer === true) return "hidden";
       const text = item.text ?? "";
+      if (commandOf(item) !== null) return "message";
       const tag = injectedTag(text);
       if (tag !== null) return HIDDEN_TAGS.has(tag) ? "hidden" : "action";
       return text.trimStart().startsWith(COMPACTION_SUMMARY_PREFIX) ? "action" : "message";
