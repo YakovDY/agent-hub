@@ -84,6 +84,7 @@ export function TakeOverForm({
         {providerText(provider, "take_over.explain") ?? t("takeOver.explain")}
       </p>
       <textarea
+        spellCheck={true}
         rows={3}
         value={text}
         maxLength={MESSAGE_TEXT_MAX}

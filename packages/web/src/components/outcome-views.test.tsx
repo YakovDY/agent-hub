@@ -11,6 +11,7 @@ import {
   AWAY_STEER,
   composerFor,
   conversationErrorText,
+  explainedInPlace,
   SteerControls,
 } from "../pages/ConversationPage.tsx";
 import { continueFailureText } from "../pages/continueFailure.ts";
@@ -24,11 +25,10 @@ import {
   visibleOptions,
 } from "../pages/LaunchPage.tsx";
 import { effectiveProviders, type WebProvider } from "../providers/capabilities.ts";
-import { machineById, machineSteerReason } from "../providers/machines.ts";
+import { machineById, machineSessionText, machineSteerReason } from "../providers/machines.ts";
 import { holdDraft, releaseDraft, saveDraft } from "../state/drafts.ts";
 import { memoryStorage } from "../state/drafts-test-storage.ts";
 import { BARE_INFO, FULL_INFO } from "../testing/provider-fixtures.ts";
-import { MachineStateLine } from "./MachineStateLine.tsx";
 import { OUTCOME_DROP_AFTER_MS } from "./OutcomeNotice.tsx";
 import { TakeOverControl } from "./TakeOverControl.tsx";
 
@@ -80,10 +80,13 @@ const sendButton = (html: string) => /<button[^>]*composer-send[^>]*>/.exec(html
 
 describe("state line and controls per link state", () => {
   it("online: no line, the composer as for this computer", () => {
-    expect(renderToStaticMarkup(<MachineStateLine machine={machine("online")} />)).toBe("");
+    expect(machineSessionText(machine("online"), NOW)).toBeNull();
     const session = { steer: steer() };
     expect(composerFor(session, machine("online"), NOW)).toBe(session);
     expect(composerFor(session, null, NOW)).toBe(session);
+    // A writable composer keeps a warning on the rail; no composer at all is explained in place.
+    expect(explainedInPlace(session)).toBe(false);
+    expect(explainedInPlace(null)).toBe(true);
     expect(composer("a", steer())).toContain("composer-send");
   });
 
@@ -92,22 +95,23 @@ describe("state line and controls per link state", () => {
     ["outdated", /Оновіть хаб на «Windows»\./],
     ["unpaired", /Доступ відкликано\./],
   ] as const)("%s: the line, and no control at all", (link, line) => {
-    expect(renderToStaticMarkup(<MachineStateLine machine={machine(link)} />)).toMatch(line);
+    expect(machineSessionText(machine(link), NOW)).toMatch(line);
     const shown = composerFor({ steer: steer({ stop: true }) }, machine(link), NOW);
     expect(shown?.steer).toBe(AWAY_STEER);
     const html = composer("b", AWAY_STEER, pc(link));
     expect(html).not.toContain("<textarea");
     expect(html).not.toContain("icon-btn");
-    expect(html).not.toContain("steer-reason");
+    // The sentence is plain text in the composer's place, and so not also on the rail.
+    expect(html).toMatch(line);
+    expect(html).toContain("steer-reason");
+    expect(explainedInPlace(shown)).toBe(true);
   });
 
   it("an older hub that only reports says to update it, once", () => {
     const reason = "machine_outdated";
-    const line = renderToStaticMarkup(
-      <MachineStateLine machine={machine("online")} reason={reason} />,
-    );
+    const line = machineSessionText(machine("online"), NOW, reason);
     expect(line).toContain("Оновіть хаб на «Windows».");
-    expect(composer("c", steer({ message: false, reason }))).not.toContain("steer-reason");
+    expect(composer("c", steer({ message: false, reason }))).toContain("Оновіть хаб на «Windows».");
     expect(steerReasonText(reason, pc())).toBe("Оновіть хаб на «Windows».");
   });
 });

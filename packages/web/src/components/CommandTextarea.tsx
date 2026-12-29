@@ -366,6 +366,8 @@ export function CommandTextarea({
     ...(id === undefined ? {} : { id }),
     value,
     placeholder,
+    // FB-130: prose to an agent; the browser marks its spelling.
+    spellCheck: true,
     ...(readOnly ? { readOnly: true } : {}),
     onChange: (event: { target: { value: string } }) => onChange(event.target.value),
   };

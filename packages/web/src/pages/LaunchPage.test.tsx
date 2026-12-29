@@ -299,10 +299,10 @@ describe("model and effort picker on the form (FB-72)", () => {
 });
 
 describe("steer controls", () => {
-  it("an idle hub session: composer and Stop enabled, Interrupt disabled", () => {
+  it("an idle hub session: composer and Stop enabled, no dead Interrupt", () => {
     const html = controls(session());
     expect(html).not.toMatch(/<textarea[^>]*disabled/);
-    expect(disabled(html, t("composer.interrupt"))).toBe(true);
+    expect(html).not.toContain(`aria-label="${t("composer.interrupt")}"`);
     expect(disabled(html, t("composer.stop"))).toBe(false);
     expect(html).not.toContain("steer-reason");
   });
@@ -356,7 +356,10 @@ describe("steer controls", () => {
     );
     expect(html).toMatch(/<textarea(?![^>]*disabled)/);
     expect(html).toContain(`aria-label="${t("composer.send")}"`);
-    expect(disabled(html, t("composer.interrupt"))).toBe(true);
+    // FB-129: nothing to interrupt or stop, so one icon stands for the two buttons.
+    expect(html).toContain(`aria-label="${t("composer.noControls")}"`);
+    expect(html).not.toContain(`aria-label="${t("composer.interrupt")}"`);
+    expect(html).not.toContain(`aria-label="${t("composer.stop")}"`);
   });
 
   it("an interruptible plugin session without send_message keeps Interrupt and its reason", () => {

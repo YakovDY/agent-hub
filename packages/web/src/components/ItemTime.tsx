@@ -32,18 +32,19 @@ export function timeKeyTarget(key: string, index: number, count: number): number
   return null;
 }
 
-function moveFocus(event: KeyboardEvent<HTMLElement>) {
+/** The arrows, Home and End between the `selector` elements of the chat (one Tab stop). */
+export function moveAmong(event: KeyboardEvent<HTMLElement>, selector: string, within: string) {
   if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-  const list = event.currentTarget.closest("ol.conversation");
+  const list = event.currentTarget.closest(within);
   if (!list) return;
-  const times = Array.from(list.querySelectorAll<HTMLElement>("time.item-time")).filter(
+  const found = Array.from(list.querySelectorAll<HTMLElement>(selector)).filter(
     // A closed "Actions" group hides its items.
     (node) => node.getClientRects().length > 0,
   );
-  const target = timeKeyTarget(event.key, times.indexOf(event.currentTarget), times.length);
+  const target = timeKeyTarget(event.key, found.indexOf(event.currentTarget), found.length);
   if (target === null) return;
   event.preventDefault();
-  times[target]?.focus();
+  found[target]?.focus();
 }
 
 /** Puts the shown tooltip inside the chat's scroll area (the window, outside one). */
@@ -133,7 +134,7 @@ export const ItemTime = memo(function ItemTime({
         setFocused(false);
       }}
       onKeyDown={(event) => {
-        if (byKeyboard.current) moveFocus(event);
+        if (byKeyboard.current) moveAmong(event, "time.item-time", "ol.conversation");
       }}
       onPointerEnter={(event) => {
         if (event.pointerType === "mouse") setHovered(true);

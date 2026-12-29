@@ -24,7 +24,11 @@ export function tooOldForFiles(machine: ProviderMachine | null | undefined): boo
   );
 }
 
-export function useNoFiles(machine: ProviderMachine | null | undefined): {
+export function useNoFiles(
+  machine: ProviderMachine | null | undefined,
+  /** FB-131: told each refusal's words, for a caller that draws them elsewhere. */
+  onRefused?: (notice: string) => void,
+): {
   handlers: {
     onPaste?: (event: ClipboardEvent) => void;
     onDragOver?: (event: DragEvent) => void;
@@ -35,7 +39,10 @@ export function useNoFiles(machine: ProviderMachine | null | undefined): {
   refuse: () => void;
 } {
   const [refused, setRefused] = useState(false);
-  const refuse = () => setRefused(true);
+  const refuse = () => {
+    setRefused(true);
+    if (machine) onRefused?.(noFilesText(machine));
+  };
   if (!machine) return { handlers: {}, notice: null, refuse };
   return {
     notice: refused ? noFilesText(machine) : null,

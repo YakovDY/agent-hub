@@ -14,7 +14,7 @@ import { healthToasts, noticeToast } from "../components/HealthBanner.tsx";
 import { RenameForm } from "../components/RenameForm.tsx";
 import { SessionModelChip } from "../components/SessionModelChip.tsx";
 import { SessionRow } from "../components/SessionRow.tsx";
-import { SessionWarning } from "../components/SessionWarning.tsx";
+import { warningText } from "../components/SessionWarning.tsx";
 import { hiddenSuggestions } from "../components/suggestion.ts";
 import { TakeOverForm } from "../components/TakeOverControl.tsx";
 import { t } from "../i18n/uk.ts";
@@ -274,15 +274,13 @@ describe("text catalogue lookup", () => {
     expect(bubbleText(view, full)).toBe(providerText(full, "refuse.asleep_elsewhere"));
     expect(bubbleText(view, bare)).toBe(t("meadow.bubble.elsewhere"));
 
-    expect(
-      renderToStaticMarkup(<SessionWarning warning="continued_in_hub" provider={full} />),
-    ).toContain(providerText(full, "warning.continued_in_hub") as string);
-    expect(
-      renderToStaticMarkup(<SessionWarning warning="continued_in_hub" provider={bare} />),
-    ).toContain(t("warning.unknown", { code: "continued_in_hub" }));
-    expect(
-      renderToStaticMarkup(<SessionWarning warning="second_writer" provider={bare} />),
-    ).toContain(t("warning.secondWriter"));
+    expect(warningText("continued_in_hub", full)).toBe(
+      providerText(full, "warning.continued_in_hub"),
+    );
+    expect(warningText("continued_in_hub", bare)).toBe(
+      t("warning.unknown", { code: "continued_in_hub" }),
+    );
+    expect(warningText("second_writer", bare)).toBe(t("warning.secondWriter"));
 
     const form = (provider: typeof bare) =>
       renderToStaticMarkup(

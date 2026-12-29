@@ -625,6 +625,19 @@
   border: var(--bw) dashed color-mix(in srgb, var(--accent) 35%, transparent);
 }
 
+/* FB-131: the phone's targets. */
+.phone .notice .notice-text {
+  min-height: 44px;
+}
+
+.phone .notice .notice-close {
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
+  margin: 0;
+}
+
 .phone .conversation-pending {
   padding-top: 0;
 }

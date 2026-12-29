@@ -11,17 +11,18 @@ import { OpenSessionThere } from "../components/ComputersMenu.tsx";
 import { ConversationTitle } from "../components/ConversationTitle.tsx";
 import { headerSource } from "../components/header-source.ts";
 import { MachineOsIcon } from "../components/MachineLabel.tsx";
-import { MachineStateLine } from "../components/MachineStateLine.tsx";
+import { NoticeRail, useSessionConditions } from "../components/NoticeRail.tsx";
 import { RenameableHeading } from "../components/RenameForm.tsx";
 import { useNow } from "../components/SessionRow.tsx";
-import { SessionWarning } from "../components/SessionWarning.tsx";
 import { TakeOverControl, useTakeOverRequest } from "../components/TakeOverControl.tsx";
 import { UsageIndicator } from "../components/UsageIndicator.tsx";
 import { t } from "../i18n/uk.ts";
 import {
+  AwayLine,
   ComposerIconButton,
   ConversationView,
   composerFor,
+  explainedInPlace,
   PinnedRequests,
   panelControls,
   RenameItem,
@@ -120,6 +121,12 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
   const now = useNow(15_000);
   const controls = panelControls(null, rosterSession, state, can(provider, "continue"));
   const composer = composerFor(controls.composer, machine, now);
+  const conditions = useSessionConditions({
+    warning: controls.warning,
+    provider,
+    machine: explainedInPlace(composer) ? null : machine,
+    reason: machineSteerReason(provider, controls.composer?.steer),
+  });
   const takeOverOpen = useTakeOverRequest(phoneSessionPath(sessionId));
   const [renaming, setRenaming] = useState(false);
   // FB-26: showing the conversation on a visible page marks its update seen.
@@ -203,9 +210,6 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
       )}
       <div className="panel-foot">
         <AccountAlertBanner alert={rosterSession?.alert} provider={provider} />
-        {controls.warning !== null && (
-          <SessionWarning warning={controls.warning} provider={provider} />
-        )}
         {restoreNoticeShown(rosterSession, rosterPhase, state) && (
           <RestoreNotice sessionId={sessionId} onRestored={() => void store.refreshStatus()} />
         )}
@@ -214,8 +218,9 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
           attention={attention}
           renderRequest={(id) => <LiveRequest attentionId={id} live={live} variant="pinned" />}
         />
-        {machine !== null && (
-          <MachineStateLine
+        <NoticeRail key={sessionId} scope={sessionId} conditions={conditions} />
+        {composer === null && machine !== null && (
+          <AwayLine
             machine={machine}
             reason={machineSteerReason(provider, controls.composer?.steer)}
           />
@@ -224,6 +229,7 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
           <SteerControls
             key={sessionId}
             session={composer}
+            state={rosterSession?.state}
             sessionId={sessionId}
             showInterrupt={false}
             hideTerminalOnly={true}

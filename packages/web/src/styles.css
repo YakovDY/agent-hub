@@ -2410,14 +2410,283 @@ a.row-action:hover {
   border-style: dashed;
 }
 
-.pending-mark {
+/* FB-128: the read mark at the right end of a message's head. */
+.item-user .item-head {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
   gap: var(--space-1);
-  margin: var(--space-1) 0 0;
-  font-size: var(--text-xs);
+}
+
+.item-user .item-head .item-time {
+  margin-left: 0;
+}
+
+.read-mark {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  min-width: 0;
+  min-height: 0;
+  margin: -3px 0 -3px auto;
+  padding: 0;
   color: var(--text-muted);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-s);
+  cursor: default;
+}
+
+.read-mark:hover:not(:disabled) {
+  background: transparent;
+}
+
+.read-mark-read {
+  color: var(--ok);
+}
+
+/* Dimmed towards the muted text, so it keeps its contrast. */
+.read-mark-old {
+  color: color-mix(in srgb, var(--ok) 35%, var(--text-muted));
+}
+
+.read-mark-unseen {
+  color: var(--warn);
+}
+
+.read-mark-pop svg {
+  animation: read-pop 0.28s ease-out;
+}
+
+@keyframes read-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  60% {
+    transform: scale(1.2);
+  }
+}
+
+@media (pointer: coarse) {
+  .read-mark::before {
+    content: "";
+    position: absolute;
+    inset: -12px;
+  }
+}
+
+/* The words of an icon (IconTip), placed by the script; slightly see-through. */
+.icon-tip-bubble {
+  position: fixed;
+  z-index: 60;
+  width: max-content;
+  max-width: min(260px, calc(100vw - 16px));
+  padding: 3px 8px;
+  color: var(--text);
+  background: color-mix(in srgb, var(--surface-overlay) 90%, transparent);
+  backdrop-filter: blur(6px);
+  border: var(--bw) solid var(--border);
+  border-radius: var(--radius-s);
+  box-shadow: var(--shadow-2);
+  font-size: var(--text-xs);
+  line-height: 1.35;
+  text-align: left;
+  pointer-events: none;
+  animation: tip-in 0.12s ease-out;
+}
+
+@keyframes tip-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.theme-contrast .icon-tip-bubble {
+  background: var(--surface-overlay);
+  backdrop-filter: none;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .icon-tip-bubble {
+    background: var(--surface-overlay);
+    backdrop-filter: none;
+  }
+}
+
+/* FB-129: the session's state where Interrupt and Stop would be. */
+.icon-btn.session-state {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  cursor: default;
+}
+
+.icon-btn.session-state-asleep {
+  color: var(--asleep);
+}
+
+.icon-btn.session-state-ended {
+  color: var(--idle);
+}
+
+.icon-btn.session-state-away {
+  color: var(--warn);
+}
+
+/* FB-131: the rail of notices above the composer. It folds by its grid row. */
+.notice-body {
+  display: grid;
+  grid-template-rows: 1fr;
+  animation: notice-unfold 0.18s ease;
+}
+
+.notice-rail.folding .notice-body {
+  animation: notice-fold 0.18s ease forwards;
+}
+
+.notice-lines {
+  min-height: 0;
+  overflow: hidden;
+}
+
+@keyframes notice-unfold {
+  from {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+
+@keyframes notice-fold {
+  to {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+
+.notice {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+  overflow: hidden;
+  font-size: var(--text-sm);
+  background: var(--warn-soft);
+  border-radius: var(--radius-m);
+  box-shadow: inset 3px 0 0 var(--warn);
+}
+
+.notice-info {
+  background: var(--idle-soft);
+  box-shadow: inset 3px 0 0 var(--border-strong);
+}
+
+.notice-error {
+  background: var(--danger-soft);
+  box-shadow: inset 3px 0 0 var(--danger);
+}
+
+.notice[data-phase="leaving"] .notice-words {
+  color: var(--text-muted);
+}
+
+.notice .notice-text {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 34px;
+  padding: 6px 0 6px 10px;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  text-align: left;
+}
+
+.notice-words {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.notice[data-open] .notice-words {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.notice-count {
+  flex: none;
+  padding: 0 6px;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  background: var(--surface-overlay);
+  border: var(--bw) solid var(--border);
+  border-radius: 9px;
+}
+
+.notice .notice-close {
+  flex: none;
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  min-height: 28px;
+  margin: 3px 3px 0 0;
+  padding: 0;
+  color: var(--text-muted);
+  font-size: var(--text-lg);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-s);
+}
+
+.notice .notice-close:hover {
+  color: var(--text);
+  background: var(--control-bg-hover);
+}
+
+.notice-bar {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 2px;
+  background: var(--border-strong);
+  transform-origin: left;
+  animation: notice-run 4s linear forwards;
+}
+
+.notice-body:hover .notice-bar,
+.notice-body:focus-within .notice-bar {
+  animation-play-state: paused;
+}
+
+@keyframes notice-run {
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .read-mark-pop svg,
+  .icon-tip-bubble,
+  .notice-body,
+  .notice-rail.folding .notice-body,
+  .notice-bar {
+    animation: none;
+  }
+
+  /* A plain wait. */
+  .notice-bar {
+    display: none;
+  }
 }
 
 .item-assistant {
@@ -5945,10 +6214,6 @@ a.row-action:hover {
 .launch-note:empty {
   display: none;
 }
-.machine-state-line {
-  margin: var(--space-2) 0;
-}
-
 .attention-blocked {
   color: var(--warn);
   margin: var(--space-1) 0;

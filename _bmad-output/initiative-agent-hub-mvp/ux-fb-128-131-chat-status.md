@@ -1,6 +1,6 @@
 # UX: a quieter chat (FB-128 to FB-131)
 
-Date: 2026-12-29 · Author: Sally (UX) · Status: proposal, waits for the user's word · Source: `docs/backlog.md` FB-128 to FB-131 · Mock-up: [`ux-fb-128-131-chat-status-mockup.html`](ux-fb-128-131-chat-status-mockup.html) (open locally; interactive, both modes, desktop and phone width)
+Date: 2026-12-29 · Author: Sally (UX) · Status: approved by the user and built in 0.17.0 (with slightly see-through tooltips, the user's wish) · Source: `docs/backlog.md` FB-128 to FB-131 · Mock-up: [`ux-fb-128-131-chat-status-mockup.html`](ux-fb-128-131-chat-status-mockup.html) (open locally; interactive, both modes, desktop and phone width)
 
 Principle: a state is an icon where the eye already is, its words come on hover, keyboard focus or a tap; a line of text is only for something the user has to know or do now.
 

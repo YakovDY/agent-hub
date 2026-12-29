@@ -184,6 +184,7 @@ export function PermissionActions({
         <input
           ref={field}
           type="text"
+          spellCheck={true}
           value={message}
           maxLength={4000}
           placeholder={t("attention.denyPlaceholder")}
@@ -390,6 +391,7 @@ function QuestionForm({
                 <span className="muted small">{t("attention.question.other")}</span>{" "}
                 <input
                   type="text"
+                  spellCheck={true}
                   value={pick?.other ?? ""}
                   maxLength={4000}
                   aria-label={t("attention.question.otherLabel", {

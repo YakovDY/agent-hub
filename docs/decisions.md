@@ -2309,3 +2309,14 @@ Plan: `_bmad-output/initiative-agent-hub-mvp/plan-fb-116-cores-as-gateways.md`.
 - **One way to place a panel:** the hook `components/use-placement.ts` (over `placePopover`) for the chips, the model picker, the option field and the "/" list: next to the control, on the side where it fits, else on the roomier one and scrolling inside. They live in the top-level layer, so no scrolling panel cuts them. On a phone-width screen the option field is a bottom sheet, like the model picker.
 - **Menus** (`DropButton`, the meadow's menu) keep their own placing and never grow past the window: a longer one scrolls.
 - **Checked by a browser, not by eye:** `npm run controls:check` (headless Chrome, a temporary core with invented agents, about a minute, no real `claude`) opens every control and dialog of 19 pages in 3 desktop or 2 phone sizes, also at the window's edges, and fails when something is cut, covered or cannot be scrolled to. Its first form, run against 0.16.0, found the reported list and nothing else. Run it after a change of a menu, a popover or the layout. Not reached by it: the menus of linked computers and of the history's rows (the same `DropButton`), and the pairing request.
+
+## 2026-12-29: FB-128 to FB-131, a quieter chat
+
+Design, approved by the user: `_bmad-output/initiative-agent-hub-mvp/ux-fb-128-131-chat-status.md`. What the code adds to it:
+
+- **Read marks** (`components/ReadMark.tsx`) only on messages sent from the hub, never in a subagent's trace; the newest read one is bright.
+- **State and marks share one tooltip** (`components/IconTip.tsx`): in the top layer, inside the chat and the window, slightly see-through; solid in the contrast theme and with reduced transparency.
+- **Notices** (`state/notices.ts`, a state machine with an injected clock; `components/NoticeRail.tsx`): per session, in the page's memory. A new notice above the composer goes there: as a `condition` if it lasts while its cause does, as a `result` if it answers the user's own action.
+- **Why nothing can be written is never a notice.** Without a composer the reason stands in its place as text: no delay and no way to close it.
+- **Spelling is the browser's** (`spellCheck` on fields for prose); the settings say how to turn Ukrainian on in Chrome, and why not the enhanced check: it sends the text to Google.
+- **The PID a hook sends** (`packages/hook-shim`). Claude Code starts a hook as `sh -c "<command>"`; dash (Debian, Ubuntu, so WSL) stays between the two, and the hub took that shell for a second process of the session. On Linux the script now names the shell's parent. The core replaces the script at its start, so an update is enough and running sessions profit too. Checked with Claude Code 2.1.358 in a Linux container; not yet in the user's WSL.

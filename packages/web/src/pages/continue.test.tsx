@@ -8,7 +8,7 @@ import type { Session, SessionHistoryItem } from "@agent-hub/contract";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError, NetworkError } from "../api/client.ts";
-import { SessionWarning, warningText } from "../components/SessionWarning.tsx";
+import { warningText, warningTone } from "../components/SessionWarning.tsx";
 import { t } from "../i18n/uk.ts";
 import { LEGACY_PROVIDER, providerText } from "../providers/capabilities.ts";
 import {
@@ -160,8 +160,8 @@ describe("composer of an asleep session", () => {
     expect(html).toContain(t("composer.continuePlaceholder"));
     expect(button(html, t("history.continue"))).toContain("disabled"); // until text is typed
     expect(html).not.toContain(`aria-label="${t("composer.send")}"`);
-    expect(button(html, t("composer.interrupt"))).toContain("disabled");
-    expect(button(html, t("composer.stop"))).toContain("disabled");
+    expect(html).not.toContain(`aria-label="${t("composer.interrupt")}"`);
+    expect(html).not.toContain(`aria-label="${t("composer.stop")}"`);
   });
 
   it("sends sessions.continue with the text, never a message", async () => {
@@ -280,16 +280,15 @@ describe("what the conversation panel shows", () => {
   });
 });
 
-describe("warning banner", () => {
+describe("warning words", () => {
   it("names continued_in_hub and second_writer, and anything else generically", () => {
-    const continued = renderToStaticMarkup(<SessionWarning warning="continued_in_hub" />);
-    expect(continued).toContain(providerText(LEGACY_PROVIDER, "warning.continued_in_hub"));
-    expect(continued).toContain('role="alert"');
-    expect(renderToStaticMarkup(<SessionWarning warning="second_writer" />)).toContain(
-      t("warning.secondWriter"),
+    expect(warningText("continued_in_hub")).toBe(
+      providerText(LEGACY_PROVIDER, "warning.continued_in_hub"),
     );
+    expect(warningText("second_writer")).toBe(t("warning.secondWriter"));
+    expect(warningTone("continued_in_hub")).toBe("info");
+    expect(warningTone("second_writer")).toBe("warn");
     expect(warningText("future_warning")).toBe("Хаб позначив цю сесію (future_warning).");
     expect(warningText("constructor")).toBe("Хаб позначив цю сесію (constructor).");
-    expect(renderToStaticMarkup(<SessionWarning warning={null} />)).toBe("");
   });
 });

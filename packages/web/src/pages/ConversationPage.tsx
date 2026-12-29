@@ -9,6 +9,7 @@ import {
   type Session,
   type SessionContext,
   type SessionContextDetail,
+  type SessionState,
   type SessionSuggestion,
   visibleText,
 } from "@agent-hub/contract";
@@ -20,6 +21,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -77,9 +79,9 @@ import { sendFileText } from "../components/file-failure.ts";
 import { headerSource } from "../components/header-source.ts";
 import { ItemTime } from "../components/ItemTime.tsx";
 import { MachineOsIcon } from "../components/MachineLabel.tsx";
-import { MachineStateLine } from "../components/MachineStateLine.tsx";
 import { Markdown } from "../components/Markdown.tsx";
 import { EFFORT_SCALE, glyphBarHeight } from "../components/model-effort-picker-model.ts";
+import { NoticeRail, useSessionConditions } from "../components/NoticeRail.tsx";
 import { tooOldForFiles, useNoFiles } from "../components/no-files.ts";
 import { OutcomeNotice } from "../components/OutcomeNotice.tsx";
 import { PendingList, usePendingMessages } from "../components/PendingMessages.tsx";
@@ -92,10 +94,11 @@ import {
   useSettingNames,
 } from "../components/project-models.ts";
 import { QuestionCard } from "../components/QuestionCard.tsx";
+import { ReadMark } from "../components/ReadMark.tsx";
 import { RenameableHeading } from "../components/RenameForm.tsx";
 import { SessionModelChip } from "../components/SessionModelChip.tsx";
 import { relativeSince, useNow } from "../components/SessionRow.tsx";
-import { SessionWarning } from "../components/SessionWarning.tsx";
+import { SessionStateIcon, stateNote } from "../components/SessionStateIcon.tsx";
 import {
   NO_MARK,
   type SearchMark,
@@ -122,6 +125,7 @@ import {
 import { ProviderContext, useConversationProvider } from "../providers/context.ts";
 import {
   machineAway,
+  machineSessionText,
   machineSteerReason,
   type ProjectMachine,
   sessionMachine,
@@ -139,6 +143,7 @@ import {
 } from "../state/conversation-groups.ts";
 import { loadDraft, removeDraft } from "../state/drafts.ts";
 import { modePicks, useModePick } from "../state/mode-picks.ts";
+import { notices } from "../state/notices.ts";
 import { noteSent, pendingMessages, turnOver } from "../state/pending-messages.ts";
 import { useMarkSeen } from "../state/seen.ts";
 import { useDraftSaver } from "../state/use-draft-saver.ts";
@@ -309,6 +314,17 @@ export function filesOpen(provider: WebProvider): boolean {
   return provider.machine === undefined || can(provider, "artifacts");
 }
 
+/** A message typed in the hub, drawn as one: only these carry a read mark (FB-128). */
+export function sentFromHub(item: ConversationItem): boolean {
+  const text = item.text ?? "";
+  return (
+    item.kind === "user_text" &&
+    item.origin === "hub" &&
+    injectedTag(text) === null &&
+    !text.trimStart().startsWith(COMPACTION_SUMMARY_PREFIX)
+  );
+}
+
 /** One item as the core sent it; agent content renders as text or safe Markdown only. */
 export function ConversationItemView({
   item,
@@ -317,9 +333,15 @@ export function ConversationItemView({
   questions,
   staleQuestions,
   tabStop = false,
+  read,
+  pop = false,
 }: {
   item: ConversationItem;
   sessionId: string;
+  /** FB-128: the mark of a message sent from the hub; none in a subagent trace. */
+  read?: "latest" | "older" | undefined;
+  /** FB-128: it turned read while on screen. */
+  pop?: boolean;
   /** FB-109: this item's time takes the list's one tab stop. */
   tabStop?: boolean;
   /** `isError` of the held `tool_result` items by `toolUseId` (a link's later status). */
@@ -352,6 +374,14 @@ export function ConversationItemView({
         <div className="item item-user">
           <div className="item-head">
             <strong>{userLabel(item.origin ?? undefined)}</strong> {time(item, tabStop)} {cut}
+            {read !== undefined && sentFromHub(item) && (
+              <ReadMark
+                state="read"
+                latest={read === "latest"}
+                tabStop={read === "latest"}
+                pop={pop}
+              />
+            )}
           </div>
           {(item.text ?? "") !== "" && (
             <Markdown text={item.text ?? ""} breaks highlight={highlight} />
@@ -604,8 +634,14 @@ export function ConversationItems({
   loadingEarlier,
   onLoadEarlier,
   live,
+  marks = false,
+  turnedRead,
 }: {
   items: readonly ConversationItem[];
+  /** FB-128: draw the read marks (not in a subagent trace). */
+  marks?: boolean;
+  /** FB-128: ids of the messages that were seen waiting here. */
+  turnedRead?: ReadonlySet<string> | undefined;
   sessionId: string;
   hasEarlier: boolean;
   loadingEarlier: boolean;
@@ -623,6 +659,7 @@ export function ConversationItems({
   }
   const groups = groupItems(items);
   const newest = newestTimed(groups);
+  const newestRead = marks ? items.findLast(sentFromHub)?.itemId : undefined;
   const today = useToday();
   return (
     <>
@@ -644,6 +681,10 @@ export function ConversationItems({
               <li data-item-id={group.item.itemId} data-kind={group.item.kind}>
                 <ConversationItemView
                   tabStop={group.item.itemId === newest}
+                  read={marks ? (group.item.itemId === newestRead ? "latest" : "older") : undefined}
+                  pop={turnedRead?.has(
+                    group.item.itemId.slice(0, group.item.itemId.lastIndexOf(":")),
+                  )}
                   item={group.item}
                   sessionId={sessionId}
                   results={results}
@@ -779,6 +820,14 @@ export function composerFor<T extends Pick<Session, "steer">>(
   return { ...composer, steer: AWAY_STEER };
 }
 
+/**
+ * With nothing to write into, why is plain text in the composer's place, never a line on the
+ * rail that waits or closes.
+ */
+export function explainedInPlace(composer: Pick<Session, "steer"> | null): boolean {
+  return composer === null || composerMode(composer.steer, true) === "none";
+}
+
 /** What the composer does: message a live session, continue a resting one, or nothing. */
 export type ComposerMode = "message" | "continue" | "none";
 
@@ -844,8 +893,11 @@ export function SteerControls({
   phone = false,
   provider = LEGACY_PROVIDER,
   suggestion,
+  state,
 }: {
   session: Pick<Session, "steer">;
+  /** FB-129: the session's state, for the icon that stands in for Interrupt and Stop. */
+  state?: SessionState | undefined;
   /** FB-115: the message the agent proposes next (the empty composer offers it). */
   suggestion?: SessionSuggestion | null | undefined;
   /** FB-49: the session's provider: uploads, autocomplete and the chip need its capabilities. */
@@ -886,12 +938,23 @@ export function SteerControls({
   const [draft] = useState(() => (sessionId === undefined ? null : loadDraft(sessionId)));
   const [text, setText] = useState(draft?.text ?? "");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // FB-131: the results of the user's actions are drawn by the session's rail.
+  const fallbackScope = useId();
+  const scope = sessionId ?? fallbackScope;
+  const fail = useCallback(
+    (id: ResultNotice, text: string | null) => {
+      if (text === null) notices.clear(scope, id);
+      else notices.report(scope, id, "error", text);
+    },
+    [scope],
+  );
+  const setError = useCallback((text: string | null) => fail("error", text), [fail]);
+  const setSettingError = useCallback((text: string | null) => fail("setting", text), [fail]);
   const reason = steerReasonText(steer.reason, provider);
+  const now = useNow(15_000);
   const mode = composerMode(steer, onContinue !== undefined);
   // FB-72: a resting session's model/effort choice rides the continue; ⌥M opens the chip.
   const [choice, setChoice] = useState<{ model?: string; effort?: EffortLevel } | null>(null);
-  const [settingError, setSettingError] = useState<string | null>(null);
   // FB-110: the user's mode pick for the next continue (null: none yet, "": the settings).
   // Kept by session id: the meadow and the history send the same pick.
   const pickKey = chipSession?.sessionId ?? sessionId ?? "";
@@ -923,6 +986,15 @@ export function SteerControls({
   const continuing = mode === "continue";
   // FB-83 R5: a command of another computer is tracked until its end is known.
   const machine = (provider as WebProvider).machine;
+  // Another computer says since when it is away.
+  const sentence =
+    (machine === undefined
+      ? null
+      : machineSessionText(
+          { id: (provider as WebProvider).id, label: machine.label, status: machine },
+          now,
+          steer.reason,
+        )) ?? reason;
   const farName = machine === undefined ? null : machine.label || t("machines.unnamed");
   const attach = useAttachments(sessionId ?? null, draft?.uploads, { machine: farName });
   const canAttach = mode !== "none" && sessionId !== undefined && can(provider, "uploads");
@@ -940,9 +1012,15 @@ export function SteerControls({
     const far = farName === null ? null : sendFileText(failure, farName);
     return far ?? (continuing ? continueFailureText : steerFailureText)(failure);
   }
-  const noFiles = useNoFiles(canAttach ? undefined : machine);
+  const noFiles = useNoFiles(canAttach ? undefined : machine, (text) => fail("files", text));
+  // Files can go now, or the link changed: the old refusal is over.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the link's change clears it
+  useEffect(() => {
+    notices.clear(scope, "files");
+  }, [canAttach, machine?.link, scope]);
   const outcome = useOutcome(sessionId ?? null, machine, {
     onDelivered: (_response, sent) => {
+      setError(null);
       setText((now) => (now === sent ? "" : now));
       attach.controller.clear();
     },
@@ -984,10 +1062,11 @@ export function SteerControls({
     describe: (failure: unknown) => string = steerFailureText,
   ) {
     setBusy(true);
-    setError(null);
     try {
       await action();
-      after?.();
+      // A send may answer "not delivered" without throwing: its own `after` clears then.
+      if (after) after();
+      else setError(null);
     } catch (failure) {
       setError(describe(failure));
     } finally {
@@ -1028,6 +1107,9 @@ export function SteerControls({
       send,
       () => {
         if (!delivered) return;
+        setError(null);
+        setSettingError(null);
+        notices.clear(scope, "files");
         setText("");
         attach.controller.clear();
         if (sessionId !== undefined) removeDraft(sessionId);
@@ -1118,16 +1200,21 @@ export function SteerControls({
           context={context}
           {...(loadContext ? { load: loadContext } : {})}
         />
-        {showInterrupt && (steer.interrupt || writable) && (
+        {/* FB-129: nothing to interrupt or stop: one icon says why. */}
+        {!steer.interrupt && !steer.stop && writable && (
+          <SessionStateIcon
+            {...stateNote({ state, reasonCode: steer.reason, reason, continues: continuing })}
+          />
+        )}
+        {showInterrupt && steer.interrupt && (
           <ComposerIconButton
             kind="interrupt"
             label={t("composer.interrupt")}
-            disabled={!steer.interrupt || busy}
-            reason={steer.interrupt ? null : (reason ?? t("composer.notWorking"))}
+            disabled={busy}
             onClick={() => void run(onInterrupt)}
           />
         )}
-        {(steer.stop || writable) && (
+        {(steer.stop || (writable && steer.interrupt)) && (
           <ComposerIconButton
             kind="stop"
             label={t("composer.stop")}
@@ -1146,10 +1233,8 @@ export function SteerControls({
           />
         )}
       </div>
-      {/* Another computer's state has its own line above the composer. */}
-      {reason && !steer.message && !(machine && steer.reason?.startsWith("machine_")) && (
-        <p className="muted small steer-reason">{reason}</p>
-      )}
+      {/* Without a composer the sentence is all that explains the empty place (FB-129). */}
+      {mode === "none" && sentence && <p className="muted small steer-reason">{sentence}</p>}
       <OutcomeNotice
         state={outcome.state}
         machine={machine}
@@ -1158,24 +1243,18 @@ export function SteerControls({
         onDrop={outcome.drop}
         onDismiss={outcome.dismiss}
       />
-      {noFiles.notice && (
-        <p className="muted small" role="status">
-          {noFiles.notice}
-        </p>
-      )}
-      {error && (
-        <p className="error small" role="alert">
-          {error}
-        </p>
-      )}
-      {settingError && (
-        <p className="error small" role="alert">
-          {settingError}
-        </p>
-      )}
     </form>
   );
 }
+
+/** Why another computer's session without a composer takes no commands. */
+export function AwayLine({ machine, reason }: { machine: ProjectMachine; reason: string | null }) {
+  const text = machineSessionText(machine, useNow(15_000), reason);
+  return text === null ? null : <p className="muted small steer-reason">{text}</p>;
+}
+
+/** FB-131: the rail's results that the composer reports. */
+type ResultNotice = "error" | "setting" | "files";
 
 /** FB-75: the composer's icons, drawn like the paperclip (24-unit box, 18 px, currentColor). */
 const COMPOSER_ICONS = {
@@ -1394,6 +1473,10 @@ export function ConversationView({
     read: () => session.authed((token) => fetchConversation(token, sessionId, { before: null })),
     reload: () => void store.reload(),
   });
+  // FB-128: the tick pops only for a message this view has seen waiting.
+  const waited = useRef({ sessionId, ids: new Set<string>() });
+  if (waited.current.sessionId !== sessionId) waited.current = { sessionId, ids: new Set() };
+  for (const message of pending) waited.current.ids.add(message.agentMessageId);
   const jumps = useRef(0);
   const [mark, setMark] = useState<SearchMark>(NO_MARK);
   const jump = useCallback(
@@ -1518,6 +1601,8 @@ export function ConversationView({
               loadingEarlier={state.loadingEarlier}
               onLoadEarlier={() => void store.loadEarlier()}
               live={questionsLive(agentId, rosterSession, state.live)}
+              marks={agentId === null}
+              turnedRead={waited.current.ids}
             />
             <PendingList messages={pending} />
           </ConversationScroll>
@@ -1613,6 +1698,12 @@ export function ConversationPanel({
   const now = useNow(15_000);
   const controls = panelControls(agentId, rosterSession, state, can(provider, "continue"));
   const composer = composerFor(controls.composer, machine, now);
+  const conditions = useSessionConditions({
+    warning: controls.warning,
+    provider,
+    machine: explainedInPlace(composer) ? null : machine,
+    reason: machineSteerReason(provider, controls.composer?.steer),
+  });
   const takeOverOpen = useTakeOverRequest(sessionPath(sessionId));
   // FB-26: showing the main conversation on a visible page marks its update seen.
   useMarkSeen(
@@ -1770,15 +1861,15 @@ export function ConversationPanel({
             {agentId === null && (
               <AccountAlertBanner alert={rosterSession?.alert} provider={provider} />
             )}
-            {controls.warning !== null && (
-              <SessionWarning warning={controls.warning} provider={provider} />
-            )}
             {agentId === null && restoreNoticeShown(rosterSession, rosterPhase, state) && (
               <RestoreNotice sessionId={sessionId} onRestored={() => void store.refreshStatus()} />
             )}
             {agentId === null && <PinnedRequests sessionId={sessionId} attention={attention} />}
-            {agentId === null && machine !== null && (
-              <MachineStateLine
+            {agentId === null && (
+              <NoticeRail key={sessionId} scope={sessionId} conditions={conditions} />
+            )}
+            {agentId === null && composer === null && machine !== null && (
+              <AwayLine
                 machine={machine}
                 reason={machineSteerReason(provider, controls.composer?.steer)}
               />
@@ -1787,6 +1878,7 @@ export function ConversationPanel({
               <SteerControls
                 key={sessionId}
                 session={composer}
+                state={rosterSession?.state}
                 sessionId={sessionId}
                 onSend={(text, attachments, commandId) =>
                   session.authed((token) =>

@@ -204,6 +204,7 @@ export function AppearanceSettings({
       </div>
       {sidebarStore && <MeadowOnRow store={sidebarStore} />}
       {sidebarStore && <SidebarSideRow store={sidebarStore} />}
+      <p className="muted small spell-hint">{t("settings.spellHint")}</p>
     </SettingsCard>
   );
 }

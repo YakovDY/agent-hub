@@ -87,6 +87,7 @@ export function RenameForm({
       <input
         type="text"
         className="rename-input"
+        spellCheck={true}
         value={value}
         maxLength={RENAME_MAX}
         disabled={busy}

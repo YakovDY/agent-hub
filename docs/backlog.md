@@ -1119,4 +1119,4 @@ From the user, with a request to let the UX skill choose the best form. Design a
 
 **Cause of FB-131 found:** on Debian and Ubuntu (WSL) the hook reports the short-lived shell between it and Claude Code as the session's process. The notice is false there. See section 5 of the design.
 
-**Status: designed; waits for the user's word to build.**
+**Status: built 2026-12-29, in 0.17.0; the user approved the mock-up the same day; awaits their look.** See `docs/decisions.md` (2026-12-29, FB-128 to FB-131).

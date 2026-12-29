@@ -10,6 +10,7 @@ import {
   shownPending,
 } from "../state/pending-messages.ts";
 import { Markdown } from "./Markdown.tsx";
+import { READ_LABEL, ReadMark } from "./ReadMark.tsx";
 
 export function usePendingMessages({
   sessionId,
@@ -67,57 +68,40 @@ export function usePendingMessages({
   return ready ? shownPending(messages, items) : [];
 }
 
-function ClockIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      width="14"
-      height="14"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      aria-hidden="true"
-    >
-      <circle cx="12" cy="12" r="9" />
-      <path d="M12 7v5l3 2" />
-    </svg>
-  );
-}
-
 /** Its own list: no `data-item-id` and no `data-kind` of a message, so no jump counts it. */
 export function PendingList({ messages }: { messages: readonly PendingMessage[] }) {
   if (messages.length === 0) return null;
   return (
     <ol className="conversation conversation-pending" aria-label={t("conversation.pending.label")}>
-      {messages.map((message) => (
-        <li key={message.agentMessageId} data-kind="pending">
-          <div className={`item item-user item-pending item-pending-${message.phase}`}>
-            <div className="item-head">
-              <strong>{t("conversation.user.hub")}</strong>
+      {messages.map((message, at) => {
+        const state = message.phase === "unseen" ? "unseen" : "waiting";
+        return (
+          <li key={message.agentMessageId} data-kind="pending">
+            <div className={`item item-user item-pending item-pending-${message.phase}`}>
+              <div className="item-head">
+                <strong>{t("conversation.user.hub")}</strong>
+                <ReadMark state={state} tabStop={at === messages.length - 1} />
+              </div>
+              {message.text !== "" && <Markdown text={message.text} breaks highlight={null} />}
+              {message.files.length > 0 && (
+                <ul className="attachments" aria-label={t("attachments.label")}>
+                  {message.files.map((name, index) => (
+                    // biome-ignore lint/suspicious/noArrayIndexKey: two files may share a name
+                    <li key={index} className="attachment">
+                      <span className="chip attachment-chip">
+                        <span className="attachment-name">{name}</span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <span className="visually-hidden" role="status">
+                {t(READ_LABEL[state])}
+              </span>
             </div>
-            {message.text !== "" && <Markdown text={message.text} breaks highlight={null} />}
-            {message.files.length > 0 && (
-              <ul className="attachments" aria-label={t("attachments.label")}>
-                {message.files.map((name, index) => (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: two files may share a name
-                  <li key={index} className="attachment">
-                    <span className="chip attachment-chip">
-                      <span className="attachment-name">{name}</span>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <p className="pending-mark" role="status">
-              {message.phase === "waiting" && <ClockIcon />}
-              {message.phase === "waiting"
-                ? t("conversation.pending.waiting")
-                : t("conversation.pending.unseen")}
-            </p>
-          </div>
-        </li>
-      ))}
+          </li>
+        );
+      })}
     </ol>
   );
 }

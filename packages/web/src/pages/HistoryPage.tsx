@@ -240,6 +240,7 @@ export function HistoryContinue({
         <input
           ref={input}
           type="text"
+          spellCheck={true}
           value={text}
           maxLength={MESSAGE_TEXT_MAX}
           placeholder={t("history.continuePlaceholder")}

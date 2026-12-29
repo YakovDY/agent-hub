@@ -23,7 +23,7 @@ import { ProjectItem } from "../pages/ProjectsSettings.tsx";
 import { PhoneSessionList } from "../phone/PhoneSessions.tsx";
 import { effectiveProviders, type WebProvider } from "../providers/capabilities.ts";
 import { ProviderContext } from "../providers/context.ts";
-import { machineById } from "../providers/machines.ts";
+import { machineById, machineSessionText } from "../providers/machines.ts";
 import { pairRequestsStore } from "../state/machines.ts";
 import { BARE_INFO, FULL_INFO } from "../testing/provider-fixtures.ts";
 import {
@@ -36,7 +36,6 @@ import {
 import { AttentionCard } from "./AttentionCard.tsx";
 import { shownSummary, unreadText } from "./AttentionRequest.tsx";
 import { ConversationTitle } from "./ConversationTitle.tsx";
-import { MachineStateLine } from "./MachineStateLine.tsx";
 import { MachineRow } from "./MachinesCard.tsx";
 import { PairRequestDialog, PairRequestView, swallowEnter } from "./PairRequestDialog.tsx";
 import { isLoopbackHost, RemoteAccessView, remoteProblemView } from "./RemoteAccessSection.tsx";
@@ -179,14 +178,10 @@ describe("phone, settings, chat", () => {
     expect(head).toContain("· Мій ПК");
     const local = renderToStaticMarkup(<ConversationTitle title="Fix" projectName="Shop" />);
     expect(local).not.toContain("machine");
-    const none = renderToStaticMarkup(
-      <MachineStateLine machine={machineById(providers(), "pc")} />,
+    expect(machineSessionText(machineById(providers(), "pc"), Date.now())).toBeNull();
+    expect(machineSessionText(machineById(providers("unpaired"), "pc"), Date.now())).toBe(
+      "Доступ відкликано.",
     );
-    expect(none).toBe("");
-    const away = renderToStaticMarkup(
-      <MachineStateLine machine={machineById(providers("unpaired"), "pc")} />,
-    );
-    expect(away).toContain("Доступ відкликано.");
   });
 });
 

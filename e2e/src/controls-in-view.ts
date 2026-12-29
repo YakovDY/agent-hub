@@ -257,6 +257,13 @@ async function main(chrome: string): Promise<number> {
       );
     const session = idOf(0);
     const asking = idOf(3);
+    // FB-128: messages sent from the hub carry a read mark.
+    for (const text of ["An invented request.", "And one more."]) {
+      await admin.command("sessions.sendMessage", {
+        sessionId: decodeURIComponent(session),
+        text,
+      });
+    }
 
     const asked = async (kind: string) => {
       const one = await until(`the ${kind}`, async () =>
@@ -375,6 +382,47 @@ async function main(chrome: string): Promise<number> {
             await js(`document.querySelector("textarea[role=combobox]").select()`);
             await js(`document.execCommand("delete")`);
           }
+        }
+        // The words of the icons (FB-128, FB-129), under the pointer.
+        const icons = await js<number>(`document.querySelectorAll(".icon-tip").length`);
+        for (let n = 0; n < icons; n += 1) {
+          const at = await js<{ x: number; y: number } | null>(
+            `(() => { const e = document.querySelectorAll(".icon-tip")[${n}];
+              e?.scrollIntoView({ block: "nearest" }); const r = e?.getBoundingClientRect();
+              return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; })()`,
+          );
+          if (at === null) continue;
+          await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...at });
+          await rest(200);
+          const tip = await js<string | null>(`(() => {
+            const t = document.querySelector(".icon-tip-bubble");
+            if (!t) return "no words";
+            const r = t.getBoundingClientRect();
+            return r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight
+              ? "outside the window: " + t.innerText : null; })()`);
+          counted(1);
+          if (tip !== null) note(`icon ${n}`, [tip]);
+          if (n === icons - 1) await shoot(`${where} icon words`);
+          await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 0, y: 0 });
+        }
+        // FB-131: a refused message makes a notice above the composer.
+        if (path.endsWith(`/${session}`)) {
+          await js(`(() => { window.__fetch ??= window.fetch;
+            window.fetch = (input, init) => String(input).endsWith("sessions.sendMessage")
+              ? Promise.reject(new TypeError("offline")) : window.__fetch(input, init);
+            const a = document.querySelector(".composer textarea"); a?.focus(); })()`);
+          await cdp.send("Input.insertText", { text: "Unsent" });
+          await js(`document.querySelector(".composer-send")?.click()`);
+          await rest(500);
+          if (!(await js<boolean>(`Boolean(document.querySelector(".notice"))`))) {
+            failures.add(`${where}: no notice after a refused message`);
+          }
+          note("notice", await js<string[]>("__view.controls()"));
+          await shoot(`${where} notice`);
+          await js(`(() => { document.querySelector(".notice-close")?.click();
+            window.fetch = window.__fetch; })()`);
+          await js(`(() => { const a = document.querySelector(".composer textarea");
+            a?.focus(); a?.select(); document.execCommand("delete"); })()`);
         }
         // Dialogs, by the words on their buttons.
         for (const words of path === "/settings" ? ["Додати комп", "Вибрати теку"] : []) {

@@ -1,5 +1,9 @@
 # Pause status — handover of 2026-12-14 evening (temporary)
 
+**2026-12-29: 0.17.0 = FB-128 to FB-131**, a quieter chat (read marks, the session's state as an icon, spelling, calm notices above the composer) and the false "another process" notice of WSL fixed at its cause.
+Checked: @@
+To check: a message sent while the agent works (clock, then tick); a sleeping session (moon instead of the line below); a misspelt word; in WSL after its update the notice no longer comes and goes.
+
 **2026-12-29: 0.16.1 = FB-127**: everything a control opens (lists, menus, popovers, dialogs) stays inside the window; the list of permissions in the form of a new agent ran past it.
 Checked: build, typecheck, lint, `npm test` 6464, and the new `npm run controls:check` (headless Chrome: 306 panels, 5 window sizes, none cut). Web client only, so no run with real Claude. Not tried: a real phone. On the Mac. Not published on GitHub: waits for the user's word.
 To check: a new agent, "Дозволи", in a low window.

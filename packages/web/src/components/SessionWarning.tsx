@@ -26,19 +26,7 @@ export function warningText(code: string, provider: WebProvider = LEGACY_PROVIDE
   return key === undefined ? t("warning.unknown", { code }) : t(key);
 }
 
-/** The session's warning banner (AD-42, HL6); nothing when `warning` is null. */
-export function SessionWarning({
-  warning,
-  provider = LEGACY_PROVIDER,
-}: {
-  warning: string | null;
-  provider?: WebProvider;
-}) {
-  if (warning === null) return null;
-  const text = warningText(warning, provider);
-  return (
-    <p className="session-warning" role="alert" data-warning={warning}>
-      {text}
-    </p>
-  );
+/** FB-131: how serious a warning is on the rail: the hub's own note is not an alarm. */
+export function warningTone(code: string): "info" | "warn" {
+  return code === WarningCodes.continuedInHub ? "info" : "warn";
 }

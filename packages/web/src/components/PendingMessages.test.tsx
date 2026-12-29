@@ -86,7 +86,7 @@ describe.each([
     const html = view(`${session}-unseen`, [], { phone });
     expect(html).toContain(t("conversation.pending.unseen"));
     expect(html).not.toContain(t("conversation.pending.waiting"));
-    expect(html).not.toContain("<circle");
+    expect(html).not.toContain("read-mark-waiting");
     expect(html).not.toContain(t("conversation.empty"));
   });
 });
