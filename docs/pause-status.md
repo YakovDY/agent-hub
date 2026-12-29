@@ -1,6 +1,6 @@
 # Pause status — handover of 2026-12-14 evening (temporary)
 
-**2026-12-29: 0.17.3 = FB-133**: a slime is picked by its own shape. Web only; the touch points mapped over the real page in headless Chrome lie on the bodies alone. Not published: waits for the user's word.
+**2026-12-29: 0.17.3 = FB-133**: a slime is picked by its own shape. Web only; the touch points mapped over the real page in headless Chrome lie on the bodies alone. Published on GitHub the same day, the downloads equal the signed files.
 
 **2026-12-29: 0.17.2 = FB-132**: a session started with a slash command or a skill shows its first message. Checked on seven real sessions (structure only) and by a launch in headless Chrome (`npm run controls:check`). 0.17.2 and 0.17.1 are on GitHub (8 files each equal the signed ones, the Windows update 0.16.0 to 0.17.1 passed). CI on macOS was red since 0.16.0 for a test only: GitHub's Macs are named by a UUID.
 
