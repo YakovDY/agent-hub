@@ -1,10 +1,10 @@
 import { drawDot } from "./dot.ts";
 import { ANIM_ORDER, type MainAnim } from "./frames.ts";
 import { GESTURE_ORDER, GESTURE_VARIANTS, type GestureAnim } from "./gesture-frames.ts";
-import { CELL, createKit, MAIN_R, shadow } from "./kit.ts";
+import { type BodyStamp, CELL, createKit, MAIN_R, shadow } from "./kit.ts";
 import { PixelBuffer } from "./pixels.ts";
 import { selSparks } from "./sel.ts";
-import { sprite } from "./sprite.ts";
+import { bodyMask, sprite } from "./sprite.ts";
 import { SUB_ORDER, type SubAnim } from "./sub-frames.ts";
 import { type SUB_VARIANTS, specOf, type ThinkPart, variantCount } from "./variants.ts";
 import { isWaitRow, WAIT_PART_ORDER, type WaitPart } from "./wait-frames.ts";
@@ -58,6 +58,8 @@ export interface BakedAnim {
   fps: number;
   /** Top-left of each frame cell in the atlas, art px. */
   cells: ReadonlyArray<readonly [number, number]>;
+  /** FB-133: the bodies of each frame, in its cell: what a pointer can touch. */
+  bodies: ReadonlyArray<readonly BodyStamp[]>;
 }
 
 /** One atlas per shape × colour × size × look: a row per animation, frames left to right, 1 art px = 1 texel. */
@@ -66,8 +68,10 @@ export interface BakedAtlas {
   height: number;
   rgba: Uint8ClampedArray;
   cell: { w: number; h: number; ax: number; ay: number };
-  /** The resting slime's body box inside a cell, plus 1 px each side: the hit box (S1b review). */
+  /** The resting slime's body box inside a cell, plus 1 px each side (the bubbles' anchor). */
   body: { x: number; y: number; w: number; h: number };
+  /** The resting slime's body itself, for a frame that draws no slime. */
+  rest: BodyStamp;
   /** Rows by `<anim>.<variant>`. */
   anims: Partial<Record<string, BakedAnim>>;
 }
@@ -139,8 +143,17 @@ export function rowsOf(spec: AtlasSpec): Plan[] {
   return part === "all" ? rows : rows.filter((r) => partOfRow(r.id, r.v) === part);
 }
 
-/** One frame of one animation variant in its own cell (the golden test hashes these). */
-export function bakeFrame(id: AnimId, i: number, spec: AtlasSpec, v = 1): PixelBuffer {
+/**
+ * One frame of one animation variant in its own cell (the golden test hashes these); `bodies`
+ * takes the slime's body in it.
+ */
+export function bakeFrame(
+  id: AnimId,
+  i: number,
+  spec: AtlasSpec,
+  v = 1,
+  bodies?: BodyStamp[],
+): PixelBuffer {
   const frame = new PixelBuffer(CELL.w, CELL.h);
   if (id === "dot") {
     drawDot(frame, spec.shape, spec.color, MAIN_R);
@@ -156,6 +169,7 @@ export function bakeFrame(id: AnimId, i: number, spec: AtlasSpec, v = 1): PixelB
     const def = specOf(id, sub, v - 1) as (typeof GESTURE_VARIANTS)[GestureAnim][number];
     const kit = createKit(frame, spec.shape, spec.color, spec.translucency, R, {
       sr: SUB_R,
+      bodies,
       glow: spec.sel ? [1, 3] : undefined,
       force: def.force,
     });
@@ -171,6 +185,7 @@ export function bakeFrame(id: AnimId, i: number, spec: AtlasSpec, v = 1): PixelB
   const anchor = subDef?.anchor ?? { dx: 0, dy: 0 };
   const kit = createKit(frame, spec.shape, spec.color, spec.translucency, R, {
     sr: SUB_R,
+    bodies,
     cx: CELL.cx + anchor.dx,
     gy: CELL.gy + anchor.dy,
     glow: spec.sel ? [1, 3] : undefined,
@@ -209,16 +224,19 @@ export function* bakeSteps(spec: AtlasSpec): Generator<void, BakedAtlas, void> {
   let line = 0;
   for (const { id, v, count, fps } of rows) {
     const cells: Array<readonly [number, number]> = [];
+    const bodies: BodyStamp[][] = [];
     for (let i = 0; i < count; i++) {
       const x = (i % COLUMNS) * CELL.w;
       const y = (line + Math.floor(i / COLUMNS)) * CELL.h;
-      atlas.drawImage(bakeFrame(id, i, spec, v), x, y);
+      const stamps: BodyStamp[] = [];
+      atlas.drawImage(bakeFrame(id, i, spec, v, stamps), x, y);
+      bodies.push(stamps);
       cells.push([x, y]);
       // A long row yields after each atlas line too, so a slot never holds a whole 40-frame row.
       if ((i + 1) % COLUMNS === 0 && i + 1 < count) yield;
     }
     line += Math.ceil(count / COLUMNS);
-    anims[rowId(id, v)] = { count, fps, cells };
+    anims[rowId(id, v)] = { count, fps, cells, bodies };
     yield;
   }
   // The body box: the rest sprite placed as `kit.slime` places it at the cell point.
@@ -235,12 +253,14 @@ export function* bakeSteps(spec: AtlasSpec): Generator<void, BakedAtlas, void> {
     w: s.width + 2,
     h: s.height + 2,
   };
+  const rest = { x: body.x + 1, y: body.y + 1, w: s.width, h: s.height, mask: bodyMask(s) };
   return {
     width: atlas.width,
     height: atlas.height,
     rgba: atlas.data,
     cell: { w: CELL.w, h: CELL.h, ax: CELL.cx, ay: CELL.gy },
     body,
+    rest,
     anims,
   };
 }

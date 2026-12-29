@@ -3,7 +3,7 @@ import { glowOf } from "./glow.ts";
 import { mix } from "./palette.ts";
 import type { PixelBuffer } from "./pixels.ts";
 import { SHAPES } from "./shapes.ts";
-import { type Pose, sprite } from "./sprite.ts";
+import { bodyMask, type Pose, sprite } from "./sprite.ts";
 
 /**
  * Geometry of one atlas cell: the page's crowd plot (`A.R=9`, `A.sr=5`) with the slime's ground
@@ -27,7 +27,20 @@ export interface SlimeOptions extends Pose {
   glitch?: readonly number[];
 }
 
+/** FB-133: a slime's body in a frame: where a pointer touches it, whatever is drawn around it. */
+export interface BodyStamp {
+  /** The sprite's top-left in the frame. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** One byte per pixel: 1 inside the body. */
+  mask: Uint8Array;
+}
+
 export interface KitOptions {
+  /** Takes the body of every slime drawn. */
+  bodies?: BodyStamp[] | undefined;
   /** The page's `A.sr`, the subagent half-width; default 5. */
   sr?: number;
   /** The slime's ground point inside the cell; default the cell point (a frame shifts by an integer). */
@@ -131,6 +144,9 @@ export function createKit(
       }
       const sx = Math.round(x - s.width / 2);
       const sy = y - s.height + 2;
+      if ((o.dis ?? 0) < 1) {
+        opts.bodies?.push({ x: sx, y: sy, w: s.width, h: s.height, mask: bodyMask(s) });
+      }
       const glow = opts.glow ?? o.glow;
       if (glow) g.drawImage(glowOf(s, glow[0], glow[1]), sx - glow[1], sy - glow[1]);
       if (o.glitch) {

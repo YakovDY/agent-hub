@@ -2326,3 +2326,9 @@ Design, approved by the user: `_bmad-output/initiative-agent-hub-mvp/ux-fb-128-1
 
 - `typedCommand` (contract) reads the command and its text out of the tags Claude Code records it with. The chat shows it as the user's message with the read mark, "Мої повідомлення" and the search hold it as it was typed. A record written by an agent or the program (`author`) stays an action, and so does a command's output. This changes FB-17's rule that left `/clear` out of the list.
 - The list comes from the computer a session runs on, so for a linked computer it changes with that computer's update; the chat itself at once.
+
+## 2026-12-29: FB-133, a slime is touched on its body
+
+- The hit test took the box around the resting body, so a drop's empty corners covered its neighbours. Now the nearest slime whose **body has a pixel under the pointer, in the frame shown**, is taken; a point beside the body goes through to the slime behind. This replaces the hit boxes of the S1b review.
+- The mask is the shape itself (`bodyMask` in `art/sprite.ts`, whatever the translucency); the kit notes where each frame draws it (`BodyStamp`), so "Z", bubbles, tools, the glow and the shadow never count. A frame of puffs alone counts where the slime rests. No margin around the body. Hover, click, lift and the context menu share this one test.
+- No picture changed (`meadow:golden --check`); the frame time is the same as before (`meadow:bench`, old and new in turn).

@@ -69,6 +69,12 @@ const ring3 = (k: number): string[] => {
 };
 
 const cache = new Map<string, PixelBuffer>();
+const masks = new WeakMap<PixelBuffer, Uint8Array>();
+
+/** FB-133: the body's own shape, one byte per pixel of a `sprite()`: 1 inside the outline. */
+export function bodyMask(s: PixelBuffer): Uint8Array {
+  return masks.get(s) ?? new Uint8Array(s.width * s.height);
+}
 
 /**
  * One pixel sprite: shape `v`, half-width `R` in pixels, pose `o`, project colour. Verbatim port
@@ -116,6 +122,8 @@ export function sprite(
     return h <= 1 && Math.abs(x - lean(h)) <= (bodyWidth[v] as (h: number) => number)(h);
   };
   const g = new PixelBuffer(W, H);
+  const mask = new Uint8Array(W * H);
+  masks.set(g, mask);
   const P = ramp(color);
   const dot = (x: number, y: number, col: string, w = 1, hh = 1): void => {
     g.fillStyle = col;
@@ -124,6 +132,7 @@ export function sprite(
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       if (!inside(x, y)) continue;
+      mask[y * W + x] = 1;
       const edge = !inside(x - 1, y) || !inside(x + 1, y) || !inside(x, y - 1) || !inside(x, y + 1);
       const nx = (x - cx) / hw;
       const h = (base - y) / ht;

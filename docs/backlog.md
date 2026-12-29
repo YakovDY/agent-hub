@@ -1128,3 +1128,9 @@ From the user: a session started in the hub often does not show the request it w
 Cause: about half of the sessions are started with a slash command or a skill. Claude Code records such a request inside tags (`<command-name>`, `<command-args>`), and the chat took it for a technical record: folded into a group of actions, and left out of "Мої повідомлення" and the search. The same for a command typed later.
 
 **Status: built 2026-12-29, in 0.17.2; awaits the user's look.** A typed command is the user's message: its name, then the whole text (`typedCommand` in `packages/contract`).
+
+## FB-133: a slime is picked by its own shape (2026-12-29)
+
+From the user, with a screenshot of a pile: a click on the cube picked the drop in front of it. The pointer should count on the slime's own body in its shape, without what its animation draws around it.
+
+**Status: built 2026-12-29, in 0.17.3; awaits the user's look.**

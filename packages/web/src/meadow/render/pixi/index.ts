@@ -3,6 +3,7 @@
 import "pixi.js/unsafe-eval";
 import { Application, Container, Rectangle, Sprite, Texture } from "pixi.js";
 import { type BakedAtlas, rowId } from "../../art/bake.ts";
+import type { BodyStamp } from "../../art/kit.ts";
 import { type HitBox, hitTest } from "../../model/hit.ts";
 import { releaseCanvas } from "../release-canvas.ts";
 import {
@@ -15,11 +16,17 @@ import {
   spritePosition,
 } from "../renderer.ts";
 
+/** A frame as it is drawn, and the slime's bodies in it. */
+interface FrameEntry {
+  texture: Texture;
+  bodies: readonly BodyStamp[];
+}
+
 interface AtlasEntry {
   /** The atlas's layout only: its pixels live in the texture's canvas, not held twice. */
   atlas: Omit<BakedAtlas, "rgba">;
   texture: Texture;
-  frames: Map<string, Texture>;
+  frames: Map<string, FrameEntry>;
   /** Bytes of the source canvas still held (0 once the texture is on the GPU and the canvas released). */
   cpuBytes: number;
 }
@@ -118,17 +125,17 @@ export class PixiMeadowRenderer implements MeadowRenderer {
     for (const sprite of this.#sprites.values()) {
       if (sprite.label === key) sprite.visible = false;
     }
-    for (const frame of entry.frames.values()) frame.destroy(false);
+    for (const frame of entry.frames.values()) frame.texture.destroy(false);
     entry.texture.destroy(true);
     this.#atlases.delete(key);
   }
 
   /**
-   * The frame texture of a draw: its `<anim>.<variant>` row in the base atlas, or in the extra
+   * The frame texture of a draw and the slime's body in it: its `<anim>.<variant>` row in the base atlas, or in the extra
    * atlas (`<key>|x`) or the wait atlas (`<key>|w`) when the row lives there; a variant not baked yet shows variant 1 of
    * the base atlas, at the same moment of its loop (technical decision 2). Null when no row has it.
    */
-  #frameTexture(base: AtlasEntry, draw: SlimeDraw): Texture | null {
+  #frameOf(base: AtlasEntry, draw: SlimeDraw): FrameEntry | null {
     const want = rowId(draw.anim, draw.variant);
     let entry = base;
     let id = want;
@@ -159,8 +166,11 @@ export class PixiMeadowRenderer implements MeadowRenderer {
       source: entry.texture.source,
       frame: new Rectangle(cell[0], cell[1], w, h),
     });
-    entry.frames.set(cacheKey, texture);
-    return texture;
+    const bodies = row.bodies[frame] ?? [];
+    // A frame that draws no slime (a puddle, a puff) is touched where the slime rests.
+    const made = { texture, bodies: bodies.length > 0 ? bodies : [entry.atlas.rest] };
+    entry.frames.set(cacheKey, made);
+    return made;
   }
 
   draw(frame: readonly SlimeDraw[], field: FieldDraw): void {
@@ -187,8 +197,9 @@ export class PixiMeadowRenderer implements MeadowRenderer {
     for (const draw of frame) {
       const entry = this.#atlases.get(draw.atlas);
       if (entry === undefined) continue;
-      const texture = this.#frameTexture(entry, draw);
-      if (texture === null) continue;
+      const shown = this.#frameOf(entry, draw);
+      if (shown === null) continue;
+      const { texture, bodies } = shown;
       let sprite = this.#sprites.get(draw.id);
       if (sprite === undefined) {
         sprite = new Sprite(texture);
@@ -205,16 +216,17 @@ export class PixiMeadowRenderer implements MeadowRenderer {
       sprite.zIndex = draw.z;
       sprite.alpha = draw.alpha;
       seen.add(draw.id);
-      // Hit boxes are the resting body, not the whole cell, and only for slimes (not the dot).
-      const body = entry.atlas.body;
+      // A slime is touched on the body of the frame shown (not the dot, nor what flies around it).
       if (draw.hit) {
         boxes.push({
           id: draw.id,
-          x: x + body.x * draw.size,
-          y: y + body.y * draw.size,
-          w: body.w * draw.size,
-          h: body.h * draw.size,
+          x,
+          y,
+          w: entry.atlas.cell.w * draw.size,
+          h: entry.atlas.cell.h * draw.size,
           z: draw.z,
+          size: draw.size,
+          bodies,
         });
       }
     }
