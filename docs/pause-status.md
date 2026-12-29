@@ -1,6 +1,6 @@
 # Pause status — handover of 2026-12-14 evening (temporary)
 
-**2026-12-29: 0.17.2 = FB-132**: a session started with a slash command or a skill shows its first message. Checked on seven real sessions (structure only) and by a launch in headless Chrome (`npm run controls:check`). 0.17.1 is on GitHub (8 files equal the signed ones, the Windows update 0.16.0 to 0.17.1 passed). CI on macOS was red since 0.16.0 for a test only: GitHub's Macs are named by a UUID.
+**2026-12-29: 0.17.2 = FB-132**: a session started with a slash command or a skill shows its first message. Checked on seven real sessions (structure only) and by a launch in headless Chrome (`npm run controls:check`). 0.17.2 and 0.17.1 are on GitHub (8 files each equal the signed ones, the Windows update 0.16.0 to 0.17.1 passed). CI on macOS was red since 0.16.0 for a test only: GitHub's Macs are named by a UUID.
 
 **2026-12-29: 0.17.1**: the line above the composer was drawn again at every update of the chat and its old copies stayed and did not close (0.17.0; the rail and the composer were siblings with one React key). `npm run controls:check` now counts the lines after updates and closes one; it failed on 0.17.0. Web only.
 
