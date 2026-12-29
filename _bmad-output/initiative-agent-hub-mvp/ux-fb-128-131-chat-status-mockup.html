@@ -1,0 +1,119 @@
+<!doctype html><html lang="uk" class="mode-dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FB-128 – FB-131: стан чату</title>
+<style>
+.mode-light{color-scheme:light}.mode-dark{color-scheme:dark}
+:root,
+.theme-clear {
+  --font-ui: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --surface-0: light-dark(#eceff3, #0b0f16);
+  --surface-1: light-dark(#ffffff, #151b25);
+  --surface-2: light-dark(#f6f8fa, #1c2431);
+  --surface-sunken: light-dark(#f0f3f6, #0f141c);
+  --surface-overlay: light-dark(#ffffff, #222b39);
+  --input-bg: light-dark(#ffffff, #0f141c);
+  --text: light-dark(#111827, #e7ebf0);
+  --text-muted: light-dark(#4b5563, #a3adbb);
+  --border-subtle: light-dark(#e4e8ee, #252e3b);
+  --border: light-dark(#cfd6df, #344051);
+  --border-strong: light-dark(#7d8796, #75818f);
+  --control-bg: light-dark(#ffffff, #1f2835);
+  --control-bg-hover: light-dark(#f1f4f8, #283344);
+  --control-bg-active: light-dark(#e5eaf0, #313d50);
+  --accent: light-dark(#2563eb, #6ea8ff);
+  --accent-hover: light-dark(#1d4ed8, #8cbaff);
+  --accent-soft: light-dark(#e7efff, #1a2b47);
+  --accent-text: light-dark(#1d4ed8, #8cbaff);
+  --on-accent: light-dark(#ffffff, #0b0f16);
+  --focus-ring: light-dark(#2563eb, #8cbaff);
+  --ok: light-dark(#13773a, #4ade80);
+  --ok-soft: light-dark(#e6f5eb, #12291b);
+  --warn: light-dark(#b45309, #f5b14c);
+  --warn-soft: light-dark(#fff3e0, #2f2310);
+  --danger: light-dark(#c62828, #ff8282);
+  --danger-soft: light-dark(#fdecec, #3a1a1c);
+  --idle: light-dark(#4b5563, #a3adbb);
+  --idle-soft: light-dark(#eef0f3, #232b37);
+  --asleep: light-dark(#5b4fc4, #b3a9ff);
+  --asleep-soft: light-dark(#efedfc, #262342);
+  --toggle-off: light-dark(#7b8794, #66717f);
+  --shadow-color: light-dark(rgb(16 24 40 / 0.1), rgb(0 0 0 / 0.55));
+  --shadow-1: 0 1px 2px var(--shadow-color), 0 1px 3px var(--shadow-color);
+  --shadow-2: 0 10px 28px var(--shadow-color), 0 2px 6px var(--shadow-color);
+  --shadow-thumb: 0 1px 2px var(--shadow-color), 0 0 0 1px var(--border);
+  --radius-s: 6px;
+  --radius-m: 8px;
+  --radius-l: 12px;
+  --bw: 1px;
+  --bw-control: 1px;
+  --focus-w: 2px;
+}
+
+
+*{box-sizing:border-box}body{margin:0;padding:24px;background:var(--surface-0);color:var(--text);font:14px/1.45 var(--font-ui)}
+h1{font-size:20px;margin:0 0 4px}h2{font-size:16px;margin:0 0 8px}p{margin:0 0 8px}.muted{color:var(--text-muted)}
+.top{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:20px}
+button{font:inherit;color:inherit}.b{background:var(--control-bg);border:1px solid var(--border-strong);border-radius:8px;padding:6px 12px;cursor:pointer}.b:hover{background:var(--control-bg-hover)}.b[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-text)}
+.cols{display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start}.note{max-width:340px}.note li{margin-bottom:6px}.note ul{padding-left:18px;margin:0 0 16px}
+.panel{width:440px;max-width:100%;background:var(--surface-1);border:1px solid var(--border);border-radius:12px;display:flex;flex-direction:column;height:600px}
+.panel.ph{width:340px}
+.head{padding:12px;background:var(--surface-2);border-bottom:1px solid var(--border-subtle);border-radius:12px 12px 0 0}.head b{font-size:16px;display:block}
+.row{display:flex;justify-content:space-between;gap:8px;color:var(--text-muted);font-size:13px}
+.chat{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:14px;justify-content:flex-end}
+.me{margin-left:32px;padding:8px 12px;background:var(--accent-soft);border:1px solid color-mix(in srgb,var(--accent) 35%,transparent);border-radius:12px 12px 6px 12px}
+.ih{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-muted);margin-bottom:4px}.ih strong{color:var(--text);font-size:13px}
+.tip{position:relative;display:inline-flex;align-items:center;justify-content:center;border:0;background:none;padding:0;cursor:default;border-radius:6px}
+.tip::after{content:attr(data-tip);position:absolute;bottom:calc(100% + 6px);right:-6px;width:max-content;max-width:230px;padding:4px 8px;background:var(--surface-overlay);border:1px solid var(--border);border-radius:6px;box-shadow:var(--shadow-2);color:var(--text);font-size:12px;text-align:left;opacity:0;pointer-events:none;transition:opacity .12s;z-index:9}
+.tip:hover::after,.tip:focus-visible::after{opacity:1}
+.mark{margin-left:auto;width:20px;height:20px}.mark svg{width:16px;height:16px}.wait{color:var(--text-muted)}.read{color:var(--ok)}.read.old{opacity:.55}.lost{color:var(--warn)}
+@keyframes pop{0%{transform:scale(.4);opacity:0}60%{transform:scale(1.2)}100%{transform:none;opacity:1}}.pop svg{animation:pop .28s ease-out}
+.foot{background:var(--surface-2);border-top:1px solid var(--border-subtle);padding:0 12px 12px;border-radius:0 0 12px 12px}
+.rail{display:grid;grid-template-rows:0fr;transition:grid-template-rows .18s ease,opacity .18s;opacity:0}.rail.on{grid-template-rows:1fr;opacity:1}.rail>div{overflow:hidden;min-height:0}
+.nt{display:flex;align-items:center;gap:8px;margin-top:8px;padding:0 4px 0 10px;min-height:34px;border-radius:8px;background:var(--warn-soft);box-shadow:inset 3px 0 0 var(--warn);font-size:13px;position:relative;overflow:hidden;cursor:pointer}
+.nt.info{background:var(--idle-soft);box-shadow:inset 3px 0 0 var(--border-strong)}.nt.err{background:var(--danger-soft);box-shadow:inset 3px 0 0 var(--danger)}
+.nt .tx{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.nt.open .tx{white-space:normal;padding:6px 0}
+.nt .n{font-size:12px;font-weight:600;padding:0 6px;border-radius:9px;background:var(--surface-overlay);border:1px solid var(--border)}
+.nt.gone{opacity:.75}.nt.gone::after{content:"";position:absolute;left:0;bottom:0;height:2px;width:100%;background:var(--border-strong);transform-origin:left;animation:run 4s linear forwards}.nt:hover::after{animation-play-state:paused!important}
+@keyframes run{to{transform:scaleX(0)}}
+.x{width:28px;height:28px;border:0;background:none;border-radius:6px;cursor:pointer;color:var(--text-muted);font-size:16px}.x:hover{background:var(--control-bg-hover)}.ph .x{width:44px;height:44px}.ph .nt{min-height:44px}
+textarea{width:100%;height:70px;margin-top:10px;resize:none;background:var(--input-bg);color:inherit;border:1px solid var(--border-strong);border-radius:8px;padding:8px 10px;font:inherit;display:block}
+.act{display:flex;align-items:center;gap:4px;margin-top:6px}.ic{width:32px;height:32px;border:0;background:none;border-radius:8px;color:var(--text)}.ph .ic{width:40px;height:40px}.ic svg{width:18px;height:18px}.act .sp{flex:1}.act .send{background:var(--accent);color:var(--on-accent)}.small{font-size:12px;color:var(--text-muted)}
+.st-asleep{color:var(--asleep)}.st-ended{color:var(--idle)}.st-away{color:var(--warn)}
+.old{outline:0}.before{border:1px dashed var(--border-strong);border-radius:8px;padding:8px;margin-bottom:8px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style></head><body>
+<h1>Чат: позначки, стан сесії, повідомлення</h1><p class="muted">Макет до FB-128 – FB-131. Дані вигадані. Наведи мишку на іконки, понатискай кнопки.</p>
+<div class="top"><button class="b" id="mode">Світла / темна</button><span class="muted">Стан сесії:</span><span id="states"></span></div>
+<div class="top"><span class="muted">Повідомлення над полем:</span>
+<button class="b" id="flap">Мигання (умова з’являється 4 рази)</button><button class="b" id="hold">Стійке попередження</button><button class="b" id="err">Помилка дії</button><button class="b" id="end">Умова зникла</button><button class="b" id="send">Надіслати повідомлення</button></div>
+<div class="cols"><div class="panel" data-p></div><div class="panel ph" data-p></div>
+<div class="note"><h2>Правила</h2><ul>
+<li><b>Позначка</b> стоїть у рядку «Ви · час», окремого рядка немає. Годинник: чекає. Яскрава галочка: прочитано. На старіших повідомленнях галочка тьмяніша, щоб яскравою була остання.</li>
+<li>Третій, рідкісний випадок: хід завершився, а повідомлення агент так і не показав. Тоді бурштиновий знак оклику.</li>
+<li><b>Стан сесії</b> займає місце кнопок «пауза» й «стоп», коли натискати їх нема сенсу. Нижнього рядка немає.</li>
+<li><b>Попередження</b> з’являється, лише якщо умова тримається 5 с (у макеті одразу). Один рядок; натискання розгортає текст.</li>
+<li>Повтор за 10 хвилин не додає рядок, а збільшує лічильник ×N.</li>
+<li>Умова зникла: рядок тьмяніє, смужка відлічує 4 с, потім зникає. Мишка на рядку зупиняє відлік.</li>
+<li>Закрите × не повертається, поки умова не зникне і не мине 30 хвилин.</li>
+<li>Помилка твоєї дії з’являється одразу і чекає, поки її закриєш або повториш дію.</li></ul></div></div>
+<script>
+const S=(d,x='')=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ${x}>${d}</svg>`;
+const I={clock:S('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),check:S('<path d="M4.5 12.5l5 5L19.5 7"/>','stroke-width="3"'),late:S('<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.6v.1"/>'),clip:S('<path d="M20 11.5l-8.2 8.2a5 5 0 01-7-7L13 4.500a3.300 3.300 0 014.700 4.700L9.500 17.400a1.700 1.700 0 01-2.400-2.400l7.500-7.500"/>'),pause:S('<path d="M8.500 6v12M15.500 6v12"/>','stroke-width="4"'),stop:S('<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/>'),send:S('<path d="M20.500 3.500L10.200 13.800M20.500 3.500L14 20.500l-3.800-6.700L3.500 10z"/>'),asleep:S('<path d="M20 14.500A8.500 8.500 0 119.500 4a7 7 0 0010.500 10.500z"/>'),ended:S('<circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/>'),away:S('<path d="M7 18h9.500a4 4 0 001.200-7.800A6 6 0 007.300 8.500M6 10a4 4 0 00.500 8M4 4l16 16"/>')};
+const ST={working:['працює'],idle:['чекає на тебе'],asleep:['спить','Сесія спить. Надішли повідомлення, і вона продовжиться.'],ended:['завершена','Сесію завершено. Повідомлення продовжить її.'],away:['не в мережі','Комп’ютер не в мережі. Керувати сесією зараз не можна.']};
+let st='asleep',late=false,sent=[{t:'Переглянь, будь ласка, форму входу.',s:'read'},{t:'І перевір її на телефоні.',s:'late'},{t:'Дякую, продовжуй.',s:'read'}],N=null,fresh=-1;
+const mark=(m,i)=>{const last=sent.map(x=>x.s).lastIndexOf('read');return m.s==='read'?`<button class="tip mark read ${i<last?'old':''} ${i===fresh?'pop':''}" data-tip="Агент прочитав повідомлення" aria-label="Агент прочитав повідомлення">${I.check}</button>`:m.s==='wait'?`<button class="tip mark wait" data-tip="Чекає, поки агент прочитає" aria-label="Чекає, поки агент прочитає">${I.clock}</button>`:`<button class="tip mark lost" data-tip="Агент завершив роботу, але ще не показав це повідомлення" aria-label="Агент ще не показав це повідомлення">${I.late}</button>`};
+const ctl=()=>st==='working'?`<button class="tip ic" data-tip="Перервати відповідь">${I.pause}</button><button class="tip ic" data-tip="Зупинити сесію">${I.stop}</button>`:st==='idle'?`<button class="tip ic" data-tip="Зупинити сесію">${I.stop}</button>`:`<button class="tip ic st-${st}" data-tip="${ST[st][1]}" aria-label="${ST[st][1]}">${I[st]}</button>`;
+function draw(){document.querySelectorAll('[data-p]').forEach(p=>{const keep=p.querySelector('textarea')?.value??'Привт, подивися цю сторнку';
+p.innerHTML=`<div class="head"><div class="row"><span>garden-shop</span><span>${ST[st][0]}</span></div><b>Форма входу</b></div><div class="chat"><div><div class="ih"><strong>Агент</strong>10:39</div>Готово: форма працює, тести зелені.</div>${sent.slice(-4).map((m,i,a)=>`<div class="me"><div class="ih"><strong>Ви</strong>10:4${i}${mark(m,sent.length-a.length+i)}</div>${m.t}</div>`).join('')}</div>
+<div class="foot"><div class="rail ${N?'on':''}"><div>${N?`<div class="nt ${N.k} ${N.gone?'gone':''} ${N.open?'open':''}" role="status"><span class="tx">${N.t}</span>${N.n>1?`<span class="n">×${N.n}</span>`:''}<button class="x" aria-label="Закрити">×</button></div>`:''}</div></div>
+<textarea lang="uk" spellcheck="true">${keep}</textarea><div class="act"><button class="ic">${I.clip}</button><span class="small">Opus 5.6</span><span class="sp"></span>${ctl()}<button class="ic send">${I.send}</button></div></div>`;
+const nt=p.querySelector('.nt');if(nt){nt.onclick=()=>{N.open=!N.open;draw()};nt.querySelector('.x').onclick=e=>{e.stopPropagation();close_()};nt.onanimationend=()=>{if(N?.gone)close_()}}})}
+const close_=()=>{document.querySelectorAll('.rail').forEach(r=>r.classList.remove('on'));setTimeout(()=>{N=null;draw()},200)};
+const W='Цю сесію також пише інший процес. Її розмова може роздвоїтися; хаб не зупиняє жоден із процесів.';
+const show=(k,t,n)=>{const had=!!N;N={k,t,n,open:N?.open};if(!had){const n0=N;N=null;draw();requestAnimationFrame(()=>requestAnimationFrame(()=>{N=n0;draw()}))}else draw()};
+states.innerHTML=Object.entries(ST).map(([k,v])=>`<button class="b" data-s="${k}">${v[0]}</button>`).join(' ');
+const sel=()=>states.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.s===st));states.onclick=e=>{if(e.target.dataset.s){st=e.target.dataset.s;sel();draw()}};
+mode.onclick=()=>{document.documentElement.classList.toggle('mode-dark');document.documentElement.classList.toggle('mode-light')};
+hold.onclick=()=>show('',W,1);end.onclick=()=>{if(N){N.gone=true;draw()}};err.onclick=()=>show('err','Не вдалося змінити модель (channel_failed).',1);
+flap.onclick=async()=>{for(let i=1;i<=4;i++){show('',W,i);await new Promise(r=>setTimeout(r,900));if(!N)break;N.gone=true;draw();await new Promise(r=>setTimeout(r,900))}};
+send.onclick=()=>{sent.push({t:'Ще одне повідомлення.',s:'wait'});const i=sent.length-1;draw();setTimeout(()=>{sent[i].s='read';fresh=i;draw();fresh=-1},2500)};
+sel();draw();if(new URLSearchParams(location.search).get('n')){show('',W,3)}if(new URLSearchParams(location.search).get('mode')==='light')mode.click();
+</script></body></html>

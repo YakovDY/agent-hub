@@ -1107,3 +1107,16 @@ From the user: a field in the settings for this computer's name. When its hub is
 From the user, with a screenshot: in the form of a new agent the list under "Дозволи" ran below the window's edge. Everything a control opens has to show wholly inside the hub's window; check all of them.
 
 **Status: built 2026-12-29, in 0.16.1; awaits the user's look.** See `docs/decisions.md` (2026-12-29, FB-127).
+
+## FB-128 to FB-131: a quieter chat (2026-12-29)
+
+From the user, with a request to let the UX skill choose the best form. Design and mock-up: `_bmad-output/initiative-agent-hub-mvp/ux-fb-128-131-chat-status.md`.
+
+- **FB-128, read marks:** a clock while a message waits for the agent, a bright tick once it is read; the words move into a tooltip.
+- **FB-129, the session's state under the composer** ("Сесія не працює") takes a whole line: an icon in a place that needs no extra room, the words on hover.
+- **FB-130, spelling:** mark misspelt words in the message field, if possible.
+- **FB-131, notices above the composer:** the one about a second process comes and goes in WSL although nothing else has the session. A delay, a counter of repeats, a way to close it, a timed end when its cause is gone; the same for the other notices there.
+
+**Cause of FB-131 found:** on Debian and Ubuntu (WSL) the hook reports the short-lived shell between it and Claude Code as the session's process. The notice is false there. See section 5 of the design.
+
+**Status: designed; waits for the user's word to build.**
