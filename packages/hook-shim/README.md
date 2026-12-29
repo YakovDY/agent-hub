@@ -33,5 +33,6 @@ npx vitest run --project @agent-hub/hook-shim
 - **It never allows anything by itself.**
 - **It sends nothing to a peer that is not the hub,** and never through a proxy: `curl -q` first and `--noproxy '*'`; the Node file has its own agent.
 - Both files behave the same; `test/parity.test.ts` compares them.
+- **The PID it sends is the session's `claude` process**, never the shell that Claude Code starts the hook with: the hub would take that shell for a second process of the session (FB-131). On Linux it reads `/proc` for this.
 - It runs many times a minute, so it must be fast. No new programs, no dependencies.
 - It prints nothing except an answer, and writes no content to disk.

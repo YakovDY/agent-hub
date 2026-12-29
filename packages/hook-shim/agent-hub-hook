@@ -9,8 +9,15 @@ case $url in
   http://127.0.0.1:*) set -- ;;
   *) cat >/dev/null 2>&1; exit 0 ;;
 esac
+# Claude Code runs this as `sh -c "<command>"`. Where that sh stays (dash, on Debian and Ubuntu) it
+# is our parent and Claude is its parent. The name in /proc stands in brackets: "12 (sh) S 7 ...".
+pid=$PPID
+if [ -r "/proc/$PPID/stat" ]; then
+  { read -r _ name _ up _ < "/proc/$PPID/stat"; } 2>/dev/null || name=
+  case $name in "(sh)" | "(dash)" | "(bash)") [ "${up:-0}" -gt 1 ] && pid=$up ;; esac
+fi
 # The request goes to the hub itself: no .curlrc (-q, first) and no proxy of the environment.
 curl -q -s --fail --noproxy '*' --connect-timeout 1 --max-time "$mt" -X POST "$@" \
-  -H @"$home/hook.token" -H 'content-type: application/json' -H "x-agent-hub-pid: $PPID" \
+  -H @"$home/hook.token" -H 'content-type: application/json' -H "x-agent-hub-pid: $pid" \
   --data-binary @- "$url/$ev" 2>/dev/null || exit 0
 exit 0

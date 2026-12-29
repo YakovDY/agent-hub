@@ -178,6 +178,23 @@ gated.describe("agent-hub-hook shim", { timeout: 15_000 }, () => {
     expect(request?.body).toBe(PAYLOAD);
   });
 
+  // macOS has no /proc, and its sh becomes the hook itself.
+  it.runIf(process.platform === "linux")(
+    "names the process behind the shell that Claude Code starts the hook with (FB-131)",
+    async () => {
+      const core = await stub(204, "");
+      servers.push(core.server);
+      writeHome(core.port);
+      // The second command keeps the shell between this process and the shim, as dash does.
+      const child = spawn("sh", ["-c", 'sh "$0" Stop 3 "$1"; exit $?', SHIM, home], {
+        stdio: ["pipe", "ignore", "ignore"],
+      });
+      child.stdin.end(PAYLOAD);
+      expect(await new Promise((resolve) => child.on("close", resolve))).toBe(0);
+      expect(core.got[0]?.headers["x-agent-hub-pid"]).toBe(String(process.pid));
+    },
+  );
+
   it("never puts the token in curl's argv (fake curl first on PATH)", async () => {
     const bin = join(dir, "bin");
     mkdirSync(bin);
