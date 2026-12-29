@@ -1,6 +1,6 @@
 {
   "name": "agent-hub",
-  "version": "0.16.0",
+  "version": "0.16.1",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
@@ -40,6 +40,7 @@
     "meadow:bench": "node packages/web/scripts/meadow-bench/run.ts",
     "meadow:showcase": "node packages/web/scripts/meadow-showcase/run.ts",
     "memory": "node --conditions=development e2e/src/memory/run.ts",
+    "controls:check": "node --conditions=development e2e/src/controls-in-view.ts",
     "interface:smoke": "node --conditions=development e2e/src/interface-smoke.ts",
     "meadow:golden": "node packages/web/scripts/meadow-golden.ts",
     "agent:drift": "node scripts/agent-drift/probe.mjs",

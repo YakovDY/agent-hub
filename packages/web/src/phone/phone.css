@@ -384,13 +384,13 @@
 }
 
 /* FB-24: command menu entries are tap targets. */
-.phone .command-option {
+.command-layer .command-option {
   min-height: 40px;
   align-items: center;
 }
 
 /* About six tap-sized rows, then its own scroll. */
-.phone .command-menu {
+.command-layer .command-menu {
   max-height: min(50vh, 19em);
 }
 

@@ -4,17 +4,10 @@
  * a phone-width screen. Extracted from the usage indicator (FB-49 P11) so both chips open the same
  * way. Closes on an outside pointer press; the caller handles Escape on its panel and trigger.
  */
-import {
-  type ReactNode,
-  type RefObject,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { type ReactNode, type RefObject, useEffect, useRef } from "react";
 import { t } from "../i18n/uk.ts";
 import { Layer, useNarrow } from "./ModelEffortPicker.tsx";
-import { type PopoverPlacement, placePopover } from "./popover-place.ts";
+import { usePlacement } from "./use-placement.ts";
 
 export const POPOVER_WIDTH = 320;
 
@@ -25,6 +18,7 @@ export function ChipPopover({
   root,
   direction = "up",
   sheet,
+  closeOnFocusOut = false,
   children,
 }: {
   open: boolean;
@@ -37,46 +31,21 @@ export function ChipPopover({
   direction?: "up" | "down";
   /** Open as a bottom sheet whatever the width (the phone view); default: by the width. */
   sheet?: boolean;
+  /** Also close when the focus leaves the chip and the panel (Tab out). */
+  closeOnFocusOut?: boolean;
   /** The panel. */
   children: ReactNode;
 }) {
   const measured = useNarrow();
   const narrow = sheet ?? measured;
-  const [place, setPlace] = useState<PopoverPlacement | null>(null);
   const layer = useRef<HTMLDivElement>(null);
-
-  useLayoutEffect(() => {
-    if (!open || narrow) {
-      setPlace(null);
-      return;
-    }
-    const measure = () => {
-      const rect = anchor.current?.getBoundingClientRect();
-      const pop = layer.current?.firstElementChild;
-      if (!rect || !(pop instanceof HTMLElement)) return;
-      setPlace(
-        placePopover(
-          rect,
-          { width: POPOVER_WIDTH, height: pop.offsetHeight },
-          { width: window.innerWidth, height: window.innerHeight },
-          direction,
-        ),
-      );
-    };
-    measure();
-    window.addEventListener("resize", measure);
-    window.addEventListener("scroll", measure, true);
-    // The panel grows when its rows arrive: place it again for the new height.
-    const panel = layer.current?.firstElementChild;
-    const observer =
-      typeof ResizeObserver === "undefined" || !panel ? null : new ResizeObserver(measure);
-    if (observer && panel) observer.observe(panel);
-    return () => {
-      observer?.disconnect();
-      window.removeEventListener("resize", measure);
-      window.removeEventListener("scroll", measure, true);
-    };
-  }, [open, narrow, anchor, direction]);
+  const place = usePlacement({
+    open: open && !narrow,
+    anchor,
+    layer,
+    width: POPOVER_WIDTH,
+    direction,
+  });
 
   useEffect(() => {
     if (!open) return;
@@ -86,8 +55,12 @@ export function ChipPopover({
       onClose();
     };
     document.addEventListener("pointerdown", onDown);
-    return () => document.removeEventListener("pointerdown", onDown);
-  }, [open, onClose, root]);
+    if (closeOnFocusOut) document.addEventListener("focusin", onDown);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("focusin", onDown);
+    };
+  }, [open, onClose, root, closeOnFocusOut]);
 
   if (!open) return null;
   if (narrow) {
@@ -114,18 +87,9 @@ export function ChipPopover({
   return (
     <Layer>
       <div
-        className={`picker-popover${place?.up ? " picker-popover-up" : ""}`}
+        className={`picker-popover${place.up ? " picker-popover-up" : ""}`}
         ref={layer}
-        style={
-          place
-            ? {
-                top: place.top,
-                left: place.left,
-                width: place.width,
-                maxHeight: place.maxHeight,
-              }
-            : { top: 0, left: 0, width: POPOVER_WIDTH, visibility: "hidden" }
-        }
+        style={place.style}
       >
         {children}
       </div>

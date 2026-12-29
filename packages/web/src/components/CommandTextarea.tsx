@@ -17,7 +17,9 @@ import {
   offeredCommands,
 } from "./command-complete.ts";
 import { CommandsLoader } from "./commands-loader.ts";
+import { Layer } from "./ModelEffortPicker.tsx";
 import { offeredSuggestion, suggestionKey } from "./suggestion.ts";
+import { usePlacement } from "./use-placement.ts";
 
 /** Where a composer gets its session's commands (FB-24). */
 export interface CommandsSource {
@@ -211,6 +213,7 @@ export function CommandTextarea({
   placeholder,
   source,
   hideTerminalOnly = false,
+  menuSide = "up",
   initialActive = 0,
   rows = 3,
   id,
@@ -233,6 +236,8 @@ export function CommandTextarea({
   source?: CommandsSource | undefined;
   /** The phone hides commands that need the terminal. */
   hideTerminalOnly?: boolean;
+  /** Where the command list opens when there is room: above a composer, below a form's field. */
+  menuSide?: "up" | "down";
   initialActive?: number;
 }) {
   const listId = useId();
@@ -242,6 +247,8 @@ export function CommandTextarea({
   const [focused, setFocused] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   const pendingCaret = useRef<number | null>(null);
+  const wrap = useRef<HTMLDivElement>(null);
+  const layer = useRef<HTMLDivElement>(null);
 
   const token = source && focused && !readOnly ? commandToken(value, sel.start, sel.end) : null;
   const tokenKey = token ? `${token.start}:${value.slice(token.start, token.end)}` : null;
@@ -251,6 +258,8 @@ export function CommandTextarea({
     ? offeredCommands(commands, token.query, hideTerminalOnly, isAtMessageStart(value, token))
     : [];
   const open = wanted && matches.length > 0;
+  // FB-127: in the top-level layer, so no panel cuts the list and it stays inside the window.
+  const place = usePlacement({ open, anchor: wrap, layer, width: "anchor", direction: menuSide });
   const index = Math.min(active, Math.max(matches.length - 1, 0));
   const optionId = (n: number) => `${listId}-${n}`;
   const offered = offeredSuggestion(suggestion, value, readOnly);
@@ -362,7 +371,7 @@ export function CommandTextarea({
   };
   if (!source && suggestion === undefined) return <textarea {...common} />;
   return (
-    <div className={offered === null ? "command-wrap" : "command-wrap suggesting"}>
+    <div className={offered === null ? "command-wrap" : "command-wrap suggesting"} ref={wrap}>
       <textarea
         {...common}
         {...(offered === null
@@ -405,13 +414,17 @@ export function CommandTextarea({
         </button>
       )}
       {open && (
-        <CommandMenu
-          id={listId}
-          matches={matches}
-          index={index}
-          optionId={optionId}
-          onPick={pick}
-        />
+        <Layer>
+          <div className="command-layer" ref={layer} style={place.style}>
+            <CommandMenu
+              id={listId}
+              matches={matches}
+              index={index}
+              optionId={optionId}
+              onPick={pick}
+            />
+          </div>
+        </Layer>
       )}
       {wanted && loading && commands.length === 0 && (
         <p className="command-status muted small" role="status">

@@ -1,5 +1,9 @@
 # Pause status — handover of 2026-12-14 evening (temporary)
 
+**2026-12-29: 0.16.1 = FB-127**: everything a control opens (lists, menus, popovers, dialogs) stays inside the window; the list of permissions in the form of a new agent ran past it.
+Checked: build, typecheck, lint, `npm test` 6464, and the new `npm run controls:check` (headless Chrome: 306 panels, 5 window sizes, none cut). Web client only, so no run with real Claude. Not tried: a real phone. Not published on GitHub: waits for the user's word.
+To check: a new agent, "Дозволи", in a low window.
+
 **2026-12-28, 18:30: 0.16.0 = FB-126** (the computer's name in the settings, followed by linked hubs) **and FB-125** (icons in the header, a computer shown by its system and name).
 Checked on the merged tree: build, typecheck, lint; `npm test` 6464; gate 54/54; vitest e2e 330 of 332 (both tests of `suggestion`: Claude Code sent no proposal within 20 s; green twice alone), with the name between two hubs and next to hubs of 0.3.1 to 0.15.0. Not tried: the PC, a real phone. Published on GitHub the same evening: release smoke on Linux, Windows and Windows under a Cyrillic folder, macOS on this Mac; the downloads equal the signed files. A real Windows update 0.12.0 to 0.16.0: passed.
 

@@ -1101,3 +1101,9 @@ From the user: a field in the settings for this computer's name. When its hub is
 - Touches: core (setting, pairing, link), contract (one optional field), web settings on the desktop and the phone.
 
 **Status: in 0.16.0 (2026-12-28). A computer added through another one keeps the name it has there until its user sets one, since Windows and WSL of one PC have the same host name.**
+
+## FB-127: controls that open past the edge of the window (2026-12-29)
+
+From the user, with a screenshot: in the form of a new agent the list under "Дозволи" ran below the window's edge. Everything a control opens has to show wholly inside the hub's window; check all of them.
+
+**Status: built 2026-12-29, in 0.16.1; awaits the user's look.** See `docs/decisions.md` (2026-12-29, FB-127).

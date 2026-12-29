@@ -2713,18 +2713,22 @@ a.row-action:hover {
  * .panel-foot, which scrolls (overflow-y: auto) and is only a few rows tall. That clip cut the
  * menu to a sliver. While a menu is open the foot lets it overflow upward over the conversation.
  */
-.panel-foot:has(.command-menu),
 .panel-foot:has(.command-status) {
   overflow: visible;
 }
 
+/* FB-127: the list is placed by the script next to its field, wholly inside the window. */
+.command-layer {
+  position: fixed;
+  z-index: 50;
+  display: flex;
+}
+
 .command-menu {
-  position: absolute;
-  bottom: 100%;
-  left: 0;
-  right: 0;
-  z-index: 20;
-  margin: 0 0 var(--space-1);
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  box-sizing: border-box;
   padding: var(--space-1);
   list-style: none;
   max-height: min(50vh, 14em);
@@ -2812,12 +2816,6 @@ a.row-action:hover {
 .form .command-wrap textarea {
   width: 100%;
   resize: vertical;
-}
-
-.form .command-menu {
-  top: 100%;
-  bottom: auto;
-  margin: var(--space-1) 0 0;
 }
 
 .form .command-status {
@@ -3401,7 +3399,13 @@ a.row-action:hover {
 .dropbutton-menu {
   position: fixed;
   z-index: 30;
+  box-sizing: border-box;
   min-width: 13rem;
+  /* FB-127: a long menu scrolls inside the window instead of leaving it. */
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: var(--space-1);
   background: var(--surface-overlay);
   border: var(--bw) solid var(--border);
@@ -4772,12 +4776,6 @@ a.row-action:hover {
   outline: none;
 }
 
-.launch-card .command-menu {
-  top: 100%;
-  bottom: auto;
-  margin: var(--space-1) 0 0;
-}
-
 .launch-card .command-status {
   top: 100%;
   bottom: auto;
@@ -5880,10 +5878,6 @@ a.row-action:hover {
 .computers-menu .dropbutton-caret {
   display: inline-flex;
   align-items: center;
-}
-
-.computers-menu .dropbutton-menu {
-  max-width: calc(100vw - 16px);
 }
 
 .computers-menu .dropbutton-item {

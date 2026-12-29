@@ -7,6 +7,7 @@ They start a real core in a temporary folder on free ports. Your installed hub i
 | plugins, with the fake agent           | `AGENT_HUB_E2E=1 npx vitest run --project @agent-hub/e2e src/providers.e2e.test.ts`                                          | no                |
 | an interface of one's own, the library | `AGENT_HUB_E2E=1 npx vitest run --project @agent-hub/e2e src/interface.e2e.test.ts`                                          | no                |
 | the example page in headless Chrome    | `npm run interface:smoke [-- --shots <dir>]` (exit 77 without Chrome)                                                        | no                |
+| every control and menu inside the window | `npm run controls:check [-- --shots <dir>]` (exit 77 without Chrome) | no |
 | two linked hubs                        | `AGENT_HUB_E2E=1 npx vitest run --project @agent-hub/e2e src/machines.e2e.test.ts`                                           | no                |
 | a hub through another one (FB-116)     | `AGENT_HUB_E2E=1 npx vitest run --project @agent-hub/e2e src/machines-gateway.e2e.test.ts`                                   | no                |
 | the page of another computer (FB-116)  | `AGENT_HUB_E2E=1 npx vitest run --project @agent-hub/e2e src/machines-open.e2e.test.ts`                                      | no                |

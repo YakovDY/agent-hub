@@ -698,6 +698,7 @@ export function LaunchForm({
             {t("launch.prompt")}
           </label>
           <CommandTextarea
+            menuSide="down"
             id={promptId}
             rows={5}
             value={values.prompt}

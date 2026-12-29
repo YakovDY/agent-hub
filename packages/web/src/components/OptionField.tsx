@@ -4,9 +4,10 @@
  * commits and closes. Labels and help come from the provider's texts (the code when it has none).
  */
 import type { OptionDescriptor } from "@agent-hub/contract";
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { t } from "../i18n/uk.ts";
 import { providerText, type WebProvider } from "../providers/capabilities.ts";
+import { ChipPopover } from "./ChipPopover.tsx";
 
 export interface FieldOption {
   value: string;
@@ -95,22 +96,12 @@ export function OptionPicker({
   const selectedAtOpen = useRef(selected);
   selectedAtOpen.current = selected;
   useEffect(() => {
-    if (open) rows.current[selectedAtOpen.current]?.focus();
-  }, [open]);
-
-  useEffect(() => {
     if (!open) return;
-    const away = (event: Event) => {
-      if (root.current && event.target instanceof Node && !root.current.contains(event.target))
-        setOpen(false);
-    };
-    document.addEventListener("pointerdown", away);
-    document.addEventListener("focusin", away);
-    return () => {
-      document.removeEventListener("pointerdown", away);
-      document.removeEventListener("focusin", away);
-    };
+    // The popover is placed (and visible) one frame after it opens.
+    const frame = requestAnimationFrame(() => rows.current[selectedAtOpen.current]?.focus());
+    return () => cancelAnimationFrame(frame);
   }, [open]);
+  const close = useCallback(() => setOpen(false), []);
 
   function move(from: number, step: number) {
     const next = (from + step + options.length) % options.length;
@@ -136,10 +127,17 @@ export function OptionPicker({
           ▾
         </span>
       </button>
-      {open && (
+      {/* FB-127: in the top-level layer, always wholly inside the window. */}
+      <ChipPopover
+        open={open}
+        onClose={close}
+        anchor={trigger}
+        root={root}
+        direction="down"
+        closeOnFocusOut
+      >
         <div
           id={popId}
-          className="picker-popover"
           role="dialog"
           aria-label={label}
           onKeyDown={(event) => {
@@ -187,7 +185,7 @@ export function OptionPicker({
             ))}
           </div>
         </div>
-      )}
+      </ChipPopover>
     </div>
   );
 }
